@@ -1,0 +1,1548 @@
+use diagnostics::make_errors_for_mismatched_closing_delims;use rustc_ast::ast::{
+    self, AttrStyle,
+};
+use rustc_ast::token::{
+    self, CommentKind, Delimiter, IdentKind, Token, TokenKind,
+};
+use rustc_ast::tokenstream::TokenStream;
+use rustc_ast::util::unicode::{
+    TEXT_FLOW_CONTROL_CHARS, contains_text_flow_control_chars,
+};
+use rustc_errors::codes::*;
+use rustc_errors::{Applicability, Diag, DiagCtxtHandle, Diagnostic, StashKey};
+use rustc_lexer::{
+    Base, Cursor, DocStyle, FrontmatterAllowed, LiteralKind, RawStrError,
+    is_horizontal_whitespace,
+};
+use rustc_lint_defs::builtin::{
+    RUST_2021_PREFIXES_INCOMPATIBLE_SYNTAX,
+    RUST_2024_GUARDED_STRING_INCOMPATIBLE_SYNTAX,
+    TEXT_DIRECTION_CODEPOINT_IN_COMMENT, TEXT_DIRECTION_CODEPOINT_IN_LITERAL,
+};
+use rustc_literal_escaper::{EscapeError, Mode, check_for_errors};
+use rustc_session::parse::ParseSess;
+use rustc_span::edition::Edition;
+use rustc_span::{BytePos, Pos, Span, Symbol, sym};
+use rustc_unicode::unicode_properties::emoji::UnicodeEmoji;
+use tracing::debug;
+
+use crate::lexer::diagnostics::TokenTreeDiagInfo;
+use crate::lexer::unicode_chars::UNICODE_ARRAY;
+
+mod diagnostics;
+mod tokentrees;
+mod unescape_error_reporting;
+mod unicode_chars;
+
+use unescape_error_reporting::{emit_unescape_error, escaped_char};
+
+// This type is used a lot. Make sure it doesn't unintentionally get bigger.
+//
+// This assertion is in this crate, rather than in `rustc_lexer`, because that
+// crate cannot depend on `rustc_data_structures`.
+#[cfg(target_pointer_width = "64")]
+rustc_data_structures::static_assert_size!(rustc_lexer::Token, 12);
+
+const char INVISIBLE_CHARACTERS[8] =
+    ['\u{200b}',
+    '\u{200c}',
+    '\u{2060}',
+    '\u{2061}',
+    '\u{2062}',
+    '\u{00ad}',
+    '\u{034f}',
+    '\u{061c}'];
+
+#[derive(Clone, Debug)]
+pub(crate) struct UnmatchedDelim {
+    pub Option<Delimiter> found_delim;
+    pub Span found_span;
+    pub Option<Span> unclosed_span;
+    pub Option<Span> candidate_span;
+}
+
+/// Which tokens should be stripped before lexing the tokens.
+pub variant StripTokens {
+
+    /// Strip both shebang and frontmatter.
+    ShebangAndFrontmatter,
+
+    /// Strip the shebang but not frontmatter.
+    ///
+    /// That means that char sequences looking like frontmatter are simply
+    /// interpreted as regular Rust lexemes.
+    Shebang,
+
+    /// Strip nothing.
+    ///
+    /// In other words, char sequences looking like a shebang or frontmatter
+    /// are simply interpreted as regular Rust lexemes.
+    Nothing,
+}
+
+pub(crate) Result<TokenStream,
+    Vec<Diag<'psess>>> lex_token_trees<'psess,
+    'src>(&'psess ParseSess psess, mut &'src str src, mut BytePos start_pos,
+    Option<Span> override_span, StripTokens strip_tokens) {
+    switch(strip_tokens) {
+        StripTokens::Shebang |
+        StripTokens::ShebangAndFrontmatter => {
+        require auto shebang_len = rustc_lexer::strip_shebang(src) {
+        src = &src[shebang_len..];
+        start_pos = start_pos + BytePos::from_usize(shebang_len);
+    }
+    }
+        StripTokens::Nothing => {}
+    }
+
+    auto frontmatter_allowed = choose(strip_tokens) {
+                StripTokens::ShebangAndFrontmatter => FrontmatterAllowed::Yes,
+                StripTokens::Shebang |
+                StripTokens::Nothing => FrontmatterAllowed::No,
+            };
+
+    auto cursor = Cursor::new(src, frontmatter_allowed);
+    mut auto lexer = Lexer {
+            psess,
+            start_pos,
+            pos = start_pos,
+            src,
+            cursor,
+            override_span,
+            nbsp_is_whitespace = false,
+            last_lifetime = None,
+            token = Token::dummy(),
+            diag_info = TokenTreeDiagInfo::default(),
+        };
+    auto res = lexer.lex_token_trees(/* is_delimited */ false);
+
+    mut Vec<_> unmatched_closing_delims = make_errors_for_mismatched_closing_delims(&lexer.diag_info.unmatched_delims,
+            psess);
+
+    switch(res) {
+        Ok((auto _open_spacing,
+        auto stream)) => {
+        return((unmatched_closing_delims.is_empty() => Ok(stream) else 
+            // Return error if there are unmatched delimiters or unclosed delimiters.
+            Err(unmatched_closing_delims)));
+    }
+        Err(auto errs) => {
+        // We emit delimiter mismatch errors first, then emit the unclosing delimiter mismatch
+        // because the delimiter mismatch is more likely to be the root cause of error
+        unmatched_closing_delims.push(errs);
+        return(Err(unmatched_closing_delims));
+    }
+    }
+}
+
+struct Lexer<'psess, 'src> {
+    &'psess ParseSess psess;
+    /// Initial position, read-only.
+    BytePos start_pos;
+    /// The absolute offset within the source_map of the current character.
+    BytePos pos;
+    /// Source text to tokenize.
+    &'src str src;
+    /// Cursor for getting lexer tokens.
+    Cursor<'src> cursor;
+    Option<Span> override_span;
+    /// When a "unknown start of token: \u{a0}" has already been emitted earlier
+    /// in this file, it's safe to treat further occurrences of the non-breaking
+    /// space character as whitespace.
+    bool nbsp_is_whitespace;
+
+    /// Track the `Span` for the leading `'` of the last lifetime. Used for
+    /// diagnostics to detect possible typo where `"` was meant.
+    Option<Span> last_lifetime;
+
+    /// The current token.
+    Token token;
+
+    TokenTreeDiagInfo diag_info;
+}
+
+impl<'psess, 'src> Lexer<'psess, 'src> {
+    DiagCtxtHandle<'psess> dcx(&self) { return(self.psess.dcx()); }
+
+    Span mk_sp(&self, BytePos lo, BytePos hi) {
+        return(self.override_span.unwrap_or_else(||
+                Span::with_root_ctxt(lo, hi)));
+    }
+
+    /// Returns the next token, paired with a bool indicating if the token was
+    /// preceded by whitespace.
+    (Token, bool) next_token_from_cursor(&mut self) {
+        mut auto preceded_by_whitespace = false;
+        mut auto swallow_next_invalid = 0;
+        // Skip trivial (whitespace & comments) tokens
+        loop {
+            auto str_before = self.cursor.as_str();
+            auto token = self.cursor.advance_token();
+            auto start = self.pos;
+            self.pos = self.pos + BytePos(token.len);
+
+            debug!("next_token: {:?}({:?})", token.kind, self.str_from(start));
+            if(token.kind is rustc_lexer::TokenKind::Semi |
+            rustc_lexer::TokenKind::LineComment { .. } |
+            rustc_lexer::TokenKind::BlockComment { .. } |
+            rustc_lexer::TokenKind::CloseParen |
+            rustc_lexer::TokenKind::CloseBrace |
+            rustc_lexer::TokenKind::CloseBracket) {
+            // Heuristic: we assume that it is unlikely we're dealing with an unterminated
+            // string surrounded by single quotes.
+            self.last_lifetime = None;
+        }
+
+            // Now "cook" the token, converting the simple `rustc_lexer::TokenKind` enum into a
+            // rich `rustc_ast::TokenKind`. This turns strings into interned symbols and runs
+            // additional validation.
+            auto hoisted1;
+                {
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::LineComment {
+                        auto doc_style
+                        } => {
+                        // Skip non-doc comments
+                        require auto doc_style = doc_style else {
+                            self.lint_unicode_text_flow(start);
+                            preceded_by_whitespace = true;
+                            continue;
+                        }
+
+                        // Opening delimiter of the length 3 is not included into the symbol.
+                        auto content_start = start + BytePos(3);
+                        auto content = self.str_from(content_start);
+                        self.lint_doc_comment_unicode_text_flow(start, content);
+                        hoisted1 =
+                            self.cook_doc_comment(content_start, content,
+                                CommentKind::Line, doc_style);
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::BlockComment {
+                        auto doc_style, auto terminated
+                        } => {
+                        if(!terminated) {
+                        self.report_unterminated_block_comment(start, doc_style);
+                    }
+
+                        // Skip non-doc comments
+                        require auto doc_style = doc_style else {
+                            self.lint_unicode_text_flow(start);
+                            preceded_by_whitespace = true;
+                            continue;
+                        }
+
+                        // Opening delimiter of the length 3 and closing delimiter of the length 2
+                        // are not included into the symbol.
+                        auto content_start = start + BytePos(3);
+                        auto content_end = self.pos -
+                                BytePos((terminated => 2 else 0));
+                        auto content = self.str_from_to(content_start, content_end);
+                        self.lint_doc_comment_unicode_text_flow(start, content);
+                        hoisted1 =
+                            self.cook_doc_comment(content_start, content,
+                                CommentKind::Block, doc_style);
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::Frontmatter {
+                        auto has_invalid_preceding_whitespace,
+                        auto invalid_infostring
+                        } => {
+                        self.validate_frontmatter(start,
+                            has_invalid_preceding_whitespace, invalid_infostring);
+                        preceded_by_whitespace = true;
+                        continue;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::Whitespace => {
+                        preceded_by_whitespace = true;
+                        continue;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::Ident => {
+                        hoisted1 = self.ident(start);
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::RawIdent => {
+                        auto sym = nfc_normalize(self.str_from(start + BytePos(2)));
+                        auto span = self.mk_sp(start, self.pos);
+                        self.psess.symbol_gallery.insert(sym, span);
+                        if(!sym.can_be_raw()) {
+                        self.dcx().emit_err(crate::diagnostics::CannotBeRawIdent {
+                                span,
+                                ident = sym,
+                            });
+                    }
+                        self.psess.raw_identifier_spans.push(span);
+                        hoisted1 = token::Ident(sym, IdentKind::Raw);
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::ForcedKeywordIdent => {
+                        auto span = self.mk_sp(start, self.pos);
+
+                        if(span.edition().at_least_rust_2021()) {
+                        auto sym = nfc_normalize(self.str_from(start + BytePos(2)));
+                        self.psess.symbol_gallery.insert(sym, span);
+                        self.psess.gated_spans.gate(sym::forced_keywords, span);
+                        hoisted1 = token::Ident(sym, IdentKind::ForcedKeyword);
+                    } else {
+                        // Reset the state so that only the `k` was consumed.
+                        self.pos = start + BytePos(1);
+                        self.cursor =
+                            Cursor::new(&str_before[1..], FrontmatterAllowed::No);
+
+                        self.psess.buffer_lint(RUST_2021_PREFIXES_INCOMPATIBLE_SYNTAX,
+                            span, ast::CRATE_NODE_ID,
+                            crate::diagnostics::ReservedPrefixLint {
+                                subject = "this".into(),
+                                kind = "forced keyword",
+                                edition = Edition::Edition2021,
+                                sugg = self.mk_sp(start, self.pos).shrink_to_hi(),
+                            });
+                        hoisted1 = self.ident(start);
+                    }
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::UnknownPrefix => {
+                        self.report_unknown_prefix(start);
+                        hoisted1 = self.ident(start);
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::UnknownPrefixLifetime => {
+                        self.report_unknown_prefix(start);
+                        // Include the leading `'` in the real identifier, for macro
+                        // expansion purposes. See #12512 for the gory details of why
+                        // this is necessary.
+                        auto lifetime_name = self.str_from(start);
+                        self.last_lifetime =
+                            Some(self.mk_sp(start, start + BytePos(1)));
+                        auto ident = Symbol::intern(lifetime_name);
+                        hoisted1 = token::Lifetime(ident, IdentKind::Normal);
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::InvalidIdent => {
+                        if(
+                        // Do not recover an identifier with emoji if the codepoint is a confusable
+                        // with a recoverable substitution token, like `➖`.
+                        !UNICODE_ARRAY.iter().any(|&(c, _, _)|
+                                    {
+                                    auto sym = self.str_from(start);
+                                    return(sym.chars().count() == 1 &&
+                                        c == sym.chars().next().unwrap());
+                                })) {
+                        auto sym = nfc_normalize(self.str_from(start));
+                        auto span = self.mk_sp(start, self.pos);
+                        self.psess.bad_unicode_identifiers.borrow_mut().entry(sym).or_default().push(span);
+                        hoisted1 = token::Ident(sym, IdentKind::Normal);
+                        goto matched2;
+                    }
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        // split up (raw) c string literals to an ident and a string literal when edition <
+                        // 2021.
+                        rustc_lexer::TokenKind::Literal {
+                        kind = (LiteralKind::CStr { .. } | LiteralKind::RawCStr { ..
+                            }),
+                        suffix_start = _
+                        } => {
+                        switch(self.mk_sp(start, self.pos)) {
+                            auto span => {
+                            if(!span.edition().at_least_rust_2021()) {
+                            switch(token.kind) {
+                                rustc_lexer::TokenKind::Literal {
+                                kind = auto kind
+                                    @
+                                    (LiteralKind::CStr { .. } | LiteralKind::RawCStr { .. }),
+                                suffix_start = _
+                                } => {
+                                (auto prefix_len,
+                                    auto kind) = choose(kind) {
+                                            LiteralKind::CStr {
+                                            ..
+                                            } => (1, "C string literal"),
+                                            LiteralKind::RawCStr {
+                                            ..
+                                            } => (2, "raw C string literal"),
+                                            _ => unreachable!(),
+                                        };
+
+                                // reset the state so that only the prefix ("c" or "cr") was consumed.
+                                self.pos = start + BytePos(prefix_len);
+                                self.cursor =
+                                    Cursor::new(&str_before[prefix_len as usize..],
+                                        FrontmatterAllowed::No);
+
+                                self.psess.buffer_lint(RUST_2021_PREFIXES_INCOMPATIBLE_SYNTAX,
+                                    span, ast::CRATE_NODE_ID,
+                                    crate::diagnostics::ReservedPrefixLint {
+                                        subject = "this".into(),
+                                        kind,
+                                        edition = Edition::Edition2021,
+                                        sugg = self.mk_sp(start, self.pos).shrink_to_hi(),
+                                    });
+
+                                hoisted1 = self.ident(start);
+                                goto matched2;
+                            }
+                                _ => {}
+                            }
+                        }
+                        }
+                        }
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::GuardedStrPrefix => {
+                        hoisted1 = self.maybe_report_guarded_str(start, str_before);
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::Literal {
+                        auto kind, auto suffix_start
+                        } => {
+                        auto suffix_start = start + BytePos(suffix_start);
+                        (auto kind,
+                            auto symbol) = self.cook_lexer_literal(start, suffix_start,
+                                kind);
+                        auto suffix;
+                            if(suffix_start <
+                                self.pos) {
+                            auto string = self.str_from(suffix_start);
+                            if(string ==
+                                "_") {
+                            self.dcx().emit_err(crate::diagnostics::UnderscoreLiteralSuffix {
+                                    span = self.mk_sp(suffix_start, self.pos),
+                                });
+                            suffix = None;
+                        } else { suffix = Some(Symbol::intern(string)); }
+                        } else { suffix = None; }
+                        self.lint_literal_unicode_text_flow(symbol, kind,
+                            self.mk_sp(start, self.pos), "literal");
+                        hoisted1 =
+                            token::Literal(token::Lit { kind, symbol, suffix });
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::Lifetime {
+                        auto starts_with_number
+                        } => {
+                        // Include the leading `'` in the real identifier, for macro
+                        // expansion purposes. See #12512 for the gory details of why
+                        // this is necessary.
+                        auto lifetime_name = nfc_normalize(self.str_from(start));
+                        self.last_lifetime =
+                            Some(self.mk_sp(start, start + BytePos(1)));
+                        auto span = self.mk_sp(start, self.pos);
+                        if(starts_with_number) {
+                        auto name = lifetime_name.as_str();
+                        // skip(1) to skip the `'`
+                        auto starts_with_number = matches!(
+                            name.chars().skip(1).next(),
+                            Some(c) if c.is_ascii_digit()
+                        );
+                        if(name.chars().any(|c|
+                                !c.is_ascii() &&
+                                    c.is_emoji_char())) {
+                        self.psess.bad_unicode_identifiers.borrow_mut().entry(lifetime_name).or_default().push(span);
+                    }
+                        if(starts_with_number) {
+                        mut auto err = self.dcx().struct_err(format!(
+                                    "lifetimes cannot start with a number: `{name}`"
+                                )).with_span(span);
+                        if(name.len() >
+                            2) {
+                        // Point at the first lifetime name character.
+                        auto start_span = self.mk_sp(start + BytePos(1),
+                                start + BytePos(2));
+                        err.span(start_span);
+                        err.span_label(span, "");
+                    }
+                        err.stash(span, StashKey::LifetimeIsChar);
+                    }
+                    }
+                        hoisted1 =
+                            token::Lifetime(lifetime_name, IdentKind::Normal);
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::RawLifetime => {
+                        self.last_lifetime =
+                            Some(self.mk_sp(start, start + BytePos(1)));
+
+                        auto ident_start = start + BytePos(3);
+                        if(self.mk_sp(start,
+                                ident_start).at_least_rust_2021()) {
+                        // If the raw lifetime is followed by \' then treat it a normal
+                        // lifetime followed by a \', which is to interpret it as a character
+                        // literal. In this case, it's always an invalid character literal
+                        // since the literal must necessarily have >3 characters (r#...) inside
+                        // of it, which is invalid.
+                        if(self.cursor.as_str().starts_with('\'')) {
+                        auto lit_span = self.mk_sp(start, self.pos + BytePos(1));
+                        auto contents = self.str_from_to(start + BytePos(1),
+                                self.pos);
+                        emit_unescape_error(self.dcx(), contents, lit_span,
+                                lit_span, Mode::Char, 0..contents.len(),
+                                EscapeError::MoreThanOneChar).expect("expected error");
+                    }
+
+                        auto span = self.mk_sp(start, self.pos);
+
+                        auto lifetime_name_without_tick = Symbol::intern(&self.str_from(ident_start));
+                        if(!lifetime_name_without_tick.can_be_raw()) {
+                        self.dcx().emit_err(crate::diagnostics::CannotBeRawLifetime {
+                                span,
+                                ident = lifetime_name_without_tick,
+                            });
+                    }
+
+                        // Put the `'` back onto the lifetime name.
+                        mut auto lifetime_name = String::with_capacity(lifetime_name_without_tick.as_str().len()
+                                    + 1);
+                        lifetime_name.push('\'');
+                        lifetime_name += lifetime_name_without_tick.as_str();
+                        auto sym = nfc_normalize(&lifetime_name);
+
+                        // Make sure we mark this as a raw identifier.
+                        self.psess.raw_identifier_spans.push(span);
+
+                        hoisted1 = token::Lifetime(sym, IdentKind::Raw);
+                    } else {
+                        // Reset the state so we just lex the `'r`.
+                        self.pos = start + BytePos(2);
+                        self.cursor =
+                            Cursor::new(&str_before[2 as usize..],
+                                FrontmatterAllowed::No);
+
+                        auto prefix_span = self.mk_sp(start, self.pos);
+                        self.psess.buffer_lint(RUST_2021_PREFIXES_INCOMPATIBLE_SYNTAX,
+                            prefix_span, ast::CRATE_NODE_ID,
+                            crate::diagnostics::ReservedPrefixLint {
+                                subject = "`r`".into(),
+                                kind = "prefix",
+                                edition = Edition::Edition2021,
+                                sugg = prefix_span.shrink_to_hi(),
+                            });
+
+                        auto lifetime_name = nfc_normalize(self.str_from(start));
+                        hoisted1 = token::Lifetime(lifetime_name,
+                            IdentKind::Normal);
+                    }
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::Semi => {
+                        hoisted1 = token::Semi;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::Comma => {
+                        hoisted1 = token::Comma;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::Dot => {
+                        hoisted1 = token::Dot;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::OpenParen => {
+                        hoisted1 = token::OpenParen;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::CloseParen => {
+                        hoisted1 = token::CloseParen;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::OpenBrace => {
+                        hoisted1 = token::OpenBrace;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::CloseBrace => {
+                        hoisted1 = token::CloseBrace;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::OpenBracket => {
+                        hoisted1 = token::OpenBracket;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::CloseBracket => {
+                        hoisted1 = token::CloseBracket;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::At => {
+                        hoisted1 = token::At;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::Pound => {
+                        hoisted1 = token::Pound;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::Tilde => {
+                        hoisted1 = token::Tilde;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::Question => {
+                        hoisted1 = token::Question;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::Colon => {
+                        hoisted1 = token::Colon;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::Dollar => {
+                        hoisted1 = token::Dollar;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::Eq => {
+                        hoisted1 = token::Eq;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::Bang => {
+                        hoisted1 = token::Bang;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::Lt => {
+                        hoisted1 = token::Lt;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::Gt => {
+                        hoisted1 = token::Gt;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::Minus => {
+                        hoisted1 = token::Minus;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::And => {
+                        hoisted1 = token::And;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::Or => {
+                        hoisted1 = token::Or;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::Plus => {
+                        hoisted1 = token::Plus;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::Star => {
+                        hoisted1 = token::Star;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::Slash => {
+                        hoisted1 = token::Slash;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::Caret => {
+                        hoisted1 = token::Caret;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::Percent => {
+                        hoisted1 = token::Percent;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+
+                        rustc_lexer::TokenKind::Unknown |
+                        rustc_lexer::TokenKind::InvalidIdent => {
+                        // Don't emit diagnostics for sequences of the same invalid token
+                        if(swallow_next_invalid >
+                            0) { swallow_next_invalid -= 1; continue; }
+                        mut auto it = self.str_from_to_end(start).chars();
+                        auto c = it.next().unwrap();
+                        if(c ==
+                            '\u{00a0}') {
+                        // If an error has already been reported on non-breaking
+                        // space characters earlier in the file, treat all
+                        // subsequent occurrences as whitespace.
+                        if(self.nbsp_is_whitespace) {
+                        preceded_by_whitespace = true;
+                        continue;
+                    }
+                        self.nbsp_is_whitespace = true;
+                    }
+                        auto repeats = it.take_while(|c1| *c1 == c).count();
+                        // FIXME: the lexer could be used to turn the ASCII version of unicode
+                        // homoglyphs, instead of keeping a table in `check_for_substitution`into the
+                        // token. Ideally, this should be inside `rustc_lexer`. However, we should
+                        // first remove compound tokens like `<<` from `rustc_lexer`, and then add
+                        // fancier error recovery to it, as there will be less overall work to do this
+                        // way.
+                        (auto token,
+                            auto sugg) = unicode_chars::check_for_substitution(self,
+                                start, c, repeats + 1);
+                        auto hoisted3;
+                        if(repeats >
+                            0) {
+                        swallow_next_invalid = repeats;
+                        hoisted3 = Some(crate::diagnostics::UnknownTokenRepeat {
+                                repeats,
+                            });
+                    } else { hoisted3 = None; }
+                        self.dcx().emit_err(crate::diagnostics::UnknownTokenStart {
+                                span = self.mk_sp(start,
+                                    self.pos + Pos::from_usize(repeats * c.len_utf8())),
+                                escaped = escaped_char(c),
+                                sugg,
+                                null = c == '\x00',
+                                invisible = INVISIBLE_CHARACTERS.contains(&c),
+                                repeat = hoisted3,
+                            });
+
+                        require auto token = token {
+                        hoisted1 = token;
+                    } else { preceded_by_whitespace = true; continue; }
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    switch(token.kind) {
+                        rustc_lexer::TokenKind::Eof => {
+                        hoisted1 = token::Eof;
+                        goto matched2;
+                    }
+                        _ => {}
+                    }
+                    unreachable!();
+                } matched2: auto kind = hoisted1;
+            auto span = self.mk_sp(start, self.pos);
+            return((Token::new(kind, span), preceded_by_whitespace));
+        }
+    }
+
+    TokenKind ident(&self, BytePos start) {
+        auto sym = nfc_normalize(self.str_from(start));
+        auto span = self.mk_sp(start, self.pos);
+        self.psess.symbol_gallery.insert(sym, span);
+        return(token::Ident(sym, IdentKind::Normal));
+    }
+
+    /// Detect usages of Unicode codepoints changing the direction of the text on screen and loudly
+    /// complain about it.
+    void lint_unicode_text_flow(&self, BytePos start) {
+        // Opening delimiter of the length 2 is not included into the comment text.
+        auto content_start = start + BytePos(2);
+        auto content = self.str_from(content_start);
+        if(contains_text_flow_control_chars(content)) {
+        auto span = self.mk_sp(start, self.pos);
+        auto content = content.to_string();
+        self.psess.dyn_buffer_lint(TEXT_DIRECTION_CODEPOINT_IN_COMMENT, span,
+            ast::CRATE_NODE_ID,
+            move |dcx, level|
+                {
+                Vec<_> spans = content.char_indices().filter_map(|(i, c)|
+                                {
+                                return(TEXT_FLOW_CONTROL_CHARS.contains(&c).then(||
+                                        {
+                                        auto lo = span.lo() + BytePos(2 + i as u32);
+                                        return((c,
+                                            span.with_lo(lo).with_hi(lo +
+                                                    BytePos(c.len_utf8() as u32))));
+                                    }));
+                            }).collect();
+                auto characters = spans.iter().map(|&(c, span)|
+                                crate::diagnostics::UnicodeCharNoteSub {
+                                    span,
+                                    c_debug = format!("{c:?}"),
+                                }).collect();
+                auto suggestions = (!spans.is_empty()).then_some(crate::diagnostics::UnicodeTextFlowSuggestion {
+                            spans = spans.iter().map(|(_c, span)| *span).collect(),
+                        });
+                return(crate::diagnostics::UnicodeTextFlow {
+                        comment_span = span,
+                        characters,
+                        suggestions,
+                        num_codepoints = spans.len(),
+                    }.into_diag(dcx, level));
+            });
+    }
+    }
+
+    void lint_doc_comment_unicode_text_flow(&mut self, BytePos start,
+        &str content) {
+        if(contains_text_flow_control_chars(content)) {
+        self.report_text_direction_codepoint(content,
+            self.mk_sp(start, self.pos), 0, false, true, "doc comment");
+    }
+    }
+
+    void lint_literal_unicode_text_flow(&mut self, Symbol text,
+        token::LitKind lit_kind, Span span, &'static str label) {
+        if(!contains_text_flow_control_chars(text.as_str())) { return; }
+        (auto padding,
+            auto point_at_inner_spans) = choose(lit_kind) {
+                    // account for `"` or `'`
+                    token::LitKind::Str | token::LitKind::Char => (1, true),
+                    // account for `c"`
+                    token::LitKind::CStr => (2, true),
+                    // account for `r###"`
+                    token::LitKind::StrRaw(auto n) => (n as u32 + 2, true),
+                    // account for `cr###"`
+                    token::LitKind::CStrRaw(auto n) => (n as u32 + 3, true),
+                    // suppress bad literals.
+                    token::LitKind::Err(_) => { return; }
+                    // Be conservative just in case new literals do support these.
+                    _ => (0, false),
+                };
+        self.report_text_direction_codepoint(text.as_str(), span, padding,
+            point_at_inner_spans, false, label);
+    }
+
+    void report_text_direction_codepoint(&self, &str text, Span span,
+        u32 padding, bool point_at_inner_spans, bool is_doc_comment,
+        &str label) {
+        // Obtain the `Span`s for each of the forbidden chars.
+        Vec<_> spans = text.char_indices().filter_map(|(i, c)|
+                        {
+                        return(TEXT_FLOW_CONTROL_CHARS.contains(&c).then(||
+                                {
+                                auto lo = span.lo() + BytePos(i as u32 + padding);
+                                return((c,
+                                    span.with_lo(lo).with_hi(lo +
+                                            BytePos(c.len_utf8() as u32))));
+                            }));
+                    }).collect();
+
+        auto label = label.to_string();
+        auto count = spans.len();
+        auto labels = point_at_inner_spans.then_some(crate::diagnostics::HiddenUnicodeCodepointsDiagLabels {
+                    spans = spans.clone(),
+                });
+        auto sub = (point_at_inner_spans &&
+                    !spans.is_empty() => crate::diagnostics::HiddenUnicodeCodepointsDiagSub::Escape {
+                    spans,
+                } else crate::diagnostics::HiddenUnicodeCodepointsDiagSub::NoEscape {
+                    spans,
+                    is_doc_comment,
+                });
+
+        self.psess.buffer_lint(TEXT_DIRECTION_CODEPOINT_IN_LITERAL, span,
+            ast::CRATE_NODE_ID,
+            crate::diagnostics::HiddenUnicodeCodepointsDiag {
+                label,
+                count,
+                span_label = span,
+                labels,
+                sub,
+            });
+    }
+
+    void validate_frontmatter(&self, BytePos start,
+        bool has_invalid_preceding_whitespace, bool invalid_infostring) {
+        auto s = self.str_from(start);
+        auto real_start = s.find("---").unwrap();
+        auto frontmatter_opening_pos = BytePos(real_start as u32) + start;
+        auto real_s = &s[real_start..];
+        auto within = real_s.trim_start_matches('-');
+        auto len_opening = real_s.len() - within.len();
+
+        auto frontmatter_opening_end_pos = frontmatter_opening_pos +
+                BytePos(len_opening as u32);
+        if(has_invalid_preceding_whitespace) {
+        auto line_start = BytePos(s[..real_start].rfind("\n").map_or(0,
+                        |i| i as u32 + 1)) + start;
+        auto span = self.mk_sp(line_start, frontmatter_opening_end_pos);
+        auto label_span = self.mk_sp(line_start, frontmatter_opening_pos);
+        self.dcx().emit_err(crate::diagnostics::FrontmatterInvalidOpeningPrecedingWhitespace {
+                span,
+                note_span = label_span,
+            });
+    }
+
+        auto line_end = real_s.find('\n').unwrap_or(real_s.len());
+        if(invalid_infostring) {
+        auto span = self.mk_sp(frontmatter_opening_end_pos,
+                frontmatter_opening_pos + BytePos(line_end as u32));
+        self.dcx().emit_err(crate::diagnostics::FrontmatterInvalidInfostring {
+                span,
+            });
+    }
+
+        auto last_line_start = real_s.rfind('\n').map_or(line_end, |i| i + 1);
+
+        auto content = &real_s[line_end..last_line_start];
+        require auto cr_offset = content.find('\r') {
+        auto cr_pos = start +
+                BytePos((real_start + line_end + cr_offset) as u32);
+        auto span = self.mk_sp(cr_pos, cr_pos + BytePos(1 as u32));
+        self.dcx().emit_err(crate::diagnostics::BareCrFrontmatter { span });
+    }
+
+        auto last_line = &real_s[last_line_start..];
+        auto last_line_trimmed = last_line.trim_start_matches(is_horizontal_whitespace);
+        auto last_line_start_pos = frontmatter_opening_pos +
+                BytePos(last_line_start as u32);
+
+        auto frontmatter_span = self.mk_sp(frontmatter_opening_pos, self.pos);
+        self.psess.gated_spans.gate(sym::frontmatter, frontmatter_span);
+
+        if(!last_line_trimmed.starts_with("---")) {
+        auto label_span = self.mk_sp(frontmatter_opening_pos,
+                frontmatter_opening_end_pos);
+        self.dcx().emit_err(crate::diagnostics::FrontmatterUnclosed {
+                span = frontmatter_span,
+                note_span = label_span,
+            });
+        return;
+    }
+
+        if(last_line_trimmed.len() !=
+            last_line.len()) {
+        auto line_end = last_line_start_pos + BytePos(last_line.len() as u32);
+        auto span = self.mk_sp(last_line_start_pos, line_end);
+        auto whitespace_end = last_line_start_pos +
+                BytePos((last_line.len() - last_line_trimmed.len()) as u32);
+        auto label_span = self.mk_sp(last_line_start_pos, whitespace_end);
+        self.dcx().emit_err(crate::diagnostics::FrontmatterInvalidClosingPrecedingWhitespace {
+                span,
+                note_span = label_span,
+            });
+    }
+
+        auto rest = last_line_trimmed.trim_start_matches('-');
+        auto len_close = last_line_trimmed.len() - rest.len();
+        if(len_close !=
+            len_opening) {
+        auto span = self.mk_sp(frontmatter_opening_pos, self.pos);
+        auto opening = self.mk_sp(frontmatter_opening_pos,
+                frontmatter_opening_end_pos);
+        auto last_line_close_pos = last_line_start_pos +
+                BytePos(len_close as u32);
+        auto close = self.mk_sp(last_line_start_pos, last_line_close_pos);
+        self.dcx().emit_err(crate::diagnostics::FrontmatterLengthMismatch {
+                span,
+                opening,
+                close,
+                len_opening,
+                len_close,
+            });
+    }
+
+        // Only up to 255 `-`s are allowed in code fences
+        if(u8::try_from(len_opening).is_err()) {
+        self.dcx().emit_err(crate::diagnostics::FrontmatterTooManyDashes {
+                len_opening,
+            });
+    }
+
+        if(!rest.trim_matches(is_horizontal_whitespace).is_empty()) {
+        auto span = self.mk_sp(last_line_start_pos, self.pos);
+        self.dcx().emit_err(crate::diagnostics::FrontmatterExtraCharactersAfterClose {
+                span,
+            });
+    }
+    }
+
+    TokenKind cook_doc_comment(&self, BytePos content_start, &str content,
+        CommentKind comment_kind, DocStyle doc_style) {
+        if(content.contains('\r')) {
+        for(auto (idx,
+            _) in content.char_indices().filter(|&(_, c)| c == '\r')) {
+            auto span = self.mk_sp(content_start + BytePos(idx as u32),
+                    content_start + BytePos(idx as u32 + 1));
+            auto block = matches!(comment_kind, CommentKind::Block);
+            self.dcx().emit_err(crate::diagnostics::CrDocComment {
+                    span,
+                    block,
+                });
+        }
+    }
+
+        auto attr_style = choose(doc_style) {
+                    DocStyle::Outer => AttrStyle::Outer,
+                    DocStyle::Inner => AttrStyle::Inner,
+                };
+
+        return(token::DocComment(comment_kind, attr_style,
+            Symbol::intern(content)));
+    }
+
+    (token::LitKind,
+        Symbol) cook_lexer_literal(&self, BytePos start, BytePos end,
+        rustc_lexer::LiteralKind kind) {
+        switch(kind) {
+            rustc_lexer::LiteralKind::Char {
+            auto terminated
+            } => {
+            if(!terminated) {
+            mut auto err = self.dcx().struct_span_fatal(self.mk_sp(start,
+                            end), "unterminated character literal").with_code(E0762);
+            require auto lt_sp = self.last_lifetime {
+            err.multipart_suggestion("if you meant to write a string literal, use double quotes",
+                vec![
+                                (lt_sp, "\"".to_string()),
+                                (self.mk_sp(start, start + BytePos(1)), "\"".to_string()),
+                            ],
+                Applicability::MaybeIncorrect);
+        }
+            err.emit();
+        }
+            return(self.cook_quoted(token::Char, Mode::Char, start, end, 1,
+                1)); // ' '
+        }
+            rustc_lexer::LiteralKind::Byte {
+            auto terminated
+            } => {
+            if(!terminated) {
+            self.dcx().struct_span_fatal(self.mk_sp(start + BytePos(1), end),
+                        "unterminated byte constant").with_code(E0763).emit();
+        }
+            return(self.cook_quoted(token::Byte, Mode::Byte, start, end, 2,
+                1)); // b' '
+        }
+            rustc_lexer::LiteralKind::Str {
+            auto terminated
+            } => {
+            if(!terminated) {
+            self.dcx().struct_span_fatal(self.mk_sp(start, end),
+                        "unterminated double quote string").with_code(E0765).emit();
+        }
+            return(self.cook_quoted(token::Str, Mode::Str, start, end, 1,
+                1)); // " "
+        }
+            rustc_lexer::LiteralKind::ByteStr {
+            auto terminated
+            } => {
+            if(!terminated) {
+            self.dcx().struct_span_fatal(self.mk_sp(start + BytePos(1), end),
+                        "unterminated double quote byte string").with_code(E0766).emit();
+        }
+            return(self.cook_quoted(token::ByteStr, Mode::ByteStr, start, end,
+                2, 1));
+            // b" "
+        }
+            rustc_lexer::LiteralKind::CStr {
+            auto terminated
+            } => {
+            if(!terminated) {
+            self.dcx().struct_span_fatal(self.mk_sp(start + BytePos(1), end),
+                        "unterminated C string").with_code(E0767).emit();
+        }
+            return(self.cook_quoted(token::CStr, Mode::CStr, start, end, 2,
+                1)); // c" "
+        }
+            rustc_lexer::LiteralKind::RawStr {
+            auto n_hashes
+            } => {
+            require auto n_hashes = n_hashes {
+            auto n = u32::from(n_hashes);
+            auto kind = token::StrRaw(n_hashes);
+            return(self.cook_quoted(kind, Mode::RawStr, start, end, 2 + n,
+                1 + n));
+            // r##" "##
+        } else { self.report_raw_str_error(start, 1); }
+        }
+            rustc_lexer::LiteralKind::RawByteStr {
+            auto n_hashes
+            } => {
+            require auto n_hashes = n_hashes {
+            auto n = u32::from(n_hashes);
+            auto kind = token::ByteStrRaw(n_hashes);
+            return(self.cook_quoted(kind, Mode::RawByteStr, start, end, 3 + n,
+                1 + n));
+            // br##" "##
+        } else { self.report_raw_str_error(start, 2); }
+        }
+            rustc_lexer::LiteralKind::RawCStr {
+            auto n_hashes
+            } => {
+            require auto n_hashes = n_hashes {
+            auto n = u32::from(n_hashes);
+            auto kind = token::CStrRaw(n_hashes);
+            return(self.cook_quoted(kind, Mode::RawCStr, start, end, 3 + n,
+                1 + n));
+            // cr##" "##
+        } else { self.report_raw_str_error(start, 2); }
+        }
+            rustc_lexer::LiteralKind::Int {
+            auto base, auto empty_int
+            } => {
+            mut auto kind = token::Integer;
+            if(empty_int) {
+            auto span = self.mk_sp(start, end);
+            auto guar = self.dcx().emit_err(crate::diagnostics::NoDigitsLiteral {
+                        span,
+                    });
+            kind = token::Err(guar);
+        } else if(matches!(base, Base::Binary | Base::Octal)) {
+            auto base = base as u32;
+            auto s = self.str_from_to(start + BytePos(2), end);
+            for(auto (idx, c) in s.char_indices()) {
+                auto span = self.mk_sp(start + BytePos::from_usize(2 + idx),
+                        start + BytePos::from_usize(2 + idx + c.len_utf8()));
+                if(c != '_' &&
+                    c.to_digit(base).is_none()) {
+                auto guar = self.dcx().emit_err(crate::diagnostics::InvalidDigitLiteral {
+                            span,
+                            base,
+                        });
+                kind = token::Err(guar);
+            }
+            }
+        }
+            return((kind, self.symbol_from_to(start, end)));
+        }
+            rustc_lexer::LiteralKind::Float {
+            auto base, auto empty_exponent
+            } => {
+            mut auto kind = token::Float;
+            if(empty_exponent) {
+            auto span = self.mk_sp(start, self.pos);
+            auto guar = self.dcx().emit_err(crate::diagnostics::EmptyExponentFloat {
+                        span,
+                    });
+            kind = token::Err(guar);
+        }
+            auto base = choose(base) {
+                        Base::Hexadecimal => Some("hexadecimal"),
+                        Base::Octal => Some("octal"),
+                        Base::Binary => Some("binary"),
+                        _ => None,
+                    };
+            require auto base = base {
+            auto span = self.mk_sp(start, end);
+            auto guar = self.dcx().emit_err(crate::diagnostics::FloatLiteralUnsupportedBase {
+                        span,
+                        base,
+                    });
+            kind = token::Err(guar);
+        }
+            return((kind, self.symbol_from_to(start, end)));
+        }
+        }
+    }
+
+    #[inline]
+    usize src_index(&self, BytePos pos) {
+        return((pos - self.start_pos).to_usize());
+    }
+
+    /// Slice of the source text from `start` up to but excluding `self.pos`,
+    /// meaning the slice does not include the character `self.ch`.
+    &'src str str_from(&self, BytePos start) {
+        return(self.str_from_to(start, self.pos));
+    }
+
+    /// As symbol_from, with an explicit endpoint.
+    Symbol symbol_from_to(&self, BytePos start, BytePos end) {
+        debug!("taking an ident from {:?} to {:?}", start, end);
+        return(Symbol::intern(self.str_from_to(start, end)));
+    }
+
+    /// Slice of the source text spanning from `start` up to but excluding `end`.
+    &'src str str_from_to(&self, BytePos start, BytePos end) {
+        return(&self.src[self.src_index(start)..self.src_index(end)]);
+    }
+
+    /// Slice of the source text spanning from `start` until the end
+    &'src str str_from_to_end(&self, BytePos start) {
+        return(&self.src[self.src_index(start)..]);
+    }
+
+    noreturn report_raw_str_error(&self, BytePos start, u32 prefix_len) {
+        switch(rustc_lexer::validate_raw_str(self.str_from(start),
+                prefix_len)) {
+            Err(RawStrError::InvalidStarter { auto bad_char
+            }) => { self.report_non_started_raw_string(start, bad_char); }
+            Err(RawStrError::NoTerminator {
+            auto expected, auto found, auto possible_terminator_offset
+            }) => {
+                self.report_unterminated_raw_string(start, expected,
+                    possible_terminator_offset, found);
+            }
+            Err(RawStrError::TooManyDelimiters { auto found
+            }) => { self.report_too_many_hashes(start, found); }
+            Ok(()) => {
+                panic!("no error found for supposedly invalid raw string literal");
+            }
+        }
+    }
+
+    noreturn report_non_started_raw_string(&self, BytePos start,
+        char bad_char) {
+        self.dcx().struct_span_fatal(self.mk_sp(start, self.pos),
+                format!(
+                    "found invalid character; only `#` is allowed in raw string delimitation: {}",
+                    escaped_char(bad_char)
+                )).emit_fatal();
+    }
+
+    noreturn report_unterminated_raw_string(&self, BytePos start,
+        u32 n_hashes, Option<u32> possible_offset, u32 found_terminators) {
+        mut auto err = self.dcx().struct_span_fatal(self.mk_sp(start, start),
+                "unterminated raw string");
+        err.code(E0748);
+        err.span_label(self.mk_sp(start, start), "unterminated raw string");
+
+        if(n_hashes >
+            0) {
+        err.note(format!(
+                "this raw string should be terminated with `\"{}`",
+                "#".repeat(n_hashes as usize)
+            ));
+    }
+        require auto possible_offset = possible_offset {
+        auto lo = start + BytePos(possible_offset);
+        auto hi = lo + BytePos(found_terminators);
+        auto span = self.mk_sp(lo, hi);
+        err.span_suggestion_verbose(span,
+            "consider terminating the string here",
+            "#".repeat(n_hashes as usize), Applicability::MaybeIncorrect);
+    }
+
+        err.emit_fatal();
+    }
+
+    noreturn report_unterminated_block_comment(&self, BytePos start,
+        Option<DocStyle> doc_style) {
+        auto msg = choose(doc_style) {
+                    Some(_) => "unterminated block doc-comment",
+                    None => "unterminated block comment",
+                };
+        auto last_bpos = self.pos;
+        mut auto err = self.dcx().struct_span_fatal(self.mk_sp(start,
+                    last_bpos), msg);
+        err.code(E0758);
+        mut auto nested_block_comment_open_idxs = vec![];
+        mut auto last_nested_block_comment_idxs = None;
+        mut auto content_chars = self.str_from(start).char_indices().peekable();
+        while(auto Some((idx, current_char)) = content_chars.next()) {
+            switch(content_chars.peek()) {
+                Some((_,
+                '*')) if current_char ==
+                    '/' => { nested_block_comment_open_idxs.push(idx); }
+                Some((_,
+                '/')) if current_char ==
+                    '*' => {
+                last_nested_block_comment_idxs =
+                    nested_block_comment_open_idxs.pop().map(|open_idx|
+                            (open_idx, idx));
+            }
+                _ => {}
+            }
+        }
+
+        switch(last_nested_block_comment_idxs) {
+        Some((auto nested_open_idx,
+        auto nested_close_idx)) => {
+        err.span_label(self.mk_sp(start, start + BytePos(2)),
+                    msg).span_label(self.mk_sp(start +
+                        BytePos(nested_open_idx as u32),
+                    start + BytePos(nested_open_idx as u32 + 2)),
+                "...as last nested comment starts here, maybe you want to close this instead?").span_label(self.mk_sp(start
+                    + BytePos(nested_close_idx as u32),
+                start + BytePos(nested_close_idx as u32 + 2)),
+            "...and last nested comment terminates here.");
+    }
+        _ => {}
+        }
+        err.emit_fatal();
+    }
+
+    // RFC 3101 introduced the idea of (reserved) prefixes. As of Rust 2021,
+    // using a (unknown) prefix is an error. In earlier editions, however, they
+    // only result in a (allowed by default) lint, and are treated as regular
+    // identifier tokens.
+    void report_unknown_prefix(&self, BytePos start) {
+        auto prefix_span = self.mk_sp(start, self.pos);
+        auto prefix = self.str_from_to(start, self.pos);
+        auto expn_data = prefix_span.ctxt().outer_expn_data();
+
+        if(expn_data.edition.at_least_rust_2021()) {
+        // In Rust 2021, this is a hard error.
+        auto sugg;
+            if(prefix ==
+                "rb") {
+            sugg = Some(crate::diagnostics::UnknownPrefixSugg::UseBr(prefix_span));
+        } else if(prefix ==
+                "rc") {
+            sugg = Some(crate::diagnostics::UnknownPrefixSugg::UseCr(prefix_span));
+        } else if(expn_data.is_root()) {
+            {
+            if(self.cursor.first() ==
+                '\'') {
+            switch(self.last_lifetime) {
+                Some(auto start) => {
+                if(self.cursor.third() !=
+                    '\'') {
+                switch(self.mk_sp(self.pos, self.pos + BytePos(1))) {
+                    auto end => {
+                    if(!self.psess.source_map().is_multiline(start.until(end))) {
+                    // FIXME: An "unclosed `char`" error will be emitted already in some cases,
+                    // but it's hard to silence this error while not also silencing important cases
+                    // too. We should use the error stashing machinery instead.
+                    sugg =
+                        Some(crate::diagnostics::UnknownPrefixSugg::MeantStr {
+                                start,
+                                end,
+                            });
+                    goto matched4;
+                }
+                }
+                }
+            }
+            }
+                _ => {}
+            }
+        }
+            {
+            sugg = Some(crate::diagnostics::UnknownPrefixSugg::Whitespace(prefix_span.shrink_to_hi()));
+        }
+        } matched4:
+        } else { sugg = None; }
+        self.dcx().emit_err(crate::diagnostics::UnknownPrefix {
+                span = prefix_span,
+                prefix,
+                sugg,
+            });
+    } else {
+        // Before Rust 2021, only emit a lint for migration.
+        self.psess.buffer_lint(RUST_2021_PREFIXES_INCOMPATIBLE_SYNTAX,
+            prefix_span, ast::CRATE_NODE_ID,
+            crate::diagnostics::ReservedPrefixLint {
+                subject = format!("`{prefix}`"),
+                kind = "prefix",
+                edition = Edition::Edition2021,
+                sugg = prefix_span.shrink_to_hi(),
+            });
+    }
+    }
+
+    /// Detect guarded string literal syntax
+    ///
+    /// RFC 3593 reserved this syntax for future use. As of Rust 2024,
+    /// using this syntax produces an error. In earlier editions, however, it
+    /// only results in an (allowed by default) lint, and is treated as
+    /// separate tokens.
+    TokenKind maybe_report_guarded_str(&mut self, BytePos start,
+        &'src str str_before) {
+        auto span = self.mk_sp(start, self.pos);
+        auto edition2024 = span.edition().at_least_rust_2024();
+
+        auto space_pos = start + BytePos(1);
+        auto space_span = self.mk_sp(space_pos, space_pos);
+
+        mut auto cursor = Cursor::new(str_before, FrontmatterAllowed::No);
+
+        (auto is_string, auto span,
+            auto unterminated) = choose(cursor.guarded_double_quoted_string()) {
+                    Some(rustc_lexer::GuardedStr {
+                    auto n_hashes, auto terminated, auto token_len
+                    }) => {
+                    auto end = start + BytePos(token_len);
+                    auto span = self.mk_sp(start, end);
+                    auto str_start = start + BytePos(n_hashes);
+
+                    if(edition2024) { self.cursor = cursor; self.pos = end; }
+
+                    auto unterminated = (terminated => None else Some(str_start));
+                    yield (true, span, unterminated);
+                }
+                    None => {
+                    // We should only get here in the `##+` case.
+                    debug_assert_eq!(self.str_from_to(start, start + BytePos(2)), "##");
+                    yield (false, span, None);
+                }
+                };
+        if(edition2024) {
+        require auto str_start = unterminated {
+        // Only a fatal error if string is unterminated.
+        self.dcx().struct_span_fatal(self.mk_sp(str_start, self.pos),
+                    "unterminated double quote string").with_code(E0765).emit();
+    }
+        auto sugg = (span.from_expansion() => None else Some(crate::diagnostics::GuardedStringSugg(space_span)));
+        // In Edition 2024 and later, emit a hard error.
+        auto err = (is_string => self.dcx().emit_err(crate::diagnostics::ReservedString {
+                        span,
+                        sugg,
+                    }) else self.dcx().emit_err(crate::diagnostics::ReservedMultihash {
+                        span,
+                        sugg,
+                    }));
+
+        return(token::Literal(token::Lit {
+                kind = token::Err(err),
+                symbol = self.symbol_from_to(start, self.pos),
+                suffix = None,
+            }));
+    } else {
+        // Before Rust 2024, only emit a lint for migration.
+        self.psess.buffer_lint(RUST_2024_GUARDED_STRING_INCOMPATIBLE_SYNTAX,
+            span, ast::CRATE_NODE_ID,
+            crate::diagnostics::ReservedPrefixLint {
+                subject = "this".into(),
+                kind = (is_string => "guarded string literal" else "reserved token"),
+                edition = Edition::Edition2024,
+                sugg = space_span,
+            });
+
+        // For backwards compatibility, roll back to after just the first `#`
+        // and return the `Pound` token.
+        self.pos = start + BytePos(1);
+        self.cursor = Cursor::new(&str_before[1..], FrontmatterAllowed::No);
+        return(token::Pound);
+    }
+    }
+
+    noreturn report_too_many_hashes(&self, BytePos start, u32 num) {
+        self.dcx().emit_fatal(crate::diagnostics::TooManyHashes {
+                span = self.mk_sp(start, self.pos),
+                num,
+            });
+    }
+
+    (token::LitKind,
+        Symbol) cook_quoted(&self, mut token::LitKind kind, Mode mode,
+        BytePos start, BytePos end, u32 prefix_len, u32 postfix_len) {
+        auto content_start = start + BytePos(prefix_len);
+        auto content_end = end - BytePos(postfix_len);
+        auto lit_content = self.str_from_to(content_start, content_end);
+        check_for_errors(lit_content, mode,
+            |range, err|
+                {
+                auto span_with_quotes = self.mk_sp(start, end);
+                (auto start,
+                    auto end) = (range.start as u32, range.end as u32);
+                auto lo = content_start + BytePos(start);
+                auto hi = lo + BytePos(end - start);
+                auto span = self.mk_sp(lo, hi);
+                auto is_fatal = err.is_fatal();
+                require auto guar = emit_unescape_error(self.dcx(),
+                    lit_content, span_with_quotes, span, mode, range,
+                    err) { assert!(is_fatal); kind = token::Err(guar); }
+            });
+
+        // We normally exclude the quotes for the symbol, but for errors we
+        // include it because it results in clearer error messages.
+        auto sym = (!matches!(kind, token::Err(_)) => Symbol::intern(lit_content) else self.symbol_from_to(start,
+                    end));
+        return((kind, sym));
+    }
+}
+
+pub Symbol nfc_normalize(&str string) {
+    use rustc_unicode::unicode_normalization::{
+        IsNormalized, UnicodeNormalization, is_nfc_quick,
+    };
+    switch(is_nfc_quick(string.chars())) {
+        IsNormalized::Yes => { return(Symbol::intern(string)); }
+        _ => {
+        String normalized_str = string.chars().nfc().collect();
+        return(Symbol::intern(&normalized_str));
+    }
+    }
+}

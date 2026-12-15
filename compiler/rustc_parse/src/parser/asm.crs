@@ -1,0 +1,411 @@
+use rustc_ast::{self as ast, AsmMacro};
+use rustc_span::{Span, Symbol, kw};
+
+use super::{ExpKeywordPair, ForceCollect, IdentKind, Trailing, UsePreAttrPos};
+use crate::{PResult, Parser, diagnostics, exp, token};
+
+/// An argument to one of the `asm!` macros. The argument is syntactically valid, but is otherwise
+/// not validated at all.
+pub struct AsmArg {
+    pub AsmArgKind kind;
+    pub AsmAttrVec attributes;
+    pub Span span;
+}
+
+pub variant AsmArgKind {
+    Template(Box<ast::Expr>),
+    Operand(Option<Symbol>, ast::InlineAsmOperand),
+    Options(Vec<AsmOption>),
+    ClobberAbi(Vec<(Symbol, Span)>),
+}
+
+pub struct AsmOption {
+    pub Symbol symbol;
+    pub Span span;
+    // A bitset, with only the bit for this option's symbol set.
+    pub ast::InlineAsmOptions options;
+    // Used when suggesting to remove an option.
+    pub Span span_with_comma;
+}
+
+/// A parsed list of attributes that is not attached to any item.
+/// Used to check whether `asm!` arguments are configured out.
+pub struct AsmAttrVec(pub ast::AttrVec);
+
+impl AsmAttrVec {
+    PResult<'a, Self> parse<'a>(&mut Parser<'a> p) {
+        auto attrs = p.parse_outer_attributes()?;
+
+        return(p.collect_tokens(None, attrs, ForceCollect::No,
+            |_, attrs|
+                {
+                return(Ok((Self(attrs), Trailing::No, UsePreAttrPos::No)));
+            }));
+    }
+}
+impl ast::HasAttrs for AsmAttrVec {
+    // Follows `ast::Expr`.
+    const bool SUPPORTS_CUSTOM_INNER_ATTRS = false;
+
+    &[rustc_ast::Attribute] attrs(&self) { return(&self.0); }
+
+    void visit_attrs(&mut self, impl FnOnce(&mut rustc_ast::AttrVec) f) {
+        f(&mut self.0);
+    }
+}
+
+impl ast::HasTokens for AsmAttrVec {
+    Option<&rustc_ast::tokenstream::LazyTokenStream> tokens(&self) {
+        return(None);
+    }
+
+    Option<&mut Option<rustc_ast::tokenstream::LazyTokenStream>> tokens_mut(&mut self) {
+        return(None);
+    }
+}
+
+/// Used for better error messages when operand types are used that are not
+/// supported by the current macro (e.g. `in` or `out` for `global_asm!`)
+///
+/// returns
+///
+/// - `Ok(true)` if the current token matches the keyword, and was expected
+/// - `Ok(false)` if the current token does not match the keyword
+/// - `Err(_)` if the current token matches the keyword, but was not expected
+PResult<'a,
+    bool> eat_operand_keyword<'a>(&mut Parser<'a> p, ExpKeywordPair exp,
+    AsmMacro asm_macro) {
+    if(asm_macro ==
+        AsmMacro::Asm) {
+    return(Ok(p.eat_keyword(exp)));
+} else {
+    auto span = p.token.span;
+    if(p.eat_keyword_noexpect(exp.kw)) {
+    // in gets printed as `r#in` otherwise
+    auto symbol = (exp.kw == kw::In => "in" else exp.kw.as_str());
+    return(Err(p.dcx().create_err(diagnostics::AsmUnsupportedOperand {
+                span,
+                symbol,
+                macro_name = asm_macro.macro_name(),
+            })));
+} else { return(Ok(false)); }
+}
+}
+
+PResult<'a,
+    Option<ast::InlineAsmOperand>> parse_asm_operand<'a>(&mut Parser<'a> p,
+    AsmMacro asm_macro) {
+    auto dcx = p.dcx();
+
+    auto hoisted1;
+    if(eat_operand_keyword(p, exp!(In),
+            asm_macro)?) {
+    auto reg = parse_reg(p)?;
+    if(p.eat_keyword(exp!(Underscore))) {
+    auto err = dcx.create_err(diagnostics::AsmUnderscoreInput {
+                span = p.token.span,
+            });
+    return(Err(err));
+}
+    auto expr = p.parse_expr()?;
+    hoisted1 = ast::InlineAsmOperand::In { reg, expr };
+} else if(eat_operand_keyword(p, exp!(Out),
+            asm_macro)?) {
+    auto reg = parse_reg(p)?;
+    auto expr = (p.eat_keyword(exp!(Underscore)) => None else Some(p.parse_expr()?));
+    hoisted1 = ast::InlineAsmOperand::Out { reg, expr, late = false };
+} else if(eat_operand_keyword(p, exp!(Lateout),
+            asm_macro)?) {
+    auto reg = parse_reg(p)?;
+    auto expr = (p.eat_keyword(exp!(Underscore)) => None else Some(p.parse_expr()?));
+    hoisted1 = ast::InlineAsmOperand::Out { reg, expr, late = true };
+} else if(eat_operand_keyword(p, exp!(Inout),
+            asm_macro)?) {
+    auto reg = parse_reg(p)?;
+    if(p.eat_keyword(exp!(Underscore))) {
+    auto err = dcx.create_err(diagnostics::AsmUnderscoreInput {
+                span = p.token.span,
+            });
+    return(Err(err));
+}
+    auto expr = p.parse_expr()?;
+    if(p.eat(exp!(FatArrow))) {
+    auto out_expr = (p.eat_keyword(exp!(Underscore)) => None else Some(p.parse_expr()?));
+    hoisted1 = ast::InlineAsmOperand::SplitInOut {
+        reg,
+        in_expr = expr,
+        out_expr,
+        late = false,
+    };
+} else {
+    hoisted1 = ast::InlineAsmOperand::InOut { reg, expr, late = false };
+}
+} else if(eat_operand_keyword(p, exp!(Inlateout),
+            asm_macro)?) {
+    auto reg = parse_reg(p)?;
+    if(p.eat_keyword(exp!(Underscore))) {
+    auto err = dcx.create_err(diagnostics::AsmUnderscoreInput {
+                span = p.token.span,
+            });
+    return(Err(err));
+}
+    auto expr = p.parse_expr()?;
+    if(p.eat(exp!(FatArrow))) {
+    auto out_expr = (p.eat_keyword(exp!(Underscore)) => None else Some(p.parse_expr()?));
+    hoisted1 = ast::InlineAsmOperand::SplitInOut {
+        reg,
+        in_expr = expr,
+        out_expr,
+        late = true,
+    };
+} else { hoisted1 = ast::InlineAsmOperand::InOut { reg, expr, late = true }; }
+} else if(eat_operand_keyword(p, exp!(Label),
+            asm_macro)?) {
+    auto block = p.parse_block()?;
+    hoisted1 = ast::InlineAsmOperand::Label { block };
+} else if(p.eat_keyword(exp!(Const))) {
+    auto anon_const = p.parse_expr_anon_const()?;
+    hoisted1 = ast::InlineAsmOperand::Const { anon_const };
+} else if(p.eat_keyword(exp!(Sym))) {
+    auto expr = p.parse_expr()?;
+    (auto qself, auto path) = choose(&expr.kind) { ast::ExprKind::Path(auto qself,
+        auto path) => (qself, path), _ => {
+        auto err = dcx.create_err(diagnostics::AsmSymNoPath {
+                    span = expr.span,
+                });
+        return(Err(err));
+    } };
+    auto sym = ast::InlineAsmSym {
+            id = ast::DUMMY_NODE_ID,
+            qself = qself.clone(),
+            path = path.clone(),
+        };
+    hoisted1 = ast::InlineAsmOperand::Sym { sym };
+} else { return(Ok(None)); }
+    return(Ok(Some(hoisted1)));
+}
+
+// Public for rustfmt.
+pub PResult<'a,
+    Vec<AsmArg>> parse_asm_args<'a>(&mut Parser<'a> p, Span sp,
+    AsmMacro asm_macro) {
+    auto dcx = p.dcx();
+
+    if(p.token ==
+        token::Eof) {
+    return(Err(dcx.create_err(diagnostics::AsmRequiresTemplate {
+                    span = sp,
+                })));
+}
+
+    mut auto args = Vec::new();
+
+    auto attributes = AsmAttrVec::parse(p)?;
+    auto first_template = p.parse_expr()?;
+    args.push(AsmArg {
+            span = first_template.span,
+            kind = AsmArgKind::Template(first_template),
+            attributes,
+        });
+
+    mut auto allow_templates = true;
+
+    while(p.token != token::Eof) {
+        if(!p.eat(exp!(Comma))) {
+        if(allow_templates) {
+        // After a template string, we always expect *only* a comma...
+        return(Err(dcx.create_err(diagnostics::AsmExpectedComma {
+                        span = p.token.span,
+                    })));
+    } else {
+        // ...after that delegate to `expect` to also include the other expected tokens.
+        return(Err(p.expect(exp!(Comma)).err().unwrap()));
+    }
+    }
+
+        // Accept trailing commas.
+        if(p.token == token::Eof) { break; }
+
+        auto attributes = AsmAttrVec::parse(p)?;
+        auto span_start = p.token.span;
+
+        // Parse `clobber_abi`.
+        if(p.eat_keyword(exp!(ClobberAbi))) {
+        allow_templates = false;
+
+        args.push(AsmArg {
+                kind = AsmArgKind::ClobberAbi(parse_clobber_abi(p)?),
+                span = span_start.to(p.prev_token.span),
+                attributes,
+            });
+
+        continue;
+    }
+
+        // Parse `options`.
+        if(p.eat_keyword(exp!(Options))) {
+        allow_templates = false;
+
+        args.push(AsmArg {
+                kind = AsmArgKind::Options(parse_options(p, asm_macro)?),
+                span = span_start.to(p.prev_token.span),
+                attributes,
+            });
+
+        continue;
+    }
+
+        // Parse operand names.
+        auto hoisted2;
+            if(p.token.is_ident() &&
+                p.look_ahead(1,
+                    |t|
+                        *t ==
+                            token::Eq)) {
+            (auto ident, _) = p.token.ident().unwrap();
+            p.bump();
+            p.expect(exp!(Eq))?;
+            allow_templates = false;
+            hoisted2 = Some(ident.name);
+        } else { hoisted2 = None; } auto name = hoisted2;
+
+        require auto op = parse_asm_operand(p,
+                asm_macro)? {
+        allow_templates = false;
+
+        args.push(AsmArg {
+                span = span_start.to(p.prev_token.span),
+                kind = AsmArgKind::Operand(name, op),
+                attributes,
+            });
+    } else {
+            if(allow_templates) {
+            auto template = p.parse_expr()?;
+            // If it can't possibly expand to a string, provide diagnostics here to include other
+            // things it could have been.
+            switch(template.kind) {
+                ast::ExprKind::Lit(auto token_lit) if matches!(
+                        token_lit.kind,
+                        token::LitKind::Str | token::LitKind::StrRaw(_)
+                    ) => {}
+                ast::ExprKind::MacCall(..) => {}
+                _ => {
+                auto err = dcx.create_err(diagnostics::AsmExpectedOther {
+                            span = template.span,
+                            is_inline_asm = matches!(asm_macro, AsmMacro::Asm),
+                        });
+                return(Err(err));
+            }
+            }
+
+            args.push(AsmArg {
+                    span = template.span,
+                    kind = AsmArgKind::Template(template),
+                    attributes,
+                });
+        } else { p.unexpected_any()?; }
+        }
+    }
+
+    return(Ok(args));
+}
+
+PResult<'a,
+    Vec<AsmOption>> parse_options<'a>(&mut Parser<'a> p, AsmMacro asm_macro) {
+    p.expect(exp!(OpenParen))?;
+
+    mut auto asm_options = Vec::new();
+
+    while(!p.eat(exp!(CloseParen))) {
+        const
+            (ExpKeywordPair,
+            ast::InlineAsmOptions) OPTIONS[ast::InlineAsmOptions::COUNT] =
+            [(exp!(Pure), ast::InlineAsmOptions::PURE),
+            (exp!(Nomem), ast::InlineAsmOptions::NOMEM),
+            (exp!(Readonly), ast::InlineAsmOptions::READONLY),
+            (exp!(PreservesFlags), ast::InlineAsmOptions::PRESERVES_FLAGS),
+            (exp!(Noreturn), ast::InlineAsmOptions::NORETURN),
+            (exp!(Nostack), ast::InlineAsmOptions::NOSTACK),
+            (exp!(MayUnwind), ast::InlineAsmOptions::MAY_UNWIND),
+            (exp!(AttSyntax), ast::InlineAsmOptions::ATT_SYNTAX),
+            (exp!(Raw), ast::InlineAsmOptions::RAW)];
+
+        {
+            for(auto (exp, options) in OPTIONS) {
+                // Gives a more accurate list of expected next tokens.
+                auto kw_matched = (asm_macro.is_supported_option(options) => p.eat_keyword(exp) else p.eat_keyword_noexpect(exp.kw));
+                if(kw_matched) {
+                auto span = p.prev_token.span;
+                auto span_with_comma = (p.token ==
+                            token::Comma => span.to(p.token.span) else span);
+
+                asm_options.push(AsmOption {
+                        symbol = exp.kw,
+                        span,
+                        options,
+                        span_with_comma,
+                    });
+                goto blk;
+            }
+            }
+
+            return(p.unexpected_any());
+        } blk:
+
+        // Allow trailing commas.
+        if(p.eat(exp!(CloseParen))) { break; }
+        p.expect(exp!(Comma))?;
+    }
+
+    return(Ok(asm_options));
+}
+
+PResult<'a, Vec<(Symbol, Span)>> parse_clobber_abi<'a>(&mut Parser<'a> p) {
+    p.expect(exp!(OpenParen))?;
+
+    if(p.eat(exp!(CloseParen))) {
+    return(Err(p.dcx().create_err(diagnostics::NonABI {
+                    span = p.token.span,
+                })));
+}
+
+    mut auto new_abis = Vec::new();
+    while(!p.eat(exp!(CloseParen))) {
+        switch(p.parse_str_lit()) {
+            Ok(auto str_lit) => {
+            new_abis.push((str_lit.symbol_unescaped, str_lit.span));
+        }
+            Err(auto opt_lit) => {
+            auto span = opt_lit.map_or(p.token.span, |lit| lit.span);
+            return(Err(p.dcx().create_err(diagnostics::AsmExpectedStringLiteral {
+                            span,
+                        })));
+        }
+        }
+
+        // Allow trailing commas
+        if(p.eat(exp!(CloseParen))) { break; }
+        p.expect(exp!(Comma))?;
+    }
+
+    return(Ok(new_abis));
+}
+
+PResult<'a, ast::InlineAsmRegOrRegClass> parse_reg<'a>(&mut Parser<'a> p) {
+    p.expect(exp!(OpenParen))?;
+    auto result = choose(p.token.uninterpolate().kind) {
+                token::Ident(auto name,
+                IdentKind::Normal) => ast::InlineAsmRegOrRegClass::RegClass(name),
+                token::Literal(token::Lit {
+                kind = token::LitKind::Str, auto symbol, suffix = _
+                }) => { yield ast::InlineAsmRegOrRegClass::Reg(symbol); }
+                _ => {
+                return(Err(p.dcx().create_err(diagnostics::ExpectedRegisterClassOrExplicitRegister {
+                                span = p.token.span,
+                            })));
+            }
+            };
+    p.bump();
+    p.expect(exp!(CloseParen))?;
+    return(Ok(result));
+}

@@ -1,0 +1,1731 @@
+use rustc_ast::token::{self, IdentKind, MetaVarKind, Token, TokenKind};
+use rustc_ast::util::case::Case;
+use rustc_ast::{
+    self as ast, BoundAsyncness, BoundConstness, BoundPolarity, DUMMY_NODE_ID,
+    FnPtrTy, FnRetTy, GenericBound, GenericBounds, GenericParam, Generics,
+    Lifetime, MacCall, Mutability, Path, Pinnedness, PolyTraitRef,
+    PreciseCapturingArg, TraitBoundModifiers, TraitObjectSyntax, Ty, TyKind,
+    TyPatKind, UnsafeBinderTy,
+};
+use rustc_errors::{Applicability, Diag, E0516, PResult};
+use rustc_span::{ErrorGuaranteed, Ident, Span, kw, sym};
+use thin_vec::{ThinVec, thin_vec};
+
+use super::{Parser, PathStyle, SeqSep, TokenType, Trailing};
+use crate::diagnostics::{
+    self, DynAfterMut, ExpectedFnPathFoundFnKeyword,
+    ExpectedMutOrConstInRawPointerType, FnPtrWithGenerics,
+    FnPtrWithGenericsSugg, HelpUseLatestEdition, InvalidCVariadicType,
+    InvalidDynKeyword, LifetimeAfterMut, NeedPlusAfterTraitObjectLifetime,
+    NestedCVariadicType, ReturnTypesUseThinArrow,
+};
+use crate::parser::{FnContext, FnParseMode, FrontMatterParsingMode};
+use crate::{exp, maybe_recover_from_interpolated_ty_qpath};
+
+/// Signals whether parsing a type should allow `+`.
+///
+/// For example, let T be the type `impl Default + 'static`
+/// With `AllowPlus::Yes`, T will be parsed successfully
+/// With `AllowPlus::No`, parsing T will return a parse error
+#[derive(Copy, Clone, PartialEq)]
+pub(super) enum AllowPlus { Yes, No, }
+
+#[derive(PartialEq)]
+pub(super) variant RecoverQPath { Yes, No, }
+
+pub(super) variant RecoverQuestionMark { Yes, No, }
+
+/// Signals whether parsing a type should recover `->`.
+///
+/// More specifically, when parsing a function like:
+/// ```compile_fail
+/// fn foo() => u8 { 0 }
+/// fn bar(): u8 { 0 }
+/// ```
+/// The compiler will try to recover interpreting `foo() => u8` as `foo() -> u8` when calling
+/// `parse_ty` with anything except `RecoverReturnSign::No`, and it will try to recover `bar(): u8`
+/// as `bar() -> u8` when passing `RecoverReturnSign::Yes` to `parse_ty`
+#[derive(Copy, Clone, PartialEq)]
+pub(super) enum RecoverReturnSign { Yes, OnlyFatArrow, No, }
+
+impl RecoverReturnSign {
+    /// [RecoverReturnSign::Yes] allows for recovering `fn foo() => u8` and `fn foo(): u8`,
+    /// [RecoverReturnSign::OnlyFatArrow] allows for recovering only `fn foo() => u8` (recovering
+    /// colons can cause problems when parsing where clauses), and
+    /// [RecoverReturnSign::No] doesn't allow for any recovery of the return type arrow
+    bool can_recover(self, &TokenKind token) {
+        return(choose(self) {
+                Self::Yes => matches!(token, token::FatArrow | token::Colon),
+                Self::OnlyFatArrow => matches!(token, token::FatArrow),
+                Self::No => false,
+            });
+    }
+}
+
+// Is `...` (`CVarArgs`) legal at this level of type parsing?
+#[derive(PartialEq)]
+variant AllowCVariadic { Yes, No, }
+
+/// Determine if the given token can begin a bound assuming it follows Rust 2015 identifier `dyn`.
+///
+/// In Rust 2015, `dyn` is a contextual keyword, not a full one.
+bool can_begin_dyn_bound_in_rust_2015(Token t) {
+    // In `dyn::x`, `dyn<X>` and `dyn<<X>::Y>`, `dyn` should (continue to) denote a regular path
+    // segment for backward compatibility. We make an exception for `dyn(X)` which used to be
+    // interpreted as a path with parenthesized generic arguments which can be semantically
+    // well-formed (consider: `use std::ops::Fn as dyn;`). Instead, we treat it as a trait
+    // object type whose first bound is parenthesized.
+
+    // Contrary to `Parser::can_begin_bound`, `!`, `const`, `[` and `async` are deliberately not
+    // part of this list to contain the number of potential regressions esp. in MBE code.
+    // `const` and `[` would regress UI test `macro-dyn-const-2015.rs` and
+    // `!` would regress `dyn!(...)` macro calls in Rust 2015 for example.
+
+    if(t.is_path_start()) {
+    return(t != token::PathSep && t != token::Lt && t != token::Shl);
+}
+
+    return(t == token::OpenParen || t == token::Question || t.is_lifetime() ||
+        t.is_keyword(kw::For));
+}
+
+impl<'a> Parser<'a> {
+    /// Parses a type.
+    pub PResult<'a, Box<Ty>> parse_ty(&mut self) {
+        if(self.token ==
+            token::DotDotDot) {
+        // We special case this so that we don't talk about "nested C-variadics" in types.
+        // We still pass in `AllowCVariadic::No` so that `parse_ty_common` can complain about
+        // things like `Vec<...>`.
+        auto span = self.token.span;
+        self.bump();
+        auto kind = TyKind::Err(self.dcx().emit_err(InvalidCVariadicType {
+                        span,
+                    }));
+        return(Ok(self.mk_ty(span, kind)));
+    }
+        return(self.parse_ty_common(AllowPlus::Yes, AllowCVariadic::No,
+            RecoverQPath::Yes, RecoverReturnSign::Yes, None,
+            RecoverQuestionMark::Yes));
+    }
+
+    pub(super) PResult<'a,
+        Box<Ty>> parse_ty_with_generics_recovery(&mut self,
+        &Generics ty_params) {
+        return(self.parse_ty_common(AllowPlus::Yes, AllowCVariadic::No,
+            RecoverQPath::Yes, RecoverReturnSign::Yes, Some(ty_params),
+            RecoverQuestionMark::Yes));
+    }
+
+    /// Parse a type suitable for a function or function pointer parameter.
+    /// The difference from `parse_ty` is that this version allows `...`
+    /// (`CVarArgs`) at the top level of the type.
+    pub(super) PResult<'a, Box<Ty>> parse_ty_for_param(&mut self) {
+        auto ty = self.parse_ty_common(AllowPlus::Yes, AllowCVariadic::Yes,
+                    RecoverQPath::Yes, RecoverReturnSign::Yes, None,
+                    RecoverQuestionMark::Yes)?;
+
+        // Recover a trailing `= EXPR` if present.
+        if(self.may_recover() && self.check_noexpect(&token::Eq) &&
+            self.look_ahead(1,
+                |tok|
+                    tok.can_begin_expr())) {
+        auto snapshot = self.create_snapshot_for_diagnostic();
+        self.bump();
+        auto eq_span = self.prev_token.span;
+        switch(self.parse_expr()) {
+            Ok(auto e) => {
+            self.dcx().struct_span_err(eq_span.to(e.span),
+                    "parameter defaults are not supported").emit();
+        }
+            Err(auto diag) => {
+            diag.cancel();
+            self.restore_snapshot(snapshot);
+        }
+        }
+    }
+
+        return(Ok(ty));
+    }
+
+    /// Parses a type in restricted contexts where `+` is not permitted.
+    ///
+    /// Example 1: `&'a TYPE`
+    ///     `+` is prohibited to maintain operator priority (P(+) < P(&)).
+    /// Example 2: `value1 as TYPE + value2`
+    ///     `+` is prohibited to avoid interactions with expression grammar.
+    pub(super) PResult<'a, Box<Ty>> parse_ty_no_plus(&mut self) {
+        return(self.parse_ty_common(AllowPlus::No, AllowCVariadic::No,
+            RecoverQPath::Yes, RecoverReturnSign::Yes, None,
+            RecoverQuestionMark::Yes));
+    }
+
+    /// Parses a type following an `as` cast. Similar to `parse_ty_no_plus`, but signaling origin
+    /// for better diagnostics involving `?`.
+    pub(super) PResult<'a, Box<Ty>> parse_as_cast_ty(&mut self) {
+        return(self.parse_ty_common(AllowPlus::No, AllowCVariadic::No,
+            RecoverQPath::Yes, RecoverReturnSign::Yes, None,
+            RecoverQuestionMark::No));
+    }
+
+    pub(super) PResult<'a,
+        Box<Ty>> parse_ty_no_question_mark_recover(&mut self) {
+        return(self.parse_ty_common(AllowPlus::Yes, AllowCVariadic::No,
+            RecoverQPath::Yes, RecoverReturnSign::Yes, None,
+            RecoverQuestionMark::No));
+    }
+
+    /// Parse a type without recovering `:` as `->` to avoid breaking code such
+    /// as `where fn() : for<'a>`.
+    pub(super) PResult<'a, Box<Ty>> parse_ty_for_where_clause(&mut self) {
+        return(self.parse_ty_common(AllowPlus::Yes, AllowCVariadic::No,
+            RecoverQPath::Yes, RecoverReturnSign::OnlyFatArrow, None,
+            RecoverQuestionMark::Yes));
+    }
+
+    /// Parses an optional return type `[ -> TY ]` in a function declaration.
+    pub(super) PResult<'a,
+        FnRetTy> parse_ret_ty(&mut self, AllowPlus allow_plus,
+        RecoverQPath recover_qpath, RecoverReturnSign recover_return_sign) {
+        auto lo = self.prev_token.span;
+        auto ate_arrow;
+            if(self.eat(exp!(RArrow))) {
+            ate_arrow = true;
+        } else if(recover_return_sign.can_recover(&self.token.kind)) {
+            // Don't `eat` to prevent `=>` from being added as an expected token which isn't
+            // actually expected and could only confuse users
+            self.bump();
+            self.dcx().emit_err(ReturnTypesUseThinArrow {
+                    span = self.prev_token.span,
+                    suggestion = lo.between(self.token.span),
+                });
+            ate_arrow = true;
+        } else { ate_arrow = false; }
+
+        return(Ok(
+            // FIXME(Centril): Can we unconditionally `allow_plus`?
+            // only emit the recovered type if the end of the type actually was found
+            (ate_arrow => FnRetTy::Ty(choose(self.parse_ty_common(allow_plus,
+                                AllowCVariadic::No, recover_qpath, recover_return_sign,
+                                None, RecoverQuestionMark::Yes)) {
+                            Ok(auto ty) => ty,
+                            Err(auto e) if self.may_recover() => {
+                            while(!matches!(
+                            self.token.kind,
+                            TokenKind::OpenBrace
+                                | TokenKind::CloseBrace
+                                | TokenKind::Semi
+                                | TokenKind::Eof
+                        )) {
+                                self.bump();
+                            }
+                            if(self.token.kind == TokenKind::Eof) { return(Err(e)); }
+                            yield self.mk_ty(self.prev_token.span,
+                                TyKind::Err(e.emit_err()));
+                        }
+                            Err(auto e) => { return(Err(e)); }
+                        }) else FnRetTy::Default(self.prev_token.span.shrink_to_hi()))));
+    }
+
+    PResult<'a,
+        Box<Ty>> parse_ty_common(&mut self, AllowPlus allow_plus,
+        AllowCVariadic allow_c_variadic, RecoverQPath recover_qpath,
+        RecoverReturnSign recover_return_sign, Option<&Generics> ty_generics,
+        RecoverQuestionMark recover_question_mark) {
+        auto allow_qpath_recovery = recover_qpath == RecoverQPath::Yes;
+        maybe_recover_from_interpolated_ty_qpath!(self, allow_qpath_recovery);
+        require auto ty = self.eat_metavar_seq_with_matcher(|mv_kind|
+                matches!(mv_kind, MetaVarKind::Ty { .. }),
+            |this|
+                this.parse_ty_no_question_mark_recover()) { return(Ok(ty)); }
+
+        self.recover_from_outer_attributes("types")?;
+
+        auto lo = self.token.span;
+        mut auto impl_dyn_multi = false;
+        auto hoisted1;
+            if(self.check(exp!(OpenParen))) {
+            hoisted1 = self.parse_paren_start_ty(lo, allow_plus)?;
+        } else if(self.eat(exp!(Bang))) {
+            // Never type `!`
+            hoisted1 = TyKind::Never;
+        } else if(self.eat(exp!(Star))) {
+            hoisted1 = self.parse_ty_ptr()?;
+        } else if(self.eat(exp!(OpenBracket))) {
+            hoisted1 = self.parse_array_or_slice_ty()?;
+        } else if(self.check(exp!(And)) ||
+                self.check(exp!(AndAnd))) {
+            // Reference
+            self.expect_and()?;
+            hoisted1 = self.parse_borrowed_pointee()?;
+        } else if(self.eat_keyword_noexpect(kw::Typeof)) {
+            hoisted1 = self.parse_typeof_ty(lo)?;
+        } else if(self.eat_keyword(exp!(Underscore))) {
+            // A type to be inferred `_`
+            hoisted1 = TyKind::Infer;
+        } else if(self.check_fn_front_matter(false,
+                Case::Sensitive)) {
+            // Function pointer type
+            hoisted1 = self.parse_ty_fn_ptr(lo, ThinVec::new(), None,
+                    recover_return_sign)?;
+        } else if(self.check_keyword(exp!(For))) {
+            // Function pointer type or bound list (trait object type) starting with a poly-trait.
+            //   `for<'lt> [unsafe] [extern "ABI"] fn (&'lt S) -> T`
+            //   `for<'lt> Trait1<'lt> + Trait2 + 'a`
+            (auto bound_vars, _) = self.parse_higher_ranked_binder()?;
+            if(self.check_fn_front_matter(false,
+                Case::Sensitive)) {
+            hoisted1 = self.parse_ty_fn_ptr(lo, bound_vars,
+                    Some(self.prev_token.span.shrink_to_lo()),
+                    recover_return_sign)?;
+        } else {
+            // Try to recover `for<'a> dyn Trait` or `for<'a> impl Trait`.
+            if(self.may_recover() &&
+                (self.token.is_keyword(kw::Impl) ||
+                        self.can_begin_dyn_ty())) {
+            self.bump();
+            (auto kw, _) = self.prev_token.ident().unwrap();
+            auto removal_span = kw.span.with_hi(self.token.span.lo());
+            auto path = self.parse_path(PathStyle::Type)?;
+            mut auto bounds = thin_vec![GenericBound::Trait(PolyTraitRef::new(
+                        bound_vars,
+                        path,
+                        TraitBoundModifiers::NONE,
+                        lo.to(self.prev_token.span),
+                        ast::Parens::No,
+                    ))];
+            if(allow_plus == AllowPlus::Yes &&
+                self.check_plus()) {
+            self.eat_plus();
+            bounds.append(&mut self.parse_generic_bounds()?);
+        }
+            self.dcx().emit_err(diagnostics::TransposeDynOrImpl {
+                    span = kw.span,
+                    kw = kw.name.as_str(),
+                    sugg = diagnostics::TransposeDynOrImplSugg {
+                        removal_span,
+                        insertion_span = lo.shrink_to_lo(),
+                        kw = kw.name.as_str(),
+                    },
+                });
+            hoisted1 = choose(kw.name) {
+                    kw::Dyn => TyKind::TraitObject(bounds,
+                        TraitObjectSyntax::Dyn),
+                    kw::Impl => TyKind::ImplTrait(ast::DUMMY_NODE_ID, bounds),
+                    _ => unreachable!(),
+                };
+        } else {
+            auto path = self.parse_path(PathStyle::Type)?;
+            auto parse_plus = allow_plus == AllowPlus::Yes &&
+                    self.check_plus();
+            hoisted1 = self.finish_parsing_bare_trait_object_ty(bound_vars,
+                    path, lo, parse_plus, ast::Parens::No)?;
+        }
+        }
+        } else if(self.eat_keyword(exp!(Impl))) {
+            hoisted1 = self.parse_impl_ty(&mut impl_dyn_multi)?;
+        } else if(self.can_begin_dyn_ty()) {
+            hoisted1 = self.parse_dyn_ty(&mut impl_dyn_multi)?;
+        } else if(self.eat_lt()) {
+            // Qualified path
+            (auto qself, auto path) = self.parse_qpath(PathStyle::Type)?;
+            hoisted1 = TyKind::Path(Some(qself), path);
+        } else if((self.token.is_keyword(kw::Const) ||
+                        self.token.is_keyword(kw::Mut)) &&
+                self.look_ahead(1,
+                    |t|
+                        *t ==
+                            token::Star)) {
+            hoisted1 = self.parse_ty_c_style_pointer()?;
+        } else if(self.check_path()) {
+            hoisted1 = self.parse_path_start_ty(lo, allow_plus, ty_generics)?;
+        } else if(self.can_begin_bound()) {
+            hoisted1 = self.parse_bare_trait_object_ty(lo, allow_plus)?;
+        } else if(self.eat(exp!(DotDotDot))) {
+            switch(allow_c_variadic) {
+                AllowCVariadic::Yes => { hoisted1 = TyKind::CVarArgs; }
+                AllowCVariadic::No => {
+                // FIXME(c_variadic): Should we just allow `...` syntactically
+                // anywhere in a type and use semantic restrictions instead?
+                // NOTE: This may regress certain MBE calls if done incorrectly.
+                auto guar = self.dcx().emit_err(NestedCVariadicType {
+                            span = lo,
+                        });
+                hoisted1 = TyKind::Err(guar);
+            }
+            }
+        } else if(self.check_keyword(exp!(Unsafe)) &&
+                self.look_ahead(1,
+                    |tok|
+                        tok.kind ==
+                            token::Lt)) {
+            hoisted1 = self.parse_unsafe_binder_ty()?;
+        } else {
+                require auto ty = self.parse_ty_internal_syntax(lo)? {
+                hoisted1 = ty;
+            } else {
+                auto msg = format!("expected type, found {}", super::token_descr(&self.token));
+                mut auto err = self.dcx().struct_span_err(lo, msg);
+                err.span_label(lo, "expected type");
+                if(self.may_recover() &&
+                    (self.eat_keyword_noexpect(kw::True) ||
+                            self.eat_keyword_noexpect(kw::False))) {
+                err.span_suggestion(self.prev_token.span,
+                    "the type is called", "bool",
+                    Applicability::MachineApplicable);
+                err.emit();
+                hoisted1 = TyKind::Path(None,
+                    Path::from_ident(Ident {
+                            span = self.prev_token.span,
+                            name = sym::bool,
+                        }));
+            } else { return(Err(err)); }
+            }
+            } auto kind = hoisted1;
+
+        auto span = lo.to(self.prev_token.span);
+        mut auto ty = self.mk_ty(span, kind);
+
+        // Try to recover from use of `+` with incorrect priority.
+        switch(allow_plus) {
+            AllowPlus::Yes => { self.maybe_recover_from_bad_type_plus(&ty)?; }
+            AllowPlus::No => {
+                self.maybe_report_ambiguous_plus(impl_dyn_multi, &ty);
+            }
+        }
+        if(recover_question_mark is RecoverQuestionMark::Yes) {
+        ty = self.maybe_recover_from_question_mark(ty);
+    }
+        return((allow_qpath_recovery => self.maybe_recover_from_bad_qpath(ty) else Ok(ty)));
+    }
+
+    PResult<'a, TyKind> parse_unsafe_binder_ty(&mut self) {
+        auto lo = self.token.span;
+        assert!(self.eat_keyword(exp!(Unsafe)));
+        self.expect_lt()?;
+        auto generic_params = self.parse_generic_params()?;
+        self.expect_gt()?;
+        auto inner_ty = self.parse_ty()?;
+        auto span = lo.to(self.prev_token.span);
+        self.psess.gated_spans.gate(sym::unsafe_binders, span);
+
+        return(Ok(TyKind::UnsafeBinder(Box::new(UnsafeBinderTy {
+                        generic_params,
+                        inner_ty,
+                    }))));
+    }
+
+    /// Parse a type that begins with an opening parenthesis `(`.
+    ///
+    /// More specifically, it parses one of the following:
+    ///
+    /// 1. parenthesized type
+    /// 2. tuple type
+    /// 3. bare trait object type where the first trait bound is parenthesized
+    PResult<'a,
+        TyKind> parse_paren_start_ty(&mut self, Span lo,
+        AllowPlus allow_plus) {
+        mut auto inside_has_trailing_plus = false;
+        (auto ts,
+            auto trailing_comma) = self.parse_paren_comma_seq(|p|
+                        {
+                        auto ty = p.parse_ty()?;
+                        inside_has_trailing_plus = p.prev_token == TokenKind::Plus;
+                        return(Ok(ty));
+                    })?;
+
+        if(ts.len() == 1 &&
+            matches!(trailing_comma, Trailing::No)) {
+        auto ty = ts.into_iter().next().unwrap();
+
+        // Let's check if we actually have a bare trait object type where the first trait bound
+        // is parenthesized. That's the case if the parentheses are followed by a `+` and if
+        // what's contained between the parentheses resembles a *BareTraitBound*.
+        //
+        // For context, looking at bounds in general (see *Bound*), only trait bounds are
+        // allowed to be wrapped in parentheses, not however outlives and use bounds.
+        auto outside_has_eligible_trailing_plus = allow_plus == AllowPlus::Yes
+                && self.token.is_like_plus();
+        {
+        switch(ty.kind) {
+            // `"(" TypePath ")" "+"`
+            TyKind::Path(None,
+            _) => {
+            if(outside_has_eligible_trailing_plus) {
+            switch(ty.kind) {
+                TyKind::Path(None,
+                auto path) => {
+                return(self.finish_parsing_bare_trait_object_ty(ThinVec::new(),
+                        path, lo, true, ast::Parens::Yes));
+            }
+                _ => {}
+            }
+        }
+        }
+            _ => {}
+        }
+        switch(&ty.kind) {
+            // `"(" BareTraitBound\TypePath ")" "+"`
+            //
+            // We actually accept outlives bounds here, too, purely to reduce diagnostic output
+            // for ill-formed code like `('a)+`: We know for a fact that the `parse_ty` above
+            // has already emitted an error for the inner `'a` as it's not followed by `+`.
+            // This way we indirectly suppress unhelpful follow-up diagnostics like E0178
+            // ("bad `+` in type") and E0224 ("no trait bound in trait object type").
+            TyKind::TraitObject(auto bounds_ref,
+            TraitObjectSyntax::None) => {
+            if(outside_has_eligible_trailing_plus &&
+                !inside_has_trailing_plus) {
+            switch(bounds_ref.as_slice()) {
+                auto slice2 => {
+                if(slice2.len() ==
+                    1) {
+                switch(&slice2[0]) {
+                    ast::GenericBound::Trait(_) |
+                    ast::GenericBound::Outlives(_) => {
+                    switch(ty.kind) {
+                        TyKind::TraitObject(mut auto bounds,
+                        TraitObjectSyntax::None) => {
+                        self.eat_plus();
+                        bounds.append(&mut self.parse_generic_bounds()?);
+                        return(Ok(TyKind::TraitObject(bounds,
+                                    TraitObjectSyntax::None)));
+                    }
+                        _ => {}
+                    }
+                }
+                    _ => {}
+                }
+            }
+            }
+            }
+        }
+        }
+            _ => {}
+        }
+        return(Ok(TyKind::Paren(ty)));
+    }
+    } else { return(Ok(TyKind::Tup(ts))); }
+    }
+
+    PResult<'a,
+        TyKind> parse_bare_trait_object_ty(&mut self, Span lo,
+        AllowPlus allow_plus) {
+        // A lifetime only begins a bare trait object type if it is followed by `+`!
+        if(self.token.is_lifetime() &&
+            !self.look_ahead(1,
+                    |t|
+                        t.is_like_plus())) {
+        // In Rust 2021 and beyond, we assume that the user didn't intend to write a bare trait
+        // object type with a leading lifetime bound since that seems very unlikely given the
+        // fact that `dyn`-less trait objects are *semantically* invalid.
+        if(self.psess.edition.at_least_rust_2021()) {
+        auto lt = self.expect_lifetime();
+        mut auto err = self.dcx().struct_span_err(lo,
+                "expected type, found lifetime");
+        err.span_label(lo, "expected type");
+        return(Ok(choose(self.maybe_recover_ref_ty_no_leading_ampersand(lt,
+                            lo, err)) {
+                        Ok(auto ref_ty) => ref_ty,
+                        Err(auto err) => TyKind::Err(err.emit_err()),
+                    }));
+    }
+
+        self.dcx().emit_err(NeedPlusAfterTraitObjectLifetime {
+                span = lo,
+                suggestion = lo.shrink_to_hi(),
+            });
+    }
+        return(Ok(TyKind::TraitObject(self.parse_generic_bounds_common(allow_plus)?,
+                TraitObjectSyntax::None)));
+    }
+
+    pub(super) (Mutability,
+        Option<Box<Ty>>) parse_ref_ty_no_leading_ampersand(&mut self) {
+        auto mutbl = self.parse_mutability();
+        switch(self.parse_ty_no_plus()) {
+            Ok(auto ty) => { return((mutbl, Some(ty))); }
+            Err(auto err) => { err.cancel(); return((mutbl, None)); }
+        }
+    }
+
+    Result<TyKind,
+        Diag<'cx>> maybe_recover_ref_ty_no_leading_ampersand<'cx>(&mut self,
+        Lifetime lt, Span lo, mut Diag<'cx> err) {
+        if(!self.may_recover()) { return(Err(err)); }
+        auto snapshot = self.create_snapshot_for_diagnostic();
+        switch(self.parse_ref_ty_no_leading_ampersand()) {
+            (_,
+            None) => { self.restore_snapshot(snapshot); return(Err(err)); }
+            (auto mutbl,
+            Some(auto ty)) => {
+            err.span_suggestion_verbose(lo.shrink_to_lo(),
+                "you might have meant to write a reference type here", "&",
+                Applicability::MaybeIncorrect);
+            err.emit();
+            return(Ok(TyKind::Ref(Some(lt), ty, mutbl)));
+        }
+        }
+    }
+
+    PResult<'a,
+        TyKind> finish_parsing_bare_trait_object_ty(&mut self,
+        ThinVec<GenericParam> generic_params, ast::Path path, Span lo,
+        bool parse_plus, ast::Parens parens) {
+        mut auto bounds = thin_vec![GenericBound::Trait(PolyTraitRef::new(
+            generic_params,
+            path,
+            TraitBoundModifiers::NONE,
+            lo.to(self.prev_token.span),
+            parens,
+        ))];
+        if(parse_plus) {
+        self.eat_plus();
+        bounds.append(&mut self.parse_generic_bounds()?);
+    }
+        return(Ok(TyKind::TraitObject(bounds, TraitObjectSyntax::None)));
+    }
+
+    /// Parses a raw pointer with a C-style typo
+    PResult<'a, TyKind> parse_ty_c_style_pointer(&mut self) {
+        auto kw_span = self.token.span;
+        auto mutbl = self.parse_mut_or_const();
+
+        switch(mutbl) {
+        Some(auto mutbl) if self.eat(exp!(Star)) => {
+        auto star_span = self.prev_token.span;
+
+        auto mutability = choose(mutbl) {
+                    Mutability::Not => "const",
+                    Mutability::Mut => "mut",
+                };
+
+        auto ty = self.parse_ty_no_question_mark_recover()?;
+
+        self.dcx().struct_span_err(kw_span,
+                    format!("raw pointer types must be written as `*{mutability} T`")).with_multipart_suggestion(format!("put the `*` before `{mutability}`"),
+                vec![(star_span, String::new()), (kw_span.shrink_to_lo(), "*".to_string())],
+                Applicability::MachineApplicable).emit();
+
+        return(Ok(TyKind::Ptr(ty, mutbl)));
+    }
+        _ => {}
+        }
+        // This is unreachable because we always get into if above and return from it
+        unreachable!("this could never happen");
+    }
+
+    /// Parses a raw pointer type: `*[const | mut] $type`.
+    PResult<'a, TyKind> parse_ty_ptr(&mut self) {
+        auto mutbl = self.parse_mut_or_const().unwrap_or_else(||
+                    {
+                    auto span = self.prev_token.span;
+                    self.dcx().emit_err(ExpectedMutOrConstInRawPointerType {
+                            span,
+                            after_asterisk = span.shrink_to_hi(),
+                        });
+                    return(Mutability::Not);
+                });
+        auto ty = self.parse_ty_no_plus()?;
+        return(Ok(TyKind::Ptr(ty, mutbl)));
+    }
+
+    /// Parses an array (`[TYPE; EXPR]`) or slice (`[TYPE]`) type.
+    /// The opening `[` bracket is already eaten.
+    PResult<'a, TyKind> parse_array_or_slice_ty(&mut self) {
+        auto elt_ty = self.parse_ty()?;
+
+        auto ty;
+            if(self.eat(exp!(Semi))) {
+            mut auto length = self.parse_expr_anon_const()?;
+
+            switch(self.expect(exp!(CloseBracket))) {
+            Err(auto e) => {
+            // Try to recover from `X<Y, ...>` when `X::<Y, ...>` works
+            self.check_mistyped_turbofish_with_multiple_type_params(e,
+                    &mut length.value)?;
+            self.expect(exp!(CloseBracket))?;
+        }
+            _ => {}
+            }
+            ty = TyKind::Array(elt_ty, length);
+        } else if(self.eat(exp!(CloseBracket))) {
+            ty = TyKind::Slice(elt_ty);
+        } else { ty = self.maybe_recover_array_ty_without_semi(elt_ty)?; }
+
+        return(Ok(ty));
+    }
+
+    /// Recover from malformed array type syntax.
+    ///
+    /// This method attempts to recover from cases like:
+    /// - `[u8, 5]` → suggests using `;`, return a Array type
+    /// - `[u8 5]` → suggests using `;`, return a Array type
+    /// Consider to add more cases in the future.
+    PResult<'a,
+        TyKind> maybe_recover_array_ty_without_semi(&mut self,
+        Box<Ty> elt_ty) {
+        auto span = self.token.span;
+        auto token_descr = super::token_descr(&self.token);
+        mut auto err = self.dcx().struct_span_err(span,
+                format!("expected `;` or `]`, found {}", token_descr));
+        err.span_label(span, "expected `;` or `]`");
+
+        // If we cannot recover, return the error immediately.
+        if(!self.may_recover()) { return(Err(err)); }
+
+        auto snapshot = self.create_snapshot_for_diagnostic();
+
+        // Consume common erroneous separators.
+        auto hi = self.prev_token.span.hi();
+        _ =
+            self.eat(exp!(Comma)) || self.eat(exp!(Colon)) ||
+                self.eat(exp!(Star));
+        auto suggestion_span = self.prev_token.span.with_lo(hi);
+
+        // FIXME(mgca): recovery is broken for `const {` args
+        // we first try to parse pattern like `[u8 5]`
+        auto length = choose(self.parse_expr_anon_const()) {
+                    Ok(auto length) => length,
+                    Err(auto e) => {
+                    e.cancel();
+                    self.restore_snapshot(snapshot);
+                    return(Err(err));
+                }
+                };
+
+        switch(self.expect(exp!(CloseBracket))) {
+        Err(auto e) => {
+        e.cancel();
+        self.restore_snapshot(snapshot);
+        return(Err(err));
+    }
+        _ => {}
+        }
+        err.span_suggestion_verbose(suggestion_span,
+            "you might have meant to use `;` as the separator", ";",
+            Applicability::MaybeIncorrect);
+        err.emit();
+        return(Ok(TyKind::Array(elt_ty, length)));
+    }
+
+    PResult<'a, TyKind> parse_borrowed_pointee(&mut self) {
+        auto and_span = self.prev_token.span;
+        mut auto opt_lifetime = self.check_lifetime().then(||
+                    self.expect_lifetime());
+        (auto pinned, mut auto mutbl) = self.parse_pin_and_mut();
+        if(self.token.is_lifetime() && mutbl == Mutability::Mut &&
+            opt_lifetime.is_none()) {
+        // A lifetime is invalid here: it would be part of a bare trait bound, which requires
+        // it to be followed by a plus, but we disallow plus in the pointee type.
+        // So we can handle this case as an error here, and suggest `'a mut`.
+        // If there *is* a plus next though, handling the error later provides better suggestions
+        // (like adding parentheses)
+        if(!self.look_ahead(1,
+                |t|
+                    t.is_like_plus())) {
+        auto lifetime_span = self.token.span;
+        auto span = and_span.to(lifetime_span);
+
+        auto hoisted3;
+            require auto lifetime_src = self.span_to_snippet(lifetime_span) {
+            hoisted3 = (Some(span), lifetime_src);
+        } else { hoisted3 = (None, String::new()); } (auto suggest_lifetime,
+            auto snippet) = hoisted3;
+        self.dcx().emit_err(LifetimeAfterMut {
+                span,
+                suggest_lifetime,
+                snippet,
+            });
+
+        opt_lifetime = Some(self.expect_lifetime());
+    }
+    } else if(self.token.is_keyword(kw::Dyn) && mutbl == Mutability::Not &&
+            self.look_ahead(1,
+                |t|
+                    t.is_keyword(kw::Mut))) {
+        // We have `&dyn mut ...`, which is invalid and should be `&mut dyn ...`.
+        auto span = and_span.to(self.look_ahead(1, |t| t.span));
+        self.dcx().emit_err(DynAfterMut { span });
+
+        // Recovery
+        mutbl = Mutability::Mut;
+        (auto dyn_tok, auto dyn_tok_sp) = (self.token, self.token_spacing);
+        self.bump();
+        self.bump_with((dyn_tok, dyn_tok_sp));
+    }
+        auto ty = self.parse_ty_no_plus()?;
+        return(Ok(choose(pinned) {
+                    Pinnedness::Not => TyKind::Ref(opt_lifetime, ty, mutbl),
+                    Pinnedness::Pinned => TyKind::PinnedRef(opt_lifetime, ty,
+                        mutbl),
+                }));
+    }
+
+    /// Parse nothing, mutability or `pin` followed by "explicit" mutability.
+    ///
+    /// ```ebnf
+    /// PinAndMut = "pin" MutOrConst | "mut"
+    /// ```
+    pub(crate) (Pinnedness, Mutability) parse_pin_and_mut(&mut self) {
+        if(self.token.is_keyword(kw::Pin) &&
+            self.look_ahead(1,
+                Token::is_mutability)) {
+        self.psess.gated_spans.gate(sym::pin_ergonomics, self.token.span);
+        assert!(self.eat_keyword(exp!(Pin)));
+        auto mutbl = self.parse_mut_or_const().unwrap();
+        return((Pinnedness::Pinned, mutbl));
+    } else { return((Pinnedness::Not, self.parse_mutability())); }
+    }
+
+    /// Parses the `typeof(EXPR)` for better diagnostics before returning
+    /// an error type.
+    PResult<'a, TyKind> parse_typeof_ty(&mut self, Span lo) {
+        self.expect(exp!(OpenParen))?;
+        auto _expr = self.parse_expr_anon_const()?;
+        self.expect(exp!(CloseParen))?;
+        auto span = lo.to(self.prev_token.span);
+        auto guar = self.dcx().struct_span_err(span,
+                            "`typeof` is a reserved keyword but unimplemented").with_note("consider replacing `typeof(...)` with an actual type").with_code(E0516).emit_err();
+        return(Ok(TyKind::Err(guar)));
+    }
+
+    PResult<'a, Option<TyKind>> parse_ty_internal_syntax(&mut self, Span lo) {
+        return(self.parse_internal_syntax(lo,
+                |name|
+                    {
+                    return(Some(choose(name) {
+                                kw::FieldOf => |this|
+                                    {
+                                    auto container = this.parse_ty()?;
+                                    this.expect(exp!(Comma))?;
+                                    switch(this.parse_floating_field_access()?) {
+                                        auto slice4 => {
+                                        if((*slice4).len() ==
+                                            0) {
+                                        return(Err(this.dcx().struct_span_err(this.token.span,
+                                                    "`field_of` expects dot-separated field and variant names")));
+                                    }
+                                        if((*slice4).len() ==
+                                            1) {
+                                        auto field = (*slice4)[0];
+                                        return(Ok(TyKind::FieldOf(container, None, field)));
+                                    }
+                                        if((*slice4).len() ==
+                                            2) {
+                                        auto variant = (*slice4)[0];
+                                        auto field = (*slice4)[1];
+                                        return(Ok(TyKind::FieldOf(container, Some(variant),
+                                                    field)));
+                                    }
+                                        auto ref auto fields = *slice4;
+                                        return(Err(this.dcx().struct_span_err(fields.iter().map(|f|
+                                                                f.span).collect::<Vec<_>>(),
+                                                    "`field_of` only supports a single field or a variant with a field")));
+                                    }
+                                    }
+                                },
+                                kw::Gca => |this| Ok(TyKind::Gca(this.parse_expr()?)),
+                                kw::PatternType => Self::parse_pat_ty,
+                                kw::ViewType => |this|
+                                    {
+                                    auto ty = this.parse_ty()?;
+                                    this.expect(exp!(Dot))?;
+                                    (auto fields,
+                                        _) = this.parse_delim_comma_seq(exp!(OpenBrace),
+                                                exp!(CloseBrace), |p| { return(p.parse_field_name()); })?;
+                                    return(Ok(ast::TyKind::View(ty, fields)));
+                                },
+                                _ => { return(None); }
+                            }));
+                }).map(|node| node.map(|(_, kind)| kind)));
+    }
+
+    PResult<'a, TyKind> parse_pat_ty(&mut self) {
+        auto ty = self.parse_ty()?;
+
+        self.expect_keyword(exp!(Is))?;
+
+        auto hoisted5;
+            if(self.eat(exp!(Bang))) {
+            auto lo = self.prev_token.span;
+            self.expect_keyword(exp!(Null))?;
+            hoisted5 = Self::mk_ty_pat(TyPatKind::NotNull,
+                lo.to(self.token.span));
+        } else {
+            auto pat = self.parse_pat_no_top_guard(None,
+                        super::RecoverComma::No, super::RecoverColon::No,
+                        super::CommaRecoveryMode::EitherTupleOrPipe)?;
+            hoisted5 = self.pat_to_ty_pat(pat);
+        } auto pat = hoisted5;
+
+        return(Ok(TyKind::Pat(ty, Box::new(pat))));
+    }
+
+    ast::TyPat pat_to_ty_pat(&self, ast::Pat pat) {
+        auto kind = choose(pat.kind) {
+                    ast::PatKind::Range(auto start, auto end,
+                    auto include_end) => TyPatKind::Range(start.map(|value|
+                                Box::new(ast::AnonConst { id = DUMMY_NODE_ID, value })),
+                        end.map(|value|
+                                Box::new(ast::AnonConst { id = DUMMY_NODE_ID, value })),
+                        include_end),
+                    ast::PatKind::Or(auto variants) => {
+                    yield TyPatKind::Or(variants.into_iter().map(|pat|
+                                    self.pat_to_ty_pat(pat)).collect());
+                }
+                    ast::PatKind::Err(auto guar) => TyPatKind::Err(guar),
+                    ast::PatKind::Paren(auto p) => self.pat_to_ty_pat(*p).kind,
+                    _ => TyPatKind::Err(self.dcx().span_err(pat.span,
+                            "pattern not supported in pattern types")),
+                };
+        return(Self::mk_ty_pat(kind, pat.span));
+    }
+
+    ast::TyPat mk_ty_pat(TyPatKind kind, Span span) {
+        return(ast::TyPat { id = DUMMY_NODE_ID, kind, span });
+    }
+
+    /// Parses a function pointer type (`TyKind::FnPtr`).
+    /// ```ignore (illustrative)
+    ///    [unsafe] [extern "ABI"] fn (S) -> T
+    /// //  ^~~~~^          ^~~~^     ^~^    ^
+    /// //    |               |        |     |
+    /// //    |               |        |   Return type
+    /// // Function Style    ABI  Parameter types
+    /// ```
+    /// We actually parse `FnHeader FnDecl`, but we error on `const` and `async` qualifiers.
+    PResult<'a,
+        TyKind> parse_ty_fn_ptr(&mut self, Span lo,
+        mut ThinVec<GenericParam> params, Option<Span> param_insertion_point,
+        RecoverReturnSign recover_return_sign) {
+        auto inherited_vis = rustc_ast::Visibility {
+                span = rustc_span::DUMMY_SP,
+                kind = rustc_ast::VisibilityKind::Inherited,
+            };
+        auto span_start = self.token.span;
+        auto ast::FnHeader { ext, safety, ..
+            } = self.parse_fn_front_matter(&inherited_vis, Case::Sensitive,
+                    FrontMatterParsingMode::FunctionPtrType)?;
+        if(self.may_recover() &&
+            self.token ==
+                TokenKind::Lt) {
+        self.recover_fn_ptr_with_generics(lo, &mut params,
+                param_insertion_point)?;
+    }
+        auto mode = crate::parser::FnParseMode {
+                req_name = |_, _| false,
+                context = FnContext::FunctionPtrType,
+                req_body = false,
+                allow_const_params = false,
+            };
+        auto decl = self.parse_fn_decl(&mode, AllowPlus::No,
+                    recover_return_sign)?;
+        auto decl = Box::new(decl);
+
+        auto decl_span = span_start.to(self.prev_token.span);
+        return(Ok(TyKind::FnPtr(Box::new(FnPtrTy {
+                        ext,
+                        safety,
+                        generic_params = params,
+                        decl,
+                        decl_span,
+                    }))));
+    }
+
+    /// Recover from function pointer types with a generic parameter list (e.g. `fn<'a>(&'a str)`).
+    PResult<'a,
+        ()> recover_fn_ptr_with_generics(&mut self, Span lo,
+        &mut ThinVec<GenericParam> params,
+        Option<Span> param_insertion_point) {
+        auto generics = self.parse_generics()?;
+        auto arity = generics.params.len();
+
+        mut ThinVec<_> lifetimes = generics.params.into_iter().filter(|param|
+                        matches!(param.kind, ast::GenericParamKind::Lifetime)).collect();
+        auto sugg;
+            if(!lifetimes.is_empty()) {
+            auto snippet = lifetimes.iter().map(|param|
+                                param.ident.as_str()).intersperse(", ").collect();
+
+            auto hoisted6;
+                require auto span = param_insertion_point {
+                hoisted6 = (span,
+                    (params.is_empty() => snippet else format!(", {snippet}")));
+            } else {
+                hoisted6 = (lo.shrink_to_lo(), format!("for<{snippet}> "));
+            } (auto left, auto snippet) = hoisted6;
+
+            sugg = Some(FnPtrWithGenericsSugg {
+                    left,
+                    snippet,
+                    right = generics.span,
+                    arity,
+                    for_param_list_exists = param_insertion_point.is_some(),
+                });
+        } else { sugg = None; }
+
+        self.dcx().emit_err(FnPtrWithGenerics { span = generics.span, sugg });
+        params.append(&mut lifetimes);
+        return(Ok(()));
+    }
+
+    /// Parses an `impl B0 + ... + Bn` type.
+    PResult<'a, TyKind> parse_impl_ty(&mut self, &mut bool impl_dyn_multi) {
+        // If we encounter a type like `impl 'a Sized`, suggest `impl 'a + Sized`.
+        if(self.token.is_lifetime()) {
+        switch(self.look_ahead(1, |t| t.non_reserved_ident())) {
+            Some(auto ident) => {
+            self.dcx().emit_err(diagnostics::MissingPlusBounds {
+                    span = self.token.span,
+                    hi = self.token.span.shrink_to_hi(),
+                    sym = ident.name,
+                });
+        }
+            _ => {}
+        }
+    }
+
+        // Always parse bounds greedily for better error recovery.
+        auto bounds = self.parse_generic_bounds()?;
+
+        *impl_dyn_multi =
+            bounds.len() > 1 || self.prev_token == TokenKind::Plus;
+
+        return(Ok(TyKind::ImplTrait(ast::DUMMY_NODE_ID, bounds)));
+    }
+
+    /// Parse a use-bound aka precise capturing list.
+    ///
+    /// ```ebnf
+    /// UseBound = "use" "<" (PreciseCapture ("," PreciseCapture)* ","?)? ">"
+    /// PreciseCapture = "Self" | Ident | Lifetime
+    /// ```
+    PResult<'a,
+        GenericBound> parse_use_bound(&mut self, Span lo,
+        ast::Parens parens) {
+        self.expect_lt()?;
+        (auto args, _,
+            _) = self.parse_seq_to_before_tokens(&[exp!(Gt)],
+                    &[&TokenKind::Ge, &TokenKind::Shr, &TokenKind::Shr],
+                    SeqSep::trailing_allowed(exp!(Comma)),
+                    |self_|
+                        {
+                        if(self_.check_keyword(exp!(SelfUpper))) {
+                        self_.bump();
+                        return(Ok(PreciseCapturingArg::Arg(ast::Path::from_ident(self_.prev_token.ident().unwrap().0),
+                                DUMMY_NODE_ID)));
+                    } else if(self_.check_ident()) {
+                        return(Ok(PreciseCapturingArg::Arg(ast::Path::from_ident(self_.parse_ident()?),
+                                DUMMY_NODE_ID)));
+                    } else if(self_.check_lifetime()) {
+                        return(Ok(PreciseCapturingArg::Lifetime(self_.expect_lifetime())));
+                    } else { return(self_.unexpected_any()); }
+                    })?;
+        self.expect_gt()?;
+
+        if(parens is ast::Parens::Yes) {
+        self.expect(exp!(CloseParen))?;
+        self.report_parenthesized_bound(lo, self.prev_token.span,
+            "precise capturing lists");
+    }
+
+        return(Ok(GenericBound::Use(args, lo.to(self.prev_token.span))));
+    }
+
+    /// Can the current token begin a `dyn`-prefixed trait object type?
+    bool can_begin_dyn_ty(&mut self) {
+        return(self.token.is_keyword(kw::Dyn) &&
+            (self.token_uninterpolated_span().at_least_rust_2018() ||
+                    self.look_ahead(1,
+                        |&t| can_begin_dyn_bound_in_rust_2015(t))));
+    }
+
+    /// Parse a `dyn`-prefixed trait object type.
+    PResult<'a, TyKind> parse_dyn_ty(&mut self, &mut bool impl_dyn_multi) {
+        self.bump(); // `dyn`
+
+        // Always parse bounds greedily for better error recovery.
+        auto bounds = self.parse_generic_bounds()?;
+        *impl_dyn_multi =
+            bounds.len() > 1 || self.prev_token == TokenKind::Plus;
+
+        return(Ok(TyKind::TraitObject(bounds, TraitObjectSyntax::Dyn)));
+    }
+
+    /// Parse a type that begins with a path.
+    ///
+    /// This can be:
+    /// 1. a type macro, `mac!(...)`,
+    /// 2. a bare trait object type, `B0 + ... + Bn`,
+    /// 3. or a path, `path::to::MyType`.
+    PResult<'a,
+        TyKind> parse_path_start_ty(&mut self, Span lo, AllowPlus allow_plus,
+        Option<&Generics> ty_generics) {
+        // Simple path
+        auto path = self.parse_path_inner(PathStyle::Type, ty_generics)?;
+        return((self.eat(exp!(Bang)) => 
+            // Macro invocation in type position
+            Ok(TyKind::MacCall(Box::new(MacCall {
+                            path,
+                            args = self.parse_delim_args()?,
+                        }))) else (allow_plus == AllowPlus::Yes &&
+                    self.check_plus() => 
+                // `Trait1 + Trait2 + 'a`
+                self.finish_parsing_bare_trait_object_ty(ThinVec::new(), path,
+                    lo, true, ast::Parens::No) else 
+                // Just a type path.
+                Ok(TyKind::Path(None, path)))));
+    }
+
+    pub(super) PResult<'a, GenericBounds> parse_generic_bounds(&mut self) {
+        return(self.parse_generic_bounds_common(AllowPlus::Yes));
+    }
+
+    /// Parse generic bounds.
+    ///
+    /// Only if `allow_plus` this parses a `+`-separated list of bounds (trailing `+` is admitted).
+    /// Otherwise, this only parses a single bound or none.
+    PResult<'a,
+        GenericBounds> parse_generic_bounds_common(&mut self,
+        AllowPlus allow_plus) {
+        mut auto bounds = ThinVec::new();
+
+        // In addition to looping while we find generic bounds:
+        // We continue even if we find a keyword. This is necessary for error recovery on,
+        // for example, `impl fn()`. The only keyword that can go after generic bounds is
+        // `where`, so stop if it's it.
+        // We also continue if we find types (not traits), again for error recovery.
+        while(self.can_begin_bound() ||
+                (self.may_recover() &&
+                        (self.token.can_begin_type() ||
+                                (self.token.is_reserved_ident() &&
+                                        !self.token.is_keyword(kw::Where))))) {
+            // Account for `&dyn Trait + dyn Other`.
+            if(self.can_begin_dyn_ty()) {
+            self.bump();
+            self.dcx().emit_err(InvalidDynKeyword {
+                    span = self.prev_token.span,
+                    suggestion = self.prev_token.span.until(self.token.span),
+                });
+        }
+            bounds.push(self.parse_generic_bound()?);
+            if(allow_plus == AllowPlus::No || !self.eat_plus()) { break; }
+        }
+
+        return(Ok(bounds));
+    }
+
+    /// Can the current token begin a bound?
+    bool can_begin_bound(&mut self) {
+        // NOTE: Tokens `!`, `~`, `const` & `async` which represent the start of currently unstable
+        //       trait bound modifiers are intentionally not included in `Token::can_begin_type` to
+        //       avoid affecting stable macro matching behavior.
+
+        return(self.check_path() || self.check_lifetime() ||
+                                            self.check(exp!(Bang)) || self.check(exp!(Question)) ||
+                                    self.check(exp!(Tilde)) || self.check_keyword(exp!(For)) ||
+                            self.check(exp!(OpenParen)) ||
+                        self.can_begin_maybe_const_bound() ||
+                    self.check_keyword(exp!(Const)) ||
+                self.check_keyword(exp!(Async)) ||
+            self.check_keyword(exp!(Use)));
+    }
+
+    bool can_begin_maybe_const_bound(&mut self) {
+        return(self.check(exp!(OpenBracket)) &&
+                self.look_ahead(1, |t| t.is_keyword(kw::Const)) &&
+            self.look_ahead(2, |t| *t == token::CloseBracket));
+    }
+
+    /// Parse a bound.
+    ///
+    /// ```ebnf
+    /// Bound = LifetimeBound | UseBound | TraitBound
+    /// ```
+    PResult<'a, GenericBound> parse_generic_bound(&mut self) {
+        auto leading_token = self.prev_token;
+        auto lo = self.token.span;
+
+        // We only admit parenthesized *trait* bounds. However, we want to gracefully recover from
+        // other kinds of parenthesized bounds, so parse the opening parenthesis *here*.
+        //
+        // In the future we might want to lift this syntactic restriction and
+        // introduce "`GenericBound::Paren(Box<GenericBound>)`".
+        auto parens = (self.eat(exp!(OpenParen)) => ast::Parens::Yes else ast::Parens::No);
+        return((self.token.is_lifetime() => self.parse_lifetime_bound(lo,
+                parens) else (self.eat_keyword(exp!(Use)) => self.parse_use_bound(lo,
+                    parens) else self.parse_trait_bound(lo, parens,
+                    &leading_token))));
+    }
+
+    /// Parse a lifetime-bound aka outlives-bound.
+    ///
+    /// ```ebnf
+    /// LifetimeBound = Lifetime
+    /// ```
+    PResult<'a,
+        GenericBound> parse_lifetime_bound(&mut self, Span lo,
+        ast::Parens parens) {
+        auto lt = self.expect_lifetime();
+
+        if(parens is ast::Parens::Yes) {
+        self.expect(exp!(CloseParen))?;
+        self.report_parenthesized_bound(lo, self.prev_token.span,
+            "lifetime bounds");
+    }
+
+        return(Ok(GenericBound::Outlives(lt)));
+    }
+
+    ErrorGuaranteed report_parenthesized_bound(&self, Span lo, Span hi,
+        &str kind) {
+        mut auto diag = self.dcx().struct_span_err(lo.to(hi),
+                format!("{kind} may not be parenthesized"));
+        diag.multipart_suggestion("remove the parentheses",
+            vec![(lo, String::new()), (hi, String::new())],
+            Applicability::MachineApplicable);
+        return(diag.emit_err());
+    }
+
+    /// Emits an error if any trait bound modifiers were present.
+    ErrorGuaranteed error_lt_bound_with_modifiers(&self,
+        TraitBoundModifiers modifiers, Option<Span> binder_span) {
+        auto TraitBoundModifiers { constness, asyncness, polarity
+            } = modifiers;
+
+        switch(constness) {
+            BoundConstness::Never => {}
+            BoundConstness::Always(auto span) |
+            BoundConstness::Maybe(auto span) => {
+            return(self.dcx().emit_err(diagnostics::ModifierLifetime {
+                        span,
+                        modifier = constness.as_str(),
+                    }));
+        }
+        }
+
+        switch(polarity) {
+            BoundPolarity::Positive => {}
+            BoundPolarity::Negative(auto span) |
+            BoundPolarity::Maybe(auto span) => {
+            return(self.dcx().emit_err(diagnostics::ModifierLifetime {
+                        span,
+                        modifier = polarity.as_str(),
+                    }));
+        }
+        }
+
+        switch(asyncness) {
+            BoundAsyncness::Normal => {}
+            BoundAsyncness::Async(auto span) => {
+            return(self.dcx().emit_err(diagnostics::ModifierLifetime {
+                        span,
+                        modifier = asyncness.as_str(),
+                    }));
+        }
+        }
+
+        require auto span = binder_span {
+        return(self.dcx().emit_err(diagnostics::ModifierLifetime {
+                    span,
+                    modifier = "for<...>",
+                }));
+    }
+
+        unreachable!("lifetime bound intercepted in `parse_generic_ty_bound` but no modifiers?");
+    }
+
+    /// Parses the modifiers that may precede a trait in a bound, e.g. `?Trait` or `[const] Trait`.
+    ///
+    /// If no modifiers are present, this does not consume any tokens.
+    ///
+    /// ```ebnf
+    /// Constness = ("const" | "[" "const" "]")?
+    /// Asyncness = "async"?
+    /// Polarity = ("?" | "!")?
+    /// ```
+    ///
+    /// See `parse_trait_bound` for more context.
+    PResult<'a, TraitBoundModifiers> parse_trait_bound_modifiers(&mut self) {
+        auto modifier_lo = self.token.span;
+        auto constness = self.parse_bound_constness()?;
+
+        auto asyncness;
+            if(self.token_uninterpolated_span().at_least_rust_2018() &&
+                self.eat_keyword(exp!(Async))) {
+            self.psess.gated_spans.gate(sym::async_trait_bounds,
+                self.prev_token.span);
+            asyncness = BoundAsyncness::Async(self.prev_token.span);
+        } else if(self.may_recover() &&
+                    self.token_uninterpolated_span().is_rust_2015() &&
+                self.is_kw_followed_by_ident(kw::Async)) {
+            self.bump(); // eat `async`
+            self.dcx().emit_err(diagnostics::AsyncBoundModifierIn2015 {
+                    span = self.prev_token.span,
+                    help = HelpUseLatestEdition::new(),
+                });
+            self.psess.gated_spans.gate(sym::async_trait_bounds,
+                self.prev_token.span);
+            asyncness = BoundAsyncness::Async(self.prev_token.span);
+        } else { asyncness = BoundAsyncness::Normal; }
+        auto modifier_hi = self.prev_token.span;
+
+        auto polarity;
+            if(self.eat(exp!(Question))) {
+            polarity = BoundPolarity::Maybe(self.prev_token.span);
+        } else if(self.eat(exp!(Bang))) {
+            self.psess.gated_spans.gate(sym::negative_bounds,
+                self.prev_token.span);
+            polarity = BoundPolarity::Negative(self.prev_token.span);
+        } else { polarity = BoundPolarity::Positive; }
+
+        // Enforce the mutual-exclusivity of `const`/`async` and `?`/`!`.
+        switch(polarity) {
+            BoundPolarity::Positive => {
+            // All trait bound modifiers allowed to combine with positive polarity
+        }
+            BoundPolarity::Maybe(auto polarity_span) |
+            BoundPolarity::Negative(auto polarity_span) => {
+            switch((asyncness, constness)) {
+                (BoundAsyncness::Normal,
+                BoundConstness::Never) => {
+                // Ok, no modifiers.
+            }
+                (_,
+                _) => {
+                auto constness = constness.as_str();
+                auto asyncness = asyncness.as_str();
+                auto glue = (!constness.is_empty() &&
+                            !asyncness.is_empty() => " " else "");
+                auto modifiers_concatenated = format!("{constness}{glue}{asyncness}");
+                self.dcx().emit_err(diagnostics::PolarityAndModifiers {
+                        polarity_span,
+                        polarity = polarity.as_str(),
+                        modifiers_span = modifier_lo.to(modifier_hi),
+                        modifiers_concatenated,
+                    });
+            }
+            }
+        }
+        }
+
+        return(Ok(TraitBoundModifiers { constness, asyncness, polarity }));
+    }
+
+    pub PResult<'a, BoundConstness> parse_bound_constness(&mut self) {
+        // FIXME(const_trait_impl): remove `~const` parser support once bootstrap has the new syntax
+        // in rustfmt
+        auto hoisted7;
+        if(self.eat(exp!(Tilde))) {
+        auto tilde = self.prev_token.span;
+        self.expect_keyword(exp!(Const))?;
+        auto span = tilde.to(self.prev_token.span);
+        self.psess.gated_spans.gate(sym::const_trait_impl, span);
+        hoisted7 = BoundConstness::Maybe(span);
+    } else if(self.can_begin_maybe_const_bound()) {
+        auto start = self.token.span;
+        self.bump();
+        self.expect_keyword(exp!(Const)).unwrap();
+        self.bump();
+        auto span = start.to(self.prev_token.span);
+        self.psess.gated_spans.gate(sym::const_trait_impl, span);
+        hoisted7 = BoundConstness::Maybe(span);
+    } else if(self.eat_keyword(exp!(Const))) {
+        self.psess.gated_spans.gate(sym::const_trait_impl,
+            self.prev_token.span);
+        hoisted7 = BoundConstness::Always(self.prev_token.span);
+    } else { hoisted7 = BoundConstness::Never; }
+        return(Ok(hoisted7));
+    }
+
+    /// Parse a trait bound.
+    ///
+    /// ```ebnf
+    /// TraitBound = BareTraitBound | "(" BareTraitBound ")"
+    /// BareTraitBound =
+    ///     (HigherRankedBinder Constness Asyncness | Polarity)
+    ///     TypePath
+    /// ```
+    PResult<'a,
+        GenericBound> parse_trait_bound(&mut self, Span lo,
+        ast::Parens parens, &Token leading_token) {
+        (mut auto bound_vars,
+            auto binder_span) = self.parse_higher_ranked_binder()?;
+
+        auto modifiers_lo = self.token.span;
+        auto modifiers = self.parse_trait_bound_modifiers()?;
+        auto modifiers_span = modifiers_lo.to(self.prev_token.span);
+
+        require auto binder_span = binder_span {
+        switch(modifiers.polarity) {
+            BoundPolarity::Negative(auto polarity_span) |
+            BoundPolarity::Maybe(auto polarity_span) => {
+            self.dcx().emit_err(diagnostics::BinderAndPolarity {
+                    binder_span,
+                    polarity_span,
+                    polarity = modifiers.polarity.as_str(),
+                });
+        }
+            BoundPolarity::Positive => {}
+        }
+    }
+
+        // Recover erroneous lifetime bound with modifiers or binder.
+        // e.g. `T: for<'a> 'a` or `T: [const] 'a`.
+        if(self.token.is_lifetime()) {
+        auto _ = self.error_lt_bound_with_modifiers(modifiers, binder_span);
+        return(self.parse_lifetime_bound(lo, parens));
+    }
+
+        switch(self.parse_higher_ranked_binder()?) {
+        (auto more_bound_vars,
+        Some(auto binder_span)) => {
+        bound_vars.extend(more_bound_vars);
+        self.dcx().emit_err(diagnostics::BinderBeforeModifiers {
+                binder_span,
+                modifiers_span,
+            });
+    }
+        _ => {}
+        }
+        auto hoisted8;
+            {
+            if(self.token.is_keyword(kw::Fn) &&
+                self.look_ahead(1,
+                    |t|
+                        *t ==
+                            TokenKind::OpenParen)) {
+            switch(self.recover_path_from_fn()) {
+                Some(auto path) => { hoisted8 = path; goto matched9; }
+                _ => {}
+            }
+        }
+            if(!self.token.is_path_start() &&
+                self.token.can_begin_type()) {
+            auto ty = self.parse_ty_no_plus()?;
+            // Instead of finding a path (a trait), we found a type.
+            mut auto err = self.dcx().struct_span_err(ty.span,
+                    "expected a trait, found type");
+
+            // If we can recover, try to extract a path from the type. Note
+            // that we do not use the try operator when parsing the type because
+            // if it fails then we get a parser error which we don't want (we're trying
+            // to recover from errors, not make more).
+            auto hoisted10;
+                if(self.may_recover()) {
+                auto hoisted11;
+                    switch(&ty.kind) {
+                        auto slice13 => {
+                        {
+                            switch(slice13) {
+                                TyKind::Ptr(..) |
+                                TyKind::Ref(..) => {
+                                switch(&ty.peel_refs().kind) {
+                                    TyKind::Path(_,
+                                    auto path) => {
+                                    hoisted11 =
+                                        (ty.span.until(path.span),
+                                            "consider removing the indirection", "", path,
+                                            Applicability::MaybeIncorrect);
+                                    goto matched12;
+                                }
+                                    _ => {}
+                                }
+                            }
+                                _ => {}
+                            }
+                            switch(&slice13) {
+                                TyKind::ImplTrait(_,
+                                auto bounds_ref) => {
+                                switch(bounds_ref.as_slice()) {
+                                    auto slice14 => {
+                                    if(slice14.len() >=
+                                        1) {
+                                    switch(&slice14[0]) {
+                                        GenericBound::Trait(auto tr,
+                                        ..) => {
+                                        switch(slice13) {
+                                            TyKind::ImplTrait(_,
+                                            _) => {
+                                            hoisted11 =
+                                                (ty.span.until(tr.span), "use the trait bounds directly",
+                                                    "", &tr.trait_ref.path, Applicability::MachineApplicable);
+                                            goto matched12;
+                                        }
+                                            _ => {}
+                                        }
+                                    }
+                                        _ => {}
+                                    }
+                                }
+                                }
+                                }
+                            }
+                                _ => {}
+                            }
+                            return(Err(err));
+                        } matched12:
+                    }
+                    } (auto span, auto message, auto sugg, auto path,
+                    auto applicability) = hoisted11;
+
+                err.span_suggestion_verbose(span, message, sugg,
+                    applicability);
+
+                hoisted10 = path.clone();
+            } else { return(Err(err)); } auto path = hoisted10;
+
+            err.emit();
+
+            hoisted8 = path;
+        } else { hoisted8 = self.parse_path(PathStyle::Type)?; }
+        } matched9: mut auto path = hoisted8;
+
+        if(self.may_recover() &&
+            self.token ==
+                TokenKind::OpenParen) {
+        self.recover_fn_trait_with_lifetime_params(&mut path,
+                &mut bound_vars)?;
+    }
+
+        if(parens is ast::Parens::Yes) {
+        // Someone has written something like `&dyn (Trait + Other)`. The correct code
+        // would be `&(dyn Trait + Other)`
+        if(self.token.is_like_plus() &&
+            leading_token.is_keyword(kw::Dyn)) {
+        self.eat_plus();
+        self.parse_generic_bounds()?;
+        self.expect(exp!(CloseParen))?;
+
+        self.dcx().emit_err(diagnostics::IncorrectParensTraitBounds {
+                span = vec![lo, self.prev_token.span],
+                sugg = diagnostics::IncorrectParensTraitBoundsSugg {
+                    wrong_span = leading_token.span.shrink_to_hi().to(lo),
+                    new_span = leading_token.span.shrink_to_lo(),
+                },
+            });
+    } else { self.expect(exp!(CloseParen))?; }
+    }
+
+        auto poly_trait = PolyTraitRef::new(bound_vars, path, modifiers,
+                lo.to(self.prev_token.span), parens);
+        return(Ok(GenericBound::Trait(poly_trait)));
+    }
+
+    // recovers a `Fn(..)` parenthesized-style path from `fn(..)`
+    Option<ast::Path> recover_path_from_fn(&mut self) {
+        auto fn_token_span = self.token.span;
+        self.bump();
+        auto args_lo = self.token.span;
+        auto snapshot = self.create_snapshot_for_diagnostic();
+        auto mode = FnParseMode {
+                req_name = |_, _| false,
+                context = FnContext::Free,
+                req_body = false,
+                allow_const_params = false,
+            };
+        switch(self.parse_fn_decl(&mode, AllowPlus::No,
+                RecoverReturnSign::OnlyFatArrow)) {
+            Ok(auto decl) => {
+            self.dcx().emit_err(ExpectedFnPathFoundFnKeyword {
+                    fn_token_span,
+                });
+            return(Some(ast::Path {
+                    span = fn_token_span.to(self.prev_token.span),
+                    segments = thin_vec![ast::PathSegment {
+                        ident: Ident::new(sym::Fn, fn_token_span),
+                        id: DUMMY_NODE_ID,
+                        args: Some(Box::new(ast::GenericArgs::Parenthesized(
+                            ast::ParenthesizedArgs {
+                                span: args_lo.to(self.prev_token.span),
+                                inputs: decl.inputs,
+                                inputs_span: args_lo.until(decl.output.span()),
+                                output: decl.output,
+                            }
+                        ))),
+                    }],
+                }));
+        }
+            Err(auto diag) => {
+            diag.cancel();
+            self.restore_snapshot(snapshot);
+            return(None);
+        }
+        }
+    }
+
+    /// Parse an optional higher-ranked binder.
+    ///
+    /// ```ebnf
+    /// HigherRankedBinder = ("for" "<" GenericParams ">")?
+    /// ```
+    pub(super) PResult<'a,
+        (ThinVec<GenericParam>,
+        Option<Span>)> parse_higher_ranked_binder(&mut self) {
+        if(self.eat_keyword(exp!(For))) {
+        auto lo = self.token.span;
+        self.expect_lt()?;
+        auto params = self.parse_generic_params()?;
+        self.expect_gt()?;
+        // We rely on AST validation to rule out invalid cases: There must not be
+        // type or const parameters, and parameters must not have bounds.
+        return(Ok((params, Some(lo.to(self.prev_token.span)))));
+    } else { return(Ok((ThinVec::new(), None))); }
+    }
+
+    /// Recover from `Fn`-family traits (Fn, FnMut, FnOnce) with lifetime arguments
+    /// (e.g. `FnOnce<'a>(&'a str) -> bool`). Up to generic arguments have already
+    /// been eaten.
+    PResult<'a,
+        ()> recover_fn_trait_with_lifetime_params(&mut self,
+        &mut ast::Path fn_path, &mut ThinVec<GenericParam> lifetime_defs) {
+        auto fn_path_segment = fn_path.segments.last_mut().unwrap();
+        auto generic_args;
+            require auto p_args = &fn_path_segment.args {
+            generic_args = *p_args.clone();
+        } else {
+            // Normally it wouldn't come here because the upstream should have parsed
+            // generic parameters (otherwise it's impossible to call this function).
+            return(Ok(()));
+        }
+        auto lifetimes; switch(&generic_args) {
+            ast::GenericArgs::AngleBracketed(ast::AngleBracketedArgs {
+            span = _, auto args
+            }) => {
+            lifetimes = args.into_iter().filter_map(|arg|
+                        {
+                        {
+                        switch(arg) {
+                            ast::AngleBracketedArg::Arg(auto generic_arg) => {
+                            switch(generic_arg) {
+                                ast::GenericArg::Lifetime(auto lifetime) => {
+                                return(Some(lifetime));
+                            }
+                                _ => {}
+                            }
+                        }
+                            _ => {}
+                        }
+                        { return(None); }
+                    }
+                    }).collect();
+        } _ => { lifetimes = Vec::new(); } }
+        // Only try to recover if the trait has lifetime params.
+        if(lifetimes.is_empty()) { return(Ok(())); }
+
+        auto snapshot = (self.parsing_generics => 
+                // The snapshot is only relevant if we're parsing the generics of an `fn` to avoid
+                // incorrect recovery.
+                Some(self.create_snapshot_for_diagnostic()) else None);
+        // Parse `(T, U) -> R`.
+        auto inputs_lo = self.token.span;
+        auto mode = FnParseMode {
+                req_name = |_, _| false,
+                context = FnContext::Free,
+                req_body = false,
+                allow_const_params = false,
+            };
+        auto inputs = choose(self.parse_fn_params(&mode)) {
+                    Ok(auto params) => params,
+                    Err(auto err) => {
+                    require auto snapshot = snapshot {
+                    self.restore_snapshot(snapshot);
+                    err.cancel();
+                    return(Ok(()));
+                } else { return(Err(err)); }
+                }
+                };
+        auto inputs_span = inputs_lo.to(self.prev_token.span);
+        auto output = choose(self.parse_ret_ty(AllowPlus::No,
+                        RecoverQPath::No, RecoverReturnSign::No)) {
+                    Ok(auto output) => output,
+                    Err(auto err) => {
+                    require auto snapshot = snapshot {
+                    self.restore_snapshot(snapshot);
+                    err.cancel();
+                    return(Ok(()));
+                } else { return(Err(err)); }
+                }
+                };
+        auto args = ast::ParenthesizedArgs {
+                    span = inputs_lo.to(self.prev_token.span),
+                    inputs,
+                    inputs_span,
+                    output,
+                }.into();
+
+        switch(snapshot) {
+        Some(auto snapshot) if ![token::Comma, token::Gt,
+                        token::Plus].contains(&self.token.kind) => {
+        // We would expect another bound or the end of type params by now. Most likely we've
+        // encountered a `(` *not* representing `Trait()`, but rather the start of the `fn`'s
+        // argument list where the generic param list wasn't properly closed.
+        self.restore_snapshot(snapshot);
+        return(Ok(()));
+    }
+        _ => {}
+        }
+        *fn_path_segment =
+            ast::PathSegment {
+                ident = fn_path_segment.ident,
+                args = Some(args),
+                id = ast::DUMMY_NODE_ID,
+            };
+
+        // Convert parsed `<'a>` in `Fn<'a>` into `for<'a>`.
+        mut auto generic_params = lifetimes.iter().map(|lt|
+                        GenericParam {
+                            id = lt.id,
+                            ident = lt.ident,
+                            attrs = ast::AttrVec::new(),
+                            bounds = ThinVec::new(),
+                            is_placeholder = false,
+                            kind = ast::GenericParamKind::Lifetime,
+                            colon_span = None,
+                        }).collect::<ThinVec<GenericParam>>();
+        lifetime_defs.append(&mut generic_params);
+
+        auto generic_args_span = generic_args.span();
+        auto snippet = format!(
+            "for<{}> ",
+            lifetimes.iter().map(|lt| lt.ident.as_str()).intersperse(", ").collect::<String>(),
+        );
+        auto before_fn_path = fn_path.span.shrink_to_lo();
+        self.dcx().struct_span_err(generic_args_span,
+                    "`Fn` traits cannot take lifetime parameters").with_multipart_suggestion("consider using a higher-ranked trait bound instead",
+                vec![(generic_args_span, "".to_owned()), (before_fn_path, snippet)],
+                Applicability::MaybeIncorrect).emit();
+        return(Ok(()));
+    }
+
+    pub(super) bool check_lifetime(&mut self) {
+        self.expected_token_types.insert(TokenType::Lifetime);
+        return(self.token.is_lifetime());
+    }
+
+    /// Parses a single lifetime `'a` or panics.
+    pub(super) Lifetime expect_lifetime(&mut self) {
+        switch(self.token.lifetime()) {
+        Some((auto ident,
+        auto kind)) => {
+        if(kind == IdentKind::Normal &&
+            ident.without_first_quote().is_reserved_lifetime()) {
+        self.dcx().emit_err(diagnostics::KeywordLifetime {
+                span = ident.span,
+            });
+    }
+
+        self.bump();
+        return(Lifetime { ident, id = ast::DUMMY_NODE_ID });
+    }
+        _ => {
+        return(self.dcx().span_bug(self.token.span, "not a lifetime"));
+    }
+        }
+    }
+
+    pub(super) Box<Ty> mk_ty(&self, Span span, TyKind kind) {
+        return(Box::new(Ty { kind, span, id = ast::DUMMY_NODE_ID }));
+    }
+}

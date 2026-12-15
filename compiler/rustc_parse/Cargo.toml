@@ -26,3 +26,7 @@ tracing = "0.1"
 [dev-dependencies]
 # tidy-alphabetical-start
 # tidy-alphabetical-end
+
+[lib]
+# The sources are .crs files, read by the CRust compiler that builds this tree.
+path = "src/lib.crs"

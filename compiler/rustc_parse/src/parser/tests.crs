@@ -7,7 +7,9 @@ use std::{assert_matches, io, str};
 
 use ast::token::IdentKind;
 use rustc_ast::token::{self, Delimiter, Token};
-use rustc_ast::tokenstream::{DelimSpacing, DelimSpan, Spacing, TokenStream, TokenTree};
+use rustc_ast::tokenstream::{
+    DelimSpacing, DelimSpan, Spacing, TokenStream, TokenTree,
+};
 use rustc_ast::{self as ast, PatKind, visit};
 use rustc_ast_pretty::pprust::item_to_string;
 use rustc_errors::annotate_snippet_emitter_writer::AnnotateSnippetEmitter;
@@ -16,245 +18,236 @@ use rustc_errors::{AutoStream, DiagCtxt, MultiSpan, PResult};
 use rustc_session::parse::ParseSess;
 use rustc_span::source_map::{FilePathMapping, SourceMap};
 use rustc_span::{
-    BytePos, FileName, Pos, Span, Symbol, create_default_session_globals_then, kw, sym,
+    BytePos, FileName, Pos, Span, Symbol, create_default_session_globals_then,
+    kw, sym,
 };
 
 use crate::lexer::StripTokens;
 use crate::parser::{AllowConstBlockItems, ForceCollect, Parser};
-use crate::{new_parser_from_source_str, source_str_to_stream, unwrap_or_emit_fatal};
+use crate::{
+    new_parser_from_source_str, source_str_to_stream, unwrap_or_emit_fatal,
+};
 
-fn filename(sm: &SourceMap, path: &str) -> FileName {
-    FileName::Real(sm.path_mapping().to_real_filename(sm.working_dir(), PathBuf::from(path)))
+FileName filename(&SourceMap sm, &str path) {
+    return(FileName::Real(sm.path_mapping().to_real_filename(sm.working_dir(),
+            PathBuf::from(path))));
 }
 
 /// Map string to parser (via tts).
-fn string_to_parser(psess: &ParseSess, source_str: String) -> Parser<'_> {
-    unwrap_or_emit_fatal(new_parser_from_source_str(
-        psess,
-        filename(psess.source_map(), "bogofile"),
-        source_str,
-        StripTokens::Nothing,
-    ))
+Parser<'_> string_to_parser(&ParseSess psess, String source_str) {
+    return(unwrap_or_emit_fatal(new_parser_from_source_str(psess,
+            filename(psess.source_map(), "bogofile"), source_str,
+            StripTokens::Nothing)));
 }
 
-fn create_test_handler(theme: OutputTheme) -> (DiagCtxt, Arc<SourceMap>, Arc<Mutex<Vec<u8>>>) {
-    let output = Arc::new(Mutex::new(Vec::new()));
-    let source_map = Arc::new(SourceMap::new(FilePathMapping::empty()));
-    let shared: Box<dyn Write + Send> = Box::new(Shared { data: output.clone() });
-    let auto_stream = AutoStream::never(shared);
-    let dcx = DiagCtxt::new(Box::new(
-        AnnotateSnippetEmitter::new(auto_stream)
-            .sm(Some(source_map.clone()))
-            .diagnostic_width(Some(140))
-            .theme(theme),
-    ));
-    (dcx, source_map, output)
+(DiagCtxt, Arc<SourceMap>,
+    Arc<Mutex<Vec<u8>>>) create_test_handler(OutputTheme theme) {
+    auto output = Arc::new(Mutex::new(Vec::new()));
+    auto source_map = Arc::new(SourceMap::new(FilePathMapping::empty()));
+    Box<dyn Write + Send> shared = Box::new(Shared { data = output.clone() });
+    auto auto_stream = AutoStream::never(shared);
+    auto dcx = DiagCtxt::new(Box::new(AnnotateSnippetEmitter::new(auto_stream).sm(Some(source_map.clone())).diagnostic_width(Some(140)).theme(theme)));
+    return((dcx, source_map, output));
 }
 
 /// Returns the result of parsing the given string via the given callback.
 ///
 /// If there are any errors, this will panic.
-fn with_error_checking_parse<'a, T, F>(s: String, psess: &'a ParseSess, f: F) -> T
-where
-    F: FnOnce(&mut Parser<'a>) -> PResult<'a, T>,
-{
-    let mut p = string_to_parser(&psess, s);
-    let x = f(&mut p).unwrap();
+T with_error_checking_parse<'a, T, F>(String s, &'a ParseSess psess, F f)
+    where FnOnce(&mut Parser<'a>) -> PResult<'a, T> F {
+    mut auto p = string_to_parser(&psess, s);
+    auto x = f(&mut p).unwrap();
     p.dcx().abort_if_errors();
-    x
+    return(x);
 }
 
 /// Verifies that parsing the given string using the given callback will
 /// generate an error that contains the given text.
-fn with_expected_parse_error<T, F>(source_str: &str, expected_output: &str, f: F)
-where
-    F: for<'a> FnOnce(&mut Parser<'a>) -> PResult<'a, T>,
-{
-    let (handler, source_map, output) = create_test_handler(OutputTheme::Ascii);
-    let psess = ParseSess::with_dcx(handler, source_map);
-    let mut p = string_to_parser(&psess, source_str.to_string());
-    let result = f(&mut p);
+void with_expected_parse_error<T,
+    F>(&str source_str, &str expected_output, F f) where
+    for<'a> FnOnce(&mut Parser<'a>) -> PResult<'a, T> F {
+    (auto handler, auto source_map,
+        auto output) = create_test_handler(OutputTheme::Ascii);
+    auto psess = ParseSess::with_dcx(handler, source_map);
+    mut auto p = string_to_parser(&psess, source_str.to_string());
+    auto result = f(&mut p);
     assert!(result.is_ok());
 
-    let bytes = output.lock().unwrap();
-    let actual_output = str::from_utf8(&bytes).unwrap();
+    auto bytes = output.lock().unwrap();
+    auto actual_output = str::from_utf8(&bytes).unwrap();
     println!("expected output:\n------\n{}------", expected_output);
     println!("actual output:\n------\n{}------", actual_output);
-
-    assert!(actual_output.contains(expected_output))
+    assert!(actual_output.contains(expected_output));
 }
 
 /// Maps a string to tts, using a made-up filename.
-pub(crate) fn string_to_stream(source_str: String) -> TokenStream {
-    let psess = ParseSess::new();
-    unwrap_or_emit_fatal(source_str_to_stream(
-        &psess,
-        filename(psess.source_map(), "bogofile"),
-        source_str,
-        None,
-    ))
+pub(crate) TokenStream string_to_stream(String source_str) {
+    auto psess = ParseSess::new();
+    return(unwrap_or_emit_fatal(source_str_to_stream(&psess,
+            filename(psess.source_map(), "bogofile"), source_str, None)));
 }
 
 /// Does the given string match the pattern? whitespace in the first string
 /// may be deleted or replaced with other whitespace to match the pattern.
 /// This function is relatively Unicode-ignorant; fortunately, the careful design
 /// of UTF-8 mitigates this ignorance. It doesn't do NKF-normalization(?).
-pub(crate) fn matches_codepattern(a: &str, b: &str) -> bool {
-    let mut a_iter = a.chars().peekable();
-    let mut b_iter = b.chars().peekable();
+pub(crate) bool matches_codepattern(&str a, &str b) {
+    mut auto a_iter = a.chars().peekable();
+    mut auto b_iter = b.chars().peekable();
 
     loop {
-        let (a, b) = match (a_iter.peek(), b_iter.peek()) {
-            (None, None) => return true,
-            (None, _) => return false,
-            (Some(&a), None) => {
-                if rustc_lexer::is_whitespace(a) {
+        (auto a,
+            auto b) = choose((a_iter.peek(), b_iter.peek())) {
+                    (None, None) => { return(true); }
+                    (None, _) => { return(false); }
+                    (Some(&auto a),
+                    None) => {
+                    if(rustc_lexer::is_whitespace(a)) {
                     break; // Trailing whitespace check is out of loop for borrowck.
-                } else {
-                    return false;
+                } else { return(false); }
                 }
-            }
-            (Some(&a), Some(&b)) => (a, b),
-        };
+                    (Some(&auto a), Some(&auto b)) => (a, b),
+                };
 
-        if rustc_lexer::is_whitespace(a) && rustc_lexer::is_whitespace(b) {
-            // Skip whitespace for `a` and `b`.
-            scan_for_non_ws_or_end(&mut a_iter);
-            scan_for_non_ws_or_end(&mut b_iter);
-        } else if rustc_lexer::is_whitespace(a) {
-            // Skip whitespace for `a`.
-            scan_for_non_ws_or_end(&mut a_iter);
-        } else if a == b {
-            a_iter.next();
-            b_iter.next();
-        } else {
-            return false;
-        }
+        if(rustc_lexer::is_whitespace(a) &&
+            rustc_lexer::is_whitespace(b)) {
+        // Skip whitespace for `a` and `b`.
+        scan_for_non_ws_or_end(&mut a_iter);
+        scan_for_non_ws_or_end(&mut b_iter);
+    } else if(rustc_lexer::is_whitespace(a)) {
+        // Skip whitespace for `a`.
+        scan_for_non_ws_or_end(&mut a_iter);
+    } else if(a ==
+            b) { a_iter.next(); b_iter.next(); } else { return(false); }
     }
 
     // Check if a has *only* trailing whitespace.
-    a_iter.all(rustc_lexer::is_whitespace)
+    return(a_iter.all(rustc_lexer::is_whitespace));
 }
 
 /// Advances the given peekable `Iterator` until it reaches a non-whitespace character.
-fn scan_for_non_ws_or_end<I: Iterator<Item = char>>(iter: &mut Peekable<I>) {
-    while iter.peek().copied().is_some_and(rustc_lexer::is_whitespace) {
+void scan_for_non_ws_or_end<Iterator<Item = char> I>(&mut Peekable<I> iter) {
+    while(iter.peek().copied().is_some_and(rustc_lexer::is_whitespace)) {
         iter.next();
     }
 }
 
 /// Identifies a position in the text by the n'th occurrence of a string.
 struct Position {
-    string: &'static str,
-    count: usize,
+    &'static str string;
+    usize count;
 }
 
 struct SpanLabel {
-    start: Position,
-    end: Position,
-    label: &'static str,
+    Position start;
+    Position end;
+    &'static str label;
 }
 
-struct Shared<T: Write> {
-    data: Arc<Mutex<T>>,
+struct Shared<Write T> {
+    Arc<Mutex<T>> data;
 }
 
-impl<T: Write> Write for Shared<T> {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.data.lock().unwrap().write(buf)
+impl<Write T> Write for Shared<T> {
+    io::Result<usize> write(&mut self, &[u8] buf) {
+        return(self.data.lock().unwrap().write(buf));
     }
 
-    fn flush(&mut self) -> io::Result<()> {
-        self.data.lock().unwrap().flush()
+    io::Result<()> flush(&mut self) {
+        return(self.data.lock().unwrap().flush());
     }
 }
 
-fn test_harness(
-    file_text: &str,
-    span_labels: Vec<SpanLabel>,
-    notes: Vec<(Option<(Position, Position)>, &'static str)>,
-    expected_output_ascii: &str,
-    expected_output_unicode: &str,
-) {
-    create_default_session_globals_then(|| {
-        for (theme, expected_output) in [
-            (OutputTheme::Ascii, expected_output_ascii),
-            (OutputTheme::Unicode, expected_output_unicode),
-        ] {
-            let (dcx, source_map, output) = create_test_handler(theme);
-            source_map.new_source_file(filename(&source_map, "test.rs"), file_text.to_owned());
+void test_harness(&str file_text, Vec<SpanLabel> span_labels,
+    Vec<(Option<(Position, Position)>, &'static str)> notes,
+    &str expected_output_ascii, &str expected_output_unicode) {
+    create_default_session_globals_then(
 
-            let primary_span = make_span(&file_text, &span_labels[0].start, &span_labels[0].end);
-            let mut msp = MultiSpan::from_span(primary_span);
-            for span_label in &span_labels {
-                let span = make_span(&file_text, &span_label.start, &span_label.end);
-                msp.push_span_label(span, span_label.label);
-                println!("span: {:?} label: {:?}", span, span_label.label);
-                println!("text: {:?}", source_map.span_to_snippet(span));
-            }
 
-            let mut err = dcx.handle().struct_span_err(msp, "foo");
-            for (position, note) in &notes {
-                if let Some((start, end)) = position {
-                    let span = make_span(&file_text, &start, &end);
-                    err.span_note(span, *note);
-                } else {
-                    err.note(*note);
+
+
+
+        ||
+            {
+            return(for(auto (theme,
+                expected_output) in [(OutputTheme::Ascii,
+                            expected_output_ascii),
+                        (OutputTheme::Unicode, expected_output_unicode)]) {
+                (auto dcx, auto source_map,
+                    auto output) = create_test_handler(theme);
+                source_map.new_source_file(filename(&source_map, "test.rs"),
+                    file_text.to_owned());
+                auto primary_span = make_span(&file_text,
+                        &span_labels[0].start, &span_labels[0].end);
+                mut auto msp = MultiSpan::from_span(primary_span);
+                for(auto span_label in &span_labels) {
+                    auto span = make_span(&file_text, &span_label.start,
+                            &span_label.end);
+                    msp.push_span_label(span, span_label.label);
+                    println!("span: {:?} label: {:?}", span, span_label.label);
+                    println!("text: {:?}", source_map.span_to_snippet(span));
                 }
-            }
-            err.emit();
-
-            assert!(
+                mut auto err = dcx.handle().struct_span_err(msp, "foo");
+                for(auto (position, note) in &notes) {
+                    switch(position) {
+                    Some((auto start,
+                    auto end)) => {
+                    auto span = make_span(&file_text, &start, &end);
+                    err.span_note(span, *note);
+                }
+                    _ => { err.note(*note); }
+                    }
+                }
+                err.emit();
+                assert!(
                 expected_output.chars().next() == Some('\n'),
                 "expected output should begin with newline"
             );
-            let expected_output = &expected_output[1..];
-
-            let bytes = output.lock().unwrap();
-            let actual_output = str::from_utf8(&bytes).unwrap();
-            println!("expected output:\n------\n{}------", expected_output);
-            println!("actual output:\n------\n{}------", actual_output);
-
-            assert!(expected_output == actual_output)
-        }
-    })
+                auto expected_output = &expected_output[1..];
+                auto bytes = output.lock().unwrap();
+                auto actual_output = str::from_utf8(&bytes).unwrap();
+                println!("expected output:\n------\n{}------", expected_output);
+                println!("actual output:\n------\n{}------", actual_output);
+                assert!(expected_output == actual_output);
+            });
+        });
 }
 
-fn make_span(file_text: &str, start: &Position, end: &Position) -> Span {
-    let start = make_pos(file_text, start);
-    let end = make_pos(file_text, end) + end.string.len(); // just after matching thing ends
+Span make_span(&str file_text, &Position start, &Position end) {
+    auto start = make_pos(file_text, start);
+    auto end = make_pos(file_text, end) +
+            end.string.len(); // just after matching thing ends
     assert!(start <= end);
-    Span::with_root_ctxt(BytePos(start as u32), BytePos(end as u32))
+    return(Span::with_root_ctxt(BytePos(start as u32), BytePos(end as u32)));
 }
 
-fn make_pos(file_text: &str, pos: &Position) -> usize {
-    let mut remainder = file_text;
-    let mut offset = 0;
-    for _ in 0..pos.count {
-        if let Some(n) = remainder.find(&pos.string) {
-            offset += n;
-            remainder = &remainder[n + 1..];
-        } else {
-            panic!("failed to find {} instances of {:?} in {:?}", pos.count, pos.string, file_text);
-        }
+usize make_pos(&str file_text, &Position pos) {
+    mut auto remainder = file_text;
+    mut auto offset = 0;
+    for(auto _ in 0..pos.count) {
+        require auto n = remainder.find(&pos.string) {
+        offset += n;
+        remainder = &remainder[n + 1..];
+    } else {
+        panic!("failed to find {} instances of {:?} in {:?}", pos.count, pos.string, file_text);
     }
-    offset
+    }
+    return(offset);
 }
 
 #[test]
-fn ends_on_col0() {
-    test_harness(
-        r#"
+void ends_on_col0() {
+    test_harness($$
 fn foo() {
 }
-"#,
+$$,
         vec![SpanLabel {
             start: Position { string: "{", count: 1 },
             end: Position { string: "}", count: 1 },
             label: "test",
         }],
         vec![],
-        r#"
+        $$
 error: foo
  --> test.rs:2:10
   |
@@ -263,8 +256,8 @@ error: foo
 3 | | }
   | |_^ test
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:2:10
   │
@@ -273,26 +266,24 @@ error: foo
 3 │ ┃ }
   ╰╴┗━┛ test
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn ends_on_col2() {
-    test_harness(
-        r#"
+void ends_on_col2() {
+    test_harness($$
 fn foo() {
 
 
   }
-"#,
+$$,
         vec![SpanLabel {
             start: Position { string: "{", count: 1 },
             end: Position { string: "}", count: 1 },
             label: "test",
         }],
         vec![],
-        r#"
+        $$
 error: foo
  --> test.rs:2:10
   |
@@ -302,8 +293,8 @@ error: foo
 5 | |   }
   | |___^ test
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:2:10
   │
@@ -313,19 +304,17 @@ error: foo
 5 │ ┃   }
   ╰╴┗━━━┛ test
 
-"#,
-    );
+$$);
 }
 #[test]
-fn non_nested() {
-    test_harness(
-        r#"
+void non_nested() {
+    test_harness($$
 fn foo() {
   X0 Y0
   X1 Y1
   X2 Y2
 }
-"#,
+$$,
         vec![
             SpanLabel {
                 start: Position { string: "X0", count: 1 },
@@ -339,7 +328,7 @@ fn foo() {
             },
         ],
         vec![],
-        r#"
+        $$
 error: foo
  --> test.rs:3:3
   |
@@ -352,8 +341,8 @@ error: foo
   | |_____|
   |       `X` is a good letter
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:3
   │
@@ -366,19 +355,17 @@ error: foo
   │ ┗━━━━━┥
   ╰╴      `X` is a good letter
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn nested() {
-    test_harness(
-        r#"
+void nested() {
+    test_harness($$
 fn foo() {
   X0 Y0
   Y1 X1
 }
-"#,
+$$,
         vec![
             SpanLabel {
                 start: Position { string: "X0", count: 1 },
@@ -392,7 +379,7 @@ fn foo() {
             },
         ],
         vec![],
-        r#"
+        $$
 error: foo
  --> test.rs:3:3
   |
@@ -404,8 +391,8 @@ error: foo
   |  |____|
   |       `Y` is a good letter too
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:3
   │
@@ -417,21 +404,19 @@ error: foo
   │  └────┤
   ╰╴      `Y` is a good letter too
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn multiline_and_normal_overlap() {
-    test_harness(
-        r#"
+void multiline_and_normal_overlap() {
+    test_harness($$
 fn foo() {
   X0 Y0 Z0
   X1 Y1 Z1
   X2 Y2 Z2
   X3 Y3 Z3
 }
-"#,
+$$,
         vec![
             SpanLabel {
                 start: Position { string: "Y0", count: 1 },
@@ -445,7 +430,7 @@ fn foo() {
             },
         ],
         vec![],
-        r#"
+        $$
 error: foo
  --> test.rs:3:6
   |
@@ -457,8 +442,8 @@ error: foo
 5 | |   X2 Y2 Z2
   | |____^ `X` is a good letter
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:6
   │
@@ -470,21 +455,19 @@ error: foo
 5 │ ┃   X2 Y2 Z2
   ╰╴┗━━━━┛ `X` is a good letter
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn different_overlap() {
-    test_harness(
-        r#"
+void different_overlap() {
+    test_harness($$
 fn foo() {
   X0 Y0 Z0
   X1 Y1 Z1
   X2 Y2 Z2
   X3 Y3 Z3
 }
-"#,
+$$,
         vec![
             SpanLabel {
                 start: Position { string: "Y0", count: 1 },
@@ -498,7 +481,7 @@ fn foo() {
             },
         ],
         vec![],
-        r#"
+        $$
 error: foo
  --> test.rs:3:6
   |
@@ -511,8 +494,8 @@ error: foo
 6 |  |   X3 Y3 Z3
   |  |____- `Y` is a good letter too
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:6
   │
@@ -525,28 +508,26 @@ error: foo
 6 │  │   X3 Y3 Z3
   ╰╴ └────┘ `Y` is a good letter too
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn different_note_1() {
-    test_harness(
-        r#"
+void different_note_1() {
+    test_harness($$
 fn foo() {
   X0 Y0 Z0
   X1 Y1 Z1
   X2 Y2 Z2
   X3 Y3 Z3
 }
-"#,
+$$,
         vec![SpanLabel {
             start: Position { string: "Y0", count: 1 },
             end: Position { string: "Z0", count: 1 },
             label: "`X` is a good letter",
         }],
         vec![(None, "bar")],
-        r#"
+        $$
 error: foo
  --> test.rs:3:6
   |
@@ -555,8 +536,8 @@ error: foo
   |
   = note: bar
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:6
   │
@@ -565,28 +546,26 @@ error: foo
   │
   ╰ note: bar
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn different_note_2() {
-    test_harness(
-        r#"
+void different_note_2() {
+    test_harness($$
 fn foo() {
   X0 Y0 Z0
   X1 Y1 Z1
   X2 Y2 Z2
   X3 Y3 Z3
 }
-"#,
+$$,
         vec![SpanLabel {
             start: Position { string: "Y0", count: 1 },
             end: Position { string: "Z0", count: 1 },
             label: "`X` is a good letter",
         }],
         vec![(None, "bar"), (None, "qux")],
-        r#"
+        $$
 error: foo
  --> test.rs:3:6
   |
@@ -596,8 +575,8 @@ error: foo
   = note: bar
   = note: qux
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:6
   │
@@ -607,28 +586,26 @@ error: foo
   ├ note: bar
   ╰ note: qux
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn different_note_3() {
-    test_harness(
-        r#"
+void different_note_3() {
+    test_harness($$
 fn foo() {
   X0 Y0 Z0
   X1 Y1 Z1
   X2 Y2 Z2
   X3 Y3 Z3
 }
-"#,
+$$,
         vec![SpanLabel {
             start: Position { string: "Y0", count: 1 },
             end: Position { string: "Z0", count: 1 },
             label: "`X` is a good letter",
         }],
         vec![(None, "bar"), (None, "baz"), (None, "qux")],
-        r#"
+        $$
 error: foo
  --> test.rs:3:6
   |
@@ -639,8 +616,8 @@ error: foo
   = note: baz
   = note: qux
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:6
   │
@@ -651,21 +628,19 @@ error: foo
   ├ note: baz
   ╰ note: qux
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn different_note_spanned_1() {
-    test_harness(
-        r#"
+void different_note_spanned_1() {
+    test_harness($$
 fn foo() {
   X0 Y0 Z0
   X1 Y1 Z1
   X2 Y2 Z2
   X3 Y3 Z3
 }
-"#,
+$$,
         vec![SpanLabel {
             start: Position { string: "Y0", count: 1 },
             end: Position { string: "Z0", count: 1 },
@@ -675,7 +650,7 @@ fn foo() {
             Some((Position { string: "X1", count: 1 }, Position { string: "Z1", count: 1 })),
             "bar",
         )],
-        r#"
+        $$
 error: foo
  --> test.rs:3:6
   |
@@ -688,8 +663,8 @@ note: bar
 4 |   X1 Y1 Z1
   |   ^^^^^^^^
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:6
   │
@@ -702,21 +677,19 @@ note: bar
 4 │   X1 Y1 Z1
   ╰╴  ━━━━━━━━
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn different_note_spanned_2() {
-    test_harness(
-        r#"
+void different_note_spanned_2() {
+    test_harness($$
 fn foo() {
   X0 Y0 Z0
   X1 Y1 Z1
   X2 Y2 Z2
   X3 Y3 Z3
 }
-"#,
+$$,
         vec![SpanLabel {
             start: Position { string: "Y0", count: 1 },
             end: Position { string: "Z0", count: 1 },
@@ -732,7 +705,7 @@ fn foo() {
                 "qux",
             ),
         ],
-        r#"
+        $$
 error: foo
  --> test.rs:3:6
   |
@@ -750,8 +723,8 @@ note: qux
 5 |   X2 Y2 Z2
   |   ^^^^^
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:6
   │
@@ -769,21 +742,19 @@ note: qux
 5 │   X2 Y2 Z2
   ╰╴  ━━━━━
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn different_note_spanned_3() {
-    test_harness(
-        r#"
+void different_note_spanned_3() {
+    test_harness($$
 fn foo() {
   X0 Y0 Z0
   X1 Y1 Z1
   X2 Y2 Z2
   X3 Y3 Z3
 }
-"#,
+$$,
         vec![SpanLabel {
             start: Position { string: "Y0", count: 1 },
             end: Position { string: "Z0", count: 1 },
@@ -803,7 +774,7 @@ fn foo() {
                 "qux",
             ),
         ],
-        r#"
+        $$
 error: foo
  --> test.rs:3:6
   |
@@ -826,8 +797,8 @@ note: qux
 4 |   X1 Y1 Z1
   |   ^^^^^^^^
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:6
   │
@@ -850,21 +821,19 @@ note: qux
 4 │   X1 Y1 Z1
   ╰╴  ━━━━━━━━
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn different_note_spanned_4() {
-    test_harness(
-        r#"
+void different_note_spanned_4() {
+    test_harness($$
 fn foo() {
   X0 Y0 Z0
   X1 Y1 Z1
   X2 Y2 Z2
   X3 Y3 Z3
 }
-"#,
+$$,
         vec![SpanLabel {
             start: Position { string: "Y0", count: 1 },
             end: Position { string: "Z0", count: 1 },
@@ -877,7 +846,7 @@ fn foo() {
             ),
             (None, "qux"),
         ],
-        r#"
+        $$
 error: foo
  --> test.rs:3:6
   |
@@ -891,8 +860,8 @@ note: bar
   |   ^^^^^^^^
   = note: qux
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:6
   │
@@ -906,21 +875,19 @@ note: bar
   │   ━━━━━━━━
   ╰ note: qux
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn different_note_spanned_5() {
-    test_harness(
-        r#"
+void different_note_spanned_5() {
+    test_harness($$
 fn foo() {
   X0 Y0 Z0
   X1 Y1 Z1
   X2 Y2 Z2
   X3 Y3 Z3
 }
-"#,
+$$,
         vec![SpanLabel {
             start: Position { string: "Y0", count: 1 },
             end: Position { string: "Z0", count: 1 },
@@ -933,7 +900,7 @@ fn foo() {
                 "qux",
             ),
         ],
-        r#"
+        $$
 error: foo
  --> test.rs:3:6
   |
@@ -947,8 +914,8 @@ note: qux
 4 |   X1 Y1 Z1
   |   ^^^^^^^^
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:6
   │
@@ -962,21 +929,19 @@ note: qux
 4 │   X1 Y1 Z1
   ╰╴  ━━━━━━━━
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn different_note_spanned_6() {
-    test_harness(
-        r#"
+void different_note_spanned_6() {
+    test_harness($$
 fn foo() {
   X0 Y0 Z0
   X1 Y1 Z1
   X2 Y2 Z2
   X3 Y3 Z3
 }
-"#,
+$$,
         vec![SpanLabel {
             start: Position { string: "Y0", count: 1 },
             end: Position { string: "Z0", count: 1 },
@@ -993,7 +958,7 @@ fn foo() {
                 "qux",
             ),
         ],
-        r#"
+        $$
 error: foo
  --> test.rs:3:6
   |
@@ -1012,8 +977,8 @@ note: qux
 4 |   X1 Y1 Z1
   |   ^^^^^^^^
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:6
   │
@@ -1032,21 +997,19 @@ note: qux
 4 │   X1 Y1 Z1
   ╰╴  ━━━━━━━━
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn different_note_spanned_7() {
-    test_harness(
-        r#"
+void different_note_spanned_7() {
+    test_harness($$
 fn foo() {
   X0 Y0 Z0
   X1 Y1 Z1
   X2 Y2 Z2
   X3 Y3 Z3
 }
-"#,
+$$,
         vec![SpanLabel {
             start: Position { string: "Y0", count: 1 },
             end: Position { string: "Z0", count: 1 },
@@ -1063,7 +1026,7 @@ fn foo() {
                 "qux",
             ),
         ],
-        r#"
+        $$
 error: foo
  --> test.rs:3:6
   |
@@ -1084,8 +1047,8 @@ note: qux
 4 |   X1 Y1 Z1
   |   ^^^^^^^^
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:6
   │
@@ -1106,21 +1069,19 @@ note: qux
 4 │   X1 Y1 Z1
   ╰╴  ━━━━━━━━
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn different_note_spanned_8() {
-    test_harness(
-        r#"
+void different_note_spanned_8() {
+    test_harness($$
 fn foo() {
   X0 Y0 Z0
   X1 Y1 Z1
   X2 Y2 Z2
   X3 Y3 Z3
 }
-"#,
+$$,
         vec![SpanLabel {
             start: Position { string: "Y0", count: 1 },
             end: Position { string: "Z0", count: 1 },
@@ -1137,7 +1098,7 @@ fn foo() {
             ),
             (None, "qux"),
         ],
-        r#"
+        $$
 error: foo
  --> test.rs:3:6
   |
@@ -1156,8 +1117,8 @@ note: baz
   |   ^^^^^^^^
   = note: qux
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:6
   │
@@ -1176,21 +1137,19 @@ note: baz
   │   ━━━━━━━━
   ╰ note: qux
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn different_note_spanned_9() {
-    test_harness(
-        r#"
+void different_note_spanned_9() {
+    test_harness($$
 fn foo() {
   X0 Y0 Z0
   X1 Y1 Z1
   X2 Y2 Z2
   X3 Y3 Z3
 }
-"#,
+$$,
         vec![SpanLabel {
             start: Position { string: "Y0", count: 1 },
             end: Position { string: "Z0", count: 1 },
@@ -1204,7 +1163,7 @@ fn foo() {
                 "qux",
             ),
         ],
-        r#"
+        $$
 error: foo
  --> test.rs:3:6
   |
@@ -1219,8 +1178,8 @@ note: qux
 4 |   X1 Y1 Z1
   |   ^^^^^^^^
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:6
   │
@@ -1235,21 +1194,19 @@ note: qux
 4 │   X1 Y1 Z1
   ╰╴  ━━━━━━━━
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn different_note_spanned_10() {
-    test_harness(
-        r#"
+void different_note_spanned_10() {
+    test_harness($$
 fn foo() {
   X0 Y0 Z0
   X1 Y1 Z1
   X2 Y2 Z2
   X3 Y3 Z3
 }
-"#,
+$$,
         vec![SpanLabel {
             start: Position { string: "Y0", count: 1 },
             end: Position { string: "Z0", count: 1 },
@@ -1263,7 +1220,7 @@ fn foo() {
             (None, "baz"),
             (None, "qux"),
         ],
-        r#"
+        $$
 error: foo
  --> test.rs:3:6
   |
@@ -1278,8 +1235,8 @@ note: bar
   = note: baz
   = note: qux
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:6
   │
@@ -1294,20 +1251,18 @@ note: bar
   ├ note: baz
   ╰ note: qux
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn triple_overlap() {
-    test_harness(
-        r#"
+void triple_overlap() {
+    test_harness($$
 fn foo() {
   X0 Y0 Z0
   X1 Y1 Z1
   X2 Y2 Z2
 }
-"#,
+$$,
         vec![
             SpanLabel {
                 start: Position { string: "X0", count: 1 },
@@ -1326,7 +1281,7 @@ fn foo() {
             },
         ],
         vec![],
-        r#"
+        $$
 error: foo
  --> test.rs:3:3
   |
@@ -1341,8 +1296,8 @@ error: foo
   | |______|  `Y` is a good letter too
   |        `X` is a good letter
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:3
   │
@@ -1357,20 +1312,18 @@ error: foo
   │ ┗━━━━━━┥  `Y` is a good letter too
   ╰╴       `X` is a good letter
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn triple_exact_overlap() {
-    test_harness(
-        r#"
+void triple_exact_overlap() {
+    test_harness($$
 fn foo() {
   X0 Y0 Z0
   X1 Y1 Z1
   X2 Y2 Z2
 }
-"#,
+$$,
         vec![
             SpanLabel {
                 start: Position { string: "X0", count: 1 },
@@ -1389,7 +1342,7 @@ fn foo() {
             },
         ],
         vec![],
-        r#"
+        $$
 error: foo
  --> test.rs:3:3
   |
@@ -1402,8 +1355,8 @@ error: foo
   | |____`Y` is a good letter too
   |      `Z` label
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:3
   │
@@ -1416,21 +1369,19 @@ error: foo
   │ ┗━━━━`Y` is a good letter too
   ╰╴     `Z` label
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn minimum_depth() {
-    test_harness(
-        r#"
+void minimum_depth() {
+    test_harness($$
 fn foo() {
   X0 Y0 Z0
   X1 Y1 Z1
   X2 Y2 Z2
   X3 Y3 Z3
 }
-"#,
+$$,
         vec![
             SpanLabel {
                 start: Position { string: "Y0", count: 1 },
@@ -1449,7 +1400,7 @@ fn foo() {
             },
         ],
         vec![],
-        r#"
+        $$
 error: foo
  --> test.rs:3:6
   |
@@ -1466,8 +1417,8 @@ error: foo
 6 |  |   X3 Y3 Z3
   |  |_______- `Z`
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:6
   │
@@ -1484,21 +1435,19 @@ error: foo
 6 │  │   X3 Y3 Z3
   ╰╴ └───────┘ `Z`
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn non_overlapping() {
-    test_harness(
-        r#"
+void non_overlapping() {
+    test_harness($$
 fn foo() {
   X0 Y0 Z0
   X1 Y1 Z1
   X2 Y2 Z2
   X3 Y3 Z3
 }
-"#,
+$$,
         vec![
             SpanLabel {
                 start: Position { string: "X0", count: 1 },
@@ -1512,7 +1461,7 @@ fn foo() {
             },
         ],
         vec![],
-        r#"
+        $$
 error: foo
  --> test.rs:3:3
   |
@@ -1524,8 +1473,8 @@ error: foo
 6 | |   X3 Y3 Z3
   | |__________- `Y` is a good letter too
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:3
   │
@@ -1537,21 +1486,19 @@ error: foo
 6 │ │   X3 Y3 Z3
   ╰╴└──────────┘ `Y` is a good letter too
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn overlapping_start_and_end() {
-    test_harness(
-        r#"
+void overlapping_start_and_end() {
+    test_harness($$
 fn foo() {
   X0 Y0 Z0
   X1 Y1 Z1
   X2 Y2 Z2
   X3 Y3 Z3
 }
-"#,
+$$,
         vec![
             SpanLabel {
                 start: Position { string: "Y0", count: 1 },
@@ -1565,7 +1512,7 @@ fn foo() {
             },
         ],
         vec![],
-        r#"
+        $$
 error: foo
  --> test.rs:3:6
   |
@@ -1579,8 +1526,8 @@ error: foo
 6 |  |   X3 Y3 Z3
   |  |__________- `Y` is a good letter too
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:6
   │
@@ -1594,18 +1541,16 @@ error: foo
 6 │  │   X3 Y3 Z3
   ╰╴ └──────────┘ `Y` is a good letter too
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn multiple_labels_primary_without_message() {
-    test_harness(
-        r#"
+void multiple_labels_primary_without_message() {
+    test_harness($$
 fn foo() {
   a { b { c } d }
 }
-"#,
+$$,
         vec![
             SpanLabel {
                 start: Position { string: "b", count: 1 },
@@ -1624,40 +1569,38 @@ fn foo() {
             },
         ],
         vec![],
-        r#"
+        $$
 error: foo
  --> test.rs:3:7
   |
 3 |   a { b { c } d }
   |   ----^^^^-^^-- `a` is a good letter
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:7
   │
 3 │   a { b { c } d }
   ╰╴  ────━━━━─━━── `a` is a good letter
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn multiline_notes() {
-    test_harness(
-        r#"
+void multiline_notes() {
+    test_harness($$
 fn foo() {
   a { b { c } d }
 }
-"#,
+$$,
         vec![SpanLabel {
             start: Position { string: "a", count: 1 },
             end: Position { string: "d", count: 1 },
             label: "`a` is a good letter",
         }],
         vec![(None, "foo\nbar"), (None, "foo\nbar")],
-        r#"
+        $$
 error: foo
  --> test.rs:3:3
   |
@@ -1669,8 +1612,8 @@ error: foo
   = note: foo
           bar
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:3
   │
@@ -1682,18 +1625,16 @@ error: foo
   ╰ note: foo
           bar
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn multiple_labels_secondary_without_message() {
-    test_harness(
-        r#"
+void multiple_labels_secondary_without_message() {
+    test_harness($$
 fn foo() {
   a { b { c } d }
 }
-"#,
+$$,
         vec![
             SpanLabel {
                 start: Position { string: "a", count: 1 },
@@ -1707,33 +1648,31 @@ fn foo() {
             },
         ],
         vec![],
-        r#"
+        $$
 error: foo
  --> test.rs:3:3
   |
 3 |   a { b { c } d }
   |   ^^^^-------^^ `a` is a good letter
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:3
   │
 3 │   a { b { c } d }
   ╰╴  ━━━━───────━━ `a` is a good letter
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn multiple_labels_primary_without_message_2() {
-    test_harness(
-        r#"
+void multiple_labels_primary_without_message_2() {
+    test_harness($$
 fn foo() {
   a { b { c } d }
 }
-"#,
+$$,
         vec![
             SpanLabel {
                 start: Position { string: "b", count: 1 },
@@ -1752,7 +1691,7 @@ fn foo() {
             },
         ],
         vec![],
-        r#"
+        $$
 error: foo
  --> test.rs:3:7
   |
@@ -1761,8 +1700,8 @@ error: foo
   |       |
   |       `b` is a good letter
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:7
   │
@@ -1771,18 +1710,16 @@ error: foo
   │       │
   ╰╴      `b` is a good letter
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn multiple_labels_secondary_without_message_2() {
-    test_harness(
-        r#"
+void multiple_labels_secondary_without_message_2() {
+    test_harness($$
 fn foo() {
   a { b { c } d }
 }
-"#,
+$$,
         vec![
             SpanLabel {
                 start: Position { string: "a", count: 1 },
@@ -1796,7 +1733,7 @@ fn foo() {
             },
         ],
         vec![],
-        r#"
+        $$
 error: foo
  --> test.rs:3:3
   |
@@ -1805,8 +1742,8 @@ error: foo
   |       |
   |       `b` is a good letter
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:3
   │
@@ -1815,18 +1752,16 @@ error: foo
   │       │
   ╰╴      `b` is a good letter
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn multiple_labels_secondary_without_message_3() {
-    test_harness(
-        r#"
+void multiple_labels_secondary_without_message_3() {
+    test_harness($$
 fn foo() {
   a  bc  d
 }
-"#,
+$$,
         vec![
             SpanLabel {
                 start: Position { string: "a", count: 1 },
@@ -1840,7 +1775,7 @@ fn foo() {
             },
         ],
         vec![],
-        r#"
+        $$
 error: foo
  --> test.rs:3:3
   |
@@ -1849,8 +1784,8 @@ error: foo
   |   |
   |   `a` is a good letter
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:3
   │
@@ -1859,18 +1794,16 @@ error: foo
   │   │
   ╰╴  `a` is a good letter
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn multiple_labels_without_message() {
-    test_harness(
-        r#"
+void multiple_labels_without_message() {
+    test_harness($$
 fn foo() {
   a { b { c } d }
 }
-"#,
+$$,
         vec![
             SpanLabel {
                 start: Position { string: "a", count: 1 },
@@ -1884,33 +1817,31 @@ fn foo() {
             },
         ],
         vec![],
-        r#"
+        $$
 error: foo
  --> test.rs:3:3
   |
 3 |   a { b { c } d }
   |   ^^^^-------^^
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:3
   │
 3 │   a { b { c } d }
   ╰╴  ━━━━───────━━
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn multiple_labels_without_message_2() {
-    test_harness(
-        r#"
+void multiple_labels_without_message_2() {
+    test_harness($$
 fn foo() {
   a { b { c } d }
 }
-"#,
+$$,
         vec![
             SpanLabel {
                 start: Position { string: "b", count: 1 },
@@ -1929,33 +1860,31 @@ fn foo() {
             },
         ],
         vec![],
-        r#"
+        $$
 error: foo
  --> test.rs:3:7
   |
 3 |   a { b { c } d }
   |   ----^^^^-^^--
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:7
   │
 3 │   a { b { c } d }
   ╰╴  ────━━━━─━━──
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn multiple_labels_with_message() {
-    test_harness(
-        r#"
+void multiple_labels_with_message() {
+    test_harness($$
 fn foo() {
   a { b { c } d }
 }
-"#,
+$$,
         vec![
             SpanLabel {
                 start: Position { string: "a", count: 1 },
@@ -1969,7 +1898,7 @@ fn foo() {
             },
         ],
         vec![],
-        r#"
+        $$
 error: foo
  --> test.rs:3:3
   |
@@ -1979,8 +1908,8 @@ error: foo
   |   |   `b` is a good letter
   |   `a` is a good letter
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:3
   │
@@ -1990,80 +1919,74 @@ error: foo
   │   │   `b` is a good letter
   ╰╴  `a` is a good letter
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn single_label_with_message() {
-    test_harness(
-        r#"
+void single_label_with_message() {
+    test_harness($$
 fn foo() {
   a { b { c } d }
 }
-"#,
+$$,
         vec![SpanLabel {
             start: Position { string: "a", count: 1 },
             end: Position { string: "d", count: 1 },
             label: "`a` is a good letter",
         }],
         vec![],
-        r#"
+        $$
 error: foo
  --> test.rs:3:3
   |
 3 |   a { b { c } d }
   |   ^^^^^^^^^^^^^ `a` is a good letter
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:3
   │
 3 │   a { b { c } d }
   ╰╴  ━━━━━━━━━━━━━ `a` is a good letter
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn single_label_without_message() {
-    test_harness(
-        r#"
+void single_label_without_message() {
+    test_harness($$
 fn foo() {
   a { b { c } d }
 }
-"#,
+$$,
         vec![SpanLabel {
             start: Position { string: "a", count: 1 },
             end: Position { string: "d", count: 1 },
             label: "",
         }],
         vec![],
-        r#"
+        $$
 error: foo
  --> test.rs:3:3
   |
 3 |   a { b { c } d }
   |   ^^^^^^^^^^^^^
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
   ╭▸ test.rs:3:3
   │
 3 │   a { b { c } d }
   ╰╴  ━━━━━━━━━━━━━
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn long_snippet() {
-    test_harness(
-        r#"
+void long_snippet() {
+    test_harness($$
 fn foo() {
   X0 Y0 Z0
   X1 Y1 Z1
@@ -2080,7 +2003,7 @@ fn foo() {
   X2 Y2 Z2
   X3 Y3 Z3
 }
-"#,
+$$,
         vec![
             SpanLabel {
                 start: Position { string: "Y0", count: 1 },
@@ -2094,7 +2017,7 @@ fn foo() {
             },
         ],
         vec![],
-        r#"
+        $$
 error: foo
   --> test.rs:3:6
    |
@@ -2112,8 +2035,8 @@ error: foo
 16 |  |   X3 Y3 Z3
    |  |__________- `Y` is a good letter too
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
    ╭▸ test.rs:3:6
    │
@@ -2131,14 +2054,12 @@ error: foo
 16 │  │   X3 Y3 Z3
    ╰╴ └──────────┘ `Y` is a good letter too
 
-"#,
-    );
+$$);
 }
 
 #[test]
-fn long_snippet_multiple_spans() {
-    test_harness(
-        r#"
+void long_snippet_multiple_spans() {
+    test_harness($$
 fn foo() {
   X0 Y0 Z0
 1
@@ -2155,7 +2076,7 @@ fn foo() {
 10
   X3 Y3 Z3
 }
-"#,
+$$,
         vec![
             SpanLabel {
                 start: Position { string: "Y0", count: 1 },
@@ -2169,7 +2090,7 @@ fn foo() {
             },
         ],
         vec![],
-        r#"
+        $$
 error: foo
   --> test.rs:3:6
    |
@@ -2190,8 +2111,8 @@ error: foo
 16 | |    X3 Y3 Z3
    | |________^ `Y` is a good letter
 
-"#,
-        r#"
+$$,
+        $$
 error: foo
    ╭▸ test.rs:3:6
    │
@@ -2212,115 +2133,198 @@ error: foo
 16 │ ┃    X3 Y3 Z3
    ╰╴┗━━━━━━━━┛ `Y` is a good letter
 
-"#,
-    );
+$$);
 }
 
 /// Parses an item.
 ///
 /// Returns `Ok(Some(item))` when successful, `Ok(None)` when no item was found, and `Err`
 /// when a syntax error occurred.
-fn parse_item_from_source_str(
-    name: FileName,
-    source: String,
-    psess: &ParseSess,
-) -> PResult<'_, Option<Box<ast::Item>>> {
-    unwrap_or_emit_fatal(new_parser_from_source_str(psess, name, source, StripTokens::Nothing))
-        .parse_item(ForceCollect::No, AllowConstBlockItems::Yes)
+PResult<'_,
+    Option<Box<ast::Item>>> parse_item_from_source_str(FileName name,
+    String source, &ParseSess psess) {
+    return(unwrap_or_emit_fatal(new_parser_from_source_str(psess, name,
+                source,
+                StripTokens::Nothing)).parse_item(ForceCollect::No,
+        AllowConstBlockItems::Yes));
 }
 
 // Produces a `rustc_span::span`.
-fn sp(a: u32, b: u32) -> Span {
-    Span::with_root_ctxt(BytePos(a), BytePos(b))
+Span sp(u32 a, u32 b) {
+    return(Span::with_root_ctxt(BytePos(a), BytePos(b)));
 }
 
 /// Parses a string, return an expression.
-fn string_to_expr(source_str: String) -> Box<ast::Expr> {
-    with_error_checking_parse(source_str, &ParseSess::new(), |p| p.parse_expr())
+Box<ast::Expr> string_to_expr(String source_str) {
+    return(with_error_checking_parse(source_str, &ParseSess::new(),
+        |p| p.parse_expr()));
 }
 
 /// Parses a string, returns an item.
-fn string_to_item(source_str: String) -> Option<Box<ast::Item>> {
-    with_error_checking_parse(source_str, &ParseSess::new(), |p| {
-        p.parse_item(ForceCollect::No, AllowConstBlockItems::Yes)
-    })
+Option<Box<ast::Item>> string_to_item(String source_str) {
+    return(with_error_checking_parse(source_str, &ParseSess::new(),
+        |p|
+            {
+            return(p.parse_item(ForceCollect::No, AllowConstBlockItems::Yes));
+        }));
 }
 
 #[test]
-fn bad_path_expr_1() {
+void bad_path_expr_1() {
     // This should trigger error: expected identifier, found keyword `return`
-    create_default_session_globals_then(|| {
-        with_expected_parse_error(
-            "::abc::def::return",
-            "expected identifier, found keyword `return`",
-            |p| p.parse_expr(),
-        );
-    })
+    create_default_session_globals_then(||
+            {
+            with_expected_parse_error("::abc::def::return",
+                "expected identifier, found keyword `return`",
+                |p| p.parse_expr());
+        });
 }
 
 // Checks the token-tree-ization of macros.
 #[test]
-fn string_to_tts_macro() {
-    create_default_session_globals_then(|| {
-        let stream = string_to_stream("macro_rules! zip (($a)=>($a))".to_string());
-        let tts = &stream.iter().collect::<Vec<_>>()[..];
+void string_to_tts_macro() {
+    create_default_session_globals_then(
 
-        match tts {
-            [
-                TokenTree::Token(
-                    Token { kind: token::Ident(name_macro_rules, IdentKind::Normal), .. },
-                    _,
-                ),
-                TokenTree::Token(Token { kind: token::Bang, .. }, _),
-                TokenTree::Token(Token { kind: token::Ident(name_zip, IdentKind::Normal), .. }, _),
-                TokenTree::Delimited(.., macro_delim, macro_tts),
-            ] if name_macro_rules == &kw::MacroRules && name_zip.as_str() == "zip" => {
-                let tts = &macro_tts.iter().collect::<Vec<_>>();
-                match &tts[..] {
-                    [
-                        TokenTree::Delimited(.., first_delim, first_tts),
-                        TokenTree::Token(Token { kind: token::FatArrow, .. }, _),
-                        TokenTree::Delimited(.., second_delim, second_tts),
-                    ] if macro_delim == &Delimiter::Parenthesis => {
-                        let tts = &first_tts.iter().collect::<Vec<_>>();
-                        match &tts[..] {
-                            [
-                                TokenTree::Token(Token { kind: token::Dollar, .. }, _),
-                                TokenTree::Token(
-                                    Token { kind: token::Ident(name, IdentKind::Normal), .. },
-                                    _,
-                                ),
-                            ] if first_delim == &Delimiter::Parenthesis && name.as_str() == "a" => {
+        ||
+            {
+            auto stream = string_to_stream("macro_rules! zip (($a)=>($a))".to_string());
+            auto tts = &stream.iter().collect::<Vec<_>>()[..];
+            {
+            if(tts.len() ==
+                4) {
+            switch(&tts[0]) {
+                TokenTree::Token(Token {
+                kind = token::Ident(auto name_macro_rules, IdentKind::Normal),
+                .. },
+                _) => {
+                switch(&tts[1]) {
+                    TokenTree::Token(Token { kind = token::Bang, .. },
+                    _) => {
+                    switch(&tts[2]) {
+                        TokenTree::Token(Token {
+                        kind = token::Ident(auto name_zip, IdentKind::Normal), .. },
+                        _) => {
+                        switch(&tts[3]) {
+                            TokenTree::Delimited(.., auto macro_delim,
+                            auto macro_tts) => {
+                            if(name_macro_rules == &kw::MacroRules &&
+                                name_zip.as_str() ==
+                                    "zip") {
+                            auto tts = &macro_tts.iter().collect::<Vec<_>>();
+                            switch(&tts[..]) {
+                                auto slice1 => {
+                                if(slice1.len() ==
+                                    3) {
+                                switch(&slice1[0]) {
+                                    TokenTree::Delimited(.., auto first_delim,
+                                    auto first_tts) => {
+                                    switch(&slice1[1]) {
+                                        TokenTree::Token(Token { kind = token::FatArrow, .. },
+                                        _) => {
+                                        switch(&slice1[2]) {
+                                            TokenTree::Delimited(.., auto second_delim,
+                                            auto second_tts) => {
+                                            if(macro_delim ==
+                                                &Delimiter::Parenthesis) {
+                                            auto tts = &first_tts.iter().collect::<Vec<_>>();
+                                            switch(&tts[..]) {
+                                                auto slice3 => {
+                                                {
+                                                    if(slice3.len() ==
+                                                        2) {
+                                                    switch(&slice3[0]) {
+                                                        TokenTree::Token(Token { kind = token::Dollar, .. },
+                                                        _) => {
+                                                        switch(&slice3[1]) {
+                                                            TokenTree::Token(Token {
+                                                            kind = token::Ident(auto name, IdentKind::Normal), .. },
+                                                            _) => {
+                                                            if(first_delim == &Delimiter::Parenthesis &&
+                                                                name.as_str() == "a") { goto matched2; }
+                                                        }
+                                                            _ => {}
+                                                        }
+                                                    }
+                                                        _ => {}
+                                                    }
+                                                }
+                                                    panic!("value 3: {:?} {:?}", first_delim, first_tts);
+                                                } matched2:
+                                            }
+                                            }
+                                            auto tts = &second_tts.iter().collect::<Vec<_>>();
+                                            switch(&tts[..]) {
+                                                auto slice4 => {
+                                                if(slice4.len() ==
+                                                    2) {
+                                                switch(&slice4[0]) {
+                                                    TokenTree::Token(Token { kind = token::Dollar, .. },
+                                                    _) => {
+                                                    switch(&slice4[1]) {
+                                                        TokenTree::Token(Token {
+                                                        kind = token::Ident(auto name, IdentKind::Normal), .. },
+                                                        _) => {
+                                                        if(second_delim == &Delimiter::Parenthesis &&
+                                                            name.as_str() == "a") {}
+                                                    }
+                                                        _ => {}
+                                                    }
+                                                }
+                                                    _ => {}
+                                                }
+                                            }
+                                                panic!("value 4: {:?} {:?}", second_delim, second_tts);
+                                            }
+                                            }
+                                        }
+                                        }
+                                            _ => {}
+                                        }
+                                    }
+                                        _ => {}
+                                    }
+                                }
+                                    _ => {}
+                                }
                             }
-                            _ => panic!("value 3: {:?} {:?}", first_delim, first_tts),
+                                panic!("value 2: {:?} {:?}", macro_delim, macro_tts);
+                            }
+                            }
                         }
-                        let tts = &second_tts.iter().collect::<Vec<_>>();
-                        match &tts[..] {
-                            [
-                                TokenTree::Token(Token { kind: token::Dollar, .. }, _),
-                                TokenTree::Token(
-                                    Token { kind: token::Ident(name, IdentKind::Normal), .. },
-                                    _,
-                                ),
-                            ] if second_delim == &Delimiter::Parenthesis
-                                && name.as_str() == "a" => {}
-                            _ => panic!("value 4: {:?} {:?}", second_delim, second_tts),
+                        }
+                            _ => {}
                         }
                     }
-                    _ => panic!("value 2: {:?} {:?}", macro_delim, macro_tts),
+                        _ => {}
+                    }
+                }
+                    _ => {}
                 }
             }
-            _ => panic!("value: {:?}", tts),
+                _ => {}
+            }
         }
-    })
+            panic!("value: {:?}", tts);
+        }
+        });
 }
 
 #[test]
-fn string_to_tts_1() {
-    create_default_session_globals_then(|| {
-        let tts = string_to_stream("fn a(b: i32) { b; }".to_string());
+void string_to_tts_1() {
+    create_default_session_globals_then(
 
-        let expected = TokenStream::new(vec![
+        // `JointHidden` because the `(` is followed immediately by
+        // `b`, `Alone` because the `)` is followed by whitespace.
+        // `JointHidden` because the `i32` is immediately followed by the `)`.
+        // First `Alone` because the `{` is followed by whitespace,
+        // second `Alone` because the `}` is followed immediately by
+        // EOF.
+        // `Alone` because the `;` is followed by whitespace.
+
+        ||
+            {
+            auto tts = string_to_stream("fn a(b: i32) { b; }".to_string());
+            auto expected = TokenStream::new(vec![
             TokenTree::token_alone(token::Ident(kw::Fn, IdentKind::Normal), sp(0, 2)),
             TokenTree::token_joint_hidden(
                 token::Ident(sym::character('a'), IdentKind::Normal),
@@ -2362,102 +2366,104 @@ fn string_to_tts_1() {
                 ]),
             ),
         ]);
-
-        assert_eq!(tts, expected);
-    })
+            assert_eq!(tts, expected);
+        });
 }
 
 #[test]
-fn parse_use() {
-    create_default_session_globals_then(|| {
-        let use_s = "use foo::bar::baz;";
-        let vitem = string_to_item(use_s.to_string()).unwrap();
-        let vitem_s = item_to_string(&vitem);
-        assert_eq!(&vitem_s[..], use_s);
+void parse_use() {
+    create_default_session_globals_then(
 
-        let use_s = "use foo::bar as baz;";
-        let vitem = string_to_item(use_s.to_string()).unwrap();
-        let vitem_s = item_to_string(&vitem);
-        assert_eq!(&vitem_s[..], use_s);
-    })
+        ||
+            {
+            auto use_s = "use foo::bar::baz;";
+            auto vitem = string_to_item(use_s.to_string()).unwrap();
+            auto vitem_s = item_to_string(&vitem);
+            assert_eq!(&vitem_s[..], use_s);
+            auto use_s = "use foo::bar as baz;";
+            auto vitem = string_to_item(use_s.to_string()).unwrap();
+            auto vitem_s = item_to_string(&vitem);
+            assert_eq!(&vitem_s[..], use_s);
+        });
 }
 
 #[test]
-fn parse_extern_crate() {
-    create_default_session_globals_then(|| {
-        let ex_s = "extern crate foo;";
-        let vitem = string_to_item(ex_s.to_string()).unwrap();
-        let vitem_s = item_to_string(&vitem);
-        assert_eq!(&vitem_s[..], ex_s);
+void parse_extern_crate() {
+    create_default_session_globals_then(
 
-        let ex_s = "extern crate foo as bar;";
-        let vitem = string_to_item(ex_s.to_string()).unwrap();
-        let vitem_s = item_to_string(&vitem);
-        assert_eq!(&vitem_s[..], ex_s);
-    })
+        ||
+            {
+            auto ex_s = "extern crate foo;";
+            auto vitem = string_to_item(ex_s.to_string()).unwrap();
+            auto vitem_s = item_to_string(&vitem);
+            assert_eq!(&vitem_s[..], ex_s);
+            auto ex_s = "extern crate foo as bar;";
+            auto vitem = string_to_item(ex_s.to_string()).unwrap();
+            auto vitem_s = item_to_string(&vitem);
+            assert_eq!(&vitem_s[..], ex_s);
+        });
 }
 
-fn get_spans_of_pat_idents(src: &str) -> Vec<Span> {
-    let item = string_to_item(src.to_string()).unwrap();
+Vec<Span> get_spans_of_pat_idents(&str src) {
+    auto item = string_to_item(src.to_string()).unwrap();
 
     struct PatIdentVisitor {
-        spans: Vec<Span>,
+        Vec<Span> spans;
     }
     impl<'a> visit::Visitor<'a> for PatIdentVisitor {
-        fn visit_pat(&mut self, p: &'a ast::Pat) {
-            match &p.kind {
-                PatKind::Ident(_, ident, _) => {
-                    self.spans.push(ident.span);
-                }
-                _ => {
-                    visit::walk_pat(self, p);
-                }
+        void visit_pat(&mut self, &'a ast::Pat p) {
+            switch(&p.kind) {
+                PatKind::Ident(_, auto ident,
+                _) => { self.spans.push(ident.span); }
+                _ => { visit::walk_pat(self, p); }
             }
         }
     }
-    let mut v = PatIdentVisitor { spans: Vec::new() };
+    mut auto v = PatIdentVisitor { spans = Vec::new() };
     visit::walk_item(&mut v, &item);
-    return v.spans;
+    return(v.spans);
 }
 
 #[test]
-fn span_of_self_arg_pat_idents_are_correct() {
-    create_default_session_globals_then(|| {
-        let srcs = [
-            "impl z { fn a (&self, &myarg: i32) {} }",
-            "impl z { fn a (&mut self, &myarg: i32) {} }",
-            "impl z { fn a (&'a self, &myarg: i32) {} }",
-            "impl z { fn a (self, &myarg: i32) {} }",
-            "impl z { fn a (self: Foo, &myarg: i32) {} }",
-        ];
+void span_of_self_arg_pat_idents_are_correct() {
+    create_default_session_globals_then(
 
-        for src in srcs {
-            let spans = get_spans_of_pat_idents(src);
-            let (lo, hi) = (spans[0].lo(), spans[0].hi());
-            assert!(
+        ||
+            {
+            auto srcs = ["impl z { fn a (&self, &myarg: i32) {} }",
+                        "impl z { fn a (&mut self, &myarg: i32) {} }",
+                        "impl z { fn a (&'a self, &myarg: i32) {} }",
+                        "impl z { fn a (self, &myarg: i32) {} }",
+                        "impl z { fn a (self: Foo, &myarg: i32) {} }"];
+            return(for(auto src in srcs) {
+                auto spans = get_spans_of_pat_idents(src);
+                (auto lo, auto hi) = (spans[0].lo(), spans[0].hi());
+                assert!(
                 "self" == &src[lo.to_usize()..hi.to_usize()],
                 "\"{}\" != \"self\". src=\"{}\"",
                 &src[lo.to_usize()..hi.to_usize()],
                 src
-            )
-        }
-    })
+            );
+            });
+        });
 }
 
 #[test]
-fn parse_exprs() {
-    create_default_session_globals_then(|| {
+void parse_exprs() {
+    create_default_session_globals_then(
         // just make sure that they parse....
-        string_to_expr("3 + 4".to_string());
-        string_to_expr("a::z.froob(b,&(987+3))".to_string());
-    })
+        ||
+            {
+            string_to_expr("3 + 4".to_string());
+            string_to_expr("a::z.froob(b,&(987+3))".to_string());
+        });
 }
 
 #[test]
-fn attrs_fix_bug() {
-    create_default_session_globals_then(|| {
-        string_to_item(
-            "pub fn mk_file_writer(path: &Path, flags: &[FileFlag])
+void attrs_fix_bug() {
+    create_default_session_globals_then(||
+            {
+            string_to_item("pub fn mk_file_writer(path: &Path, flags: &[FileFlag])
                 -> Result<Box<Writer>, String> {
 #[cfg(windows)]
 fn wb() -> c_int {
@@ -2468,198 +2474,212 @@ fn wb() -> c_int {
 fn wb() -> c_int { O_WRONLY as c_int }
 
 let mut fflags: c_int = wb();
-}"
-            .to_string(),
-        );
-    })
+}".to_string());
+        });
 }
 
 #[test]
-fn crlf_doc_comments() {
-    create_default_session_globals_then(|| {
-        let psess = ParseSess::new();
+void crlf_doc_comments() {
+    create_default_session_globals_then(
 
-        let name_1 = FileName::Custom("crlf_source_1".to_string());
-        let source = "/// doc comment\r\nfn foo() {}".to_string();
-        let item = parse_item_from_source_str(name_1, source, &psess).unwrap().unwrap();
-        let doc = item.attrs.iter().filter_map(|at| at.doc_str()).next().unwrap();
-        assert_eq!(doc.as_str(), " doc comment");
 
-        let name_2 = FileName::Custom("crlf_source_2".to_string());
-        let source = "/// doc comment\r\n/// line 2\r\nfn foo() {}".to_string();
-        let item = parse_item_from_source_str(name_2, source, &psess).unwrap().unwrap();
-        let docs = item.attrs.iter().filter_map(|at| at.doc_str()).collect::<Vec<_>>();
-        let b: &[_] = &[Symbol::intern(" doc comment"), Symbol::intern(" line 2")];
-        assert_eq!(&docs[..], b);
 
-        let name_3 = FileName::Custom("clrf_source_3".to_string());
-        let source = "/** doc comment\r\n *  with CRLF */\r\nfn foo() {}".to_string();
-        let item = parse_item_from_source_str(name_3, source, &psess).unwrap().unwrap();
-        let doc = item.attrs.iter().filter_map(|at| at.doc_str()).next().unwrap();
-        assert_eq!(doc.as_str(), " doc comment\n *  with CRLF ");
-    });
+        ||
+            {
+            auto psess = ParseSess::new();
+            auto name_1 = FileName::Custom("crlf_source_1".to_string());
+            auto source = "/// doc comment\r\nfn foo() {}".to_string();
+            auto item = parse_item_from_source_str(name_1, source,
+                            &psess).unwrap().unwrap();
+            auto doc = item.attrs.iter().filter_map(|at|
+                                at.doc_str()).next().unwrap();
+            assert_eq!(doc.as_str(), " doc comment");
+            auto name_2 = FileName::Custom("crlf_source_2".to_string());
+            auto source = "/// doc comment\r\n/// line 2\r\nfn foo() {}".to_string();
+            auto item = parse_item_from_source_str(name_2, source,
+                            &psess).unwrap().unwrap();
+            auto docs = item.attrs.iter().filter_map(|at|
+                            at.doc_str()).collect::<Vec<_>>();
+            &[_] b = &[Symbol::intern(" doc comment"),
+                            Symbol::intern(" line 2")];
+            assert_eq!(&docs[..], b);
+            auto name_3 = FileName::Custom("clrf_source_3".to_string());
+            auto source = "/** doc comment\r\n *  with CRLF */\r\nfn foo() {}".to_string();
+            auto item = parse_item_from_source_str(name_3, source,
+                            &psess).unwrap().unwrap();
+            auto doc = item.attrs.iter().filter_map(|at|
+                                at.doc_str()).next().unwrap();
+            assert_eq!(doc.as_str(), " doc comment\n *  with CRLF ");
+        });
 }
 
 #[test]
-fn ttdelim_span() {
-    fn parse_expr_from_source_str(
-        name: FileName,
-        source: String,
-        psess: &ParseSess,
-    ) -> PResult<'_, Box<ast::Expr>> {
-        unwrap_or_emit_fatal(new_parser_from_source_str(psess, name, source, StripTokens::Nothing))
-            .parse_expr()
+void ttdelim_span() {
+    PResult<'_,
+        Box<ast::Expr>> parse_expr_from_source_str(FileName name,
+        String source, &ParseSess psess) {
+        return(unwrap_or_emit_fatal(new_parser_from_source_str(psess, name,
+                    source, StripTokens::Nothing)).parse_expr());
     }
 
-    create_default_session_globals_then(|| {
-        let psess = ParseSess::new();
-        let expr = parse_expr_from_source_str(
-            filename(psess.source_map(), "foo"),
-            "foo!( fn main() { body } )".to_string(),
-            &psess,
-        )
-        .unwrap();
+    create_default_session_globals_then(
 
-        let ast::ExprKind::MacCall(mac) = &expr.kind else { panic!("not a macro") };
-        let span = mac.args.tokens.iter().last().unwrap().span();
 
-        match psess.source_map().span_to_snippet(span) {
-            Ok(s) => assert_eq!(&s[..], "{ body }"),
-            Err(_) => panic!("could not get snippet"),
-        }
-    });
+        ||
+            {
+            auto psess = ParseSess::new();
+            auto expr = parse_expr_from_source_str(filename(psess.source_map(),
+                            "foo"), "foo!( fn main() { body } )".to_string(),
+                        &psess).unwrap();
+            auto mac = choose(&expr.kind) { ast::ExprKind::MacCall(auto mac) => mac, _ => {
+                panic!("not a macro");
+            } };
+            auto span = mac.args.tokens.iter().last().unwrap().span();
+            return(choose(psess.source_map().span_to_snippet(span)) {
+                    Ok(auto s) => assert_eq!(&s[..], "{ body }"),
+                    Err(_) => panic!("could not get snippet"),
+                });
+        });
 }
 
 #[track_caller]
-fn look(p: &Parser<'_>, dist: usize, kind: rustc_ast::token::TokenKind) {
+void look(&Parser<'_> p, usize dist, rustc_ast::token::TokenKind kind) {
     // Do the `assert_eq` outside the closure so that `track_caller` works.
     // (`#![feature(closure_track_caller)]` + `#[track_caller]` on the closure
     // doesn't give the line number in the test below if the assertion fails.)
-    let tok = p.look_ahead(dist, |tok| *tok);
+    auto tok = p.look_ahead(dist, |tok| *tok);
     assert_eq!(kind, tok.kind);
 }
 
 #[test]
-fn look_ahead() {
-    create_default_session_globals_then(|| {
-        let sym_f = sym::character('f');
-        let sym_x = sym::character('x');
-        #[allow(non_snake_case)]
-        let sym_S = sym::character('S');
-        let normal = IdentKind::Normal;
+void look_ahead() {
+    create_default_session_globals_then(
 
-        let psess = ParseSess::new();
-        let mut p = string_to_parser(&psess, "fn f(x: u32) { x } struct S;".to_string());
 
         // Current position is the `fn`.
-        look(&p, 0, token::Ident(kw::Fn, normal));
-        look(&p, 1, token::Ident(sym_f, normal));
-        look(&p, 2, token::OpenParen);
-        look(&p, 3, token::Ident(sym_x, normal));
-        look(&p, 4, token::Colon);
-        look(&p, 5, token::Ident(sym::u32, normal));
-        look(&p, 6, token::CloseParen);
-        look(&p, 7, token::OpenBrace);
-        look(&p, 8, token::Ident(sym_x, normal));
-        look(&p, 9, token::CloseBrace);
-        look(&p, 10, token::Ident(kw::Struct, normal));
-        look(&p, 11, token::Ident(sym_S, normal));
-        look(&p, 12, token::Semi);
         // Any lookahead past the end of the token stream returns `Eof`.
-        look(&p, 13, token::Eof);
-        look(&p, 14, token::Eof);
-        look(&p, 15, token::Eof);
-        look(&p, 100, token::Eof);
 
         // Move forward to the first `x`.
-        for _ in 0..3 {
-            p.bump();
-        }
-        look(&p, 0, token::Ident(sym_x, normal));
-        look(&p, 1, token::Colon);
-        look(&p, 2, token::Ident(sym::u32, normal));
-        look(&p, 3, token::CloseParen);
-        look(&p, 4, token::OpenBrace);
-        look(&p, 5, token::Ident(sym_x, normal));
-        look(&p, 6, token::CloseBrace);
-        look(&p, 7, token::Ident(kw::Struct, normal));
-        look(&p, 8, token::Ident(sym_S, normal));
-        look(&p, 9, token::Semi);
-        look(&p, 10, token::Eof);
-        look(&p, 11, token::Eof);
-        look(&p, 100, token::Eof);
 
         // Move forward to the `;`.
-        for _ in 0..9 {
-            p.bump();
-        }
-        look(&p, 0, token::Semi);
         // Any lookahead past the end of the token stream returns `Eof`.
-        look(&p, 1, token::Eof);
-        look(&p, 100, token::Eof);
 
         // Move one past the `;`, i.e. past the end of the token stream.
-        p.bump();
-        look(&p, 0, token::Eof);
-        look(&p, 1, token::Eof);
-        look(&p, 100, token::Eof);
 
         // Bumping after Eof is idempotent.
-        p.bump();
-        look(&p, 0, token::Eof);
-        look(&p, 1, token::Eof);
-        look(&p, 100, token::Eof);
-    });
+        ||
+            {
+            auto sym_f = sym::character('f');
+            auto sym_x = sym::character('x');
+            #[allow(non_snake_case)]
+            auto sym_S = sym::character('S');
+            auto normal = IdentKind::Normal;
+            auto psess = ParseSess::new();
+            mut auto p = string_to_parser(&psess,
+                    "fn f(x: u32) { x } struct S;".to_string());
+            look(&p, 0, token::Ident(kw::Fn, normal));
+            look(&p, 1, token::Ident(sym_f, normal));
+            look(&p, 2, token::OpenParen);
+            look(&p, 3, token::Ident(sym_x, normal));
+            look(&p, 4, token::Colon);
+            look(&p, 5, token::Ident(sym::u32, normal));
+            look(&p, 6, token::CloseParen);
+            look(&p, 7, token::OpenBrace);
+            look(&p, 8, token::Ident(sym_x, normal));
+            look(&p, 9, token::CloseBrace);
+            look(&p, 10, token::Ident(kw::Struct, normal));
+            look(&p, 11, token::Ident(sym_S, normal));
+            look(&p, 12, token::Semi);
+            look(&p, 13, token::Eof);
+            look(&p, 14, token::Eof);
+            look(&p, 15, token::Eof);
+            look(&p, 100, token::Eof);
+            for(auto _ in 0..3) { p.bump(); }
+            look(&p, 0, token::Ident(sym_x, normal));
+            look(&p, 1, token::Colon);
+            look(&p, 2, token::Ident(sym::u32, normal));
+            look(&p, 3, token::CloseParen);
+            look(&p, 4, token::OpenBrace);
+            look(&p, 5, token::Ident(sym_x, normal));
+            look(&p, 6, token::CloseBrace);
+            look(&p, 7, token::Ident(kw::Struct, normal));
+            look(&p, 8, token::Ident(sym_S, normal));
+            look(&p, 9, token::Semi);
+            look(&p, 10, token::Eof);
+            look(&p, 11, token::Eof);
+            look(&p, 100, token::Eof);
+            for(auto _ in 0..9) { p.bump(); }
+            look(&p, 0, token::Semi);
+            look(&p, 1, token::Eof);
+            look(&p, 100, token::Eof);
+            p.bump();
+            look(&p, 0, token::Eof);
+            look(&p, 1, token::Eof);
+            look(&p, 100, token::Eof);
+            p.bump();
+            look(&p, 0, token::Eof);
+            look(&p, 1, token::Eof);
+            look(&p, 100, token::Eof);
+        });
 }
 
 /// There used to be some buggy behaviour when using `look_ahead` not within
 /// the outermost token stream, which this test covers.
 #[test]
-fn look_ahead_non_outermost_stream() {
-    create_default_session_globals_then(|| {
-        let sym_f = sym::character('f');
-        let sym_x = sym::character('x');
-        #[allow(non_snake_case)]
-        let sym_S = sym::character('S');
-        let normal = IdentKind::Normal;
+void look_ahead_non_outermost_stream() {
+    create_default_session_globals_then(
 
-        let psess = ParseSess::new();
-        let mut p = string_to_parser(&psess, "mod m { fn f(x: u32) { x } struct S; }".to_string());
 
         // Move forward to the `fn`, which is not within the outermost token
         // stream (because it's inside the `mod { ... }`).
-        for _ in 0..3 {
-            p.bump();
-        }
-        look(&p, 0, token::Ident(kw::Fn, normal));
-        look(&p, 1, token::Ident(sym_f, normal));
-        look(&p, 2, token::OpenParen);
-        look(&p, 3, token::Ident(sym_x, normal));
-        look(&p, 4, token::Colon);
-        look(&p, 5, token::Ident(sym::u32, normal));
-        look(&p, 6, token::CloseParen);
-        look(&p, 7, token::OpenBrace);
-        look(&p, 8, token::Ident(sym_x, normal));
-        look(&p, 9, token::CloseBrace);
-        look(&p, 10, token::Ident(kw::Struct, normal));
-        look(&p, 11, token::Ident(sym_S, normal));
-        look(&p, 12, token::Semi);
-        look(&p, 13, token::CloseBrace);
         // Any lookahead past the end of the token stream returns `Eof`.
-        look(&p, 14, token::Eof);
-        look(&p, 15, token::Eof);
-        look(&p, 100, token::Eof);
-    });
+        ||
+            {
+            auto sym_f = sym::character('f');
+            auto sym_x = sym::character('x');
+            #[allow(non_snake_case)]
+            auto sym_S = sym::character('S');
+            auto normal = IdentKind::Normal;
+            auto psess = ParseSess::new();
+            mut auto p = string_to_parser(&psess,
+                    "mod m { fn f(x: u32) { x } struct S; }".to_string());
+            for(auto _ in 0..3) { p.bump(); }
+            look(&p, 0, token::Ident(kw::Fn, normal));
+            look(&p, 1, token::Ident(sym_f, normal));
+            look(&p, 2, token::OpenParen);
+            look(&p, 3, token::Ident(sym_x, normal));
+            look(&p, 4, token::Colon);
+            look(&p, 5, token::Ident(sym::u32, normal));
+            look(&p, 6, token::CloseParen);
+            look(&p, 7, token::OpenBrace);
+            look(&p, 8, token::Ident(sym_x, normal));
+            look(&p, 9, token::CloseBrace);
+            look(&p, 10, token::Ident(kw::Struct, normal));
+            look(&p, 11, token::Ident(sym_S, normal));
+            look(&p, 12, token::Semi);
+            look(&p, 13, token::CloseBrace);
+            look(&p, 14, token::Eof);
+            look(&p, 15, token::Eof);
+            look(&p, 100, token::Eof);
+        });
 }
 
 #[test]
-fn debug_lookahead() {
-    create_default_session_globals_then(|| {
-        let psess = ParseSess::new();
-        let mut p = string_to_parser(&psess, "fn f(x: u32) { x } struct S;".to_string());
+void debug_lookahead() {
+    create_default_session_globals_then(
 
         // Current position is the `fn`.
-        assert_eq!(
+        // There are 13 tokens. We request 15, get 14; the last one is `Eof`.
+
+        // Move forward to the second `x`.
+
+        // Move two past the final token (the `;`).
+        ||
+            {
+            auto psess = ParseSess::new();
+            mut auto p = string_to_parser(&psess,
+                    "fn f(x: u32) { x } struct S;".to_string());
+            assert_eq!(
             &format!("{:#?}", p.debug_lookahead(0)),
             "Parser {
     prev_token: Token {
@@ -2679,7 +2699,7 @@ fn debug_lookahead() {
     ..
 }"
         );
-        assert_eq!(
+            assert_eq!(
             &format!("{:#?}", p.debug_lookahead(7)),
             "Parser {
     prev_token: Token {
@@ -2719,8 +2739,7 @@ fn debug_lookahead() {
     ..
 }"
         );
-        // There are 13 tokens. We request 15, get 14; the last one is `Eof`.
-        assert_eq!(
+            assert_eq!(
             &format!("{:#?}", p.debug_lookahead(15)),
             "Parser {
     prev_token: Token {
@@ -2776,12 +2795,8 @@ fn debug_lookahead() {
     ..
 }"
         );
-
-        // Move forward to the second `x`.
-        for _ in 0..8 {
-            p.bump();
-        }
-        assert_eq!(
+            for(auto _ in 0..8) { p.bump(); }
+            assert_eq!(
             &format!("{:#?}", p.debug_lookahead(1)),
             "Parser {
     prev_token: Token {
@@ -2806,7 +2821,7 @@ fn debug_lookahead() {
     ..
 }"
         );
-        assert_eq!(
+            assert_eq!(
             &format!("{:#?}", p.debug_lookahead(4)),
             "Parser {
     prev_token: Token {
@@ -2840,12 +2855,8 @@ fn debug_lookahead() {
     ..
 }"
         );
-
-        // Move two past the final token (the `;`).
-        for _ in 0..6 {
-            p.bump();
-        }
-        assert_eq!(
+            for(auto _ in 0..6) { p.bump(); }
+            assert_eq!(
             &format!("{:#?}", p.debug_lookahead(3)),
             "Parser {
     prev_token: Token {
@@ -2867,31 +2878,31 @@ fn debug_lookahead() {
     ..
 }"
         );
-    });
+        });
 }
 
 // This tests that when parsing a string (rather than a file) we don't try
 // and read in a file for a module declaration and just parse a stub.
 // See `recurse_into_file_modules` in the parser.
 #[test]
-fn out_of_line_mod() {
-    create_default_session_globals_then(|| {
-        let psess = ParseSess::new();
-        let item = parse_item_from_source_str(
-            filename(psess.source_map(), "foo"),
-            "mod foo { struct S; mod this_does_not_exist; }".to_owned(),
-            &psess,
-        )
-        .unwrap()
-        .unwrap();
+void out_of_line_mod() {
+    create_default_session_globals_then(
 
-        let ast::ItemKind::Mod(_, _, mod_kind) = &item.kind else { panic!() };
-        assert_matches!(mod_kind, ast::ModKind::Loaded(items, ..) if items.len() == 2);
-    });
+        ||
+            {
+            auto psess = ParseSess::new();
+            auto item = parse_item_from_source_str(filename(psess.source_map(),
+                                "foo"),
+                            "mod foo { struct S; mod this_does_not_exist; }".to_owned(),
+                            &psess).unwrap().unwrap();
+            auto mod_kind = choose(&item.kind) { ast::ItemKind::Mod(_, _,
+                auto mod_kind) => mod_kind, _ => { panic!(); } };
+            assert_matches!(mod_kind, ast::ModKind::Loaded(items, ..) if items.len() == 2);
+        });
 }
 
 #[test]
-fn eqmodws() {
+void eqmodws() {
     assert_eq!(matches_codepattern("", ""), true);
     assert_eq!(matches_codepattern("", "a"), false);
     assert_eq!(matches_codepattern("a", ""), false);
@@ -2906,14 +2917,14 @@ fn eqmodws() {
 }
 
 #[test]
-fn pattern_whitespace() {
+void pattern_whitespace() {
     assert_eq!(matches_codepattern("", "\x0C"), false);
     assert_eq!(matches_codepattern("a b ", "a   \u{0085}\n\t\r  b"), true);
     assert_eq!(matches_codepattern("a b", "a   \u{0085}\n\t\r  b "), false);
 }
 
 #[test]
-fn non_pattern_whitespace() {
+void non_pattern_whitespace() {
     // These have the property 'White_Space' but not 'Pattern_White_Space'
     assert_eq!(matches_codepattern("a b", "a\u{2002}b"), false);
     assert_eq!(matches_codepattern("a   b", "a\u{2002}b"), false);
