@@ -1,0 +1,4 @@
+// error: choose
+void main() {
+    choose(1) { _ => 1, };
+}

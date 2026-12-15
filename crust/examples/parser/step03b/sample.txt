@@ -1,0 +1,14 @@
+// 한 대 맞는다
+hp = hp - 12; /* 남은 /* 체력 */ 이다 */
+name = "삐약이 \"1호\"";
+key = 'x'; tab = '\t'; 힘 = '힘';
+&'a str quote = '\'';
+damage = 0x1F + 1_000u32 * 3.14 - 2.5e-3 + 1e10f64;
+if (hp <= 0 && name != "") { hp += 1; count++; }
+for i in 0..=9 { level >>= 1; }
+Kind::Sign => 7.min(2), 1usize-3, a...b -> c
+mark = b'x'; tab = b'\t'; magic = b"CRS\n"; byte = b;
+pattern = $$\d+ "따옴표" 'x' \n$$; cost = $5; $x:expr;
+query = $sql$ SELECT name FROM mob
+        WHERE note = '$$' $sql$;
+bad = "끝이 없다

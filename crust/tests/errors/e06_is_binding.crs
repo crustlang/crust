@@ -1,0 +1,5 @@
+// error: is
+void main() {
+    Option<u32> found = Some(1);
+    bool b = found is Some(u32 n);
+}

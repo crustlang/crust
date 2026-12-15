@@ -1,0 +1,41 @@
+// expect: 2|1|reflect
+void main() {
+    u8 code;
+    Option<u8> first = Some(200);
+
+    {
+        require u8 a = first else {
+            code = 1;
+            goto done;
+        }
+
+        if(a > 100) {
+            code = 2;
+            goto done;
+        }
+
+        code = a;
+    } done:
+
+    println!("{code}");
+
+    mut u8 r;
+
+    switch(Some(3)) {
+        None => {
+            r = 0;
+        }
+        Some(u8 n) => {
+            r = 1;
+
+            if(n > 2) {
+                goto reflect;
+            }
+
+            r = 2;
+        } reflect:
+    }
+
+    println!("{r}");
+    println!("reflect");
+}

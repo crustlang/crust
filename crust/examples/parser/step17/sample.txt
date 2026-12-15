@@ -1,0 +1,16 @@
+u32 two() {
+    2
+}
+
+fn main() {
+}
+
+void go() {
+    let a = 1;
+    match a { _ => {} }
+    u32 b = switch(1) { _ => {} };
+    switch(1) { _ => 1, }
+    choose(1) { _ => 1, };
+    bool c = found is Some(u32 n);
+    u8 buf[80] = [0; 80];
+}

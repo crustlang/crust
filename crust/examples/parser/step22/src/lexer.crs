@@ -1,0 +1,462 @@
+// The lexer: it goes over the bytes of the source once and hands back the tokens.
+// 렉서: 소스의 바이트를 한 번 훑으면서 토큰을 만들어 돌려준다.
+//
+//  scan()              turns the whole source into tokens              (소스 전체를 토큰으로 바꾼다)
+//  nextToken()         cuts out the one token that starts here         (여기서 시작하는 토큰 하나를 잘라 낸다)
+//  identifier()        an identifier or a keyword                      (식별자 또는 키워드)
+//  number()            numeric literals: 0x1F, 1_000u32, 3.14, 2.5e-3  (숫자 리터럴)
+//  punctuation()       looks an operator up in PUNCTUATION: ==, ..=    (연산자를 PUNCTUATION 에서 찾는다)
+//  stringLiteral()     reads on to the " that closes a string literal  (문자열 리터럴을 닫는 " 까지 읽는다)
+//  charOrLifetime()    tells a character literal from a lifetime       (문자 리터럴과 라이프타임을 가린다)
+//  byteLiteral()       b'x' and, with byteString(), b"text"            (바이트 리터럴과 바이트 문자열 리터럴)
+//  rawString()         $$ … $$ and $tag$ … $tag$: no escape sequences  (raw 문자열 리터럴. 이스케이프가 없다)
+//  lineComment()       from // to the end of the line                  (// 부터 줄 끝까지)
+//  blockComment()      reads on to the */ that closes a block comment  (블록 주석을 닫는 */ 까지 읽는다)
+//  step()              goes on by one byte, counts the line and column (한 바이트 나아가며 줄과 칸을 센다)
+//  stepTo()            goes on until the cursor is at a given place    (커서가 정해진 자리에 올 때까지 나아간다)
+use crate::token::{Kind, Token};
+
+// The cursor: where the lexer is in the source.
+// 커서: 렉서가 소스의 어디를 읽고 있는가.
+struct Cursor {
+    usize   at;
+    u32     line;
+    u32     column;
+}
+
+// The operators and punctuation of more than one byte. The long ones come first, so that <<= is found
+// before << and < (the longest match wins). One that is not here is one byte long.
+// 두 바이트 이상인 연산자와 구두점. 긴 것이 먼저 온다. 그래야 << 나 < 보다 <<= 를 먼저 찾는다(최장 일치).
+// 여기에 없는 것은 한 바이트짜리다.
+const &[u8] PUNCTUATION[26] = [
+    b"<<=", b">>=", b"...", b"..=",
+    b"==", b"!=", b"<=", b">=", b"&&", b"||",
+    b"+=", b"-=", b"*=", b"/=", b"%=", b"^=", b"&=", b"|=",
+    b"<<", b">>", b"++", b"--",
+    b"->", b"=>", b"::", b"..",
+];
+
+// ---- byte sets --------------------------------------------------------------------------------
+// Each function says which bytes it lets in. The bytes are written out as a set: `byte in [ … ]`.
+// 각 함수는 어떤 바이트를 받는지를 말한다. 받는 바이트는 집합으로 적는다: byte in [ … ].
+// (문법) x in [a, b..=c]: x가 a와 같거나 b부터 c까지의 범위에 들면 참. SQL의 IN 연산자와 비슷하다(IN은 범위를 받지 않는다).
+
+// An identifier starts with a letter or an underscore. Every byte from 0x80 up is part of a
+// non-ASCII character (Hangul, for one), and for now we let them all in as identifier bytes.
+// 식별자는 문자나 밑줄(_)로 시작한다. 0x80 이상인 바이트는 비ASCII 문자(한글 등)의 일부인데,
+// 지금은 전부 식별자 바이트로 받는다.
+bool isIdentifierStart(u8 byte) {
+    return(byte in [b'a'..=b'z', b'A'..=b'Z', b'_', 0x80..=0xFF]);
+}
+
+// After its first byte an identifier may go on with digits too.
+// 식별자의 첫 바이트 뒤에는 숫자도 올 수 있다.
+bool isIdentifierContinue(u8 byte) {
+    return(byte in [b'a'..=b'z', b'A'..=b'Z', b'0'..=b'9', b'_', 0x80..=0xFF]);
+}
+
+// A decimal digit.
+// 10진 숫자.
+bool isDigit(u8 byte) {
+    return(byte in [b'0'..=b'9']);
+}
+
+// A decimal digit or the underscore that sets digits apart: 1_000.
+// 10진 숫자, 또는 자릿수를 띄어 적는 밑줄: 1_000.
+bool isDigitPart(u8 byte) {
+    return(byte in [b'0'..=b'9', b'_']);
+}
+
+// A hexadecimal digit or an underscore: 0x1F, 0xff_ff. (The digits of 0o17 and 0b1010 are in this set too.)
+// 16진 숫자 또는 밑줄: 0x1F, 0xff_ff. (0o17 과 0b1010 의 숫자도 이 집합에 든다)
+bool isHexPart(u8 byte) {
+    return(byte in [b'0'..=b'9', b'a'..=b'f', b'A'..=b'F', b'_']);
+}
+
+// Any byte but the line feed: a line comment goes on over these.
+// 줄바꿈이 아닌 모든 바이트. 한 줄 주석은 이것들을 지나 이어진다.
+bool isNotNewline(u8 byte) {
+    return(byte != b'\n');
+}
+
+// Any byte but the closing quote and the line feed: the rest of an escape sequence in a character literal.
+// 닫는 작은따옴표와 줄바꿈이 아닌 모든 바이트. 문자 리터럴 안에서 이스케이프 시퀀스의 나머지를 읽는 데 쓴다.
+bool isNotQuoteEnd(u8 byte) {
+    return((byte in [b'\'', b'\n']) == false);
+}
+
+// A UTF-8 continuation byte: 10xxxxxx, which is 0x80 to 0xBF. A character of several bytes has
+// one lead byte and then these.
+// UTF-8 연속 바이트: 10xxxxxx, 곧 0x80부터 0xBF까지. 여러 바이트짜리 문자는 선두 바이트 하나와
+// 그 뒤의 연속 바이트들로 이루어진다.
+bool isContinuationByte(u8 byte) {
+    return(byte in [0x80..=0xBF]);
+}
+
+// The letter of a radix prefix: the x, o, b of 0x, 0o, 0b.
+// 진법 접두사의 글자: 0x, 0o, 0b 의 x, o, b.
+bool isRadixPrefix(u8 byte) {
+    return(byte in [b'x', b'o', b'b']);
+}
+
+// Whitespace, which sets tokens apart: the space, the tab, the line feed, the carriage return,
+// and the vertical tab and the form feed (0x0B, 0x0C), which Rust takes for whitespace as well.
+// 토큰을 갈라놓는 공백 문자: 빈칸, 탭, 줄바꿈(LF), 캐리지 리턴(CR),
+// 그리고 Rust도 공백으로 치는 수직 탭과 폼 피드(0x0B, 0x0C).
+bool isWhitespace(u8 byte) {
+    return(byte in [b' ', b'\t', b'\n', b'\r', 0x0B, 0x0C]);
+}
+
+// Goes on by one byte. A UTF-8 character of several bytes is one column: only its lead byte counts,
+// its continuation bytes do not.
+// 한 바이트 나아간다. 여러 바이트짜리 UTF-8 문자는 한 칸이다. 선두 바이트만 칸으로 세고
+// 연속 바이트는 세지 않는다.
+void step(&[u8] bytes, &mut Cursor cursor) {
+    u8 byte = bytes[cursor.at];
+
+    cursor.at++;
+
+    if(byte == b'\n') {
+        cursor.line++;
+        cursor.column = 1;
+    } else if(isContinuationByte(byte) == false) {
+        cursor.column++;
+    }
+}
+
+// Goes on until the cursor is at `target`.
+// 커서가 target에 올 때까지 나아간다.
+void stepTo(&[u8] bytes, &mut Cursor cursor, usize target) {
+    while(cursor.at < target) {
+        step(bytes, cursor);
+    }
+}
+
+// Turns the whole source into tokens. Whitespace is stepped over, and comments are thrown away.
+// 소스 전체를 토큰으로 바꾼다. 공백은 건너뛰고 주석은 버린다.
+pub Vec<Token> scan(&str source) {
+    &[u8] bytes = source.as_bytes();
+    mut Cursor cursor = Cursor { at = 0, line = 1, column = 1 };
+    mut Vec<Token> tokens = Vec::new();
+
+    while(cursor.at < bytes.len()) {
+        if(isWhitespace(bytes[cursor.at])) {
+            step(bytes, &mut cursor);
+        } else {
+            Token found = nextToken(bytes, &mut cursor);
+
+            if(found.kind != Kind::Comment) {
+                tokens.push(found);
+            }
+        }
+    }
+
+    return(tokens);
+}
+
+// Goes on for as long as the next byte is in the set that `wanted` stands for.
+// 다음 바이트가 `wanted`가 나타내는 집합에 드는 동안 계속 나아간다.
+// (문법) bool fn(u8): 함수 포인터 타입. C의 bool (*wanted)(u8) 과 같다.
+void consumeWhile(&[u8] bytes, &mut Cursor cursor, bool fn(u8) wanted) {
+    while(cursor.at < bytes.len() && wanted(bytes[cursor.at])) {
+        step(bytes, cursor);
+    }
+}
+
+// Looks ahead: the byte the cursor is on, and the cursor does not go on. 0 at the end of the source.
+// 미리 보기(lookahead): 커서가 서 있는 자리의 바이트. 커서는 나아가지 않는다. 소스의 끝이면 0.
+u8 peek(&[u8] bytes, &Cursor cursor) {
+    return((cursor.at < bytes.len()) => bytes[cursor.at] else 0);
+}
+
+// Looks one byte further ahead: the byte after the one the cursor is on. 0 when there is none.
+// 한 바이트 더 미리 보기: 커서가 서 있는 자리 다음의 바이트. 없으면 0.
+u8 peekNext(&[u8] bytes, &Cursor cursor) {
+    return((cursor.at + 1 < bytes.len()) => bytes[cursor.at + 1] else 0);
+}
+
+// Cuts out one token. The first byte picks the reader; the reader takes the rest in and hands back
+// the kind of the token. What no other reader knows is an operator or punctuation.
+// 토큰 하나를 잘라 낸다. 첫 바이트가 읽을 함수를 고르고, 그 함수가 나머지를 읽어 들인 뒤 토큰의 종류를 돌려준다.
+// 다른 함수가 모르는 것은 연산자나 구두점이다.
+Token nextToken(&[u8] bytes, &mut Cursor cursor) {
+    u8      first   = bytes[cursor.at];
+    usize   start   = cursor.at;
+    u32     line    = cursor.line;
+    u32     column  = cursor.column;
+
+    step(bytes, cursor);
+
+    u8 second = peek(bytes, cursor);
+
+    Kind kind = choose(first) {
+        b'"'                            => stringLiteral(bytes, cursor),
+        b'\''                           => charOrLifetime(bytes, cursor),
+        b'/' if second == b'/'          => lineComment(bytes, cursor),
+        b'/' if second == b'*'          => blockComment(bytes, cursor),
+        b'b' if second == b'\''         => byteLiteral(bytes, cursor),
+        b'b' if second == b'"'          => byteString(bytes, cursor),
+        b'$'                            => rawString(bytes, cursor, start),
+        b'0'..=b'9'                     => number(bytes, cursor, first),
+        _ if isIdentifierStart(first)   => identifier(bytes, cursor),
+        _                               => punctuation(bytes, cursor, start),
+    };
+
+    return(Token { kind, start, end = cursor.at, line, column });
+}
+
+// An identifier or a keyword: the lexer does not tell the two apart.
+// 식별자 또는 키워드. 렉서는 둘을 가리지 않는다.
+Kind identifier(&[u8] bytes, &mut Cursor cursor) {
+    consumeWhile(bytes, cursor, isIdentifierContinue);
+
+    return(Kind::Identifier);
+}
+
+// A numeric literal. Its first digit is behind us.
+//   with a radix prefix (0x1F, 0o17, 0b1010): the prefix letter, then the digits
+//   decimal: the digits, then maybe a fractional part (.14) and an exponent (e-3)
+//   then maybe a suffix that names the type: u32, f64
+// Whether the literal is well formed (0x with nothing after it, 0b12, 12abc) is found out later.
+// 숫자 리터럴. 첫 숫자는 이미 지났다.
+//   진법 접두사가 있으면(0x1F, 0o17, 0b1010): 접두사 글자, 그다음 숫자들
+//   10진수면: 숫자들, 그다음 있으면 소수부(.14)와 지수부(e-3)
+//   그 뒤에 있으면 타입을 나타내는 접미사: u32, f64
+// 리터럴이 올바른 형태인지(0x 뒤에 아무것도 없다, 0b12, 12abc)는 나중에 가린다.
+Kind number(&[u8] bytes, &mut Cursor cursor, u8 first) {
+    bool prefixed = first == b'0' && isRadixPrefix(peek(bytes, cursor));
+
+    if(prefixed) {
+        step(bytes, cursor);
+        consumeWhile(bytes, cursor, isHexPart);
+    } else {
+        consumeWhile(bytes, cursor, isDigitPart);
+        fractionalPart(bytes, cursor);
+        exponent(bytes, cursor);
+    }
+
+    consumeWhile(bytes, cursor, isIdentifierContinue);
+
+    return(Kind::Number);
+}
+
+// The fractional part: a dot with a digit right after it (.14). A dot with no digit after it is not
+// taken in, so the range 0..9 and the method call 7.min(2) are left alone.
+// 소수부: 점 바로 뒤에 숫자가 온다(.14). 뒤에 숫자가 없는 점은 읽어 들이지 않는다.
+// 그래서 범위 0..9 와 메서드 호출 7.min(2) 는 건드리지 않는다.
+void fractionalPart(&[u8] bytes, &mut Cursor cursor) {
+    if(peek(bytes, cursor) == b'.' && isDigit(peekNext(bytes, cursor))) {
+        step(bytes, cursor);
+        consumeWhile(bytes, cursor, isDigitPart);
+    }
+}
+
+// The exponent: e or E, then a digit or a sign: e10, E10, e-3, e+3.
+// 지수부: e 또는 E, 그다음 숫자나 부호: e10, E10, e-3, e+3.
+void exponent(&[u8] bytes, &mut Cursor cursor) {
+    u8 mark = peek(bytes, cursor);
+    u8 after = peekNext(bytes, cursor);
+
+    if((mark in [b'e', b'E']) && (after in [b'0'..=b'9', b'+', b'-'])) {
+        step(bytes, cursor);
+        step(bytes, cursor);
+        consumeWhile(bytes, cursor, isDigitPart);
+    }
+}
+
+// An operator or punctuation. Its first byte is behind us. Goes on to the end of the one that starts
+// at `start`.
+// 연산자 또는 구두점. 첫 바이트는 이미 지났다. `start`에서 시작하는 것의 끝까지 나아간다.
+Kind punctuation(&[u8] bytes, &mut Cursor cursor, usize start) {
+    usize end = start + punctuationLength(&bytes[start..]);
+
+    while(cursor.at < end) {
+        step(bytes, cursor);
+    }
+
+    return(Kind::Punctuation);
+}
+
+// How many bytes the operator at the front of `rest` takes up: the length of the first entry of PUNCTUATION
+// that `rest` starts with, or 1.
+// `rest` 맨 앞의 연산자가 몇 바이트를 차지하는가: PUNCTUATION 에서 `rest`의 앞부분과 일치하는 첫 항목의 길이, 없으면 1.
+usize punctuationLength(&[u8] rest) {
+    mut usize length = 1;
+
+    for(&[u8] entry in PUNCTUATION) {
+        if(rest.starts_with(entry)) {
+            length = entry.len();
+            break;
+        }
+    }
+
+    return(length);
+}
+
+// A line comment: from // to the end of the line.
+// 한 줄 주석: // 부터 줄 끝까지.
+Kind lineComment(&[u8] bytes, &mut Cursor cursor) {
+    consumeWhile(bytes, cursor, isNotNewline);
+
+    return(Kind::Comment);
+}
+
+// A string literal. The opening " is behind us. Reads on to the closing one. A backslash starts an
+// escape sequence and takes the byte after it along, so \" does not close the literal.
+// The literal is Invalid when the source ends before the closing ".
+// 문자열 리터럴. 여는 " 는 이미 지났다. 닫는 " 까지 읽는다. 백슬래시는 이스케이프 시퀀스를 시작하고
+// 다음 바이트를 같이 데려간다. 그래서 \" 는 리터럴을 닫지 못한다.
+// 닫는 " 가 나오기 전에 소스가 끝나면 Invalid이다.
+Kind stringLiteral(&[u8] bytes, &mut Cursor cursor) {
+    mut Kind kind = Kind::Invalid;
+
+    while(cursor.at < bytes.len() && kind == Kind::Invalid) {
+        u8 byte = bytes[cursor.at];
+
+        step(bytes, cursor);
+
+        if(byte == b'"') {
+            kind = Kind::String;
+        } else if(byte == b'\\' && cursor.at < bytes.len()) {
+            step(bytes, cursor);
+        }
+    }
+
+    return(kind);
+}
+
+// A character literal or a lifetime. The ' is behind us. 'x' and '\n' are character literals;
+// an identifier with no closing ' after it ('a, 'static) is a lifetime.
+// 문자 리터럴 또는 라이프타임. ' 는 이미 지났다. 'x' 와 '\n' 은 문자 리터럴이고,
+// 뒤에 닫는 ' 가 없는 식별자('a, 'static)는 라이프타임이다.
+Kind charOrLifetime(&[u8] bytes, &mut Cursor cursor) {
+    u8 first = peek(bytes, cursor);
+    mut Kind kind = Kind::Invalid;
+
+    charBody(bytes, cursor, first);
+
+    if(peek(bytes, cursor) == b'\'') {
+        step(bytes, cursor);
+        kind = Kind::Char;
+    } else if(isIdentifierStart(first)) {
+        consumeWhile(bytes, cursor, isIdentifierContinue);
+        kind = Kind::Lifetime;
+    }
+
+    return(kind);
+}
+
+// A byte literal: b'x', b'\n'. The prefix b is behind us and the cursor is on the opening ' .
+// The rest is read as a character literal is. What comes out as a lifetime (b'a with no closing ')
+// is Invalid here: no lifetime can stand right after a b.
+// 바이트 리터럴: b'x', b'\n'. 접두사 b 는 이미 지났고 커서는 여는 ' 위에 있다.
+// 나머지는 문자 리터럴과 똑같이 읽는다. 라이프타임으로 나오는 것(닫는 ' 가 없는 b'a)은 여기서는
+// Invalid다. b 바로 뒤에는 라이프타임이 올 수 없다.
+Kind byteLiteral(&[u8] bytes, &mut Cursor cursor) {
+    step(bytes, cursor);
+
+    return((charOrLifetime(bytes, cursor) == Kind::Char) => Kind::Byte else Kind::Invalid);
+}
+
+// A byte string literal: b"text". The prefix b is behind us and the cursor is on the opening " .
+// 바이트 문자열 리터럴: b"text". 접두사 b 는 이미 지났고 커서는 여는 " 위에 있다.
+Kind byteString(&[u8] bytes, &mut Cursor cursor) {
+    step(bytes, cursor);
+
+    return((stringLiteral(bytes, cursor) == Kind::String) => Kind::ByteString else Kind::Invalid);
+}
+
+// A raw string literal: $$ … $$ or $tag$ … $tag$. The first $ is behind us.
+// The opening tag is what stands from that $ up to the next one, both of them with it: $$ or $sql$ .
+// The literal goes on to the place where the very same tag stands again. Nothing in between is an
+// escape sequence, and a quote is a byte like any other. A $ with no tag after it is punctuation,
+// and a literal whose closing tag never comes is Invalid.
+// raw 문자열 리터럴: $$ … $$ 또는 $tag$ … $tag$. 첫 $ 는 이미 지났다.
+// 여는 태그는 그 $ 부터 다음 $ 까지, 양쪽 $ 를 포함한 것이다: $$ 또는 $sql$ .
+// 리터럴은 똑같은 태그가 다시 나오는 곳까지 이어진다. 그 사이에는 이스케이프 시퀀스가 없고,
+// 따옴표도 다른 바이트와 같은 바이트다. 뒤에 태그가 이어지지 않는 $ 는 구두점이고,
+// 닫는 태그가 끝내 나오지 않는 리터럴은 Invalid다.
+Kind rawString(&[u8] bytes, &mut Cursor cursor, usize start) {
+    mut usize end = cursor.at;
+    mut Kind kind = Kind::Punctuation;
+
+    // Looks ahead for the $ that closes the opening tag. The cursor does not go on yet:
+    // when there is no tag, only the lone $ must have been taken in.
+    // 여는 태그를 닫는 $ 를 미리 찾아본다. 커서는 아직 나아가지 않는다.
+    // 태그가 아니면 $ 하나만 읽어 들인 상태여야 한다.
+    while(end < bytes.len() && isIdentifierContinue(bytes[end])) {
+        end++;
+    }
+
+    if(end < bytes.len() && bytes[end] == b'$') {
+        &[u8] tag = &bytes[start..end + 1];
+
+        stepTo(bytes, cursor, end + 1);
+        kind = Kind::Invalid;
+
+        while(cursor.at < bytes.len() && kind == Kind::Invalid) {
+            if(bytes[cursor.at..].starts_with(tag)) {
+                stepTo(bytes, cursor, cursor.at + tag.len());
+                kind = Kind::RawString;
+            } else {
+                step(bytes, cursor);
+            }
+        }
+    }
+
+    return(kind);
+}
+
+// Takes in what stands between the quotes of a character literal: an escape sequence like \n
+// (the byte after the backslash goes along, then on up to the closing '), or one character with all
+// of its bytes.
+// 문자 리터럴의 따옴표 사이에 있는 것을 읽어 들인다: \n 같은 이스케이프 시퀀스(백슬래시 다음 바이트는
+// 같이 가고, 그다음 닫는 ' 앞까지), 아니면 문자 하나(그 문자의 바이트 전부).
+void charBody(&[u8] bytes, &mut Cursor cursor, u8 first) {
+    switch(first) {
+        b'\\' => {
+            step(bytes, cursor);
+
+            // The source may end right after the backslash: then there is no byte to take along.
+            // 백슬래시 바로 뒤에서 소스가 끝날 수 있다. 그러면 같이 데려갈 바이트가 없다.
+            if(cursor.at < bytes.len()) {
+                step(bytes, cursor);
+            }
+
+            consumeWhile(bytes, cursor, isNotQuoteEnd);
+        }
+        0 | b'\'' | b'\n' => {}
+        _ => {
+            step(bytes, cursor);
+            consumeWhile(bytes, cursor, isContinuationByte);
+        }
+    }
+}
+
+// A block comment. The cursor is on the * of the opening /*. Reads on to the */ that closes it.
+// Block comments nest: one inside another has to be closed too. It is Invalid when the source ends first.
+// 블록 주석. 커서는 여는 /* 의 * 위에 있다. 닫는 */ 까지 읽는다.
+// 블록 주석은 중첩된다. 안에 든 주석도 닫혀야 한다. 그 전에 소스가 끝나면 Invalid이다.
+Kind blockComment(&[u8] bytes, &mut Cursor cursor) {
+    mut u32 depth = 1;
+
+    step(bytes, cursor);
+
+    while(cursor.at < bytes.len() && depth > 0) {
+        u8 byte = bytes[cursor.at];
+
+        step(bytes, cursor);
+
+        u8 next = peek(bytes, cursor);
+
+        if(byte == b'*' && next == b'/') {
+            step(bytes, cursor);
+            depth--;
+        } else if(byte == b'/' && next == b'*') {
+            step(bytes, cursor);
+            depth++;
+        }
+    }
+
+    return((depth == 0) => Kind::Comment else Kind::Invalid);
+}

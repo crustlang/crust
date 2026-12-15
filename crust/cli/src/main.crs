@@ -1,0 +1,64 @@
+// Crust: the tool around the language. A file runs as a script at once (Crust hello.crs); in a crate,
+// build, run, test, check and clean go to cargo, and new makes a crate whose source is a .crs file.
+// The rustc under cargo is our own, so a .crs file needs nothing done to it before it is built.
+// Crust: 이 언어 곁의 도구. 파일 하나는 스크립트로 바로 돌고(Crust hello.crs), 크레이트 안에서는 build, run,
+// test, check, clean 이 cargo 로 가고, new 는 소스가 .crs 인 크레이트를 만든다. cargo 아래의 rustc 가 우리
+// 것이라, .crs 파일은 빌드하기 전에 따로 손볼 것이 없다.
+mod convert;
+mod manage;
+mod script;
+
+// The parser's own lexer reads the `use` lines of a script.
+// 스크립트의 use 줄은 파서의 렉서가 읽는다.
+#[path = "../../../compiler/rustc_crs/src/token.crs"]
+mod token;
+#[path = "../../../compiler/rustc_crs/src/lexer.crs"]
+mod lexer;
+
+use std::process::ExitCode;
+
+ExitCode main() {
+    Vec<String> args = std::env::args().skip(1).collect();
+    ExitCode code;
+
+    if(script::isScript(&args)) {
+        code = script::run(&args);
+    } else if(args.is_empty() == false && args[0] == "convert") {
+        code = convert::convert(&args[1..]);
+    } else if(args.is_empty() == false && manage::isCommand(&args[0])) {
+        code = manage::manage(&args);
+    } else {
+        usage();
+        code = ExitCode::from(2);
+    }
+
+    return(code);
+}
+
+void usage() {
+    &str ko = "쓰는 법: Crust <파일.crs> [인자...]                   파일 하나를 스크립트로 빌드해서 바로 돌립니다
+         Crust build | run | test | check | clean   크레이트를 빌드합니다 (뒤의 인자는 cargo 로 넘어갑니다)
+         Crust new <이름> [--lib]                    소스가 .crs 인 새 크레이트를 만듭니다
+         Crust convert <파일.rs | 파일.crs> ...      반대쪽으로 옮겨 그 옆에 씁니다 (a.rs -> a.crs, b.crs -> b.rs)";
+    &str en = "usage: Crust <file.crs> [args...]                 builds one file as a script and runs it at once
+       Crust build | run | test | check | clean   builds the crate (the args after it go on to cargo)
+       Crust new <name> [--lib]                   makes a new crate whose source is a .crs file
+       Crust convert <file.rs | file.crs> ...     writes each the other way, next to it (a.rs -> a.crs, b.crs -> b.rs)";
+
+    eprintln!("{}", say(ko, en));
+}
+
+// Words for the user, in Korean or English: CRUST_LANG (ko or en) when it is set, else the system
+// language; Korean only when it starts with ko. The same rule as the compiler's messages.
+// 쓰는 사람에게 하는 말. 컴파일러 메시지와 같은 규칙으로 한국어나 영어를 고른다.
+pub String say(&str ko, &str en) {
+    mut String lang = String::new();
+
+    for(&str name in ["CRUST_LANG", "LC_ALL", "LC_MESSAGES", "LANG"]) {
+        if(lang.is_empty()) {
+            lang = std::env::var(name).unwrap_or(String::new());
+        }
+    }
+
+    return(lang.starts_with("ko") => ko.to_string() else en.to_string());
+}

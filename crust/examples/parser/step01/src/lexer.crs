@@ -1,0 +1,139 @@
+// The lexer: it goes over the bytes of the source once and hands back the tokens.
+// 렉서: 소스의 바이트를 한 번 훑으면서 토큰을 만들어 돌려준다.
+//
+//   scan()            turns the whole source into tokens              (소스 전체를 토큰으로 바꾼다)
+//   nextToken()       cuts out the one token that starts here         (여기서 시작하는 토큰 하나를 잘라 낸다)
+//   identifier()      an identifier or a keyword                      (식별자 또는 키워드)
+//   number()          a run of decimal digits                         (10진 숫자의 연속)
+//   step()            goes on by one byte, counts the line and column (한 바이트 나아가며 줄과 칸을 센다)
+use crate::token::{Kind, Token};
+
+// The cursor: where the lexer is in the source.
+// 커서: 렉서가 소스의 어디를 읽고 있는가.
+struct Cursor {
+    usize   at;
+    u32     line;
+    u32     column;
+}
+
+// ---- byte sets --------------------------------------------------------------------------------
+// Each function says which bytes it lets in. The bytes are written out as a set: `byte in [ … ]`.
+// 각 함수는 어떤 바이트를 받는지를 말한다. 받는 바이트는 집합으로 적는다: byte in [ … ].
+// (문법) x in [a, b..=c]: x가 a와 같거나 b부터 c까지의 범위에 들면 참. SQL의 IN 연산자와 비슷하다(IN은 범위를 받지 않는다).
+
+// An identifier starts with a letter or an underscore. Every byte from 0x80 up is part of a
+// non-ASCII character (Hangul, for one), and for now we let them all in as identifier bytes.
+// 식별자는 문자나 밑줄(_)로 시작한다. 0x80 이상인 바이트는 비ASCII 문자(한글 등)의 일부인데,
+// 지금은 전부 식별자 바이트로 받는다.
+bool isIdentifierStart(u8 byte) {
+    return(byte in [b'a'..=b'z', b'A'..=b'Z', b'_', 0x80..=0xFF]);
+}
+
+// After its first byte an identifier may go on with digits too.
+// 식별자의 첫 바이트 뒤에는 숫자도 올 수 있다.
+bool isIdentifierContinue(u8 byte) {
+    return(byte in [b'a'..=b'z', b'A'..=b'Z', b'0'..=b'9', b'_', 0x80..=0xFF]);
+}
+
+// A decimal digit.
+// 10진 숫자.
+bool isDigit(u8 byte) {
+    return(byte in [b'0'..=b'9']);
+}
+
+// A UTF-8 continuation byte: 10xxxxxx, which is 0x80 to 0xBF. A character of several bytes has
+// one lead byte and then these.
+// UTF-8 연속 바이트: 10xxxxxx, 곧 0x80부터 0xBF까지. 여러 바이트짜리 문자는 선두 바이트 하나와
+// 그 뒤의 연속 바이트들로 이루어진다.
+bool isContinuationByte(u8 byte) {
+    return(byte in [0x80..=0xBF]);
+}
+
+// Whitespace, which sets tokens apart: the space, the tab, the line feed, the carriage return,
+// and the vertical tab and the form feed (0x0B, 0x0C), which Rust takes for whitespace as well.
+// 토큰을 갈라놓는 공백 문자: 빈칸, 탭, 줄바꿈(LF), 캐리지 리턴(CR),
+// 그리고 Rust도 공백으로 치는 수직 탭과 폼 피드(0x0B, 0x0C).
+bool isWhitespace(u8 byte) {
+    return(byte in [b' ', b'\t', b'\n', b'\r', 0x0B, 0x0C]);
+}
+
+// Goes on by one byte. A UTF-8 character of several bytes is one column: only its lead byte counts,
+// its continuation bytes do not.
+// 한 바이트 나아간다. 여러 바이트짜리 UTF-8 문자는 한 칸이다. 선두 바이트만 칸으로 세고
+// 연속 바이트는 세지 않는다.
+void step(&[u8] bytes, &mut Cursor cursor) {
+    u8 byte = bytes[cursor.at];
+
+    cursor.at++;
+
+    if(byte == b'\n') {
+        cursor.line++;
+        cursor.column = 1;
+    } else if(isContinuationByte(byte) == false) {
+        cursor.column++;
+    }
+}
+
+// Turns the whole source into tokens. Whitespace is stepped over.
+// 소스 전체를 토큰으로 바꾼다. 공백은 건너뛴다.
+pub Vec<Token> scan(&str source) {
+    &[u8] bytes = source.as_bytes();
+    mut Cursor cursor = Cursor { at = 0, line = 1, column = 1 };
+    mut Vec<Token> tokens = Vec::new();
+
+    while(cursor.at < bytes.len()) {
+        if(isWhitespace(bytes[cursor.at])) {
+            step(bytes, &mut cursor);
+        } else {
+            tokens.push(nextToken(bytes, &mut cursor));
+        }
+    }
+
+    return(tokens);
+}
+
+// Goes on for as long as the next byte is in the set that `wanted` stands for.
+// 다음 바이트가 `wanted`가 나타내는 집합에 드는 동안 계속 나아간다.
+// (문법) bool fn(u8): 함수 포인터 타입. C의 bool (*wanted)(u8) 과 같다.
+void consumeWhile(&[u8] bytes, &mut Cursor cursor, bool fn(u8) wanted) {
+    while(cursor.at < bytes.len() && wanted(bytes[cursor.at])) {
+        step(bytes, cursor);
+    }
+}
+
+// Cuts out one token. The first byte picks the reader; the reader takes the rest in and hands back
+// the kind of the token. What no other reader knows is an operator or punctuation of one byte.
+// 토큰 하나를 잘라 낸다. 첫 바이트가 읽을 함수를 고르고, 그 함수가 나머지를 읽어 들인 뒤 토큰의 종류를 돌려준다.
+// 다른 함수가 모르는 것은 한 바이트짜리 연산자나 구두점이다.
+Token nextToken(&[u8] bytes, &mut Cursor cursor) {
+    u8      first   = bytes[cursor.at];
+    usize   start   = cursor.at;
+    u32     line    = cursor.line;
+    u32     column  = cursor.column;
+
+    step(bytes, cursor);
+
+    Kind kind = choose(first) {
+        b'0'..=b'9'                   => number(bytes, cursor),
+        _ if isIdentifierStart(first) => identifier(bytes, cursor),
+        _                             => Kind::Punctuation,
+    };
+
+    return(Token { kind, start, end = cursor.at, line, column });
+}
+
+// An identifier or a keyword: the lexer does not tell the two apart.
+// 식별자 또는 키워드. 렉서는 둘을 가리지 않는다.
+Kind identifier(&[u8] bytes, &mut Cursor cursor) {
+    consumeWhile(bytes, cursor, isIdentifierContinue);
+
+    return(Kind::Identifier);
+}
+
+// A numeric literal: for now a run of decimal digits. Its first digit is behind us.
+// 숫자 리터럴: 지금은 10진 숫자의 연속이다. 첫 숫자는 이미 지났다.
+Kind number(&[u8] bytes, &mut Cursor cursor) {
+    consumeWhile(bytes, cursor, isDigit);
+
+    return(Kind::Number);
+}

@@ -1,0 +1,15 @@
+// expect: 5|3|2
+struct Holder<#[allow(unused)] T> { T value; }
+
+void main() {
+    u32 five = 5;
+    *const _ at = &five;
+    Vec<_> list = vec![1, 2, 3];
+    Holder<u32> held = Holder { value = 2 };
+
+    unsafe {
+        println!("{}", ::core::ptr::read(at));
+    }
+    println!("{}", list.len());
+    println!("{}", held.value);
+}

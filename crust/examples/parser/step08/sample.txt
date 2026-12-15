@@ -1,0 +1,48 @@
+use std::fmt::Debug;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Kind {
+    Name,
+    Number = 5,
+}
+
+pub variant Shape {
+    Dot,
+    Line { i32 from; i32 to; },
+    Tick(u64),
+}
+
+pub typedef usize NodeId;
+
+#[derive(Debug)]
+pub struct Token<'a> {
+    pub Kind kind;
+    &'a str text;
+    u8 marks[4];
+}
+
+struct Infix {
+    &'static str text;
+    u8 power;
+}
+
+const u8 ASSIGNMENT = 1;
+const Infix INFIX[2] = {
+    { text = "=", power = 1 },
+    { text = "+", power = 10 },
+};
+static mut u32 COUNT = 0;
+
+i32 sum(bool fn(u8) wanted, &[u8] bytes) {
+    return(bytes[1..].len() as i32);
+}
+
+pub &'a str head<'a>(&'a str text) {
+    return(&text[..2]);
+}
+
+void main() {
+    Token token = Token { kind = Kind::Name, text = "hp", marks = {0} };
+    usize at = 3;
+    Shape line = Shape::Line { from = 1, to = at as i32 };
+}

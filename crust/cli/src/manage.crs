@@ -1,0 +1,164 @@
+// Crust as a crate's manager: build, run, test, check and clean are cargo's own, called from the crate's
+// folder; new makes a crate whose source is a .crs file.
+// 크레이트 관리자로서의 Crust: build, run, test, check, clean 은 cargo 의 것을 크레이트 폴더에서 부른다.
+// new 는 소스가 .crs 인 크레이트를 만든다.
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+use crate::say;
+
+const &str COMMANDS[6] = ["build", "run", "test", "check", "clean", "new"];
+
+// Where the translator of old put the Rust it made. A Cargo.toml that still points here is from then.
+// 예전 번역기가 만든 Rust 를 두던 곳. 아직 여기를 가리키는 Cargo.toml 은 그때 것이다.
+const &str TRANSLATED = "target/crust/src";
+
+const &str MAIN_SOURCE = "// Says hello. Build it and run it with: Crust run\nvoid main() {\n    println!(\"Hello, world!\");\n}\n";
+
+const &str LIB_SOURCE = "pub u64 add(u64 left, u64 right) {\n    return(left + right);\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    void itWorks() {\n        u64 result = add(2, 2);\n\n        assert_eq!(result, 4);\n    }\n}\n";
+
+const &str POINTS_HERE = "# The sources are the .crs files in src/, read by our own rustc.";
+
+pub bool isCommand(&str word) {
+    return(word in COMMANDS);
+}
+
+// args[0] is the command; the rest goes on to cargo as it is.
+// args[0] 이 명령이고, 나머지는 그대로 cargo 로 넘어간다.
+pub ExitCode manage(&[String] args) {
+    ExitCode code;
+
+    if(args[0] == "new") {
+        code = create(&args[1..]);
+    } else if(atRoot() == false) {
+        eprintln!("crust: {}", say("여기서 위로 올라가도 Cargo.toml 과 src/ 가 있는 폴더가 없습니다. 크레이트 안에서 부르세요", "no folder with a Cargo.toml and a src/ here or above; run it inside a crate"));
+        code = ExitCode::from(2);
+    } else if(pointsAtTranslated()) {
+        eprintln!("crust: {}", say(&format!("Cargo.toml 이 아직 번역기가 만들던 {TRANSLATED} 를 가리킵니다. path 를 src/ 의 .crs 로 바꿔 주세요:"), &format!("Cargo.toml still points at {TRANSLATED}, where the old translator wrote; point path at the .crs file in src/:")));
+        eprintln!();
+        eprintln!("    path = \"src/main.crs\"        ({})", say("라이브러리면 [lib] 아래에 path = \"src/lib.crs\"", "for a library, path = \"src/lib.crs\" under [lib]"));
+        code = ExitCode::from(2);
+    } else {
+        code = cargo(&args[0], &args[1..]);
+    }
+
+    return(code);
+}
+
+// Builds the crate we stand in and says nothing unless something is wrong. For the script runner.
+// 지금 선 크레이트를 빌드하고, 틀린 것이 없으면 아무 말도 하지 않는다. 스크립트 실행기가 쓴다.
+pub bool builtQuietly() {
+    return(atRoot() && quiet());
+}
+
+bool quiet() {
+    return(Command::new("cargo").args(["build", "--quiet"]).status().is_ok_and(|status| status.success()));
+}
+
+// cargo command rest…, with cargo's own exit code.
+// cargo 를 부르고, cargo 의 종료 코드를 그대로 돌려준다.
+ExitCode cargo(&str command, &[String] rest) {
+    require std::process::ExitStatus status = Command::new("cargo").arg(command).args(rest).status() catch(auto error) {
+        eprintln!("crust: {}: {error}", say("cargo 를 부를 수 없습니다", "cannot run cargo"));
+        return(ExitCode::from(2));
+    }
+
+    return(ExitCode::from(status.code().unwrap_or(1) as u8));
+}
+
+// `Crust new name [--lib …]`: cargo makes the crate (it knows the rules for names and sets git up), then
+// the Rust file it wrote gives way to a .crs one and Cargo.toml is pointed at it.
+// 크레이트는 cargo 가 만든다(이름 규칙을 알고 git 도 차려 준다). 그다음 cargo 가 쓴 Rust 파일을 .crs 로
+// 바꾸고 Cargo.toml 이 그것을 가리키게 한다.
+ExitCode create(&[String] rest) {
+    require &String name = rest.iter().find(|word| word.starts_with('-') == false) else {
+        eprintln!("{}", say("쓰는 법: Crust new <이름> [--lib]", "usage: Crust new <name> [--lib]"));
+        return(ExitCode::from(2));
+    }
+
+    bool made = Command::new("cargo").arg("new").args(rest).status().is_ok_and(|status| status.success());
+    &Path folder = Path::new(name);
+    mut ExitCode code = ExitCode::FAILURE;
+
+    if(made == false) {
+        eprintln!("crust: {}", say("cargo new 가 크레이트를 만들지 못했습니다", "cargo new could not make the crate"));
+    } else if(settled(folder)) {
+        eprintln!("crust: {} {}", folder.display(), say("을 만들었습니다. 그 폴더에서 Crust run (라이브러리면 Crust test)", "is made. In that folder: Crust run (for a library, Crust test)"));
+        code = ExitCode::SUCCESS;
+    }
+
+    return(code);
+}
+
+// Swaps the Rust file cargo wrote for a .crs one and adds the path to Cargo.toml. False when a file could
+// not be written.
+// cargo 가 쓴 Rust 파일을 .crs 로 바꾸고 Cargo.toml 에 경로를 더한다. 파일을 못 썼으면 거짓.
+bool settled(&Path folder) {
+    bool library = folder.join("src/lib.rs").is_file();
+    &str stem = library => "lib" else "main";
+    &str source = library => LIB_SOURCE else MAIN_SOURCE;
+    PathBuf manifest = folder.join("Cargo.toml");
+    String old = std::fs::read_to_string(&manifest).unwrap_or_default();
+    String section = library => format!("\n{POINTS_HERE}\n[lib]\npath = \"src/lib.crs\"\n")
+        else format!("\n{POINTS_HERE}\n[[bin]]\nname = \"{}\"\npath = \"src/main.crs\"\n", packageName(&old));
+
+    std::fs::remove_file(folder.join(format!("src/{stem}.rs"))).ok();
+
+    return(written(&folder.join(format!("src/{stem}.crs")), source) && written(&manifest, &format!("{old}{section}")));
+}
+
+// The name on the first `name = "…"` line of a Cargo.toml.
+// Cargo.toml 의 첫 name = "…" 줄에 적힌 이름.
+String packageName(&str manifest) {
+    return(manifest.lines()
+        .find(|line| line.trim_start().starts_with("name"))
+        .and_then(|line| line.split('"').nth(1))
+        .unwrap_or("main")
+        .to_string());
+}
+
+bool written(&Path path, &str text) {
+    bool fine = std::fs::write(path, text).is_ok();
+
+    if(fine == false) {
+        eprintln!("crust: {}: {}", path.display(), say("쓸 수 없습니다", "cannot be written"));
+    }
+
+    return(fine);
+}
+
+// Goes up from where we stand to the crate's folder (the one with Cargo.toml and src/) and works there.
+// When that is another folder, it says so in the words make uses, so that an editor reading along knows
+// where the file names that follow start from.
+// 지금 선 자리에서 크레이트의 폴더(Cargo.toml 과 src/ 가 있는 곳)까지 올라가 거기서 일한다. 다른 폴더였으면
+// make 가 쓰는 말로 알린다. 따라 읽는 편집기가 뒤에 나오는 파일 이름의 기준을 알 수 있게.
+bool atRoot() {
+    require PathBuf here = std::env::current_dir() else {
+        return(false);
+    }
+
+    mut Option<&Path> folder = Some(here.as_path());
+    mut bool found = false;
+
+    while(found == false && folder.is_some()) {
+        &Path at = folder.unwrap_or(here.as_path());
+
+        if(at.join("Cargo.toml").is_file() && at.join("src").is_dir()) {
+            found = std::env::set_current_dir(at).is_ok();
+
+            if(found && at != here.as_path()) {
+                eprintln!("crust: Entering directory '{}'", at.display());
+            }
+        } else {
+            folder = at.parent();
+        }
+    }
+
+    return(found);
+}
+
+bool pointsAtTranslated() {
+    String manifest = std::fs::read_to_string("Cargo.toml").unwrap_or_default();
+
+    return(manifest.contains(TRANSLATED));
+}

@@ -1,0 +1,92 @@
+// Crust convert a.rs b.crs …: each file is written the other way, next to it. a.rs gives a.crs (rustc
+// -Zunpretty=crs), b.crs gives b.rs (rustc -Zunpretty=normal). A file already there is not written over.
+// 파일마다 반대쪽으로 옮겨 그 옆에 쓴다. a.rs 는 a.crs 가, b.crs 는 b.rs 가 된다. 이미 있는 파일은 덮어쓰지 않는다.
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Output};
+
+use crate::say;
+
+pub ExitCode convert(&[String] files) {
+    mut u8 failed = 0;
+
+    if(files.is_empty()) {
+        eprintln!("{}", say("쓰는 법: Crust convert <파일.rs | 파일.crs> ...", "usage: Crust convert <file.rs | file.crs> ..."));
+        failed = 2;
+    }
+
+    for(&String file in files) {
+        if(convertOne(file) == false) {
+            failed = 1;
+        }
+    }
+
+    return(ExitCode::from(failed));
+}
+
+// One file, by its ending.
+// 파일 하나. 끝(확장자)을 보고 방향을 정한다.
+bool convertOne(&str file) {
+    &Path path = Path::new(file);
+    String ending = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_string();
+    mut bool done = false;
+
+    switch(ending.as_str()) {
+        "rs" => {
+            done = written(path, "crs", "crs");
+        }
+        "crs" => {
+            done = written(path, "rs", "normal");
+        }
+        _ => {
+            eprintln!("crust: {file}: {}", say(".rs 나 .crs 파일만 바꿉니다", "only .rs and .crs files are converted"));
+        }
+    }
+
+    return(done);
+}
+
+// rustc -Zunpretty=<mode> on the file; what it prints is written next to it with the other ending.
+// rustc -Zunpretty=<mode> 로 찍은 것을 반대쪽 끝을 붙여 그 옆에 쓴다.
+bool written(&Path path, &str ending, &str mode) {
+    PathBuf target = path.with_extension(ending);
+    mut bool done = false;
+
+    if(target.exists()) {
+        eprintln!("crust: {}: {}", target.display(), say("이미 있어서 건너뜁니다", "already there, left alone"));
+    } else {
+        String rustc = std::env::var("RUSTC").unwrap_or("rustc".to_string());
+
+        require Output output = Command::new(&rustc).arg(format!("-Zunpretty={mode}")).arg("--edition").arg("2024").arg(path).output() catch(auto error) {
+            eprintln!("crust: {}: {error}", say("rustc 를 부를 수 없습니다", "cannot run rustc"));
+            return(false);
+        }
+
+        done = saved(path, &target, &output);
+    }
+
+    return(done);
+}
+
+// The printed text saved. When rustc also complained (a .crs file whose crates it cannot find, so some
+// macros stay unexpanded), the text is still saved and what rustc said is shown.
+// 찍힌 글을 저장한다. rustc 가 불평도 했으면(크레이트를 못 찾아 매크로 일부를 못 펼친 .crs) 글은 저장하고
+// rustc 의 말을 보여 준다.
+bool saved(&Path path, &Path target, &Output output) {
+    mut bool done = false;
+
+    if(output.status.success() == false) {
+        std::io::stderr().write_all(&output.stderr).ok();
+    }
+
+    if(output.stdout.is_empty()) {
+        eprintln!("crust: {}: {}", path.display(), say("바꾸지 못했습니다", "could not be converted"));
+    } else if(std::fs::write(target, &output.stdout).is_err()) {
+        eprintln!("crust: {}: {}", target.display(), say("쓸 수 없습니다", "cannot be written"));
+    } else {
+        println!("{} -> {}", path.display(), target.display());
+        done = output.status.success();
+    }
+
+    return(done);
+}

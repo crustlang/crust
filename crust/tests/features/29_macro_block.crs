@@ -1,0 +1,28 @@
+// expect: 5|7|9
+macro_rules! run { ($b:block) => { $b }; }
+macro_rules! pass { ($($t:tt)*) => { run!($($t)*) }; }
+macro_rules! again { ($($t:tt)*) => { pass!($($t)*) }; }
+
+void main() {
+    Option<u32> found = Some(5);
+
+    run!({
+        require u32 n = found else {
+            return;
+        }
+        println!("{n}");
+    });
+
+    pass!({
+        u32 m = (found is Some(_)) => 7 else 0;
+        println!("{m}");
+    });
+
+    again!({
+        choose u32 k = found {
+            Some(u32 v) => v + 4,
+            None => 0,
+        };
+        println!("{k}");
+    });
+}

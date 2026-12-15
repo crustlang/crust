@@ -1,0 +1,12 @@
+// expect: 3 2 1|done
+void main() {
+    mut Vec<u32> stack = vec![1, 2, 3];
+    mut Vec<String> seen = Vec::new();
+
+    while(auto Some(item) = stack.pop()) {
+        seen.push(item.to_string());
+    }
+
+    println!("{}", seen.join(" "));
+    println!("done");
+}

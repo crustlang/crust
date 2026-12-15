@@ -1,0 +1,4 @@
+// error: fn
+// fix: void main() {
+fn main() {
+}

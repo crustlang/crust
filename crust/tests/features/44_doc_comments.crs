@@ -1,0 +1,41 @@
+// expect: 3|Two|7
+//! A test of doc comments: the crate's own doc.
+#![deny(missing_docs)]
+
+/// A pair of numbers.
+pub struct Pair {
+    /// The first one.
+    pub u32 a;
+    /// The second one.
+    pub u32 b;
+}
+
+/// Kinds, with a default.
+#[derive(Debug, Default)]
+pub variant Kind {
+    /// The first kind.
+    One,
+    /// The second kind.
+    #[default]
+    Two,
+}
+
+/** A tuple with a block doc comment. */
+pub struct Wrap(/// what it holds
+    pub u32);
+
+/// Adds the two.
+pub u32 sum(&Pair pair) {
+    /// A doc comment on a statement is allowed (rustc warns).
+    #[allow(unused_doc_comments)]
+    u32 total = pair.a + pair.b;
+
+    return(total);
+}
+
+/// The start.
+pub void main() {
+    println!("{}", sum(&Pair { a = 1, b = 2 }));
+    println!("{:?}", Kind::default());
+    println!("{}", Wrap(7).0);
+}

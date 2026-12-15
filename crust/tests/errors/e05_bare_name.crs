@@ -1,0 +1,8 @@
+// error: 선언
+// fix: Some(auto n)
+void main() {
+    switch(Some(1)) {
+        Some(n) => {}
+        None => {}
+    }
+}

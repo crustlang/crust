@@ -1,0 +1,19 @@
+// expect: Square Library|0 2|[[0, 0], [1, 1]]|[5]|3 9
+struct Room { &'static str name; u8 exits[2]; }
+
+pub static Room ROOMS[2] = [
+    { name = "Square", exits = [0, 1] },
+    { name = "Library", exits = {2} },
+];
+
+void main() {
+    u8 rows[2][2] = [{0}, {1}];
+    u8 one[1] = [5];
+    u8 nine[3] = {9};
+
+    println!("{} {}", ROOMS[0].name, ROOMS[1].name);
+    println!("{} {}", ROOMS[0].exits[0], ROOMS[1].exits[1]);
+    println!("{:?}", rows);
+    println!("{:?}", one);
+    println!("{} {}", nine.len(), nine[2]);
+}

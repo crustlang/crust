@@ -1,0 +1,13 @@
+// expect: 16|4|3
+const usize WIDE = 20;
+
+usize size<const usize N>() {
+    return(N);
+}
+
+void main() {
+    println!("{}", size::<{ WIDE - 4 }>());
+    println!("{}", size::<4>());
+    [u8; 3] three = [1, 2, 3];
+    println!("{}", three.len());
+}

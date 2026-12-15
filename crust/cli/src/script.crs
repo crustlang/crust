@@ -1,0 +1,397 @@
+// Crust as a script runner: `Crust hello.crs` builds that one file and runs it. No folder, no Cargo.toml.
+// The crate it needs is laid out of sight under ~/.cache/crust/scripts, and what was built is kept there,
+// so a script that has not changed starts at once the next time.
+// 스크립트 실행기로서의 Crust: Crust hello.crs 는 그 파일 하나를 빌드해서 돌린다. 폴더도 Cargo.toml 도 필요
+// 없다. 필요한 크레이트는 ~/.cache/crust/scripts 아래에 안 보이게 차리고, 빌드한 것도 거기 둔다. 그래서
+// 바뀌지 않은 스크립트는 다음부터 바로 시작한다.
+use std::hash::{Hash, Hasher};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+use std::time::SystemTime;
+
+use crate::lexer;
+use crate::manage;
+use crate::token::{Kind, Token};
+use crate::say;
+
+// What the `use` lines of a script ask for: the lines for Cargo.toml, and the script with every
+// #[cargo( … )] made blank (rustc does not know that attribute).
+// 스크립트의 use 줄이 달라고 하는 것: Cargo.toml 에 넣을 줄들, 그리고 #[cargo( … )]를 전부 빈칸으로 바꾼
+// 스크립트(rustc 는 그 속성을 모른다).
+struct Asked {
+    String lines;
+    String text;
+}
+
+// The #[cargo( … )] above a use: the words inside it, and the bytes from its # to its ] .
+// use 위의 #[cargo( … )]: 그 안의 글, 그리고 # 부터 ] 까지의 바이트 자리.
+struct Note {
+    String words;
+    usize from;
+    usize to;
+}
+
+// Names that are no crate to fetch: Rust's own, the script itself, and xen_macros (it has its own line).
+// 받아 올 크레이트가 아닌 이름: Rust 의 것, 스크립트 자신, 그리고 xen_macros(따로 한 줄이 있다).
+const &str BUILT_IN[7] = ["std", "core", "alloc", "crate", "self", "super", "xen_macros"];
+
+// A script that prints with println! alone does not use xen-macros, and cargo would point that out each time.
+// println! 만 쓰는 스크립트는 xen-macros 를 쓰지 않는데, 그러면 cargo 가 매번 그걸 짚는다.
+const &str QUIET_ABOUT_MACROS = "[lints.cargo]\nunused_dependencies = \"allow\"\n";
+
+// True when the first argument is a .crs file: `Crust hello.crs`, or a file that starts with
+// `#!/usr/bin/env Crust` and was run by its name.
+// 첫 인자가 .crs 파일이면 참: Crust hello.crs, 또는 #!/usr/bin/env Crust 로 시작하는 파일을 그 이름으로
+// 실행했을 때.
+pub bool isScript(&[String] args) {
+    return(args.is_empty() == false && args[0].ends_with(".crs") && Path::new(&args[0]).is_file());
+}
+
+// args[0] is the script; the rest goes to the script as its own arguments.
+// args[0] 이 스크립트이고, 나머지는 스크립트의 인자로 넘어간다.
+pub ExitCode run(&[String] args) {
+    require PathBuf script = std::fs::canonicalize(&args[0]) catch(auto error) {
+        eprintln!("crust: {}: {error}", args[0]);
+        return(ExitCode::from(2));
+    }
+
+    require PathBuf home = cacheRoot() else {
+        eprintln!("crust: {}", say("캐시 폴더를 정할 수 없습니다 (HOME 이 없습니다)", "no cache folder (HOME is not set)"));
+        return(ExitCode::from(2));
+    }
+
+    String tag = tagOf(&script);
+    PathBuf project = home.join(&tag);
+    PathBuf made = home.join("target/debug").join(&tag);
+    mut ExitCode code = ExitCode::FAILURE;
+
+    if(laidOut(&home, &project, &script, &tag)) {
+        if(fresh(&made, &script) || built(&project, &script)) {
+            code = started(&made, &args[1..]);
+        }
+    }
+
+    return(code);
+}
+
+// ~/.cache/crust/scripts, or the same under XDG_CACHE_HOME.
+Option<PathBuf> cacheRoot() {
+    Option<PathBuf> base = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")));
+
+    return(base.map(|found| found.join("crust/scripts")));
+}
+
+// The name of the hidden crate: the script's own name and a number made from its whole path, so two
+// scripts called hello.crs in two folders do not get in each other's way.
+// 숨은 크레이트의 이름: 스크립트의 이름과, 그 전체 경로로 만든 숫자. 그래서 다른 폴더에 있는 hello.crs
+// 둘이 서로를 밟지 않는다.
+String tagOf(&Path script) {
+    mut std::collections::hash_map::DefaultHasher hasher = std::collections::hash_map::DefaultHasher::new();
+
+    script.hash(&mut hasher);
+
+    String stem = stemOf(script);
+    String clean = stem.chars().map(cleaned).collect();
+    u32 number = hasher.finish() as u32;
+
+    return(format!("crs-{clean}-{number:08x}"));
+}
+
+String stemOf(&Path script) {
+    return(script.file_stem().map(|found| found.to_string_lossy().to_string()).unwrap_or_default());
+}
+
+// A letter that may stand in a crate's name.
+// 크레이트 이름에 쓸 수 있는 글자.
+char cleaned(char letter) {
+    return(letter.is_ascii_alphanumeric() => letter.to_ascii_lowercase() else '-');
+}
+
+// Lays the hidden crate out: where everything is built (one folder for all scripts, so what they share is
+// built once), the Cargo.toml, and the script as src/<name>.crs. A file is written only when it differs.
+// 숨은 크레이트를 차린다: 빌드한 것을 둘 곳(모든 스크립트가 한 폴더를 쓴다. 같이 쓰는 것은 한 번만
+// 빌드된다), Cargo.toml, 그리고 src/<이름>.crs 로 놓인 스크립트. 파일은 내용이 다를 때만 쓴다.
+bool laidOut(&Path home, &Path project, &Path script, &str tag) {
+    require String text = std::fs::read_to_string(script) catch(auto error) {
+        eprintln!("crust: {}: {error}", script.display());
+        return(false);
+    }
+
+    // The source keeps the script's own name, so that what rustc says reads src/hello.crs:3:5.
+    // 소스는 스크립트의 이름을 그대로 쓴다. 그래야 rustc 의 말이 src/hello.crs:3:5 로 읽힌다.
+    String stem = stemOf(script);
+    String shared = format!("[build]\ntarget-dir = \"{}\"\n", home.join("target").display());
+    Asked asked = askedOf(&withoutShebang(&text));
+    String manifest = format!(
+        "[package]\nname = \"{tag}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n{}{}\n[[bin]]\nname = \"{tag}\"\npath = \"src/{stem}.crs\"\n\n{QUIET_ABOUT_MACROS}",
+        macrosLine(), asked.lines,
+    );
+    PathBuf source = project.join(format!("src/{stem}.crs"));
+
+    clearOthers(&project.join("src"), &source);
+
+    return(kept(&home.join(".cargo/config.toml"), &shared)
+        && kept(&project.join("Cargo.toml"), &manifest)
+        && kept(&source, &asked.text));
+}
+
+// ---- the crates a script asks for -------------------------------------------------------------------
+
+// Every `use name::…` at the top of the file names a crate, as an import does in Go: it is fetched in its
+// newest version with what it turns on by itself. A #[cargo( … )] above the use says more, in the words of
+// a Cargo.toml line:
+//
+//     #[cargo(version = "1", features = ["full"])]
+//     use tokio::fs;                                  →  tokio = { version = "1", features = ["full"] }
+//     use regex::Regex;                               →  regex = "*"
+//
+// 파일 맨 바깥의 use name::… 은 Go 의 import 처럼 크레이트를 가리킨다. 최신 버전을, 기본으로 켜지는 기능만
+// 가지고 받아 온다. use 위의 #[cargo( … )]가 Cargo.toml 한 줄에 쓰는 말로 더 정해 준다.
+Asked askedOf(&str text) {
+    mut Asked found = { lines = String::new(), text = text.to_string() };
+    Vec<Token> tokens = lexer::scan(text);
+    Vec<String> own = modulesOf(text, &tokens);
+    mut Vec<String> seen = Vec::new();
+
+    for(usize at in 0..tokens.len()) {
+        if(wordAt(text, &tokens, at) == "use") {
+            Option<Note> note = noteOf(text, &tokens, at);
+            String name = crateOf(text, &tokens, at);
+            bool fetched = name.is_empty() == false && (name in own) == false
+                && (name.as_str() in BUILT_IN) == false && (name in seen) == false;
+
+            if(fetched) {
+                found.lines.push_str(&lineFor(&name, &note));
+                seen.push(name);
+            }
+
+            require Note marked = note {
+                found.text = blanked(&found.text, marked.from, marked.to);
+            }
+        }
+    }
+
+    return(found);
+}
+
+String lineFor(&str name, &Option<Note> note) {
+    return(choose(note) {
+        Some(&Note marked) => format!("{name} = {{ {} }}\n", marked.words),
+        None => format!("{name} = \"*\"\n"),
+    });
+}
+
+// The text of the token at `at`, or "" past the end.
+// at 자리 토큰의 글. 끝을 지나면 "".
+&'a str wordAt<'a>(&'a str text, &[Token] tokens, usize at) {
+    return((at < tokens.len()) => &text[tokens[at].start..tokens[at].end] else "");
+}
+
+// The name right after the use at `at` (a leading :: is stepped over).
+// at 자리의 use 바로 뒤의 이름. (앞에 붙은 :: 는 건너뛴다)
+String crateOf(&str text, &[Token] tokens, usize at) {
+    mut usize k = at + 1;
+    mut String name = String::new();
+
+    if(wordAt(text, tokens, k) == "::") {
+        k++;
+    }
+
+    if(k < tokens.len() && tokens[k].kind == Kind::Identifier) {
+        name = wordAt(text, tokens, k).to_string();
+    }
+
+    return(name);
+}
+
+// The modules the script makes itself (`mod helper { … }`): a use of one of them fetches nothing.
+// 스크립트가 직접 만든 모듈. 그걸 use 하는 것은 아무것도 받아 오지 않는다.
+Vec<String> modulesOf(&str text, &[Token] tokens) {
+    mut Vec<String> names = Vec::new();
+
+    for(usize at in 1..tokens.len()) {
+        if(wordAt(text, tokens, at - 1) == "mod" && tokens[at].kind == Kind::Identifier) {
+            names.push(wordAt(text, tokens, at).to_string());
+        }
+    }
+
+    return(names);
+}
+
+// Looks back from the use at `at`, over a `pub` or a `pub(crate)`, for a #[cargo( … )] right above it.
+// at 자리의 use 에서 거꾸로, pub 이나 pub(crate) 를 지나서, 바로 위의 #[cargo( … )]를 찾는다.
+Option<Note> noteOf(&str text, &[Token] tokens, usize at) {
+    mut usize k = at;
+    mut Option<Note> note = None;
+
+    if(k >= 4 && wordAt(text, tokens, k - 1) == ")" && wordAt(text, tokens, k - 4) == "pub") {
+        k -= 4;
+    } else if(k >= 1 && wordAt(text, tokens, k - 1) == "pub") {
+        k -= 1;
+    }
+
+    // # [ cargo ( … ) ] use : the ) stands two before the use, the ] one before it.
+    // # [ cargo ( … ) ] use : ) 는 use 의 두 칸 앞, ] 는 한 칸 앞이다.
+    if(k >= 6 && wordAt(text, tokens, k - 1) == "]" && wordAt(text, tokens, k - 2) == ")") {
+        require usize open = openingOf(text, tokens, k - 2) {
+            bool cargo = wordAt(text, tokens, open - 1) == "cargo" && wordAt(text, tokens, open - 2) == "["
+                && wordAt(text, tokens, open - 3) == "#";
+
+            if(cargo) {
+                String words = text[tokens[open].end..tokens[k - 2].start].trim().to_string();
+
+                note = Some(Note { words, from = tokens[open - 3].start, to = tokens[k - 1].end });
+            }
+        }
+    }
+
+    return(note);
+}
+
+// The ( that the ) at `close` closes, found by counting back.
+// close 자리의 ) 가 닫는 ( 를 거꾸로 세어 찾는다.
+Option<usize> openingOf(&str text, &[Token] tokens, usize close) {
+    mut usize depth = 0;
+    mut usize k = close;
+    mut Option<usize> found = None;
+
+    while(found.is_none() && k >= 3) {
+        &str word = wordAt(text, tokens, k);
+
+        if(word == ")") {
+            depth++;
+        } else if(word == "(") {
+            depth--;
+
+            if(depth == 0) {
+                found = Some(k);
+            }
+        }
+
+        k -= 1;
+    }
+
+    return(found);
+}
+
+// The same text with the bytes from `from` up to `to` made into spaces. The line breaks stay, so every line
+// after it is where it was.
+// from 부터 to 앞까지를 빈칸으로 바꾼 글. 줄바꿈은 그대로 둬서 뒤의 줄이 제자리에 있다.
+String blanked(&str text, usize from, usize to) {
+    mut String out = String::with_capacity(text.len());
+
+    for((usize at, char letter) in text.char_indices()) {
+        bool inside = at >= from && at < to && letter != '\n';
+
+        out.push(inside => ' ' else letter);
+    }
+
+    return(out);
+}
+
+// Only the one source belongs in the hidden src/: an older copy under another name is taken away.
+// 숨은 src/ 에는 소스 하나만 있어야 한다. 다른 이름으로 남은 옛 사본은 치운다.
+void clearOthers(&Path folder, &Path source) {
+    require std::fs::ReadDir entries = std::fs::read_dir(folder) catch(auto _error) {
+        return;
+    }
+
+    for(std::fs::DirEntry entry in entries.flatten()) {
+        if(entry.path() != source) {
+            std::fs::remove_file(entry.path()).ok();
+        }
+    }
+}
+
+// The xen-macros crate (xprintln! and the like) is taken from the repo this very Crust was built in:
+// crust/target/debug/Crust is four folders below the repo.
+// xen-macros 크레이트(xprintln! 등)는 지금 이 Crust 가 빌드된 저장소에서 가져온다. crust/target/debug/Crust
+// 는 저장소보다 네 단 아래에 있다.
+String macrosLine() {
+    Option<PathBuf> macros = std::env::current_exe().ok()
+        .and_then(|exe| std::fs::canonicalize(exe).ok())
+        .and_then(|exe| exe.ancestors().nth(4).map(|repo| repo.join("macros")))
+        .filter(|found| found.join("Cargo.toml").is_file());
+
+    return(choose(macros) {
+        Some(PathBuf found) => format!("xen-macros = {{ path = \"{}\" }}\n", found.display()),
+        None => String::new(),
+    });
+}
+
+// The first line of a script may be `#!/usr/bin/env Crust`. It is made empty, not taken out, so the line
+// numbers stay right. (`#![allow(...)]` is Rust's own and stays.)
+// 스크립트의 첫 줄은 #!/usr/bin/env Crust 일 수 있다. 빼지 않고 비워서 줄 번호가 그대로 맞게 한다.
+String withoutShebang(&str text) {
+    bool shebang = text.starts_with("#!") && text.starts_with("#![") == false;
+    mut String left = text.to_string();
+
+    if(shebang) {
+        usize end = text.find('\n').unwrap_or(text.len());
+
+        left = text[end..].to_string();
+    }
+
+    return(left);
+}
+
+bool kept(&Path path, &str text) {
+    bool same = std::fs::read_to_string(path).is_ok_and(|old| old == text);
+    mut bool fine = true;
+
+    if(same == false) {
+        std::fs::create_dir_all(path.parent().unwrap_or(Path::new("."))).ok();
+        fine = std::fs::write(path, text).is_ok();
+
+        if(fine == false) {
+            eprintln!("crust: {}: {}", path.display(), say("쓸 수 없습니다", "cannot be written"));
+        }
+    }
+
+    return(fine);
+}
+
+// True when what was built is newer than the script and newer than Crust itself: nothing to build.
+// 빌드해 둔 것이 스크립트보다도, Crust 자신보다도 새것이면 참. 빌드할 것이 없다.
+bool fresh(&Path made, &Path script) {
+    Option<SystemTime> built = changed(made);
+    Option<SystemTime> written = changed(script);
+    Option<SystemTime> tool = std::env::current_exe().ok().and_then(|exe| changed(&exe));
+
+    return(built.is_some() && built > written && built > tool);
+}
+
+Option<SystemTime> changed(&Path path) {
+    return(std::fs::metadata(path).and_then(|found| found.modified()).ok());
+}
+
+// Builds the hidden crate from inside its folder, then comes back to where the script was called.
+// 숨은 크레이트를 그 폴더 안에서 빌드하고, 스크립트를 부른 자리로 돌아온다.
+bool built(&Path project, &Path script) {
+    require PathBuf here = std::env::current_dir() catch(auto error) {
+        eprintln!("crust: {error}");
+        return(false);
+    }
+
+    bool fine = std::env::set_current_dir(project).is_ok() && manage::builtQuietly();
+
+    std::env::set_current_dir(&here).ok();
+
+    if(fine == false) {
+        eprintln!("crust: {}", say(&format!("위의 src/ 파일은 {} 입니다", script.display()), &format!("the src/ file above is {}", script.display())));
+    }
+
+    return(fine);
+}
+
+// The script takes this process over (exec), so its output, its exit code and Ctrl+C are its own.
+// 스크립트가 이 프로세스를 이어받는다(exec). 출력, 종료 코드, Ctrl+C 가 전부 스크립트의 것이 된다.
+ExitCode started(&Path made, &[String] rest) {
+    std::io::Error error = Command::new(made).args(rest).exec();
+
+    eprintln!("crust: {}: {error}", made.display());
+
+    return(ExitCode::FAILURE);
+}

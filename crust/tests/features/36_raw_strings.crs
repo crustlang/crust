@@ -1,0 +1,8 @@
+// expect: a "quoted" \n not escaped|SELECT 'x' FROM t
+void main() {
+    &str one = $$a "quoted" \n not escaped$$;
+    &str sql = $sql$SELECT 'x' FROM t$sql$;
+
+    println!("{one}");
+    println!("{sql}");
+}

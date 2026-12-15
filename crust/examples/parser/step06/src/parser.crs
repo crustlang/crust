@@ -1,0 +1,679 @@
+// The parser: it reads the tokens and builds the syntax tree. This step reads statements: blocks,
+// if, while, for, return, break, continue, declarations and expressions. The types in them are read
+// in types.crs.
+// 파서: 토큰을 읽어 구문 트리를 세운다. 이 단계에서는 문장을 읽는다: 블록, if, while, for, return,
+// break, continue, 선언, 식. 그 안의 타입은 types.crs 에서 읽는다.
+//
+//   parse()        statements, one after another                    (문장들)
+//   statement()    picks the reader by the first word               (첫 단어로 읽을 함수를 고른다)
+//   block()        { statements }                                   (블록)
+//   declaration()  [mut] Type name = value;  u8 magic[4] = …;  auto … (선언)
+//   expression()   binary operators, by precedence                  (이항 연산자, 우선순위대로)
+//   prefix()       prefix operators: -x, !x, &x, *x                 (전위 연산자)
+//   postfix()      what follows an operand: f(a), a[i], a.b, a::b   (피연산자 뒤에 붙는 것)
+//   primary()      an identifier, a literal, ( … ), [ … ]           (식별자, 리터럴, 괄호, 배열)
+//
+// Each function hands its work down to the next one, and the next one binds tighter:
+// a + b * c  →  expression() sees +, and what stands on each side of it comes from further down.
+// 각 함수는 아래 함수에 일을 넘기고, 아래로 갈수록 더 세게 묶인다.
+use crate::token::{Kind, Token};
+use crate::tree::{Node, NodeId, Problem};
+use crate::types::{isDeclaration, typeNode};
+
+// What the parser holds while it works: the source and its tokens (both only looked at),
+// the place it is at, and what it has made so far. `half` is set while the parser stands on a >>
+// whose first half has closed a < (see closeAngle() in types.crs).
+// 파서가 일하는 동안 들고 있는 것: 소스와 토큰(둘 다 보기만 한다), 지금 읽는 위치, 지금까지 만든 것.
+// half 는 앞쪽 반이 < 하나를 닫은 >> 위에 서 있는 동안 켜진다(types.crs 의 closeAngle() 참고).
+// (문법) <'a>: 라이프타임. source와 tokens는 빌려 온 것이고, Parser는 그것들보다 오래 살 수 없다.
+pub struct Parser<'a> {
+    &'a str             source;
+    pub &'a [Token]     tokens;
+    pub usize           at;
+    pub bool            half;
+    pub Vec<Node>       nodes;
+    pub Vec<Problem>    problems;
+}
+
+// A binary operator and its precedence: the bigger the number, the tighter it binds.
+// 이항 연산자와 우선순위. 숫자가 클수록 더 세게 묶인다.
+struct Infix {
+    &'static str    text;
+    u8              power;
+}
+
+// The assignment operators bind the least, and they are the only ones that group from the right:
+// a = b = c  is  a = (b = c).
+// 대입 연산자는 가장 약하게 묶이고, 오른쪽부터 묶이는 것은 이것뿐이다.
+const u8 ASSIGNMENT = 1;
+
+// Where an expression inside ( ), [ ] and an argument list starts: anything but an assignment.
+// ( ), [ ], 인자 목록 안의 식이 시작하는 우선순위: 대입만 빼고 전부.
+pub const u8 ABOVE_ASSIGNMENT = 2;
+
+// The table of binary operators, from the loosest to the tightest. `in` is a word, but it is an
+// operator like the others: the membership operator. `as` binds the tightest, and a type stands on
+// its right instead of an expression.
+// 이항 연산자 테이블. 약하게 묶이는 것부터 세게 묶이는 것까지. in은 단어지만 다른 것들과 같은
+// 연산자다: 멤버십 연산자. as 가 가장 세게 묶이고, 그 오른쪽에는 식 대신 타입이 온다.
+const Infix INFIX[33] = {
+    { text = "=", power = 1 },   { text = "+=", power = 1 },  { text = "-=", power = 1 },
+    { text = "*=", power = 1 },  { text = "/=", power = 1 },  { text = "%=", power = 1 },
+    { text = "^=", power = 1 },  { text = "&=", power = 1 },  { text = "|=", power = 1 },
+    { text = "<<=", power = 1 }, { text = ">>=", power = 1 },
+    { text = "..", power = 2 },  { text = "..=", power = 2 },
+    { text = "||", power = 3 },
+    { text = "&&", power = 4 },
+    { text = "==", power = 5 },  { text = "!=", power = 5 },  { text = "<", power = 5 },
+    { text = ">", power = 5 },   { text = "<=", power = 5 },  { text = ">=", power = 5 },
+    { text = "in", power = 5 },
+    { text = "|", power = 6 },
+    { text = "^", power = 7 },
+    { text = "&", power = 8 },
+    { text = "<<", power = 9 },  { text = ">>", power = 9 },
+    { text = "+", power = 10 },  { text = "-", power = 10 },
+    { text = "*", power = 11 },  { text = "/", power = 11 },  { text = "%", power = 11 },
+    { text = "as", power = 12 },
+};
+
+// ---- small helpers ----------------------------------------------------------------------------
+
+// A parser at the first token, with nothing made yet.
+// 첫 토큰에 서 있고 아직 아무것도 만들지 않은 파서.
+pub Parser<'a> start<'a>(&'a str source, &'a [Token] tokens) {
+    return(Parser { source, tokens, at = 0, half = false, nodes = Vec::new(), problems = Vec::new() });
+}
+
+// The text of a token: its bytes in the source.
+// 토큰의 텍스트: 소스 안의 그 바이트들.
+// (문법) 돌려주는 &'a str 은 parser가 아니라 source에서 빌린 것이다. 그래서 이 텍스트를 들고 있는
+// 동안에도 parser를 고칠 수 있다.
+pub &'a str textOf<'a>(&Parser<'a> parser, Token token) {
+    return(&parser.source[token.start..token.end]);
+}
+
+// The token the parser is at. None at the end.
+// 파서가 서 있는 토큰. 끝이면 None.
+pub Option<Token> current(&Parser parser) {
+    return(parser.tokens.get(parser.at).copied());
+}
+
+// The text of the token the parser is at. "" at the end, and ">" for the second half of a >> .
+// 파서가 서 있는 토큰의 텍스트. 끝이면 "", >> 의 뒤쪽 반이면 ">".
+pub &'a str textAt<'a>(&Parser<'a> parser) {
+    &str whole = choose(current(parser)) {
+        Some(auto token) => textOf(parser, token),
+        None => "",
+    };
+
+    return(parser.half => ">" else whole);
+}
+
+pub bool isAt(&Parser parser, &str text) {
+    return(textAt(parser) == text);
+}
+
+// Puts a node into the list and hands back its index.
+// 노드를 목록에 넣고 그 인덱스를 돌려준다.
+pub NodeId add(&mut Parser parser, Node node) {
+    parser.nodes.push(node);
+
+    return(parser.nodes.len() - 1);
+}
+
+// Writes a syntax error down, at the token the parser is at (at the last token when it is at the end).
+// 구문 오류를 적어 둔다. 위치는 파서가 서 있는 토큰이다(끝이면 마지막 토큰).
+pub void report(&mut Parser parser, &str message) {
+    Option<Token> place = current(parser).or(parser.tokens.last().copied());
+
+    switch(place) {
+        Some(auto token) => {
+            parser.problems.push(Problem { line = token.line, column = token.column, message = message.to_string() });
+        }
+        None => {}
+    }
+}
+
+// Steps over `text` when the parser is at it; if not, that is a syntax error.
+// 파서가 text에 서 있으면 건너뛴다. 아니면 구문 오류다.
+pub void expect(&mut Parser parser, &str text) {
+    if(isAt(parser, text)) {
+        parser.at++;
+    } else {
+        report(parser, &format!("{text} 가 와야 합니다"));
+    }
+}
+
+// The precedence of the binary operator the parser is at. 0 when it is at none.
+// 파서가 서 있는 이항 연산자의 우선순위. 이항 연산자가 아니면 0.
+u8 powerAt(&Parser parser) {
+    &str text = textAt(parser);
+    mut u8 power = 0;
+
+    for(&Infix infix in INFIX.iter()) {
+        if(infix.text == text) {
+            power = infix.power;
+        }
+    }
+
+    return(power);
+}
+
+// ---- statements -------------------------------------------------------------------------------
+
+// Reads the tokens to the end, statement after statement.
+// 토큰을 끝까지, 문장 하나씩 읽는다.
+pub Vec<NodeId> parse(&mut Parser parser) {
+    return(statementsUntil(parser, ""));
+}
+
+// Statements up to `close` (the } of a block), or to the end of the tokens when close is "".
+// A ; on its own is an empty statement and is stepped over.
+// close(블록의 }) 까지의 문장들. close 가 "" 이면 토큰의 끝까지. ; 하나뿐인 것은 빈 문장이라 건너뛴다.
+Vec<NodeId> statementsUntil(&mut Parser parser, &str close) {
+    mut Vec<NodeId> found = Vec::new();
+
+    while(parser.at < parser.tokens.len() && isAt(parser, close) == false) {
+        if(isAt(parser, ";")) {
+            parser.at++;
+        } else {
+            found.push(statement(parser));
+        }
+    }
+
+    return(found);
+}
+
+// One statement. The first word picks the reader. The ones that end with a block (a block, if,
+// while, for) need no ; after them; the others do.
+// 문장 하나. 첫 단어가 읽을 함수를 고른다. 블록으로 끝나는 것(블록, if, while, for)은 뒤에 ; 가
+// 필요 없고, 나머지는 필요하다.
+NodeId statement(&mut Parser parser) {
+    return(choose(textAt(parser)) {
+        "{"     => block(parser),
+        "if"    => ifStatement(parser),
+        "while" => whileStatement(parser),
+        "for"   => forStatement(parser),
+        _       => simple(parser),
+    });
+}
+
+// A statement that ends with a ; : return, break, continue, a declaration or an expression.
+// isDeclaration() looks ahead to tell a declaration from an expression.
+// ; 로 끝나는 문장: return, break, continue, 선언, 식. 선언인지 식인지는 isDeclaration() 이 미리 보고 가린다.
+NodeId simple(&mut Parser parser) {
+    NodeId found = choose(textAt(parser)) {
+        "return" | "break" | "continue" => jump(parser),
+        _ => (isDeclaration(parser) => declaration(parser) else expression(parser, ASSIGNMENT)),
+    };
+
+    endStatement(parser);
+
+    return(found);
+}
+
+// { statements }: the parser is at the { .
+// 블록. 파서는 { 에 서 있다.
+NodeId block(&mut Parser parser) {
+    parser.at++;
+
+    Vec<NodeId> statements = statementsUntil(parser, "}");
+
+    expect(parser, "}");
+
+    return(add(parser, Node::Block { statements }));
+}
+
+// The body of an if, a while or a for: a block. Anything else is a syntax error, and the one
+// statement there is read as the body all the same.
+// if, while, for 의 몸통: 블록. 다른 것이 오면 구문 오류이고, 거기 있는 문장 하나를 몸통으로 읽는다.
+NodeId braced(&mut Parser parser) {
+    bool opened = isAt(parser, "{");
+
+    if(opened == false) {
+        report(parser, "{ 가 와야 합니다");
+    }
+
+    return(opened => block(parser) else statement(parser));
+}
+
+// The ( condition ) of an if or a while.
+// if 와 while 의 ( 조건 ).
+NodeId condition(&mut Parser parser) {
+    expect(parser, "(");
+
+    NodeId found = expression(parser, ABOVE_ASSIGNMENT);
+
+    expect(parser, ")");
+
+    return(found);
+}
+
+// if(condition) { … } [else if(…) { … }] [else { … }]: the parser is at the if.
+// 파서는 if 에 서 있다.
+NodeId ifStatement(&mut Parser parser) {
+    mut Option<NodeId> otherwise = None;
+
+    parser.at++;
+
+    NodeId test = condition(parser);
+    NodeId then = braced(parser);
+
+    if(isAt(parser, "else")) {
+        parser.at++;
+        otherwise = Some(isAt(parser, "if") => ifStatement(parser) else braced(parser));
+    }
+
+    return(add(parser, Node::If { condition = test, then, otherwise }));
+}
+
+// while(condition) { … }: the parser is at the while.
+// 파서는 while 에 서 있다.
+NodeId whileStatement(&mut Parser parser) {
+    parser.at++;
+
+    NodeId test = condition(parser);
+    NodeId inside = braced(parser);
+
+    return(add(parser, Node::While { condition = test, body = inside }));
+}
+
+// for(Type name in iterable) { … } or for(auto name in iterable) { … }: the parser is at the for.
+// The in here belongs to the loop; it is not the membership operator, since the part before it is
+// read as a declaration, not as an expression.
+// 파서는 for 에 서 있다. 여기의 in 은 반복문의 것이지 멤버십 연산자가 아니다. 그 앞부분을 식이 아니라
+// 선언으로 읽기 때문이다.
+NodeId forStatement(&mut Parser parser) {
+    mut Option<NodeId> declared = None;
+
+    parser.at++;
+    expect(parser, "(");
+
+    if(isAt(parser, "auto")) {
+        parser.at++;
+    } else {
+        declared = Some(typeNode(parser));
+    }
+
+    Token name = expectName(parser);
+
+    expect(parser, "in");
+
+    NodeId iterable = expression(parser, ABOVE_ASSIGNMENT);
+
+    expect(parser, ")");
+
+    NodeId inside = braced(parser);
+
+    return(add(parser, Node::For { declared, name, iterable, body = inside }));
+}
+
+// return, return value, break, continue: the parser is at the word. Only return takes a value.
+// 파서는 그 단어에 서 있다. 값을 받는 것은 return 뿐이다.
+NodeId jump(&mut Parser parser) {
+    Token keyword = parser.tokens[parser.at];
+    mut Option<NodeId> value = None;
+
+    parser.at++;
+
+    if(textOf(parser, keyword) == "return" && isAt(parser, ";") == false) {
+        value = Some(expression(parser, ABOVE_ASSIGNMENT));
+    }
+
+    return(add(parser, Node::Jump { keyword, value }));
+}
+
+// The parser should be at a name: steps over it and hands it back. If it is not, that is a syntax
+// error, and the token there (or the last one) stands in for the name without being stepped over.
+// 파서는 이름에 서 있어야 한다. 그것을 건너뛰고 돌려준다. 아니면 구문 오류이고, 그 자리의 토큰(끝이면
+// 마지막 토큰)을 건너뛰지 않은 채 이름 대신 돌려준다.
+Token expectName(&mut Parser parser) {
+    Option<Token> found = current(parser);
+    Token token = found.unwrap_or(parser.tokens[parser.tokens.len() - 1]);
+
+    if(found.is_some() && token.kind == Kind::Identifier) {
+        parser.at++;
+    } else {
+        report(parser, "이름이 와야 합니다");
+    }
+
+    return(token);
+}
+
+// [mut] Type name [= value]  or  [mut] auto name [= value]. isDeclaration() has looked ahead, so
+// the name is where it should be.
+// 선언. isDeclaration() 이 미리 봐 두었으므로 이름은 제자리에 있다.
+NodeId declaration(&mut Parser parser) {
+    bool mutable = isAt(parser, "mut");
+    mut Option<NodeId> declared = None;
+    mut Option<NodeId> value = None;
+
+    if(mutable) {
+        parser.at++;
+    }
+
+    if(isAt(parser, "auto")) {
+        parser.at++;
+    } else {
+        declared = Some(typeNode(parser));
+    }
+
+    Token name = parser.tokens[parser.at];
+
+    parser.at++;
+
+    arrayType(parser, &mut declared);
+
+    if(isAt(parser, "=")) {
+        parser.at++;
+        value = Some(expression(parser, ABOVE_ASSIGNMENT));
+    }
+
+    return(add(parser, Node::Declaration { mutable, declared, name, value }));
+}
+
+// A C-style array: the sizes stand after the name, and the last one is the innermost, as in C.
+// u8 magic[4] is [u8; 4], and u8 grid[2][3] is 2 rows of 3: [[u8; 3]; 2].
+// C처럼 쓴 배열: 크기가 이름 뒤에 오고, C처럼 마지막 것이 가장 안쪽이다.
+// u8 magic[4] 는 [u8; 4] 이고, u8 grid[2][3] 은 3칸짜리 2줄: [[u8; 3]; 2].
+void arrayType(&mut Parser parser, &mut Option<NodeId> declared) {
+    mut Vec<NodeId> lengths = Vec::new();
+
+    while(isAt(parser, "[")) {
+        parser.at++;
+        lengths.push(expression(parser, ABOVE_ASSIGNMENT));
+        expect(parser, "]");
+    }
+
+    if(declared.is_none() && lengths.is_empty() == false) {
+        report(parser, "auto 에는 배열 크기를 붙일 수 없습니다");
+    }
+
+    for(&NodeId length in lengths.iter().rev()) {
+        switch(*declared) {
+            Some(auto element) => {
+                *declared = Some(add(parser, Node::TypeArray { element, length = *length }));
+            }
+            None => {}
+        }
+    }
+}
+
+// A statement ends with a ; . When something else stands there, it is a syntax error, and the parser
+// goes on to the next ; so that the statements after it can still be read (error recovery).
+// It always takes at least one token in, so parse() cannot go round for ever.
+// 문장은 ; 로 끝난다. 다른 것이 서 있으면 구문 오류이고, 파서는 다음 ; 까지 건너뛴다.
+// 그래야 뒤의 문장들을 계속 읽을 수 있다(오류 복구).
+// 적어도 토큰 하나는 반드시 읽어 들이므로 parse()가 끝없이 돌 수 없다.
+void endStatement(&mut Parser parser) {
+    if(isAt(parser, ";") == false) {
+        report(parser, "; 가 와야 합니다");
+
+        while(parser.at < parser.tokens.len() && isAt(parser, ";") == false) {
+            parser.at++;
+        }
+    }
+
+    if(parser.at < parser.tokens.len()) {
+        parser.at++;
+    }
+}
+
+// ---- expressions ------------------------------------------------------------------------------
+
+// Reads an expression whose binary operators all bind at least as tight as `floor`
+// (precedence climbing). a + b * c: + takes b * c as its right side, because * binds tighter than +;
+// a * b + c: * takes only b, because + is below what * asks of its right side.
+// 이항 연산자가 전부 floor 이상으로 묶이는 식을 읽는다(precedence climbing).
+// a + b * c: * 가 + 보다 세게 묶이므로 + 는 b * c 를 오른쪽으로 가져간다.
+// a * b + c: + 는 * 가 오른쪽에 요구하는 것보다 약하므로 * 는 b 만 가져간다.
+pub NodeId expression(&mut Parser parser, u8 floor) {
+    mut NodeId left = prefix(parser);
+    mut u8 power = powerAt(parser);
+
+    while(power != 0 && power >= floor) {
+        Token operator = parser.tokens[parser.at];
+
+        parser.at++;
+
+        if(textOf(parser, operator) == "as") {
+            NodeId target = typeNode(parser);
+
+            left = add(parser, Node::Cast { value = left, target });
+        } else {
+            // The right side must bind tighter than this operator: so a - b - c is (a - b) - c.
+            // An assignment lets its own kind in again: so a = b = c is a = (b = c).
+            // 오른쪽은 이 연산자보다 세게 묶여야 한다. 그래서 a - b - c 는 (a - b) - c 다.
+            // 대입은 자기와 같은 것을 다시 받는다. 그래서 a = b = c 는 a = (b = c) 다.
+            u8 next = (power == ASSIGNMENT) => power else power + 1;
+            NodeId right = expression(parser, next);
+
+            left = add(parser, Node::Binary { operator, left, right });
+        }
+
+        power = powerAt(parser);
+    }
+
+    // cond => a else b: it binds looser than any binary operator and tighter than an assignment,
+    // so x = c => a else b is x = (c => a else b).
+    // 어떤 이항 연산자보다 약하고 대입보다는 세게 묶인다. 그래서 x = c => a else b 는 x = (c => a else b) 다.
+    if(floor <= ABOVE_ASSIGNMENT && isAt(parser, "=>")) {
+        left = choice(parser, left);
+    }
+
+    return(left);
+}
+
+// condition => chosen else otherwise: the parser is at the => . Another choice may follow the else:
+// a => x else b => y else z.
+// 파서는 => 에 서 있다. else 뒤에 또 하나의 선택이 이어질 수 있다.
+NodeId choice(&mut Parser parser, NodeId condition) {
+    parser.at++;
+
+    NodeId chosen = expression(parser, ABOVE_ASSIGNMENT);
+
+    expect(parser, "else");
+
+    NodeId otherwise = expression(parser, ABOVE_ASSIGNMENT);
+
+    return(add(parser, Node::Choice { condition, chosen, otherwise }));
+}
+
+// A prefix operator takes the whole of what follows it at its own level: - - x, !list[0].done.
+// 전위 연산자는 자기 뒤에 오는 것을 같은 단계에서 통째로 가져간다.
+NodeId prefix(&mut Parser parser) {
+    bool operator = textAt(parser) in ["-", "!", "&", "*"];
+
+    return(operator => prefixed(parser) else postfix(parser));
+}
+
+NodeId prefixed(&mut Parser parser) {
+    Token operator = parser.tokens[parser.at];
+
+    parser.at++;
+
+    NodeId operand = prefix(parser);
+
+    return(add(parser, Node::Prefix { operator, operand }));
+}
+
+// An operand, and then whatever is hung on it, for as long as something is: list[i].size.max(4)(x)++
+// 피연산자 하나, 그리고 그 뒤에 붙는 것들을 붙는 동안 계속.
+NodeId postfix(&mut Parser parser) {
+    mut NodeId node = primary(parser);
+    mut bool more = true;
+
+    while(more) {
+        switch(textAt(parser)) {
+            "(" => {
+                node = call(parser, node);
+            }
+            "[" => {
+                node = index(parser, node);
+            }
+            "." | "::" => {
+                node = member(parser, node);
+            }
+            "++" | "--" => {
+                node = increment(parser, node);
+            }
+            _ => {
+                more = false;
+            }
+        }
+    }
+
+    return(node);
+}
+
+// callee(a, b, c): the parser is at the ( .
+// 호출. 파서는 ( 에 서 있다.
+NodeId call(&mut Parser parser, NodeId callee) {
+    Vec<NodeId> arguments = list(parser, ")");
+
+    return(add(parser, Node::Call { callee, arguments }));
+}
+
+// object[index]: the parser is at the [ .
+// 인덱스 식. 파서는 [ 에 서 있다.
+NodeId index(&mut Parser parser, NodeId object) {
+    parser.at++;
+
+    NodeId index = expression(parser, ABOVE_ASSIGNMENT);
+
+    expect(parser, "]");
+
+    return(add(parser, Node::Index { object, index }));
+}
+
+// object.name or object::name: the parser is at the . or the :: . The name may be a number too,
+// for a field of a tuple: pair.0 .
+// 필드 접근 또는 경로. 파서는 . 이나 :: 에 서 있다. 이름 자리에는 튜플의 필드를 가리키는 숫자도 온다.
+NodeId member(&mut Parser parser, NodeId object) {
+    bool path = isAt(parser, "::");
+    mut NodeId node = object;
+
+    parser.at++;
+
+    switch(current(parser)) {
+        Some(auto name) => {
+            if(name.kind in [Kind::Identifier, Kind::Number]) {
+                parser.at++;
+
+                if(path) {
+                    node = add(parser, Node::Path { object, name });
+                } else {
+                    node = add(parser, Node::Field { object, name });
+                }
+            } else {
+                report(parser, "이름이 와야 합니다");
+            }
+        }
+        None => {
+            report(parser, "이름이 와야 합니다");
+        }
+    }
+
+    return(node);
+}
+
+// operand++ or operand--: the parser is at the operator.
+// 후위 증감. 파서는 연산자에 서 있다.
+NodeId increment(&mut Parser parser, NodeId operand) {
+    Token operator = parser.tokens[parser.at];
+
+    parser.at++;
+
+    return(add(parser, Node::Postfix { operator, operand }));
+}
+
+// The parser is at an opening bracket. Reads `a, b, c` up to `close` and steps over the `close`.
+// The list also stops at a ; : a bracket that was never closed must not eat the statements after it.
+// 파서는 여는 괄호에 서 있다. close 까지 a, b, c 를 읽고 close 를 건너뛴다.
+// ; 에서도 멈춘다. 닫히지 않은 괄호가 뒤의 문장들을 먹어 버리면 안 된다.
+Vec<NodeId> list(&mut Parser parser, &str close) {
+    mut Vec<NodeId> items = Vec::new();
+    mut bool more = true;
+
+    parser.at++;
+
+    while(more) {
+        if(parser.at >= parser.tokens.len() || textAt(parser) in [close, ";"]) {
+            more = false;
+        } else {
+            items.push(expression(parser, ABOVE_ASSIGNMENT));
+
+            if(isAt(parser, ",")) {
+                parser.at++;
+            } else {
+                more = false;
+            }
+        }
+    }
+
+    expect(parser, close);
+
+    return(items);
+}
+
+// The smallest expression: an identifier, a literal, a parenthesized expression or an array.
+// 가장 작은 식: 식별자, 리터럴, 괄호로 묶은 식, 배열.
+NodeId primary(&mut Parser parser) {
+    return(choose(current(parser)) {
+        Some(auto token) => operand(parser, token),
+        None => invalid(parser, parser.tokens[parser.tokens.len() - 1]),
+    });
+}
+
+NodeId operand(&mut Parser parser, Token token) {
+    &str text = textOf(parser, token);
+
+    return(choose(token.kind) {
+        Kind::Identifier | Kind::Number | Kind::String | Kind::Char | Kind::Byte | Kind::ByteString | Kind::RawString => leaf(parser, token),
+        Kind::Punctuation if text == "(" => group(parser),
+        Kind::Punctuation if text == "[" => array(parser),
+        _ => invalid(parser, token),
+    });
+}
+
+NodeId leaf(&mut Parser parser, Token token) {
+    parser.at++;
+
+    return(add(parser, Node::Leaf { token }));
+}
+
+// (inner): the parser is at the ( .
+// 괄호로 묶은 식. 파서는 ( 에 서 있다.
+NodeId group(&mut Parser parser) {
+    parser.at++;
+
+    NodeId inner = expression(parser, ASSIGNMENT);
+
+    expect(parser, ")");
+
+    return(add(parser, Node::Group { inner }));
+}
+
+// [a, b, c]: the parser is at the [ .
+// 배열 식. 파서는 [ 에 서 있다.
+NodeId array(&mut Parser parser) {
+    Vec<NodeId> items = list(parser, "]");
+
+    return(add(parser, Node::Array { items }));
+}
+
+// No expression can start with this token. A token that closes something ( ) ] , ; ) is left where
+// it is, for the one who waits for it; any other token is stepped over.
+// 이 토큰으로는 식이 시작될 수 없다. 무언가를 닫는 토큰( ) ] , ; )은 그것을 기다리는 쪽을 위해
+// 그 자리에 두고, 다른 토큰은 건너뛴다.
+NodeId invalid(&mut Parser parser, Token token) {
+    bool closing = textAt(parser) in [")", "]", ",", ";", ""];
+
+    report(parser, "식이 와야 합니다");
+
+    if(closing == false) {
+        parser.at++;
+    }
+
+    return(add(parser, Node::Invalid { token }));
+}

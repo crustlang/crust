@@ -1,0 +1,22 @@
+// expect: 100 1 xen None 1 ab 7 4 255 4096|4
+pub const u8 IAC = 0xFF;
+const usize MAX_LINE = 4096;
+static u32 COUNT = 4;
+
+void main() {
+    i32 hp = 100;
+    mut i32 count = 0;
+    auto name = "xen";
+    mut auto result = None;
+
+    count++;
+    count++;
+    count--;
+    result = result.or(None::<u8>);
+
+    (usize at, &str text) = (7, "ab");
+    (auto kept, _) = (4, 5);
+
+    println!("{hp} {count} {name} {result:?} {count} {text} {at} {kept} {IAC} {MAX_LINE}");
+    println!("{}", COUNT);
+}

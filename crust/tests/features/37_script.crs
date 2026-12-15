@@ -1,0 +1,4 @@
+// expect: 42|ok
+u32 n = 6;
+n * 7;
+println!("ok");

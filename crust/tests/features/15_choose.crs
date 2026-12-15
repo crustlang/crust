@@ -1,0 +1,49 @@
+// expect: gnu|7|data|0 log|3
+variant State { Data, Verb(u8) }
+
+u32 parsed(&str text, &mut Vec<String> log) {
+    u32 n = choose(text.parse::<u32>()) {
+        Ok(u32 v) => v,
+        Err(auto e) => {
+            log.push(e.to_string());
+            return(0);
+        }
+    };
+
+    return(n);
+}
+
+void main() {
+    &str format = "gnu";
+    &str kind = choose(format) {
+        "gnu" => "gnu",
+        "bsd" => "bsd",
+        _ => "?",
+    };
+    mut State state = State::Verb(7);
+    mut Vec<String> log = Vec::new();
+
+    choose u8 got = state {
+        State::Verb(u8 verb) => {
+            println!("{kind}");
+            yield verb;
+        }
+        State::Data => 0,
+    };
+
+    state = choose(state) {
+        State::Verb(_) => State::Data,
+        State::Data => State::Data,
+    };
+
+    println!("{got}");
+    println!("{}", (state is State::Data) => "data" else "verb");
+    println!("{} {}", parsed("x", &mut log), (log.len() == 1) => "log" else "none");
+
+    choose mut auto total = got {
+        7 => 1,
+        _ => 0,
+    };
+    total += 2;
+    println!("{total}");
+}

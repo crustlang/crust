@@ -1,0 +1,16 @@
+i32 hp = 100;
+mut u32 count = 0;
+auto name = "삐약이";
+&str title = "hero";
+Vec<Vec<u8>> rows = make();
+std::collections::HashMap<String, u32> scores = HashMap::new();
+(i32, bool) pair = make();
+[u8; 4] magic = [1, 2, 3, 4];
+u8 table[4] = [1, 2, 3, 4];
+mut u8 grid[2][3];
+&'a mut [u8] bytes;
+f64 rate = hp as f64 / 3.0;
+hp = hp - 12;
+count++;
+hp < count && count > 3;
+return hp;

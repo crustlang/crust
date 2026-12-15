@@ -30,6 +30,12 @@ use parser::Parser;
 
 use crate::lexer::StripTokens;
 
+/// A way in for the .crs front end. rustc_crs sets it when it reads a .crs file; from then on a block
+/// written in a .crs file that comes back through a macro is read by the .crs parser (see
+/// `Parser::crs_block`).
+pub static CRS_BLOCK: std::sync::OnceLock<fn(&ParseSess, Span) -> Option<Box<ast::Block>>> =
+    std::sync::OnceLock::new();
+
 pub mod lexer;
 
 mod diagnostics;
@@ -200,6 +206,17 @@ fn new_parser_from_source_file(
 /// Given a source string, produces a sequence of token trees.
 ///
 /// NOTE: This only strips shebangs, not frontmatter!
+/// Lexes one piece of a source file that is already loaded, keeping the piece's own places in the file.
+/// `start_pos` is where the piece starts. The .crs front end uses it for what it hands to this parser
+/// as written (a use item, a macro call).
+pub fn source_piece_to_stream<'psess>(
+    psess: &'psess ParseSess,
+    piece: &str,
+    start_pos: rustc_span::BytePos,
+) -> Result<TokenStream, Vec<Diag<'psess>>> {
+    lexer::lex_token_trees(psess, piece, start_pos, None, StripTokens::Nothing)
+}
+
 pub fn source_str_to_stream(
     psess: &ParseSess,
     name: FileName,

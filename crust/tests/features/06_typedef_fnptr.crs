@@ -1,0 +1,31 @@
+// expect: 3|true false|2|9
+pub typedef usize RoomId;
+typedef u8 Line[80];
+typedef void fn(&mut u32, u32) Handler;
+
+bool isDigit(u8 byte) {
+    return(byte in [b'0'..=b'9']);
+}
+
+void added(&mut u32 total, u32 n) {
+    *total += n;
+}
+
+bool fn(u8) pick(u8 kind) {
+    return(isDigit);
+}
+
+void main() {
+    RoomId room = 3;
+    Line line = {0};
+    bool fn(u8) check = isDigit;
+    Handler run = added;
+    mut u32 total = 7;
+    Vec<bool fn(u8)> list = vec![isDigit];
+
+    run(&mut total, 2);
+    println!("{room}");
+    println!("{} {}", check(b'5'), pick(0)(b'x'));
+    println!("{}", list.len() + line.len() - 79);
+    println!("{total}");
+}

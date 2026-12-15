@@ -1,0 +1,41 @@
+variant Shape {
+    Dot,
+    Line { i32 from; i32 to; },
+    Tick(u64),
+}
+
+u32 kindOf(u8 first, u8 second) {
+    return(choose(first) {
+        b'"'                    => 1,
+        b'/' if second == b'/'  => 2,
+        b'0'..=b'9'             => 3,
+        0 | b'\'' | b'\n'       => 4,
+        _                       => 5,
+    });
+}
+
+void show(Shape shape, Option<u32> found) {
+    switch(shape) {
+        Shape::Dot => {
+            println!("dot");
+        }
+        Shape::Line { i32 from, to = auto end } if from < end => {
+            println!("line {from}..{end}");
+        }
+        Shape::Tick(u64 n @ 1..=9) => {
+            println!("small tick {n}");
+        }
+        _ => {}
+    }
+
+    choose u32 n = found {
+        Some(auto value) => value,
+        None => {
+            println!("nothing");
+            yield 0;
+        }
+    };
+
+    bool small = n is 0..=9;
+    bool line = shape is Shape::Line { .. } | Shape::Dot;
+}

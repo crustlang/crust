@@ -1,0 +1,38 @@
+// expect: 8|7|4096|3|small|true|4
+const u32 two() {
+    return(2);
+}
+
+pub const usize kib(usize n) {
+    return(n * 1024);
+}
+
+const bool isSmall(u32 n) {
+    return(n is 0..=9);
+}
+
+const u32 EIGHT = two() * 4;
+static u32 SEVEN = two() + 5;
+const usize SIZE = kib(4);
+const u32 SMALL = two() + 1;
+const bool CHECKED = isSmall(5);
+
+void main() {
+    u8 table[two() as usize + 1] = {0};
+    u32 n = 3;
+
+    println!("{EIGHT}");
+    println!("{SEVEN}");
+    println!("{SIZE}");
+    println!("{}", table.len());
+
+    switch(n) {
+        SMALL => {
+            println!("small");
+        }
+        _ => {}
+    }
+
+    println!("{CHECKED}");
+    println!("{}", two() * 2);
+}

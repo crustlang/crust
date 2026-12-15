@@ -1,0 +1,23 @@
+// expect: hp 7 / 9|> |line|log
+use std::io::Write;
+use xen_macros::{xline, xprompt, xwrite, xwriteln};
+
+struct Stats { u32 hp; u32 max; }
+
+void main() {
+    Stats stats = { hp = 7, max = 9 };
+    mut Vec<u8> out = Vec::new();
+    mut String log = String::new();
+
+    xwrite!(out, "hp {stats.hp} / {stats.max}");
+    out.push(b'\n');
+    xprompt!(out, "> ");
+    out.push(b'\n');
+    xline!(out, "line");
+    xwriteln!(log, "log");
+
+    String text = String::from_utf8(out).unwrap().replace('\r', "");
+
+    print!("{text}");
+    print!("{log}");
+}

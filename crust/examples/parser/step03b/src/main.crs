@@ -1,0 +1,23 @@
+// The parser, step 3: the lexer also knows numeric literals like 0x1F and 3.14,
+// and operators of more than one byte like == and ..= .
+// 파서 3단계: 렉서가 0x1F, 3.14 같은 숫자 리터럴과 ==, ..= 같은 여러 바이트짜리 연산자도 안다.
+mod lexer;
+mod token;
+
+use crate::token::Token;
+use xen_macros::xprintln;
+
+// The file that is cut up into tokens. It is read from the folder the program is run in.
+// 토큰으로 자를 파일. 프로그램을 실행한 폴더에서 읽는다.
+const &str SAMPLE = "sample.txt";
+
+void main() {
+    String source = std::fs::read_to_string(SAMPLE).expect(SAMPLE);
+    Vec<Token> tokens = lexer::scan(&source);
+
+    for(&Token token in &tokens) {
+        &str text = &source[token.start..token.end];
+
+        xprintln!("{token.line}:{token.column}\t{token.kind:?}\t{text}");
+    }
+}

@@ -1,0 +1,361 @@
+// The syntax tree: what the parser builds out of the tokens.
+// 구문 트리: 파서가 토큰으로 세우는 것.
+use crate::token::Token;
+
+// A node is named by its index in the list of nodes, not by a pointer. The list owns every node,
+// and a node points at another one with a plain number.
+// 노드는 포인터가 아니라 노드 목록 안의 인덱스로 가리킨다. 목록이 모든 노드를 소유하고,
+// 노드는 다른 노드를 숫자 하나로 가리킨다.
+// (문법) typedef: C처럼 타입에 이름을 붙인다. NodeId 와 usize 는 같은 타입이다.
+pub typedef usize NodeId;
+
+// One node of the tree. Each kind keeps the tokens and the child nodes it is made of.
+// 트리의 노드 하나. 종류마다 자기를 이루는 토큰과 자식 노드를 가진다.
+// (문법) variant: 태그가 붙은 union. C로 치면 struct { enum tag; union data; } 이다.
+#[derive(Debug)]
+pub variant Node {
+    // An identifier or a literal: hp, 12, "text", 'x'.
+    // 식별자 또는 리터럴.
+    Leaf { Token token; },
+    // A parenthesized expression: (inner).
+    // 괄호로 묶은 식.
+    Group { NodeId inner; },
+    // An array expression: [a, b, c].
+    // 배열 식.
+    Array { Vec<NodeId> items; },
+    // A prefix operator and its operand: -x, !done, &x, *p.
+    // 전위 연산자와 피연산자.
+    Prefix { Token operator; NodeId operand; },
+    // An operand and its postfix operator: count++.
+    // 피연산자와 후위 연산자.
+    Postfix { Token operator; NodeId operand; },
+    // A binary operator between its two operands: a + b, hp = 3, x in list.
+    // 두 피연산자 사이의 이항 연산자.
+    Binary { Token operator; NodeId left; NodeId right; },
+    // A call: callee(arguments).
+    // 호출.
+    Call { NodeId callee; Vec<NodeId> arguments; },
+    // An index expression: object[index].
+    // 인덱스 식.
+    Index { NodeId object; NodeId index; },
+    // A field access: object.name. (A method call is a Call whose callee is a Field.)
+    // 필드 접근. (메서드 호출은 callee가 Field인 Call이다)
+    Field { NodeId object; Token name; },
+    // A path: object::name.
+    // 경로.
+    Path { NodeId object; Token name; },
+    // A cast: value as Type.
+    // 타입 변환.
+    Cast { NodeId value; NodeId target; },
+    // A choice between two values: condition => chosen else otherwise.
+    // 두 값 가운데 하나를 고르는 식.
+    Choice { NodeId condition; NodeId chosen; NodeId otherwise; },
+    // What could not be read as an expression.
+    // 식으로 읽을 수 없었던 것.
+    Invalid { Token token; },
+
+    // ---- statements ----
+
+    // A declaration: [mut] Type name [= value]; or [mut] auto name = value; . `declared` is the
+    // type's node, and None for auto (the type is inferred).
+    // 선언. declared 는 타입의 노드이고, auto 이면 None 이다(타입을 추론한다).
+    Declaration { bool mutable; Option<NodeId> declared; Token name; Option<NodeId> value; },
+    // A block: { statements }.
+    // 블록.
+    Block { Vec<NodeId> statements; },
+    // if(condition) { … } else …: `otherwise` is a block, or another If for an else if.
+    // otherwise 는 블록이거나, else if 일 때는 또 하나의 If 다.
+    If { NodeId condition; NodeId then; Option<NodeId> otherwise; },
+    // while(condition) { … }
+    While { NodeId condition; NodeId body; },
+    // for(Type name in iterable) { … }. `declared` is None for auto.
+    // declared 는 auto 이면 None 이다.
+    For { NodeId pattern; NodeId iterable; NodeId body; },
+    // return, return value, break, continue: `keyword` says which.
+    // 어느 것인지는 keyword 가 말한다.
+    Jump { Token keyword; Option<NodeId> value; },
+
+    // ---- the top of the file ----
+
+    // A function: [pub] ReturnType name(parameters) { … }. `returns` is a type node; void and noreturn
+    // stand there as names.
+    // 함수. returns 는 타입 노드이고, void 와 noreturn 은 그 자리에 이름으로 선다.
+    Function { Option<Token> public; bool constant; bool waits; bool unchecked; Option<Token> abi; NodeId returns; Token name; Vec<NodeId> generics; Vec<NodeId> params; Vec<NodeId> wheres; Option<NodeId> body; },
+    // A parameter: [mut] Type name.
+    // 매개변수.
+    Param { Option<NodeId> declared; NodeId pattern; },
+    // Tokens first..=last, kept as written and handed to rustc's own parser: a use, a mod, a macro call.
+    // They read the same here as in Rust (and inside a macro the words are the macro's own).
+    // 쓴 그대로 두었다가 rustc 의 파서에게 넘기는 토큰들(first부터 last까지): use, mod, 매크로 호출.
+    // 이것들은 Rust와 똑같이 쓴다(매크로 안쪽의 말은 그 매크로의 것이다).
+    Verbatim { usize first; usize last; },
+    // Attributes in front of an item, #[derive(Debug)]: each one is a Verbatim.
+    // 항목 앞의 속성들. 하나하나가 Verbatim 이다.
+    Attributed { Vec<NodeId> attributes; NodeId item; },
+    // [pub] struct Name<'a> { [pub] Type field; … }
+    // A struct with named fields, a tuple struct, struct Id(pub u32);, or a unit struct, struct Nothing; .
+    Struct { Option<Token> public; Token name; Vec<NodeId> generics; Vec<NodeId> fields; bool tuple; bool unit; Vec<NodeId> wheres; },
+    // A field of a tuple struct: [pub] Type.
+    // 튜플 구조체의 필드.
+    TupleMember { Option<Token> public; NodeId declared; },
+    // A member (field) of a struct or of a case: [pub] Type name;  (Field above is the access, a.b)
+    // 구조체나 케이스의 멤버(필드). (위의 Field 는 a.b 같은 접근이다)
+    Member { Option<Token> public; NodeId declared; Token name; },
+    // enum Name { A, B = 2 } and variant Name { Leaf { Token token; }, Tick(u64), Quit }: one node for both.
+    // enum 과 variant 를 한 노드로.
+    // plain is set for enum (names only, compared and copied like an int), not for variant.
+    // plain 은 enum(이름만, int 처럼 비교되고 복사된다)일 때 켜지고 variant 에서는 꺼진다.
+    Enumeration { Option<Token> public; bool plain; Token name; Vec<NodeId> generics; Vec<NodeId> cases; },
+    // One case: Name, Name = value, Name(Type, …), Name { Type field; … }.
+    // 케이스 하나.
+    Case { Token name; Vec<NodeId> fields; Vec<NodeId> types; Option<NodeId> value; },
+    // typedef Type Name;
+    Alias { Option<Token> public; NodeId target; Token name; },
+    // const Type NAME = value;  static [mut] Type NAME = value;  `keyword` says which.
+    // 어느 것인지는 keyword 가 말한다.
+    Constant { Option<Token> public; Token keyword; bool mutable; NodeId declared; Token name; Option<NodeId> value; },
+
+    // ---- values ----
+
+    // A list of values in braces, as C writes it: {1, 2, 3}, {0}, { text = "=", power = 1 }.
+    // What it becomes (an array, a filled array, a struct) depends on the type it is given to.
+    // C처럼 중괄호로 쓴 값의 목록. 무엇이 되는지(배열, 채운 배열, 구조체)는 그것을 받는 타입에 달렸다.
+    Braced { Vec<NodeId> items; },
+    // name = value in braces, or a name alone (then the value is the variable of that name).
+    // 중괄호 안의 name = value, 또는 이름만(그러면 값은 그 이름의 변수다).
+    Named { Token name; Option<NodeId> value; },
+    // A struct value: Path { name = value, name, … }.
+    // 구조체 값.
+    StructValue { NodeId path; Vec<NodeId> fields; },
+    // A range with an end left open: start.. , ..end , .. .
+    // 한쪽 끝이 열린 범위.
+    OpenRange { Option<NodeId> from; Token operator; Option<NodeId> to; },
+    // A lifetime among generic arguments: the 'a of Parser<'a>.
+    // 제네릭 인자 가운데 라이프타임.
+    Lifetime { Token token; },
+    // *const T or *mut T: a raw pointer, as C has them; reading through it needs unsafe.
+    // C 의 포인터와 같은 원시 포인터. 그것을 거쳐 읽으려면 unsafe 가 필요하다.
+    TypePointer { bool mutable; NodeId inner; },
+    // Name = Type among generic arguments: IntoIterator<Item = u32>.
+    // 제네릭 인자 안의 Name = Type.
+    TypeConstraint { Token name; NodeId value; },
+    // A constant among generic arguments: ::<{ N - 16 }>, ::<4>.
+    // 제네릭 인자 자리의 상수.
+    ConstArgument { NodeId value; },
+    // The :: in front of a path that starts at the root of all crates: ::core::ptr::write.
+    // 모든 크레이트의 뿌리에서 시작하는 경로 앞의 ::.
+    PathRoot { Token token; },
+    // Fn(Type, …) -> Type: the traits of things that can be called, written as Rust writes them.
+    // 부를 수 있는 것의 trait. Rust 처럼 쓴다.
+    TypeCallable { Vec<Token> names; Vec<NodeId> inputs; Option<NodeId> output; },
+    // impl Bounds or dyn Bounds: some type that has these, named no further. impl is one type chosen
+    // where it is written (a function gives back impl Iterator<Item = u32>); dyn is any of them, behind a
+    // pointer (Box<dyn Fn(u32)>).
+    // 이것들을 갖춘 어떤 타입. impl 은 쓴 자리에서 정해지는 한 타입, dyn 은 포인터 뒤의 아무 타입이다.
+    TypeTrait { bool dynamic; Vec<NodeId> bounds; },
+    // auto in front of C-style sizes, auto bytes[16]: the type of the items is left to the compiler.
+    // C식 크기 앞의 auto. 칸의 타입은 컴파일러가 정한다.
+    TypeInfer { Token token; },
+    // A function pointer type: ReturnType fn(Type, …).
+    // 함수 포인터 타입.
+    TypeFunction { NodeId returns; Vec<NodeId> params; },
+
+    // ---- names made for a while ----
+
+    // with(declaration, …) { … }, and if(declaration; condition): names that live in `body` only.
+    // body 안에서만 사는 이름들.
+    Scoped { Vec<NodeId> declarations; NodeId body; },
+    // pattern = value; : the value taken apart into new names. (usize at, &str text) = pair;
+    // 값을 풀어서 새 이름들에 담는다.
+    Unpack { NodeId pattern; NodeId value; },
+    // while(auto pattern = value) { … }: goes round for as long as the value has that shape.
+    // 값이 그 모양인 동안 돈다.
+    WhileMatches { NodeId pattern; NodeId value; NodeId body; },
+    // (a, b): a tuple value.
+    // 튜플 값.
+    Tuple { Vec<NodeId> items; },
+    // name::<Type, …>: a path or a method with its generic arguments written out.
+    // 제네릭 인자를 적은 경로나 메서드.
+    Generic { NodeId object; Vec<NodeId> arguments; },
+
+    // &value or &mut value: a reference to the value.
+    // 값을 가리키는 참조.
+    Borrow { Token operator; bool mutable; NodeId operand; },
+
+    // [move] |params| body: a function with no name, made where it is used. A parameter is a name, or
+    // Type name, or a pattern; the body is a value or a block.
+    // 이름 없는 함수. 매개변수는 이름, Type name, 또는 패턴이다. 몸통은 값이나 블록이다.
+    Closure { bool moving; Vec<NodeId> params; NodeId body; },
+
+    // &self, &mut self, self, mut self: the value a method is called on.
+    // 메서드가 불린 값.
+    SelfParam { bool reference; bool mutable; Option<Token> lifetime; Token token; },
+    // unsafe { … }: a block where the compiler trusts the writer for what it cannot check.
+    // 컴파일러가 검사할 수 없는 것을 쓰는 사람에게 맡기는 블록.
+    Unsafe { Token keyword; NodeId block; },
+
+    // ---- generics and impl ----
+
+    // 'a, or 'a: 'b ("a lives longer than b").
+    // 라이프타임 매개변수.
+    GenericLifetime { Token name; Vec<NodeId> bounds; },
+    // [bounds] T [= Default]: a type parameter and what it must have.
+    // 타입 매개변수와 갖춰야 할 것들.
+    GenericType { Vec<NodeId> bounds; Token name; Option<NodeId> fallback; },
+    // const Type N [= value]: a value known while compiling.
+    // 컴파일할 때 정해지는 값.
+    GenericConst { NodeId declared; Token name; Option<NodeId> fallback; },
+    // In a where clause: Bounds Type, "Type must have Bounds", or 'a: 'b.
+    // where 절의 조건 하나.
+    WherePredicate { Vec<NodeId> bounds; NodeId bounded; },
+    // for<'a> in front of a where condition or a bound: lifetimes that hold for any choice.
+    // where 조건이나 범위 앞의 for<'a>: 어떤 라이프타임이든 성립한다.
+    ForLifetimes { Vec<NodeId> params; NodeId inner; },
+    // (T): a type in parentheses, only grouped.
+    // 괄호로 묶기만 한 타입.
+    TypeGroup { Token open; NodeId inner; Token close; },
+    // <Type as Trait>::Name or <Type>::Name: a name that belongs to a type, through a trait.
+    // 타입에 딸린 이름. trait 을 거쳐 찾는다.
+    TypeQualified { NodeId target; Option<NodeId> traitPath; Vec<Token> names; Vec<NodeId> arguments; },
+    // [unsafe] impl<…> [Trait for] Type [where …] { items }
+    // 타입에 함수를 붙이는 블록. Trait for 가 있으면 그 trait 를 그 타입에 갖춘다.
+    Impl { bool unchecked; Vec<NodeId> generics; Option<NodeId> implemented; NodeId target; Vec<NodeId> wheres; Vec<NodeId> items; },
+
+    // [pub] [unsafe] trait Name<…> [: Supertraits] [where …] { items }: what a type can promise to have.
+    // 타입이 갖추겠다고 약속할 수 있는 것.
+    Trait { Option<Token> public; bool unchecked; Token name; Vec<NodeId> generics; Vec<NodeId> supers; Vec<NodeId> wheres; Vec<NodeId> items; },
+    // typedef [bounds] Name; in a trait: a type each impl names.
+    // trait 안의 typedef: impl 마다 정하는 타입.
+    TraitType { Vec<NodeId> bounds; Token name; },
+    // [unsafe] extern "C" { items }: functions and statics that live in another language.
+    // 다른 언어에 사는 함수와 static.
+    Extern { bool unchecked; Token abi; Vec<NodeId> items; },
+
+    // loop { … }: goes round until a break (or a return) takes it out.
+    // break(나 return)로 나갈 때까지 돈다.
+    Loop { Token keyword; NodeId body; },
+    // value.await: waits there until the value (a future) is ready, and gives what it holds.
+    // 값(future)이 준비될 때까지 거기서 기다리고, 든 것을 준다.
+    Await { NodeId value; Token keyword; },
+    // value? : what an Option or a Result holds, or, when it holds nothing, leaves the function with that.
+    // Option 이나 Result 에 든 것. 비어 있으면 그것을 들고 함수를 나간다.
+    Try { NodeId value; Token mark; },
+    // async [move] { … }: a block that runs later, when it is awaited (or handed to tokio::spawn).
+    // 나중에 도는 블록. await 하거나 tokio::spawn 에 넘길 때 돈다.
+    AsyncBlock { Token keyword; bool moving; NodeId block; },
+
+    // [pub] mod name { items }: a module written in the same file.
+    // 같은 파일 안에 쓴 모듈.
+    Module { Option<Token> public; Token name; Vec<NodeId> items; },
+
+    // ---- require and goto ----
+
+    // require …: takes what is in an Option or a Result, or does something else when nothing is.
+    //   require T x = v else { … }            leaves by the block when there is nothing; x lives below
+    //   require T x = v catch(E e) { … }      the same, with the error of a Result in e
+    //   require T x = v { … } [else { … }]    runs the block when there is something, x in it
+    //   require T x = v { … } catch(E e) { … }
+    // A list of them in ( ), with commas between, does them one after the other.
+    // Option 이나 Result 에 든 것을 꺼내고, 없으면 다른 일을 한다.
+    Require { Vec<NodeId> list; Option<NodeId> body; Option<NodeId> error; Option<NodeId> otherwise; },
+    // One of what a require takes: pattern = value. The pattern is Type name, auto name or a tuple of them.
+    // require 가 꺼내는 것 하나.
+    Required { NodeId pattern; NodeId value; },
+    // goto label; : leaves the block with that label after it, and goes on below it.
+    // 그 라벨이 뒤에 붙은 블록을 빠져나가 그 아래로 간다.
+    Goto { Token keyword; Token label; },
+    // { … } label: a block that a goto can leave.
+    // goto 가 빠져나갈 수 있는 블록.
+    Labeled { NodeId block; Token label; },
+
+    // ---- macros ----
+
+    // name!( … ) or name![ … ] of a macro that takes values: println!, format!, vec!, assert_eq! …
+    // Each argument is read as a value of the language.
+    // 값을 받는 매크로의 호출. 인자마다 이 언어의 값으로 읽는다.
+    MacroCall { usize first; usize last; Token name; Vec<NodeId> arguments; },
+    // One argument: its value, and the tokens it was read from (first to last).
+    // 인자 하나: 그 값, 그리고 그것을 읽어 낸 토큰들(first 부터 last 까지).
+    MacroArgument { usize first; usize last; NodeId value; },
+
+    // ---- cases ----
+
+    // switch(value) { pattern => { … } … }: does work by cases.
+    // 경우에 따라 일을 가른다.
+    Switch { NodeId value; Vec<NodeId> arms; },
+    // choose(value) { pattern => value, … }: picks a value by cases.
+    // 경우에 따라 값을 고른다.
+    Choose { NodeId value; Vec<NodeId> arms; },
+    // One arm: pattern [if guard] => body.
+    // 갈래 하나.
+    Arm { NodeId pattern; Option<NodeId> guard; NodeId body; },
+    // value is pattern: does the value have this shape? It only asks; it takes nothing out.
+    // 값이 이 모양인가? 묻기만 하고 아무것도 꺼내지 않는다.
+    Is { NodeId value; NodeId pattern; },
+
+    // ---- patterns ----
+
+    // _ : anything, and nothing taken out.
+    // 무엇이든. 아무것도 꺼내지 않는다.
+    PatternWild { Token token; },
+    // [ref] [mut] (Type | auto) name [@ shape]: a name made here, as every name is made: with a mark.
+    // 여기서 생기는 이름. 다른 이름처럼 표시와 함께 생긴다.
+    PatternBinding { bool byRef; bool mutable; Option<NodeId> declared; Token name; Option<NodeId> shape; },
+    // A value to hold up against: a literal, a range of them, a constant or a case with nothing in it.
+    // 견줄 값: 리터럴, 리터럴의 범위, 상수, 아무것도 품지 않은 케이스.
+    PatternValue { NodeId value; },
+    // Some(…), Kind::Pair(…, …), or (…, …) with no path.
+    // 경로 없는 (…, …) 도 여기다.
+    PatternTuple { Option<NodeId> path; Vec<NodeId> items; },
+    // Node::Leaf { auto token }, Line { from = Point a, .. }
+    PatternStruct { NodeId path; Vec<NodeId> fields; bool rest; },
+    // A field in a struct pattern: name = pattern, or a binding that takes the field's own name.
+    // 구조체 패턴의 필드: name = pattern, 또는 필드 이름 그대로 받는 바인딩.
+    PatternField { Token name; NodeId pattern; bool shorthand; },
+    // &pattern, &mut pattern: the value behind a reference.
+    // 참조 너머의 값.
+    PatternReference { bool mutable; NodeId inner; },
+    // a | b | c
+    PatternOr { Vec<NodeId> items; },
+    // .. in a tuple pattern: the rest, whatever it is.
+    // 튜플 패턴 안의 .. : 나머지 전부.
+    PatternRest { Token token; },
+
+    // ---- types ----
+
+    // A path type and the generic arguments at its end: i32, String, std::collections::HashMap<String, u32>.
+    // 경로 타입과 그 끝의 제네릭 인자.
+    TypePath { Vec<Token> names; Vec<NodeId> arguments; },
+    // A reference type: &T, &mut T, &'a str.
+    // 참조 타입.
+    TypeReference { Token ampersand; Option<Token> lifetime; bool mutable; NodeId inner; },
+    // A slice type: [T].
+    // 슬라이스 타입.
+    TypeSlice { NodeId element; },
+    // An array type: [T; N].
+    // 배열 타입.
+    TypeArray { NodeId element; NodeId length; },
+    // A tuple type: (A, B).
+    // 튜플 타입.
+    TypeTuple { Vec<NodeId> items; },
+}
+
+// A syntax error: where it is, what is wrong, and how to put it right.
+// 구문 오류: 위치, 무엇이 틀렸는지, 어떻게 고치는지.
+pub struct Problem {
+    pub u32             line;
+    pub u32             column;
+    // The stretch of the source it points at, in bytes.
+    // 짚는 범위. 바이트로 센다.
+    pub usize           start;
+    pub usize           end;
+    // What is wrong, with the name of the form: 트레이트 범위(trait bound)를 ….
+    // 무엇이 틀렸는지. 형태의 이름과 함께.
+    pub String          message;
+    // How to put it right, in words. It may be empty.
+    // 고치는 법. 비어 있을 수 있다.
+    pub String          help;
+    // The stretch written the right way, worked out from what was written. Empty text takes it out.
+    // 그 범위를 바르게 쓴 것. 쓴 것에서 알아낸다. 빈 글이면 그 범위를 지운다.
+    pub Option<String>  fix;
+}

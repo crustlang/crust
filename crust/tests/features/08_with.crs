@@ -1,0 +1,16 @@
+// expect: 10 20|3
+use std::sync::Mutex;
+
+void main() {
+    Mutex<u32> lock = Mutex::new(2);
+
+    with(usize n = 10, usize twice = n * 2) {
+        println!("{n} {twice}");
+    }
+
+    with(mut auto guard = lock.lock().unwrap()) {
+        *guard += 1;
+    }
+
+    println!("{}", lock.lock().unwrap());
+}

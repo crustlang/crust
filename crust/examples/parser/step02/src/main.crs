@@ -1,0 +1,23 @@
+// The parser, step 2: the lexer also knows string literals, character literals, lifetimes
+// and comments.
+// 파서 2단계: 렉서가 문자열 리터럴, 문자 리터럴, 라이프타임, 주석도 안다.
+mod lexer;
+mod token;
+
+use crate::token::Token;
+use xen_macros::xprintln;
+
+// The file that is cut up into tokens. It is read from the folder the program is run in.
+// 토큰으로 자를 파일. 프로그램을 실행한 폴더에서 읽는다.
+const &str SAMPLE = "sample.txt";
+
+void main() {
+    String source = std::fs::read_to_string(SAMPLE).expect(SAMPLE);
+    Vec<Token> tokens = lexer::scan(&source);
+
+    for(&Token token in &tokens) {
+        &str text = &source[token.start..token.end];
+
+        xprintln!("{token.line}:{token.column}\t{token.kind:?}\t{text}");
+    }
+}

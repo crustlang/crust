@@ -1,0 +1,9 @@
+// expect: true false true true
+variant Tree { Leaf(u32), Group(Vec<u32>), Nothing }
+
+void main() {
+    Tree tree = Tree::Leaf(5);
+    Option<u32> found = Some(4);
+
+    println!("{} {} {} {}", tree is Tree::Leaf(_), tree is Tree::Group(_) | Tree::Nothing, found is Some(0..=9), !(found is None));
+}

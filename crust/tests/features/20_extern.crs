@@ -1,0 +1,13 @@
+// expect: 3 5
+use std::ffi::{c_char, c_int};
+
+unsafe extern "C" {
+    usize strlen(*const c_char text);
+    c_int abs(c_int n);
+}
+
+void main() {
+    unsafe {
+        println!("{} {}", strlen(c"abc".as_ptr()), abs(-5));
+    }
+}

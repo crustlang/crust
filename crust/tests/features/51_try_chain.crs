@@ -1,0 +1,53 @@
+// expect: 3|none|none|14|bad|5|empty
+// ? hands a missing value or an error back to the caller, as in Rust, and chains with calls and fields:
+// outer.inner.as_ref()?.value?
+// ? 는 없는 값이나 에러를 부른 쪽으로 넘긴다. 호출이나 필드와 이어 쓸 수 있다.
+
+struct Inner { Option<u32> value; }
+struct Outer { Option<Inner> inner; }
+
+Option<u32> valueOf(&Outer outer) {
+    return(Some(outer.inner.as_ref()?.value?));
+}
+
+Result<u32, String> doubled(&str text) {
+    u32 n = text.trim().parse().map_err(|_| "bad".to_string())?;
+
+    return(Ok(n * 2));
+}
+
+Result<usize, String> firstWordLength(&str text) {
+    return(Ok(text.split_whitespace().next().ok_or("empty".to_string())?.len()));
+}
+
+String shown(Option<u32> found) {
+    String text = choose(found) {
+        Some(u32 v) => v.to_string(),
+        None => "none".to_string(),
+    };
+
+    return(text);
+}
+
+String told<ToString T>(Result<T, String> found) {
+    String text = choose(found) {
+        Ok(T v) => v.to_string(),
+        Err(String e) => e,
+    };
+
+    return(text);
+}
+
+void main() {
+    Outer full = Outer { inner = Some(Inner { value = Some(3) }) };
+    Outer empty = Outer { inner = None };
+    Outer hollow = Outer { inner = Some(Inner { value = None }) };
+
+    println!("{}", shown(valueOf(&full)));
+    println!("{}", shown(valueOf(&empty)));
+    println!("{}", shown(valueOf(&hollow)));
+    println!("{}", told(doubled(" 7 ")));
+    println!("{}", told(doubled("x")));
+    println!("{}", told(firstWordLength("hello world")));
+    println!("{}", told(firstWordLength("   ")));
+}

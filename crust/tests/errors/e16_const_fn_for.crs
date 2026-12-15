@@ -1,0 +1,13 @@
+// error: const
+const u32 summed() {
+    mut u32 total = 0;
+
+    for(u32 n in 0..3) {
+        total += n;
+    }
+
+    return(total);
+}
+
+void main() {
+}

@@ -1,0 +1,19 @@
+async std::io::Result<void> main() {
+    auto listener = TcpListener::bind("0.0.0.0:4001").await?;
+
+    loop {
+        (TcpStream socket, SocketAddr addr) = listener.accept().await?;
+
+        tokio::spawn(async move {
+            play(socket).await;
+        });
+    }
+}
+
+impl Conn {
+    pub async Option<Fed> read(&mut self) {
+        usize len = self.reader.read(&mut self.buf).await.ok().filter(|&usize len| len > 0)?;
+
+        return(Some(len));
+    }
+}

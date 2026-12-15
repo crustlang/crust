@@ -1,0 +1,5 @@
+/tests/.out/
+/macros/target/
+/cli/target/
+/examples/echo/target/
+/examples/parser/*/target/

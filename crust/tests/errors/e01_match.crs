@@ -1,0 +1,6 @@
+// error: match
+// fix: switch(n) { _ => {} }
+void main() {
+    u32 n = 1;
+    match n { _ => {} }
+}

@@ -1,0 +1,32 @@
+// expect: 7|10|0 1 2
+pub unsafe u8 peeked(*const u8 at) {
+    return(*at);
+}
+
+pub extern "C" u32 doubled(u32 n) {
+    return(n * 2);
+}
+
+pub impl Iterator<Item = u32> upto(u32 n) {
+    return(0..n);
+}
+
+void main() {
+    u8 seven = 7;
+    u8 got;
+
+    unsafe {
+        got = peeked(&seven);
+    }
+
+    println!("{got}");
+    println!("{}", doubled(5));
+
+    mut Vec<String> shown = Vec::new();
+
+    for(u32 n in upto(3)) {
+        shown.push(n.to_string());
+    }
+
+    println!("{}", shown.join(" "));
+}

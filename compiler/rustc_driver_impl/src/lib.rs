@@ -286,6 +286,17 @@ pub fn compiler_entrypoint(at_args: &[String], callbacks: &mut (dyn Callbacks + 
                     pretty::print(sess, pp_mode, pretty::PrintExtra::NeedsAstMap { tcx });
                     passes::write_dep_info(tcx);
                 });
+            } else if crs_as_rust(sess, pp_mode) {
+                // A .crs file printed as Rust: the macros are expanded first, so the .crs blocks
+                // inside them are known (see rustc_crs/src/macro_blocks.rs).
+                // .crs 파일을 Rust 로 찍을 때는 먼저 매크로를 전개해서 그 안의 .crs 블록을 알아낸다.
+                let mut shown = krate.clone();
+                rustc_crs::keep_blocks();
+                create_and_enter_global_ctxt(compiler, krate, |tcx| {
+                    let _ = tcx.resolver_for_lowering();
+                    rustc_crs::swap_blocks(&sess.psess, &mut shown);
+                    pretty::print(sess, pp_mode, pretty::PrintExtra::AfterParsing { krate: &shown });
+                });
             } else {
                 pretty::print(sess, pp_mode, pretty::PrintExtra::AfterParsing { krate: &krate });
             }
@@ -596,6 +607,14 @@ fn process_rlink(sess: &Session, compiler: &interface::Compiler) {
     } else {
         dcx.emit_fatal(RlinkNotAFile {});
     }
+}
+
+// -Zunpretty=normal on a .crs file.
+// .crs 파일에 -Zunpretty=normal.
+fn crs_as_rust(sess: &Session, pp_mode: config::PpMode) -> bool {
+    let crs = matches!(&sess.io.input, Input::File(path) if path.extension().is_some_and(|ext| ext == "crs"));
+
+    return crs && matches!(pp_mode, config::PpMode::Source(config::PpSourceMode::Normal));
 }
 
 fn list_metadata(sess: &Session, metadata_loader: &dyn MetadataLoader) {

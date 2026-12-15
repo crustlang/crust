@@ -1,0 +1,13 @@
+// expect: hi 3 ab 2|1:2
+use xen_macros::{xformat, xprintln};
+
+struct Point { i32 x; i32 y; }
+
+void main() {
+    u32 n = 3;
+    Point p = { x = 1, y = 2 };
+    String text = xformat!("{n} ab");
+
+    xprintln!("hi {text} {p.y}");
+    xprintln!("{p.x}:{p.y}");
+}

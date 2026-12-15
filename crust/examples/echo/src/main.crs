@@ -1,0 +1,42 @@
+// An echo server: every line a client sends comes back to it. Run it with: cargo +crust run
+// then talk to it with: nc 127.0.0.1 7000
+// 에코 서버: 손님이 보낸 줄을 그대로 돌려준다. cargo +crust run 으로 띄우고 nc 127.0.0.1 7000 으로 말을 건다.
+use std::net::SocketAddr;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::{TcpListener, TcpStream};
+
+const &str ADDRESS = "127.0.0.1:7000";
+
+#[tokio::main]
+async std::io::Result<void> main() {
+    TcpListener listener = TcpListener::bind(ADDRESS).await?;
+
+    println!("listening on {ADDRESS}");
+
+    loop {
+        (TcpStream socket, SocketAddr address) = listener.accept().await?;
+
+        // Each client gets a task of its own, so a slow one holds nobody up.
+        // 손님마다 작업을 따로 준다. 느린 손님이 다른 손님을 붙잡지 않는다.
+        tokio::spawn(async move {
+            println!("{address} came in");
+            echo(socket).await;
+            println!("{address} left");
+        });
+    }
+}
+
+// Reads a line and writes it back, until the client hangs up.
+// 손님이 끊을 때까지 한 줄 읽고 그대로 돌려준다.
+async void echo(TcpStream socket) {
+    mut BufReader<TcpStream> stream = BufReader::new(socket);
+    mut String line = String::new();
+
+    while(stream.read_line(&mut line).await.unwrap_or(0) > 0) {
+        if(stream.get_mut().write_all(line.as_bytes()).await.is_err()) {
+            break;
+        }
+
+        line.clear();
+    }
+}

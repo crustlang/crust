@@ -1,0 +1,15 @@
+[package]
+name = "parser"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+xen-macros = { path = "../../../macros" }
+
+# The sources are the .crs files in src/, read by the CRust compiler (cargo +crust run).
+[[bin]]
+name = "parser"
+path = "src/main.crs"
+
+# A crate of its own, not a part of rustc's workspace.
+[workspace]

@@ -1,0 +1,27 @@
+// expect: 5|7|2|3
+mod inner {
+    pub(crate) u32 five() {
+        return(5);
+    }
+
+    pub(super) struct Pair(pub(crate) u32, pub (u32, u32));
+
+    pub(crate) const u32 SEVEN = 7;
+
+    pub(in crate::inner) u32 hidden() {
+        return(2);
+    }
+
+    pub(crate) u32 shown() {
+        return(hidden());
+    }
+}
+
+void main() {
+    inner::Pair pair = inner::Pair(3, (1, 2));
+
+    println!("{}", inner::five());
+    println!("{}", inner::SEVEN);
+    println!("{}", inner::shown());
+    println!("{}", pair.0);
+}

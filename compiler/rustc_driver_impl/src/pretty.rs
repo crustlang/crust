@@ -238,10 +238,24 @@ pub fn print<'tcx>(sess: &Session, ppm: PpMode, ex: PrintExtra<'tcx>) {
     let (src, src_name) = get_source(sess);
 
     let out = match ppm {
+        // The source read by rustc and written out again as .crs.
+        Source(Crs) => {
+            let psess = &sess.psess;
+            ex.with_krate(|krate| {
+                rustc_crs::print_crate(
+                    sess.source_map(),
+                    krate,
+                    src_name,
+                    src,
+                    psess.edition,
+                    &sess.psess.attr_id_generator,
+                )
+            })
+        }
         Source(s) => {
             debug!("pretty printing source code {:?}", s);
             let annotation: Box<dyn pprust_ast::PpAnn> = match s {
-                Normal => Box::new(AstNoAnn),
+                Normal | Crs => Box::new(AstNoAnn),
                 Expanded => Box::new(AstNoAnn),
                 ExpandedIdentified => Box::new(AstIdentifiedAnn),
                 ExpandedHygiene => Box::new(AstHygieneAnn { sess }),

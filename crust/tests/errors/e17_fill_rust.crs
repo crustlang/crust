@@ -1,0 +1,5 @@
+// error: { 값 }
+// fix: u8 buf[80] = {0};
+void main() {
+    u8 buf[80] = [0; 80];
+}

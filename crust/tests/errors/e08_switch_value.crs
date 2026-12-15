@@ -1,0 +1,5 @@
+// error: switch
+// fix: choose(1)
+void main() {
+    u32 a = switch(1) { _ => {} };
+}

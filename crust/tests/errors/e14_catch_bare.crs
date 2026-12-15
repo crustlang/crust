@@ -1,0 +1,7 @@
+// error: catch
+// fix: catch(auto e)
+void main() {
+    require u32 n = "1".parse::<u32>() catch(e) {
+        return;
+    }
+}

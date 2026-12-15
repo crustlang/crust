@@ -1,0 +1,23 @@
+// expect: 3|6|ab
+Vec<<Vec<u32> as IntoIterator>::Item> copied(&Vec<u32> list) {
+    return(list.clone());
+}
+
+usize counted<I>(I items) where for<'a> IntoIterator I, Clone <I as IntoIterator>::Item {
+    return(items.into_iter().count());
+}
+
+String joined<F>(F f) where for<'a> Fn(&'a str) -> String F {
+    return(f("a") + &f("b"));
+}
+
+void main() {
+    Vec<u32> list = vec![1, 2, 3];
+    println!("{}", copied(&list).len());
+    println!("{}", copied(&list).iter().sum::<u32>());
+    println!("{}", joined(|s| s.to_string()));
+    usize n = counted(list);
+    if(n != 3) {
+        println!("bad");
+    }
+}

@@ -1,0 +1,15 @@
+[package]
+name = "echo"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+
+# The source is a .crs file, read by the CRust compiler (cargo +crust run).
+[[bin]]
+name = "echo"
+path = "src/main.crs"
+
+# A crate of its own, not a part of rustc's workspace.
+[workspace]

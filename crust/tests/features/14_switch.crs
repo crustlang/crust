@@ -1,0 +1,61 @@
+// expect: will|both|line 1 5|small 3|named|ref ab|pair 1 2|other
+const u8 WILL = 251;
+
+struct Point { i32 x; i32 y; }
+
+variant Shape {
+    Dot(Point),
+    Line { Point from; Point to; },
+    Tick(u64),
+    Named(String),
+    Pair(u32, u32),
+}
+
+void tell(Shape shape) {
+    switch(shape) {
+        Shape::Line { from = Point { x = auto a, .. }, Point to } if a < to.x => {
+            println!("line {a} {}", to.x);
+        }
+        Shape::Tick(u64 n @ 1..=9) => {
+            println!("small {n}");
+        }
+        Shape::Named(ref auto name) if name == "x" => {
+            println!("named");
+        }
+        Shape::Named(ref &String name) => {
+            println!("ref {name}");
+        }
+        Shape::Pair(u32 a, mut u32 b) => {
+            b += 1;
+            println!("pair {a} {b}");
+        }
+        _ => {
+            println!("other");
+        }
+    }
+}
+
+void main() {
+    u8 verb = 251;
+
+    switch(verb) {
+        WILL => {
+            println!("will");
+        }
+        _ => {}
+    }
+
+    switch(verb, true) {
+        (251, true) => {
+            println!("both");
+        }
+        _ => {}
+    }
+
+    tell(Shape::Line { from = Point { x = 1, y = 0 }, to = Point { x = 5, y = 0 } });
+    tell(Shape::Tick(3));
+    tell(Shape::Named(String::from("x")));
+    tell(Shape::Named(String::from("ab")));
+    tell(Shape::Pair(1, 1));
+    tell(Shape::Dot(Point { x = 0, y = 0 }));
+}

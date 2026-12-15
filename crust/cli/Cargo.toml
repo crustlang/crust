@@ -1,0 +1,13 @@
+[package]
+name = "crust"
+version = "0.1.0"
+edition = "2024"
+
+# The sources are the .crs files in src/, read by our own rustc (the default toolchain).
+# The lexer comes from the parser in compiler/rustc_crs (see #[path] in main.crs).
+[[bin]]
+name = "Crust"
+path = "src/main.crs"
+
+# Not a part of rustc's own workspace around it.
+[workspace]

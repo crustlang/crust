@@ -1,0 +1,9 @@
+// error: 꼬리식
+// fix: return(2);
+u32 two() {
+    2
+}
+
+void main() {
+    println!("{}", two());
+}

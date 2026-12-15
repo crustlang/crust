@@ -1,0 +1,66 @@
+#!/bin/bash
+# Runs the language tests with a rustc that reads .crs files and prints one line per file.
+#   features/NN_name.crs  (and ../examples/*.crs) first line "// expect: a|b|c": compiled, run, and its output lines compared
+#   errors/eNN_name.crs   first line "// error: word": the compiler must stop, its first error naming the word;
+#                         a second line "// fix: text" asks for that text in the fix it suggests
+# The rustc is $RUSTC, or the fork's latest build when it is not set:
+#   bash tests/run.sh                                  the fork just built
+#   RUSTC=/path/to/toolchain/bin/rustc bash crust/tests/run.sh   a toolchain unpacked from a release
+# 언어 시험을 돌린다. 파일마다 한 줄: ok, 출력이 다름(DIFF), 컴파일 실패(FAIL), 막혀야 하는데 통과(MISS),
+# 막혔지만 메시지가 다름(VAGUE).
+set -u
+# The error tests look for Korean words, so the messages come in Korean whatever the system says.
+export CRUST_LANG=ko
+HERE="$(cd "$(dirname "$0")" && pwd)"
+RUSTC="${RUSTC:-$(cd "${HERE}/../.." && pwd)/build/host/stage1/bin/rustc}"
+# The cargo next to that rustc (a release has one), or the one on the PATH (any cargo builds the macros).
+CARGO="$(dirname "${RUSTC}")/cargo"
+[ -x "${CARGO}" ] || CARGO="cargo"
+if ! command -v "${CARGO}" > /dev/null; then
+    echo "no cargo next to ${RUSTC} or on the PATH: put the release's crust-toolchain/bin first on the PATH" >&2
+    exit 1
+fi
+OUT="${HERE}/.out"
+MACROS="${HERE}/../macros"
+mkdir -p "${OUT}"
+
+# xen-macros (xprintln! …) built by this very rustc: a proc macro must come from the compiler that
+# loads it. cargo is called directly, not through rustup, so it keeps this rustc's own libraries.
+# xen-macros 는 이 rustc 로 빌드한다. rustup 을 거치지 않고 cargo 를 바로 불러야 이 rustc 의 라이브러리를 쓴다.
+(cd "${MACROS}" && env -u LD_LIBRARY_PATH RUSTC="${RUSTC}" "${CARGO}" build -q --release --target-dir "${OUT}/macros") || exit 1
+LIB="${OUT}/macros/release/libxen_macros.so"
+
+# The single-file examples run the same way, so they keep working.
+for file in "${HERE}"/features/*.crs "${HERE}"/../examples/*.crs; do
+    name="$(basename "${file}" .crs)"
+    want="$(head -1 "${file}" | sed 's#^// expect: ##')"
+    if ! "${RUSTC}" --edition 2024 -A warnings --extern "xen_macros=${LIB}" "${file}" -o "${OUT}/${name}" > "${OUT}/${name}.log" 2>&1; then
+        first="$(grep -m1 -E '^error' -A2 "${OUT}/${name}.log" | tr '\n' ' ' | tr -s ' ' | cut -c1-150)"
+        echo "FAIL ${name}: ${first}"
+        continue
+    fi
+    got="$(timeout 5 "${OUT}/${name}" 2>&1 | paste -sd '|')"
+    if [ "${got}" == "${want}" ]; then
+        echo "ok   ${name}"
+    else
+        echo "DIFF ${name}: want [${want}] got [${got}]"
+    fi
+done
+
+for file in "${HERE}"/errors/*.crs; do
+    name="$(basename "${file}" .crs)"
+    word="$(head -1 "${file}" | sed 's#^// error: ##')"
+    if "${RUSTC}" --edition 2024 -A warnings "${file}" -o "${OUT}/${name}" > "${OUT}/${name}.log" 2>&1; then
+        echo "MISS ${name}: compiled, but should stop on ${word}"
+        continue
+    fi
+    first="$(grep -m1 -E '^error' "${OUT}/${name}.log" | cut -c1-150)"
+    fix="$(sed -n '2s#^// fix: ##p' "${file}")"
+    if [ -n "${fix}" ] && ! grep -qF -- "${fix}" "${OUT}/${name}.log"; then
+        echo "NOFIX ${name}: no suggestion with [${fix}]"
+    elif grep -m1 -E '^error' "${OUT}/${name}.log" | grep -q -- "${word}"; then
+        echo "ok   ${name}: ${first}"
+    else
+        echo "VAGUE ${name}: ${first}"
+    fi
+done

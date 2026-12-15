@@ -1,0 +1,11 @@
+void main() {
+    auto add = |a, b| a + b;
+    auto typed = |i32 a, &Mob b| a + b.hp;
+    auto bump = |mut i32 n| {
+        n += 1;
+        return(n);
+    };
+    auto size = move || name.len();
+    auto pairs = list.iter().map(|(usize i, &u32 n)| i + n);
+    std::io::Result<void> done = Ok(void);
+}

@@ -1,0 +1,28 @@
+mut i32 hp = 120;
+mut u32 total = 0;
+
+if(hp <= 0) {
+    hp = 0;
+} else if(hp > 100) {
+    hp = 100;
+} else {
+    hp++;
+}
+
+while(total < 10) {
+    total += 3;
+    if(total == 6) {
+        continue;
+    }
+}
+
+for(auto n in 0..5) {
+    total += n;
+}
+
+for(&i32 value in [1, 2, 3].iter()) {
+    total += *value as u32;
+}
+
+&str grade = (hp > 90) => "A" else (hp > 50) => "B" else "C";
+return grade;

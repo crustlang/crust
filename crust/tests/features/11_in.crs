@@ -1,0 +1,7 @@
+// expect: true false true true
+void main() {
+    u8 b = b'x';
+    char c = 'Q';
+
+    println!("{} {} {} {}", b in [b'a'..=b'z'], b in [b'0', b'1'], c in ['A'..='Z', '_'], 3 in [1, 2, 3]);
+}

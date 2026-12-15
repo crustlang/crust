@@ -1,0 +1,31 @@
+void main() {
+    require u32 n = found else {
+        return;
+    }
+
+    require usize len = text.parse::<usize>() catch(auto e) {
+        return;
+    }
+
+    require &Text guide = &room.guide {
+        show(guide);
+    } else {
+        nothing();
+    }
+
+    require(u32 a = half(6), auto b = half(8)) {
+        both(a, b);
+    } catch(io::Error e) {
+        fail(e);
+    }
+
+    require (usize at, &str text) = pair else {
+        return;
+    }
+
+    {
+        if(a > 100) {
+            goto done;
+        }
+    } done:
+}

@@ -1,0 +1,5 @@
+// error: if
+void main() {
+    Option<u32> found = Some(1);
+    if(auto Some(n) = found) {}
+}

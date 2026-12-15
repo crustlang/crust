@@ -1,0 +1,24 @@
+// expect: 6|0:a 1:b|3
+void main() {
+    Vec<u32> list = vec![1, 2, 3];
+    Vec<&str> names = vec!["a", "b"];
+    mut u32 total = 0;
+    mut Vec<String> shown = Vec::new();
+    mut u32 count = 0;
+
+    for(u32 n in list) {
+        total += n;
+    }
+
+    for((usize i, &&str name) in names.iter().enumerate()) {
+        shown.push(format!("{i}:{name}"));
+    }
+
+    for(auto _ in 0..3) {
+        count++;
+    }
+
+    println!("{total}");
+    println!("{}", shown.join(" "));
+    println!("{count}");
+}

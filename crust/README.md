@@ -1,0 +1,27 @@
+# crust/: the tools around this fork
+
+This repository is rustc with a second front end: it reads `.crs` files with the parser in
+`compiler/rustc_crs` (written in CRust itself), and turns that parser's tree into rustc's tree in
+`compiler/rustc_crs/src/lower.rs` (the bridge). After that everything is plain rustc.
+
+| file | what it does |
+|---|---|
+| `bootstrap.toml.example` | the build settings: copy it to `bootstrap.toml` and point it at a released toolchain |
+| `build.sh` | builds the stage 1 compiler, the standard library and rustdoc (log in `build/crust-logs/`) |
+| `check.sh` | type-checks `rustc_crs` only (quick) |
+| `promote.sh` | runs the language tests with the new build and, when all pass, copies it into the toolchain folder named at its top |
+| `sync.sh` | copies the parser's `.crs` files from a working copy of the parser (the folder given) into `compiler/rustc_crs/src` |
+| `patches/` | the changes to rustc itself, as scripts that can be run again on a new rustc checkout |
+| `tests/` | the language tests: `bash crust/tests/run.sh` |
+| `examples/` | examples, and the parser step by step |
+| `cli/` | the `Crust` tool |
+| `macros/` | helper macros the tests use (`xprintln!` and friends) |
+| `editor/` | Vim and Neovim files |
+| `docs/` | design notes (Korean) and the logo |
+
+The usual round: change the parser or `lower.rs`, then `check.sh`, `build.sh`, `promote.sh`.
+
+The compiler that builds this fork (stage 0) must read `.crs`, since the parser is written in it: it is a build
+of the fork itself, such as the toolchain on the Releases page. When the parser starts to use a form that
+stage 0 does not know yet, build once with the old form, make that build the new stage 0, and only then
+change the parser's own source.

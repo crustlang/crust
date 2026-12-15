@@ -1,0 +1,235 @@
+// The parser, step 7: the parser reads the top of a file: functions ([pub] ReturnType name(Type a) { … },
+// void, noreturn), and use, mod and macro calls, which are kept as written for rustc's own parser.
+// 파서 7단계: 파서가 파일 맨 바깥을 읽는다. 함수([pub] 반환타입 이름(타입 a) { … }, void, noreturn), 그리고
+// use, mod, 매크로 호출. 뒤의 셋은 쓴 그대로 두었다가 rustc 의 파서에게 넘긴다.
+mod lexer;
+mod parser;
+mod token;
+mod tree;
+mod types;
+
+use crate::parser::{parse, start, textOf, Parser};
+use crate::token::Token;
+use crate::tree::{Node, NodeId, Problem};
+use xen_macros::xprintln;
+
+// The file that is parsed. It is read from the folder the program is run in.
+// 파싱할 파일. 프로그램을 실행한 폴더에서 읽는다.
+const &str SAMPLE = "sample.txt";
+
+void main() {
+    String source = std::fs::read_to_string(SAMPLE).expect(SAMPLE);
+    Vec<Token> tokens = lexer::scan(&source);
+    mut Parser parser = start(&source, &tokens);
+    Vec<NodeId> statements = parse(&mut parser);
+
+    for(&NodeId statement in statements.iter()) {
+        show(&parser, *statement, 0);
+        println!();
+    }
+
+    for(&Problem problem in parser.problems.iter()) {
+        xprintln!("{SAMPLE}:{problem.line}:{problem.column}: {problem.message}");
+    }
+}
+
+// Prints a node and, under it and one step further in, the nodes it is made of.
+// 노드 하나를 찍고, 그 아래에 한 단계 들여서 그것을 이루는 노드들을 찍는다.
+void show(&Parser parser, NodeId id, usize depth) {
+    String indent = "    ".repeat(depth);
+
+    switch(&parser.nodes[id]) {
+        Node::Leaf { auto token } => {
+            &str text = textOf(parser, *token);
+
+            xprintln!("{indent}{token.kind:?} {text}");
+        }
+        Node::Group { auto inner } => {
+            xprintln!("{indent}Group ( )");
+            show(parser, *inner, depth + 1);
+        }
+        Node::Array { auto items } => {
+            xprintln!("{indent}Array [ ]");
+            showAll(parser, items, depth + 1);
+        }
+        Node::Prefix { auto operator, auto operand } => {
+            &str text = textOf(parser, *operator);
+
+            xprintln!("{indent}Prefix {text}");
+            show(parser, *operand, depth + 1);
+        }
+        Node::Postfix { auto operator, auto operand } => {
+            &str text = textOf(parser, *operator);
+
+            xprintln!("{indent}Postfix {text}");
+            show(parser, *operand, depth + 1);
+        }
+        Node::Binary { auto operator, auto left, auto right } => {
+            &str text = textOf(parser, *operator);
+
+            xprintln!("{indent}Binary {text}");
+            show(parser, *left, depth + 1);
+            show(parser, *right, depth + 1);
+        }
+        Node::Call { auto callee, auto arguments } => {
+            xprintln!("{indent}Call");
+            show(parser, *callee, depth + 1);
+            showAll(parser, arguments, depth + 1);
+        }
+        Node::Index { auto object, auto index } => {
+            xprintln!("{indent}Index");
+            show(parser, *object, depth + 1);
+            show(parser, *index, depth + 1);
+        }
+        Node::Field { auto object, auto name } => {
+            &str text = textOf(parser, *name);
+
+            xprintln!("{indent}Field .{text}");
+            show(parser, *object, depth + 1);
+        }
+        Node::Path { auto object, auto name } => {
+            &str text = textOf(parser, *name);
+
+            xprintln!("{indent}Path ::{text}");
+            show(parser, *object, depth + 1);
+        }
+        Node::Choice { auto condition, auto chosen, auto otherwise } => {
+            xprintln!("{indent}Choice => else");
+            show(parser, *condition, depth + 1);
+            show(parser, *chosen, depth + 1);
+            show(parser, *otherwise, depth + 1);
+        }
+        Node::Block { auto statements } => {
+            xprintln!("{indent}Block {{ }}");
+            showAll(parser, statements, depth + 1);
+        }
+        Node::If { auto condition, auto then, auto otherwise } => {
+            xprintln!("{indent}If");
+            show(parser, *condition, depth + 1);
+            show(parser, *then, depth + 1);
+            showMaybe(parser, *otherwise, "(no else)", depth + 1);
+        }
+        Node::While { auto condition, auto body } => {
+            xprintln!("{indent}While");
+            show(parser, *condition, depth + 1);
+            show(parser, *body, depth + 1);
+        }
+        Node::For { auto declared, auto name, auto iterable, auto body } => {
+            &str text = textOf(parser, *name);
+
+            xprintln!("{indent}For {text} in");
+            showMaybe(parser, *declared, "auto", depth + 1);
+            show(parser, *iterable, depth + 1);
+            show(parser, *body, depth + 1);
+        }
+        Node::Jump { auto keyword, auto value } => {
+            &str text = textOf(parser, *keyword);
+
+            xprintln!("{indent}{text}");
+
+            switch(value) {
+                Some(auto found) => {
+                    show(parser, *found, depth + 1);
+                }
+                None => {}
+            }
+        }
+        Node::Function { auto public, auto returns, auto name, auto params, auto body } => {
+            &str text = textOf(parser, *name);
+            &str mark = *public => "pub " else "";
+
+            xprintln!("{indent}Function {mark}{text}");
+            show(parser, *returns, depth + 1);
+            showAll(parser, params, depth + 1);
+            show(parser, *body, depth + 1);
+        }
+        Node::Param { auto mutable, auto declared, auto name } => {
+            &str text = textOf(parser, *name);
+            &str mark = *mutable => "mut " else "";
+
+            xprintln!("{indent}Param {mark}{text}");
+            show(parser, *declared, depth + 1);
+        }
+        Node::Verbatim { auto first, auto last } => {
+            usize start = parser.tokens[*first].start;
+            usize end = parser.tokens[*last].end;
+            String text = parser.source[start..end].replace('\n', " ");
+
+            xprintln!("{indent}Verbatim {text}");
+        }
+        Node::Cast { auto value, auto target } => {
+            xprintln!("{indent}Cast as");
+            show(parser, *value, depth + 1);
+            show(parser, *target, depth + 1);
+        }
+        Node::Invalid { auto token } => {
+            &str text = textOf(parser, *token);
+
+            xprintln!("{indent}Invalid {text}");
+        }
+        Node::Declaration { auto mutable, auto declared, auto name, auto value } => {
+            &str text = textOf(parser, *name);
+            &str mark = *mutable => "mut " else "";
+
+            xprintln!("{indent}Declaration {mark}{text}");
+            showMaybe(parser, *declared, "auto", depth + 1);
+            showMaybe(parser, *value, "(no value)", depth + 1);
+        }
+        Node::TypePath { auto names, auto arguments } => {
+            mut Vec<&str> parts = Vec::new();
+
+            for(&Token name in names.iter()) {
+                parts.push(textOf(parser, *name));
+            }
+
+            String path = parts.join("::");
+
+            xprintln!("{indent}Type {path}");
+            showAll(parser, arguments, depth + 1);
+        }
+        Node::TypeReference { auto lifetime, auto mutable, auto inner } => {
+            &str named = choose(lifetime) {
+                Some(auto token) => textOf(parser, *token),
+                None => "",
+            };
+            &str mark = *mutable => " mut" else "";
+
+            xprintln!("{indent}Type &{named}{mark}");
+            show(parser, *inner, depth + 1);
+        }
+        Node::TypeSlice { auto element } => {
+            xprintln!("{indent}Type [ ]");
+            show(parser, *element, depth + 1);
+        }
+        Node::TypeArray { auto element, auto length } => {
+            xprintln!("{indent}Type [ ; ]");
+            show(parser, *element, depth + 1);
+            show(parser, *length, depth + 1);
+        }
+        Node::TypeTuple { auto items } => {
+            xprintln!("{indent}Type ( )");
+            showAll(parser, items, depth + 1);
+        }
+    }
+}
+
+// A node that may be missing: the node, or `missing` in its place.
+// 없을 수도 있는 노드: 노드, 아니면 그 자리에 missing 을 찍는다.
+void showMaybe(&Parser parser, Option<NodeId> id, &str missing, usize depth) {
+    switch(id) {
+        Some(auto found) => {
+            show(parser, found, depth);
+        }
+        None => {
+            String indent = "    ".repeat(depth);
+
+            xprintln!("{indent}{missing}");
+        }
+    }
+}
+
+void showAll(&Parser parser, &[NodeId] ids, usize depth) {
+    for(&NodeId id in ids.iter()) {
+        show(parser, *id, depth);
+    }
+}

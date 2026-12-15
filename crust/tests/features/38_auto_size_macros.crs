@@ -1,0 +1,20 @@
+// expect: [7, 7, 7]|3|9
+macro_rules! seven { () => { 7 }; }
+macro_rules! getter { ($name:ident) => { fn $name(&self) -> u32 { self.n } }; }
+macro_rules! maker { ($name:ident) => { fn $name() -> u32 { 9 } }; }
+
+struct Counter { u32 n; }
+
+impl Counter {
+    getter!(count);
+}
+
+maker!(nine);
+
+void main() {
+    auto filled[3] = {seven!()};
+
+    println!("{:?}", filled);
+    println!("{}", Counter { n = 3 }.count());
+    println!("{}", nine());
+}

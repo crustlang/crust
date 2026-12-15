@@ -1,0 +1,27 @@
+// expect: [72, 105]|0 256|7|[7, 8, 9]|[[1, 2, 3], [4, 5, 6]]|1 2|Town Square|[[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]
+struct Point { i32 x; i32 y; }
+struct Room { &'static str name; u8 exits[2]; }
+
+pub const u8 HELLO[2] = [72, 105];
+pub static Room ROOMS[2] = [
+    { name = "Town Square", exits = [1, 0] },
+    { name = "Old Library", exits = {0} },
+];
+
+void main() {
+    u8 buf[256] = {0};
+    u16 grid[2][3] = {{7}};
+    u16 list[3] = [7, 8, 9];
+    u8 rows[2][3] = [[1, 2, 3], [4, 5, 6]];
+    Point p = { x = 1, y = 2 };
+    u8 empty[3][4] = {{0}};
+
+    println!("{:?}", HELLO);
+    println!("{} {}", buf[0], buf.len());
+    println!("{}", grid[1][2]);
+    println!("{:?}", list);
+    println!("{:?}", rows);
+    println!("{} {}", p.x, p.y);
+    println!("{}", ROOMS[0].name);
+    println!("{:?}", empty);
+}

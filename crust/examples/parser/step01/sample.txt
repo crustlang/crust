@@ -1,0 +1,2 @@
+hp = hp - 12 * (힘 + 3);
+total = total + count_1;

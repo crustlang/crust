@@ -1,0 +1,13 @@
+struct Room { &'static str name; u8 exits[2]; }
+
+pub static Room ROOMS[2] = [
+    { name = "Square", exits = [0, 1] },
+    { name = "Library", exits = {2} },
+];
+
+void main() {
+    u8 list[3] = {1, 2, 3};
+    u8 one[1] = {5,};
+    u8 fill[3] = {9};
+    Point p = { x = 1, y = 2 };
+}

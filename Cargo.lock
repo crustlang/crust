@@ -3830,6 +3830,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustc_crs"
+version = "0.0.0"
+dependencies = [
+ "rustc_ast",
+ "rustc_ast_pretty",
+ "rustc_errors",
+ "rustc_lexer",
+ "rustc_parse",
+ "rustc_session",
+ "rustc_span",
+ "thin-vec",
+]
+
+[[package]]
 name = "rustc_data_structures"
 version = "0.0.0"
 dependencies = [
@@ -3883,6 +3897,7 @@ dependencies = [
  "rustc_ast_pretty",
  "rustc_codegen_ssa",
  "rustc_const_eval",
+ "rustc_crs",
  "rustc_data_structures",
  "rustc_errors",
  "rustc_expand",
@@ -3962,6 +3977,7 @@ dependencies = [
  "rustc_ast_pretty",
  "rustc_attr_ir",
  "rustc_attr_parsing",
+ "rustc_crs",
  "rustc_data_structures",
  "rustc_errors",
  "rustc_feature",
@@ -4197,6 +4213,7 @@ dependencies = [
  "rustc_codegen_ssa",
  "rustc_const_eval",
  "rustc_crate_store",
+ "rustc_crs",
  "rustc_data_structures",
  "rustc_errors",
  "rustc_expand",

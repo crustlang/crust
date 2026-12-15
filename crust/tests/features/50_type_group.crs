@@ -1,0 +1,20 @@
+// expect: none|1|(2,)
+use std::error::Error;
+
+Option<&(dyn Error + 'static)> nothing(&u32 _seed) {
+    return(None);
+}
+
+(u32) one() {
+    return(1);
+}
+
+(u32,) two() {
+    return((2,));
+}
+
+void main() {
+    println!("{}", nothing(&1).is_none() => "none" else "some");
+    println!("{}", one());
+    println!("{:?}", two());
+}

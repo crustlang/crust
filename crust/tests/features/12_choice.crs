@@ -1,0 +1,11 @@
+// expect: yes|no|1
+void main() {
+    u32 n = 5;
+    &str a = (n > 3) => "yes" else "no";
+    &str b = (n > 9) => "yes" else "no";
+    u32 c = n > 3 && n < 9 => 1 else 0;
+
+    println!("{a}");
+    println!("{b}");
+    println!("{c}");
+}

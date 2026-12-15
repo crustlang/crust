@@ -1,0 +1,232 @@
+// Generics: the parameters after a name, <'a, Clone T, const usize N>, and the where clause.
+// As everywhere, what a thing must have comes first and its name last: Clone T is "a T that is Clone",
+// the way u32 n is "an n that is a u32".
+// 제네릭: 이름 뒤의 매개변수와 where 절. 다른 곳처럼 갖춰야 할 것이 먼저, 이름이 나중이다.
+// Clone T 는 "Clone 인 T" 다. u32 n 이 "u32 인 n" 인 것처럼.
+//
+//   genericParams()  <'a, Clone + Debug T = u8, const usize N = 4>   (제네릭 매개변수들)
+//   boundList()      Clone + Debug, IntoIterator<Item = u32>, 'a     (갖춰야 할 것들)
+//   whereClause()    where ToString A, Into<String> + Clone B        (where 절)
+use crate::parser::{add, expectName, isAt, isKindAt, nextText, prefix, report, textAt, Parser};
+use crate::items::{attributes, marked};
+use crate::token::{Kind, Token};
+use crate::tree::{Node, NodeId};
+use crate::types::{closeAngle, typeNode};
+
+// <…> after the name of a function, a struct, a variant or an impl. None at all when there is no < .
+// 함수, 구조체, variant, impl 의 이름 뒤의 <…>. < 가 없으면 하나도 없다.
+pub Vec<NodeId> genericParams(&mut Parser parser) {
+    mut Vec<NodeId> found = Vec::new();
+
+    if(isAt(parser, "<")) {
+        parser.at++;
+
+        while(parser.at < parser.tokens.len() && isAt(parser, ">") == false) {
+            usize before = parser.at;
+
+            found.push(genericParam(parser));
+
+            if(isAt(parser, ",")) {
+                parser.at++;
+            } else if(isAt(parser, ">") == false) {
+                report(parser, ", 나 > 가 와야 합니다");
+
+                if(parser.at == before) {
+                    parser.at++;
+                }
+            }
+        }
+
+        closeAngle(parser);
+    }
+
+    return(found);
+}
+
+// One parameter: 'a or 'a: 'b, [bounds] T [= Default], or const Type N [= value].
+// 매개변수 하나.
+NodeId genericParam(&mut Parser parser) {
+    // #[may_dangle] T and the like stay with the parameter.
+    // 매개변수 앞의 속성.
+    Vec<NodeId> marks = attributes(parser);
+    NodeId found;
+
+    // 'a + Array T: a lifetime may also be the first bound of a type parameter.
+    // 라이프타임이 타입 매개변수의 첫 범위일 수도 있다.
+    if(isKindAt(parser, Kind::Lifetime) && (nextText(parser) in [",", ">", ":"])) {
+        Token name = parser.tokens[parser.at];
+        mut Vec<NodeId> bounds = Vec::new();
+
+        parser.at++;
+
+        // 'a: 'b, "a lives longer than b", stays as Rust writes it.
+        // 'a: 'b ("a 가 b 보다 오래 산다")는 Rust 처럼 쓴다.
+        if(isAt(parser, ":")) {
+            parser.at++;
+            bounds = boundList(parser);
+        }
+
+        found = add(parser, Node::GenericLifetime { name, bounds });
+    } else if(isAt(parser, "const")) {
+        mut Option<NodeId> fallback = None;
+
+        parser.at++;
+
+        NodeId declared = typeNode(parser);
+        Token name = expectName(parser);
+
+        if(isAt(parser, "=")) {
+            parser.at++;
+            fallback = Some(prefix(parser));
+        }
+
+        found = add(parser, Node::GenericConst { declared, name, fallback });
+    } else {
+        mut Vec<NodeId> bounds = Vec::new();
+        mut Option<NodeId> fallback = None;
+
+        // A name alone, T, has nothing it must have.
+        // 이름 하나뿐인 T 는 갖춰야 할 것이 없다.
+        if((isKindAt(parser, Kind::Identifier) && (nextText(parser) in [",", ">", "=", ":"])) == false) {
+            bounds = boundList(parser);
+        }
+
+        Token name = expectName(parser);
+
+        if(isAt(parser, ":")) {
+            report(parser, "제네릭의 조건은 이름 앞에 씁니다: <Clone T>");
+            parser.at++;
+            boundList(parser);
+        }
+
+        if(isAt(parser, "=")) {
+            parser.at++;
+            fallback = Some(typeNode(parser));
+        }
+
+        found = add(parser, Node::GenericType { bounds, name, fallback });
+    }
+
+    return(marked(parser, marks, found));
+}
+
+// What something must have, joined by + : Clone + Debug, IntoIterator<Item = u32>, Fn(u32) -> u32, 'a.
+// 갖춰야 할 것들. + 로 잇는다.
+pub Vec<NodeId> boundList(&mut Parser parser) {
+    mut Vec<NodeId> bounds = Vec::new();
+    mut bool more = true;
+
+    while(more) {
+        bounds.push(boundItem(parser));
+
+        if(isAt(parser, "+")) {
+            parser.at++;
+        } else {
+            more = false;
+        }
+    }
+
+    return(bounds);
+}
+
+// where Bounds Type, …  before the { (or the ;) of what it belongs to. None at all with no where.
+// 그것이 붙은 것의 { (또는 ;) 앞의 where 절. where 가 없으면 하나도 없다.
+pub Vec<NodeId> whereClause(&mut Parser parser) {
+    mut Vec<NodeId> found = Vec::new();
+
+    if(isAt(parser, "where")) {
+        mut bool more = true;
+
+        parser.at++;
+
+        while(more && parser.at < parser.tokens.len() && (textAt(parser) in ["{", ";"]) == false) {
+            usize before = parser.at;
+
+            found.push(wherePredicate(parser));
+
+            if(isAt(parser, ",")) {
+                parser.at++;
+            } else {
+                more = false;
+            }
+
+            if(parser.at == before) {
+                parser.at++;
+            }
+        }
+    }
+
+    return(found);
+}
+
+// Bounds Type ("Type must have Bounds"), or 'a: 'b as Rust writes it.
+// Bounds Type ("Type 은 Bounds 를 갖춰야 한다"), 또는 Rust 처럼 쓴 'a: 'b.
+// One bound: a trait or a lifetime, with for<'a> in front of it when it has one.
+// 범위 하나. 앞에 for<'a> 가 붙을 수 있다.
+NodeId boundItem(&mut Parser parser) {
+    NodeId found;
+
+    if(isAt(parser, "for") && nextText(parser) == "<") {
+        parser.at++;
+
+        Vec<NodeId> params = genericParams(parser);
+        NodeId inner = typeNode(parser);
+
+        found = add(parser, Node::ForLifetimes { params, inner });
+    } else {
+        found = typeNode(parser);
+    }
+
+    return(found);
+}
+
+// where for<'a> Bounds Type: the for<'a> holds for the whole condition.
+// 조건 전체에 걸리는 for<'a>.
+NodeId wherePredicate(&mut Parser parser) {
+    NodeId found;
+
+    if(isAt(parser, "for") && nextText(parser) == "<") {
+        parser.at++;
+
+        Vec<NodeId> params = genericParams(parser);
+        NodeId inner = plainPredicate(parser);
+
+        found = add(parser, Node::ForLifetimes { params, inner });
+    } else {
+        found = plainPredicate(parser);
+    }
+
+    return(found);
+}
+
+NodeId plainPredicate(&mut Parser parser) {
+    NodeId found;
+
+    if(isKindAt(parser, Kind::Lifetime) && nextText(parser) == ":") {
+        Token token = parser.tokens[parser.at];
+        NodeId bounded = add(parser, Node::Lifetime { token });
+
+        parser.at += 2;
+
+        Vec<NodeId> bounds = boundList(parser);
+
+        found = add(parser, Node::WherePredicate { bounds, bounded });
+    } else {
+        Vec<NodeId> bounds = boundList(parser);
+
+        if(isAt(parser, ":")) {
+            // where T: Clone is the Rust order.
+            // where T: Clone 은 Rust 의 순서다.
+            report(parser, "where 의 조건은 타입 앞에 씁니다: where Clone T");
+            parser.at++;
+            boundList(parser);
+            found = bounds[0];
+        } else {
+            NodeId bounded = typeNode(parser);
+
+            found = add(parser, Node::WherePredicate { bounds, bounded });
+        }
+    }
+
+    return(found);
+}

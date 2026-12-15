@@ -1,0 +1,26 @@
+use std::collections::HashMap;
+
+// Doubles a number.
+i32 twice(i32 n) {
+    return(n * 2);
+}
+
+void greet(&str name, mut u32 times) {
+    while(times > 0) {
+        println!("hello, {name}");
+        times--;
+    }
+}
+
+noreturn stop() {
+    panic!("stopped");
+}
+
+pub void main() {
+    i32 four = twice(2);
+    mut HashMap<String, i32> scores = HashMap::new();
+
+    scores.insert(String::from("hp"), four);
+    greet("삐약이", 2);
+    println!("{four} {:?}", scores.get("hp"));
+}

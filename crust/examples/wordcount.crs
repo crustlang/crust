@@ -1,0 +1,33 @@
+// expect: the 3|a 2|cat 2
+// Counts the words of a text and prints the three most common. Give it a file to read
+// (Crust wordcount.crs notes.txt); without one it counts a short text of its own.
+// 글의 낱말을 세어 가장 많은 셋을 찍는다. 파일을 주면 그것을, 안 주면 제 안의 짧은 글을 센다.
+use std::collections::HashMap;
+
+const &str SAMPLE = "the cat saw a cat and the dog saw the bird in a tree";
+
+std::io::Result<void> main() {
+    Vec<String> args = std::env::args().skip(1).collect();
+    String text = choose(args.first()) {
+        Some(auto path) => std::fs::read_to_string(path)?,
+        None => SAMPLE.to_string(),
+    };
+
+    mut HashMap<String, u32> counts = HashMap::new();
+
+    for(&str word in text.split_whitespace()) {
+        *counts.entry(word.to_lowercase()).or_insert(0) += 1;
+    }
+
+    // Most first; words with the same count in alphabetical order.
+    // 많은 것부터. 수가 같으면 알파벳 순서.
+    mut Vec<(String, u32)> sorted = counts.into_iter().collect();
+
+    sorted.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+
+    for(auto (word, n) in sorted.iter().take(3)) {
+        println!("{word} {n}");
+    }
+
+    return(Ok(()));
+}

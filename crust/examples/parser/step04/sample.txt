@@ -1,0 +1,10 @@
+hp = hp - 12 * (힘 + 3);
+damage = -base + bonus * 2 << 1;
+ok = hp <= 0 || level > 3 && name != "";
+total += list[i + 1].size.max(4) + count(a, b * 2)(c);
+kind = Kind::Number;
+found = byte in [b'_', b'0'..=b'9', x];
+a = b = c - d - e;
+count++;
+bad = (1 + ;
+last = 7;

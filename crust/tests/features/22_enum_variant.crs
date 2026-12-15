@@ -1,0 +1,30 @@
+// expect: 2|Moved 1|Tick 5
+#[derive(Clone, Copy, PartialEq)]
+enum Next {
+    Stay,
+    Quit = 2,
+}
+
+variant Event {
+    Moved { u32 who; u32 to; },
+    Said { u32 who; String text; },
+    Tick(u64),
+}
+
+void tell(Event event) {
+    switch(event) {
+        Event::Moved { u32 who, .. } => {
+            println!("Moved {who}");
+        }
+        Event::Tick(u64 n) => {
+            println!("Tick {n}");
+        }
+        _ => {}
+    }
+}
+
+void main() {
+    println!("{}", Next::Quit as u8);
+    tell(Event::Moved { who = 1, to = 2 });
+    tell(Event::Tick(5));
+}

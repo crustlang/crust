@@ -1,0 +1,13 @@
+// expect: big 5|small 2 4
+void check(u32 n) {
+    if(u32 since = n; since > 3) {
+        println!("big {since}");
+    } else if(auto twice = since * 2; twice > 3) {
+        println!("small {since} {twice}");
+    }
+}
+
+void main() {
+    check(5);
+    check(2);
+}

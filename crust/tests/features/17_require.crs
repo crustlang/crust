@@ -1,0 +1,55 @@
+// expect: 5|none|bad|12|both 3 4|missing|first 1|caught
+Option<u32> half(u32 n) {
+    return((n % 2 == 0) => Some(n / 2) else None);
+}
+
+u32 needed(Option<u32> found) {
+    require u32 n = found else {
+        return(0);
+    }
+
+    return(n);
+}
+
+void main() {
+    println!("{}", needed(Some(5)));
+
+    require u32 n = half(3) {
+        println!("{n}");
+    } else {
+        println!("none");
+    }
+
+    require u32 n = "x".parse::<u32>() {
+        println!("{n}");
+    } catch(std::num::ParseIntError e) {
+        println!("bad");
+    }
+
+    require usize len = "12".parse::<usize>() catch(auto e) {
+        println!("{e}");
+        return;
+    }
+    println!("{len}");
+
+    require(u32 a = half(6), u32 b = half(8)) {
+        println!("both {a} {b}");
+    }
+
+    require(u32 a = half(6), u32 b = half(9)) {
+        println!("{a} {b}");
+    } else {
+        println!("missing");
+    }
+
+    require(&str text = Some("1"), u32 first = text.parse::<u32>().ok()) else {
+        return;
+    }
+    println!("first {first}");
+
+    require(u32 a = "1".parse::<u32>(), u32 b = "y".parse::<u32>()) catch(auto e) {
+        println!("caught");
+        return;
+    }
+    println!("{a} {b}");
+}

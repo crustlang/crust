@@ -1,0 +1,5 @@
+// error: [a, b, c]
+// fix: [1, 2, 3]
+void main() {
+    u8 list[3] = {1, 2, 3};
+}

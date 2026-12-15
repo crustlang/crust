@@ -1,0 +1,48 @@
+# Examples · 예제
+
+Each `.crs` file here runs on its own: `Crust tour.crs`, or `rustc tour.crs && ./tour`.
+The language tests (`crust/tests/run.sh`) build and run them too, so they always work.
+여기의 `.crs` 파일은 하나씩 따로 돕니다. 언어 시험이 이것들도 빌드하고 돌려서, 늘 돌아가는 상태로 남습니다.
+
+| file | what it shows | 보여 주는 것 |
+|---|---|---|
+| `hello.crs` | the shortest program | 가장 짧은 프로그램 |
+| `tour.crs` | every form, one after another | 모든 형태를 차례로 |
+| `chosung.crs` | initial-consonant search: ㅎㄱ finds 한국, 학교, 한글 | 초성 검색 |
+| `wordcount.crs` | the most common words of a text (give it a file, or it counts its own) | 낱말 세기 |
+| `echo/` | a tokio echo server, a cargo crate: `cargo +crust run`, then `nc 127.0.0.1 7000` | tokio 에코 서버 |
+
+## The parser, step by step · 파서, 단계별로
+
+CRust's own parser, kept as it stood at the end of each step. Every step is a crate that builds with today's
+compiler and prints what it read from its `sample.txt`: `cd parser/step04 && cargo +crust run`. Step 24 is the
+parser inside the compiler (`compiler/rustc_crs`), less its bridge to rustc.
+CRust 의 파서를 단계마다 끝난 모습 그대로 남겼습니다. 단계마다 지금 컴파일러로 빌드되는 크레이트이고, 제
+`sample.txt`를 읽은 결과를 찍습니다. 24단계가 컴파일러 안(`compiler/rustc_crs`)에 들어 있는 파서입니다.
+
+| step | added | 더한 것 |
+|---|---|---|
+| 01 | a lexer: names, numbers, one-byte operators | 렉서: 이름, 숫자, 한 바이트 연산자 |
+| 02 | strings, characters, lifetimes, comments | 문자열, 문자, 라이프타임, 주석 |
+| 03, 03a, 03b | number literals (0x1F, 3.14, 1e9, suffixes), longer operators | 숫자 리터럴, 긴 연산자 |
+| 04 | expressions and a syntax tree, by precedence | 식과 구문 트리(우선순위) |
+| 05 | declarations and types | 선언과 타입 |
+| 06 | statements: blocks, if, while, for | 문장: 블록, if, while, for |
+| 07 | the top of a file: functions, use, mod | 파일 맨 위: 함수, use, mod |
+| 08 | struct, enum, variant, typedef, const, static, attributes | 구조체, 열거형, 속성 |
+| 09 | switch, choose, yield, is, patterns | switch, choose, yield, is, 패턴 |
+| 10 | with, if with a declaration, while that takes values out | with, 선언 붙은 if, 꺼내는 while |
+| 11 | the arguments of value macros (println! and friends) | 값 매크로의 인자 |
+| 12 | require and goto | require 와 goto |
+| 13 | closures | 클로저 |
+| 14 | const functions | const 함수 |
+| 15 | generics and where | 제네릭과 where |
+| 16 | traits, extern blocks, impl | 트레이트, extern 블록, impl |
+| 17 | plain errors for the forms CRust does not have (match, let, fn) | 없는 형태(match, let, fn)의 에러 |
+| 18 | loop, async, .await | loop, async, .await |
+| 19 | array items in brackets, braces for one value | 배열은 대괄호, 중괄호는 한 값 |
+| 20 | the statements of a block alone (for blocks inside macros) | 블록 안의 문장만(매크로 안의 블록용) |
+| 21 | unsafe and extern "C" functions, impl and dyn types, inline modules | unsafe, extern "C", impl/dyn 타입, 안쪽 모듈 |
+| 22 | C-style sizes with auto, macros called as items | auto 의 C식 크기, 항목 자리 매크로 |
+| 23 | items inside functions, pub(crate), attributes, qualified types, for<'a> | 함수 안 항목, pub(crate), 한정 타입 |
+| 24 | errors that name the form and write the fix, in Korean and English | 형태 이름과 고친 모양을 내는 한영 에러 |

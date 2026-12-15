@@ -1,0 +1,4 @@
+// error: while
+void main() {
+    while(auto b = true) {}
+}

@@ -54,8 +54,18 @@ use crate::interface::Compiler;
 use crate::{diagnostics, limits, util};
 
 pub fn parse<'a>(sess: &'a Session) -> ast::Crate {
+    // A .crs file is read by our own lexer and parser, which hand over the same kind of tree.
+    let crs = match &sess.io.input {
+        Input::File(file) if file.extension().is_some_and(|found| found == "crs") => Some(file.clone()),
+        _ => None,
+    };
+
     let mut krate = sess
         .time("parse_crate", || {
+            if let Some(file) = &crs {
+                return Ok(rustc_crs::parse_file(&sess.psess, file));
+            }
+
             let mut parser = unwrap_or_emit_fatal(match &sess.io.input {
                 Input::File(file) => new_parser_from_file(
                     &sess.psess,

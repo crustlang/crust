@@ -1,0 +1,21 @@
+// expect: 7 8 4
+use std::cell::Cell;
+
+struct Id(pub u32);
+struct Nothing;
+macro_rules! twice { ($x:expr) => { $x * 2 }; }
+thread_local! { static COUNT: Cell<u32> = Cell::new(4); }
+union Bits { whole: u32, parts: [u8; 4] }
+
+void main() {
+    Id id = Id(7);
+    Nothing _n = Nothing;
+    Bits bits = Bits { whole = 0 };
+    u8 first;
+
+    unsafe {
+        first = bits.parts[0];
+    }
+
+    println!("{} {} {}", id.0, twice!(4), COUNT.with(|&Cell<u32> c| c.get()) + first as u32);
+}

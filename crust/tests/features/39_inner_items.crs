@@ -1,0 +1,39 @@
+// expect: 21|7|ok|3
+use std::fmt::Display;
+
+u32 tripled(u32 n) {
+    const u32 TIMES = 3;
+    static u32 START = 0;
+    use std::cmp::max;
+
+    u32 helper(u32 x) {
+        return(max(x, START) * TIMES);
+    }
+
+    return(helper(n));
+}
+
+void main() {
+    struct Pair { u32 a; u32 b; }
+    variant Kind { One, Two(u32) }
+    typedef u32 Count;
+
+    impl Pair {
+        Count sum(&self) {
+            return(self.a + self.b);
+        }
+    }
+
+    Pair p = Pair { a = 3, b = 4 };
+    Kind k = Kind::Two(3);
+
+    println!("{}", tripled(7));
+    println!("{}", p.sum());
+    println!("{}", (k is Kind::Two(_)) => "ok" else "no");
+    switch(k) {
+        Kind::Two(u32 n) => {
+            println!("{n}");
+        }
+        Kind::One => {}
+    }
+}

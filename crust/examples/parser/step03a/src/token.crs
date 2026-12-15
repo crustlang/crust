@@ -1,0 +1,54 @@
+// A token: one piece of the source, like an identifier, a numeric literal or an operator.
+// 토큰: 소스의 한 조각. 식별자, 숫자 리터럴, 연산자 같은 것.
+
+// The kind of a token.
+// 토큰의 종류.
+// (문법) #[derive(Debug)]: {:?} 로 출력할 수 있게 한다. PartialEq: == 로 비교할 수 있게 한다.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Kind {
+    // An identifier or a keyword: hp, return. The lexer does not tell the two apart.
+    // 식별자 또는 키워드: hp, return. 렉서는 둘을 가리지 않는다.
+    Identifier,
+    // A numeric literal: 12, 0x1F, 3.14, 1_000u32.
+    // 숫자 리터럴.
+    Number,
+    // An operator or punctuation: +, ==, ..=, ;, (.
+    // 연산자 또는 구두점.
+    Punctuation,
+    // A string literal, with its quotes: "text".
+    // 따옴표까지 포함한 문자열 리터럴.
+    String,
+    // A character literal, with its quotes: 'x', '\n'.
+    // 따옴표까지 포함한 문자 리터럴.
+    Char,
+    // A byte literal, with its prefix and its quotes: b'x', b'\n'.
+    // 접두사와 따옴표까지 포함한 바이트 리터럴.
+    Byte,
+    // A byte string literal, with its prefix and its quotes: b"text".
+    // 접두사와 따옴표까지 포함한 바이트 문자열 리터럴.
+    ByteString,
+    // A lifetime: the 'a of &'a str.
+    // 라이프타임: &'a str 의 'a.
+    Lifetime,
+    // A comment. The lexer makes it and scan() throws it away.
+    // 주석. 렉서가 만들고 scan() 이 버린다.
+    Comment,
+    // A literal or a block comment that is never closed.
+    // 닫히지 않은 리터럴이나 블록 주석.
+    Invalid,
+}
+
+// A token keeps no text of its own. It only points at its place in the source:
+// the bytes from start up to (not with) end.
+// 토큰은 텍스트를 따로 들고 있지 않는다. 소스 안의 위치만 가리킨다: start부터 end 앞까지의 바이트.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Token {
+    pub Kind    kind;
+    pub usize   start;
+    pub usize   end;
+
+    // Where the token starts, for error messages. Both count from 1.
+    // 토큰이 시작하는 위치. 오류 메시지에 쓴다. 둘 다 1부터 센다.
+    pub u32     line;
+    pub u32     column;
+}

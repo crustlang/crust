@@ -1,0 +1,24 @@
+// expect: 6|1
+void main() {
+    mut auto items = vec![1, 2, 3].into_iter();
+    mut u32 total = 0;
+
+    loop {
+        u32 n = choose(items.next()) {
+            Some(u32 n) => n,
+            None => {
+                break;
+            }
+        };
+        total += n;
+    }
+    println!("{total}");
+
+    u32 picked = choose(Some(1)) {
+        Some(u32 n) => {
+            yield n;
+        }
+        None => 0,
+    };
+    println!("{picked}");
+}

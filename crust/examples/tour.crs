@@ -1,0 +1,169 @@
+// expect: hana says hi|hana (5)|high|true true|odd|6|30|42|Ok(5) 0|7|dul (0)|4
+// A tour of CRust: the forms one after another, each with a line on what it does.
+// Run it with: Crust tour.crs   (or: rustc tour.crs && ./tour)
+// CRust 둘러보기: 형태를 하나씩 차례로 보여 준다. 돌려 보기: Crust tour.crs
+use std::collections::HashMap;
+
+// A type in front of every name: constants, type names, fields.
+// 모든 이름 앞에 타입: 상수, 타입 이름, 필드.
+const u32 LIMIT = 3;
+typedef u32 Score;
+
+struct Player {
+    String name;
+    Score score;
+}
+
+// variant is an enum whose cases carry values.
+// variant 는 케이스가 값을 싣는 enum 이다.
+variant Move {
+    Step(i32),
+    Say { String text; },
+    Quit,
+}
+
+trait Describe {
+    String describe(&self);
+}
+
+impl Describe for Player {
+    String describe(&self) {
+        return(format!("{} ({})", self.name, self.score));
+    }
+}
+
+impl Player {
+    Player new(&str name) {
+        return(Player { name = name.to_string(), score = 0 });
+    }
+}
+
+// Generics: what a type must have comes first, then its name.
+// 제네릭: 갖춰야 할 것이 먼저, 이름이 나중.
+String describeAll<Describe T>(&[T] items) {
+    Vec<String> parts = items.iter().map(|item| item.describe()).collect();
+
+    return(parts.join(", "));
+}
+
+// switch does work: every arm is a block.
+// switch 는 일을 가른다. 갈래마다 블록이다.
+void play(&mut Player player, Move step) {
+    switch(step) {
+        Move::Step(i32 n) => {
+            player.score += n.unsigned_abs();
+        }
+        Move::Say { String text } => {
+            println!("{} says {text}", player.name);
+        }
+        Move::Quit => {}
+    }
+}
+
+// choose picks a value: every arm is a value.
+// choose 는 값을 고른다. 갈래마다 값이다.
+&'static str rank(Score score) {
+    &'static str found = choose(score) {
+        0 => "none",
+        1..=LIMIT => "low",
+        _ => "high",
+    };
+
+    return(found);
+}
+
+// require takes a value out of an Option or a Result, or leaves.
+// require 는 Option 이나 Result 에서 값을 꺼내거나, 못 꺼내면 빠져나간다.
+u32 parsed(&str text) {
+    require u32 n = text.trim().parse::<u32>() catch(auto _error) {
+        return(0);
+    }
+
+    return(n);
+}
+
+// ? hands an error back to the caller, as in Rust.
+// ? 는 Rust 처럼 에러를 부른 쪽으로 넘긴다.
+Result<u32, std::num::ParseIntError> sum(&str a, &str b) {
+    return(Ok(a.parse::<u32>()? + b.parse::<u32>()?));
+}
+
+void main() {
+    // Type name = value; mut in front when it changes; auto when the type is long or has no name.
+    // 타입 이름 = 값. 바뀌면 앞에 mut. 타입이 길거나 이름이 없으면 auto.
+    mut Player hana = Player::new("hana");
+    auto moves = vec![Move::Step(2), Move::Say { text = "hi".to_string() }, Move::Step(-3), Move::Quit];
+
+    for(Move step in moves) {
+        play(&mut hana, step);
+    }
+
+    println!("{}", hana.describe());
+    println!("{}", rank(hana.score));
+
+    // in asks whether a value is in a list or a range; is asks only about the shape.
+    // in 은 목록이나 범위 안에 있는지 묻고, is 는 모양만 묻는다.
+    char letter = 'k';
+    Option<u32> found = Some(4);
+
+    println!("{} {}", letter in ['a'..='z'], found is Some(_));
+
+    // A choice in one line: condition => this else that.
+    // 한 줄짜리 고르기: 조건 => 이것 else 저것.
+    &str parity = (hana.score % 2 == 0) => "even" else "odd";
+
+    println!("{parity}");
+
+    // while can take a value out each time round, and stops when it cannot.
+    // while 은 돌 때마다 값을 꺼내고, 못 꺼내면 멈춘다.
+    mut Vec<u32> stack = vec![1, 2, 3];
+    mut u32 total = 0;
+
+    while(auto Some(n) = stack.pop()) {
+        total += n;
+    }
+
+    println!("{total}");
+
+    // with keeps its names inside one block.
+    // with 는 이름을 블록 하나 안에만 둔다.
+    with(u32 a = 10, u32 b = a * 2) {
+        println!("{}", a + b);
+    }
+
+    // goto leaves a block, forward only; the label stands where it lands.
+    // goto 는 블록을 빠져나간다. 앞으로만, 라벨은 도착하는 자리에 선다.
+    {
+        if(total > 5) {
+            goto done;
+        }
+
+        println!("not reached");
+    } done:
+
+    // A closure writes a type in front of a name too, when it writes one.
+    // 클로저도 타입을 적을 때는 이름 앞에 적는다.
+    auto twice = |u32 n| n * 2;
+
+    println!("{}", twice(21));
+    println!("{:?} {}", sum("2", "3"), parsed("x"));
+
+    // The standard library is Rust's own.
+    // 표준 라이브러리는 Rust 그대로다.
+    mut HashMap<&str, u32> ages = HashMap::new();
+
+    ages.insert("hana", 7);
+
+    require u32 age = ages.get("hana").copied() else {
+        return;
+    }
+
+    println!("{age}");
+    println!("{}", describeAll(&[Player::new("dul")]));
+
+    // An array filled with one value: the length comes from the type.
+    // 한 값으로 채운 배열. 길이는 타입에서 온다.
+    u8 buf[4] = {0};
+
+    println!("{}", buf.len());
+}

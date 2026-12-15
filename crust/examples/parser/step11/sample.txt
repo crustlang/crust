@@ -1,0 +1,10 @@
+void main() {
+    u8 b = b'x';
+
+    println!("{} {}", b in [b'a'..=b'z'], n is 0..=9);
+    println!("{name} {}", (n > 3) => "big" else "small", name = Point { x = 1, y = 2 }.x);
+    assert_eq!(a, b);
+    Vec<u32> list = vec![0; 4];
+    write!(out, "{}", list.len());
+    println!("{}", list.iter().map(|x| x * 2).count());
+}

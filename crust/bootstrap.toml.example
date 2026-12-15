@@ -1,0 +1,9 @@
+# Copy this to bootstrap.toml at the top of the repository, and set the two paths to the toolchain
+# unpacked from a release (the official Rust compiler cannot read the .crs files of compiler/rustc_crs).
+profile = "compiler"
+change-id = "ignore"
+
+[build]
+rustc = "/path/to/crust-toolchain/bin/rustc"
+cargo = "/path/to/crust-toolchain/bin/cargo"
+local-rebuild = true

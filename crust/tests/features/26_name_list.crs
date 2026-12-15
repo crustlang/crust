@@ -1,0 +1,14 @@
+// expect: [255, 251, 255]|[7, 7]|3
+const u8 IAC = 255;
+const u8 WILL = 251;
+pub const u8 HELLO[3] = [IAC, WILL, IAC];
+
+void main() {
+    u8 seven = 7;
+    u8 pair[2] = {seven};
+    u8 more[3] = [seven, IAC, WILL];
+
+    println!("{:?}", HELLO);
+    println!("{:?}", pair);
+    println!("{}", more.len());
+}

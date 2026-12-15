@@ -1,0 +1,53 @@
+// expect: 4 0|ab|3|Just 2|1
+use std::fmt::Debug;
+
+struct Ring<Copy + Default T = u8, const usize N = 4> { T slots[N]; }
+
+variant Maybe<Clone T> { Nothing, Just(T) }
+
+struct Wrap<'a> { &'a str text; }
+
+impl<'a> Wrap<'a> {
+    pub &'a str text(&self) {
+        return(self.text);
+    }
+
+    void set(&mut self, &'a str text) {
+        self.text = text;
+    }
+}
+
+struct Counter { u32 n; }
+
+unsafe impl Send for Counter {}
+
+impl Counter {
+    u32 bump(mut self) {
+        self.n++;
+        return(self.n);
+    }
+}
+
+String shown<Clone + Debug T>(&T value) where Debug Vec<T> {
+    return(format!("{:?}", vec![value.clone()].len() + 2));
+}
+
+void main() {
+    Ring<u32> ring = Ring { slots = {0} };
+    mut Wrap wrap = Wrap { text = "x" };
+    Maybe<u32> maybe = Maybe::Just(2);
+
+    wrap.set("ab");
+    println!("{} {}", ring.slots.len(), ring.slots[0]);
+    println!("{}", wrap.text());
+    println!("{}", shown(&1));
+
+    switch(maybe) {
+        Maybe::Just(u32 n) => {
+            println!("Just {n}");
+        }
+        Maybe::Nothing => {}
+    }
+
+    println!("{}", Counter { n = 0 }.bump());
+}

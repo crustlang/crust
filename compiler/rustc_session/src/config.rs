@@ -2229,6 +2229,9 @@ pub fn parse_crate_edition(
                 "argument for `--edition` must be one of: {edition_list} (instead was `{arg}`)",
             ))
         }),
+        // A .crs file has no older editions to keep: it is read as 2024 when none is given.
+        // .crs 파일은 지킬 옛 에디션이 없다. 에디션을 주지 않으면 2024 로 읽는다.
+        None if matches.free.first().is_some_and(|input| input.ends_with(".crs")) => Edition::Edition2024,
         None => {
             if has_input {
                 eprintln!(
@@ -2960,6 +2963,7 @@ fn parse_pretty(early_dcx: &EarlyDiagCtxt, unstable_opts: &UnstableOptions) -> O
 
     let first = match unstable_opts.unpretty.as_deref()? {
         "normal" => Source(PpSourceMode::Normal),
+        "crs" => Source(PpSourceMode::Crs),
         "expanded" => Source(PpSourceMode::Expanded),
         "expanded,identified" => Source(PpSourceMode::ExpandedIdentified),
         "expanded,hygiene" => Source(PpSourceMode::ExpandedHygiene),
@@ -2975,7 +2979,7 @@ fn parse_pretty(early_dcx: &EarlyDiagCtxt, unstable_opts: &UnstableOptions) -> O
         "stable-mir" => StableMir,
         "mir-cfg" => MirCFG,
         name => early_dcx.early_fatal(format!(
-            "argument to `unpretty` must be one of `normal`, \
+            "argument to `unpretty` must be one of `normal`, `crs`, \
                             `expanded`, `expanded,identified`, `expanded,hygiene`, \
                             `ast-tree`, `ast-tree,expanded`, `hir`, `hir,identified`, \
                             `hir,typed`, `hir-tree`, `thir-tree`, `thir-flat`, `mir`, `stable-mir`, or \
@@ -3134,6 +3138,8 @@ pub mod nightly_options {
 pub enum PpSourceMode {
     /// `-Zunpretty=normal`
     Normal,
+    /// `-Zunpretty=crs`: the source written again as .crs
+    Crs,
     /// `-Zunpretty=expanded`
     Expanded,
     /// `-Zunpretty=expanded,identified`
@@ -3183,7 +3189,7 @@ impl PpMode {
         use PpMode::*;
         use PpSourceMode::*;
         match *self {
-            Source(Normal) | AstTree => false,
+            Source(Normal | Crs) | AstTree => false,
 
             Source(Expanded | ExpandedIdentified | ExpandedHygiene)
             | AstTreeExpanded

@@ -1,0 +1,107 @@
+// The parser, step 4: the parser reads expressions and builds a syntax tree: binary operators
+// by precedence, prefix and postfix operators, calls, index expressions, field accesses and paths.
+// 파서 4단계: 파서가 식을 읽어 구문 트리를 세운다. 우선순위에 따른 이항 연산자,
+// 전위·후위 연산자, 호출, 인덱스 식, 필드 접근, 경로.
+mod lexer;
+mod parser;
+mod token;
+mod tree;
+
+use crate::parser::{parse, start, textOf, Parser};
+use crate::token::Token;
+use crate::tree::{Node, NodeId, Problem};
+use xen_macros::xprintln;
+
+// The file that is parsed. It is read from the folder the program is run in.
+// 파싱할 파일. 프로그램을 실행한 폴더에서 읽는다.
+const &str SAMPLE = "sample.txt";
+
+void main() {
+    String source = std::fs::read_to_string(SAMPLE).expect(SAMPLE);
+    Vec<Token> tokens = lexer::scan(&source);
+    mut Parser parser = start(&source, &tokens);
+    Vec<NodeId> statements = parse(&mut parser);
+
+    for(&NodeId statement in statements.iter()) {
+        show(&parser, *statement, 0);
+        println!();
+    }
+
+    for(&Problem problem in parser.problems.iter()) {
+        xprintln!("{SAMPLE}:{problem.line}:{problem.column}: {problem.message}");
+    }
+}
+
+// Prints a node and, under it and one step further in, the nodes it is made of.
+// 노드 하나를 찍고, 그 아래에 한 단계 들여서 그것을 이루는 노드들을 찍는다.
+void show(&Parser parser, NodeId id, usize depth) {
+    String indent = "    ".repeat(depth);
+
+    switch(&parser.nodes[id]) {
+        Node::Leaf { auto token } => {
+            &str text = textOf(parser, *token);
+
+            xprintln!("{indent}{token.kind:?} {text}");
+        }
+        Node::Group { auto inner } => {
+            xprintln!("{indent}Group ( )");
+            show(parser, *inner, depth + 1);
+        }
+        Node::Array { auto items } => {
+            xprintln!("{indent}Array [ ]");
+            showAll(parser, items, depth + 1);
+        }
+        Node::Prefix { auto operator, auto operand } => {
+            &str text = textOf(parser, *operator);
+
+            xprintln!("{indent}Prefix {text}");
+            show(parser, *operand, depth + 1);
+        }
+        Node::Postfix { auto operator, auto operand } => {
+            &str text = textOf(parser, *operator);
+
+            xprintln!("{indent}Postfix {text}");
+            show(parser, *operand, depth + 1);
+        }
+        Node::Binary { auto operator, auto left, auto right } => {
+            &str text = textOf(parser, *operator);
+
+            xprintln!("{indent}Binary {text}");
+            show(parser, *left, depth + 1);
+            show(parser, *right, depth + 1);
+        }
+        Node::Call { auto callee, auto arguments } => {
+            xprintln!("{indent}Call");
+            show(parser, *callee, depth + 1);
+            showAll(parser, arguments, depth + 1);
+        }
+        Node::Index { auto object, auto index } => {
+            xprintln!("{indent}Index");
+            show(parser, *object, depth + 1);
+            show(parser, *index, depth + 1);
+        }
+        Node::Field { auto object, auto name } => {
+            &str text = textOf(parser, *name);
+
+            xprintln!("{indent}Field .{text}");
+            show(parser, *object, depth + 1);
+        }
+        Node::Path { auto object, auto name } => {
+            &str text = textOf(parser, *name);
+
+            xprintln!("{indent}Path ::{text}");
+            show(parser, *object, depth + 1);
+        }
+        Node::Invalid { auto token } => {
+            &str text = textOf(parser, *token);
+
+            xprintln!("{indent}Invalid {text}");
+        }
+    }
+}
+
+void showAll(&Parser parser, &[NodeId] ids, usize depth) {
+    for(&NodeId id in ids.iter()) {
+        show(parser, *id, depth);
+    }
+}

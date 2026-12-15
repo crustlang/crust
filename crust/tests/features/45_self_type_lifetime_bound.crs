@@ -1,0 +1,29 @@
+// expect: 3|4|ab
+use std::pin::Pin;
+
+struct Counter { u32 n; }
+
+impl Counter {
+    u32 boxed(Box<Self> self) {
+        return(self.n);
+    }
+
+    u32 pinned(Pin<&Self> self) {
+        return(self.n + 1);
+    }
+}
+
+struct Held<'a, 'a + ToString T> { &'a T value; }
+
+String shown<'a, 'a + ToString T>(&'a T value) {
+    return(value.to_string());
+}
+
+void main() {
+    Counter c = Counter { n = 3 };
+    println!("{}", Box::new(Counter { n = 3 }).boxed());
+    println!("{}", Pin::new(&c).pinned());
+    String text = String::from("ab");
+    Held<String> held = Held { value = &text };
+    println!("{}", shown(held.value));
+}

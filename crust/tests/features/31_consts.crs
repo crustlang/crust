@@ -1,0 +1,27 @@
+// expect: 2|12
+const void _ = assert!(size_of::<u32>() == 4);
+static mut u32 COUNTER = 0;
+
+void bump() {
+    unsafe {
+        COUNTER += 1;
+    }
+}
+
+void main() {
+    bump();
+    bump();
+
+    u32 now;
+
+    unsafe {
+        now = COUNTER;
+    }
+
+    println!("{now}");
+
+    u8 grid[3][4];
+
+    grid = [[1, 1, 1, 1], [2, 2, 2, 2], [3, 3, 3, 3]];
+    println!("{}", grid[0][0] + grid[1][1] + grid[2][2] * 3);
+}

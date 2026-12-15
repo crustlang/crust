@@ -1,0 +1,5 @@
+// error: let
+// fix: auto a = 1;
+void main() {
+    let a = 1;
+}

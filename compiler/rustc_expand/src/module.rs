@@ -68,6 +68,13 @@ pub(crate) fn parse_external_mod(
             do yeet ModError::CircularInclusion(module.file_path_stack[pos..].to_vec());
         }
 
+        // A .crs file is read by our own parser, which hands over the same items.
+        if mp.file_path.extension().is_some_and(|found| found == "crs") {
+            let krate = rustc_crs::parse_module(&sess.psess, &mp.file_path);
+            attrs.extend(krate.attrs);
+            (krate.items, krate.spans, mp.file_path)
+        } else {
+
         // Actually parse the external file as a module.
         let mut parser = unwrap_or_emit_fatal(new_parser_from_file(
             &sess.psess,
@@ -79,6 +86,7 @@ pub(crate) fn parse_external_mod(
             parser.parse_mod(exp!(Eof)).map_err(ModError::ParserError)?;
         attrs.extend(inner_attrs);
         (items, inner_span, mp.file_path)
+        }
     };
 
     // (1) ...instead, we return a dummy module.
@@ -259,7 +267,25 @@ pub fn default_submod_path<'a>(
             file_path: secondary_path,
             dir_ownership: DirOwnership::Owned { relative: None },
         }),
-        (false, false) => Err(ModError::FileNotFound(ident, default_path, secondary_path)),
+        // Neither Rust file is there: a .crs file of the same name may be (rustc_crs reads it).
+        (false, false) => {
+            let crs_path = dir_path.join(format!("{}{}.crs", relative_prefix, ident.name));
+            let crs_secondary =
+                dir_path.join(format!("{}{}{}mod.crs", relative_prefix, ident.name, path::MAIN_SEPARATOR));
+            if psess.source_map().file_exists(&crs_path) {
+                Ok(ModulePathSuccess {
+                    file_path: crs_path,
+                    dir_ownership: DirOwnership::Owned { relative: Some(ident) },
+                })
+            } else if psess.source_map().file_exists(&crs_secondary) {
+                Ok(ModulePathSuccess {
+                    file_path: crs_secondary,
+                    dir_ownership: DirOwnership::Owned { relative: None },
+                })
+            } else {
+                Err(ModError::FileNotFound(ident, default_path, secondary_path))
+            }
+        }
         (true, true) => Err(ModError::MultipleCandidates(ident, default_path, secondary_path)),
     }
 }

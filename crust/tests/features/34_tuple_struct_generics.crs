@@ -1,0 +1,13 @@
+// expect: 9|ab 1
+#[derive(Debug)]
+struct Kept<Clone T>(T);
+
+struct Tagged<T>(pub T, u8) where Clone T;
+
+void main() {
+    Kept<u32> kept = Kept(9);
+    Tagged<String> tagged = Tagged(String::from("ab"), 1);
+
+    println!("{}", kept.0);
+    println!("{} {}", tagged.0.clone(), tagged.1);
+}

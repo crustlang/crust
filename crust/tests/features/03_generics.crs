@@ -1,0 +1,46 @@
+// expect: 1 2 6 8 3 ab x ab
+pub T first<T>(T value) {
+    return(value);
+}
+
+pub T picked<Clone T>(&T value) {
+    return(value.clone());
+}
+
+pub u32 summed<IntoIterator<Item = u32> I>(I list) {
+    mut u32 total = 0;
+
+    for(u32 n in list) {
+        total += n;
+    }
+
+    return(total);
+}
+
+pub u32 applied<Fn(u32) -> u32 F>(F f, u32 x) {
+    return(f(x));
+}
+
+pub usize counted<const usize N>([u8; N] list) {
+    return(N);
+}
+
+pub &'a str head<'a>(&'a str text) {
+    return(text);
+}
+
+pub String both<A, B>(A a, B b) where ToString A, Into<String> + Clone B {
+    return(a.to_string() + &b.into());
+}
+
+struct Wrap<T> { T value; }
+
+impl<Clone T> Wrap<T> {
+    T got(&self) {
+        return(self.value.clone());
+    }
+}
+
+void main() {
+    println!("{} {} {} {} {} {} {} {}", first(1), picked(&2), summed(vec![1, 2, 3]), applied(|u32 n| n * 2, 4), counted([1, 2, 3]), both("a", "b"), head("x"), Wrap { value = String::from("ab") }.got());
+}

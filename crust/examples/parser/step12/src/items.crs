@@ -1,0 +1,230 @@
+// Items: what stands at the top of a file besides functions, use and mod: struct, enum, variant,
+// typedef, const and static, and the attributes in front of any of them.
+// 항목: 파일 맨 바깥에서 함수, use, mod 말고 서는 것들. struct, enum, variant, typedef, const, static,
+// 그리고 그 앞에 붙는 속성.
+//
+//   attributes()     #[…] in front of an item, kept as written        (속성: 쓴 그대로 둔다)
+//   structItem()     [pub] struct Name<'a> { [pub] Type field; … }    (구조체)
+//   enumeration()    enum Name { A, B = 2 }   variant Name { … }       (열거형, 태그 붙은 union)
+//   alias()          typedef Type Name;                              (타입에 이름 붙이기)
+//   constant()       const Type NAME = value;   static …             (상수, 정적 변수)
+//   genericParams()  <'a, T> after a name                            (제네릭 매개변수)
+use crate::parser::{add, arrayType, current, expect, expectName, expression, initial, isAt, report, skipGroup, Parser, ABOVE_ASSIGNMENT};
+use crate::token::{Kind, Token};
+use crate::tree::{Node, NodeId};
+use crate::types::{typeList, typeNode};
+
+// #[…] #[…]: each one is kept as written, from its # to its ] . None at all when the parser is not at a #.
+// 속성들. 하나하나를 # 부터 ] 까지 쓴 그대로 둔다. 파서가 # 에 서 있지 않으면 하나도 없다.
+pub Vec<NodeId> attributes(&mut Parser parser) {
+    mut Vec<NodeId> found = Vec::new();
+
+    while(isAt(parser, "#")) {
+        usize first = parser.at;
+        mut usize last = parser.at;
+
+        parser.at++;
+
+        if(isAt(parser, "!")) {
+            parser.at++;
+        }
+
+        if(isAt(parser, "[")) {
+            last = skipGroup(parser);
+        } else {
+            report(parser, "[ 가 와야 합니다");
+        }
+
+        found.push(add(parser, Node::Verbatim { first, last }));
+    }
+
+    return(found);
+}
+
+// A pub in front: stepped over, and true when it was there.
+// 앞의 pub: 있으면 건너뛰고 참.
+bool publicWord(&mut Parser parser) {
+    bool public = isAt(parser, "pub");
+
+    if(public) {
+        parser.at++;
+    }
+
+    return(public);
+}
+
+// [pub] struct Name<'a> { [pub] Type field; … }: the parser is at its first word.
+// 구조체. 파서는 그 첫 단어에 서 있다.
+pub NodeId structItem(&mut Parser parser) {
+    bool public = publicWord(parser);
+
+    parser.at++;
+
+    Token name = expectName(parser);
+    Vec<Token> generics = genericParams(parser);
+    Vec<NodeId> fields = fieldsIn(parser);
+
+    return(add(parser, Node::Struct { public, name, generics, fields }));
+}
+
+// { [pub] Type field; … }: the parser is at the { .
+// 필드들. 파서는 { 에 서 있다.
+Vec<NodeId> fieldsIn(&mut Parser parser) {
+    mut Vec<NodeId> fields = Vec::new();
+
+    expect(parser, "{");
+
+    while(parser.at < parser.tokens.len() && isAt(parser, "}") == false) {
+        usize before = parser.at;
+
+        fields.push(field(parser));
+
+        // A field that could not be read at all: one token is stepped over, so the loop goes on.
+        // 전혀 읽을 수 없던 필드: 토큰 하나를 건너뛰어 반복이 이어지게 한다.
+        if(parser.at == before) {
+            parser.at++;
+        }
+    }
+
+    expect(parser, "}");
+
+    return(fields);
+}
+
+// [pub] Type name;  A C-style array size may stand after the name: u8 buf[1024];
+// 필드 하나. 이름 뒤에 C식 배열 크기가 올 수 있다.
+NodeId field(&mut Parser parser) {
+    bool public = publicWord(parser);
+    NodeId found = typeNode(parser);
+    Token name = expectName(parser);
+    NodeId declared = arrayType(parser, found);
+
+    expect(parser, ";");
+
+    return(add(parser, Node::Member { public, declared, name }));
+}
+
+// enum Name { A, B = 2 } or variant Name { Leaf { Token token; }, Tick(u64), Quit }: the parser is at
+// its first word. Both become one kind of node; only what the cases hold tells them apart.
+// 파서는 그 첫 단어에 서 있다. 둘 다 같은 노드가 되고, 케이스가 품은 것으로만 갈린다.
+pub NodeId enumeration(&mut Parser parser) {
+    bool public = publicWord(parser);
+    mut Vec<NodeId> cases = Vec::new();
+
+    parser.at++;
+
+    Token name = expectName(parser);
+
+    expect(parser, "{");
+
+    while(parser.at < parser.tokens.len() && isAt(parser, "}") == false) {
+        usize before = parser.at;
+
+        cases.push(caseItem(parser));
+
+        if(isAt(parser, ",")) {
+            parser.at++;
+        } else if(parser.at == before) {
+            parser.at++;
+        }
+    }
+
+    expect(parser, "}");
+
+    return(add(parser, Node::Enumeration { public, name, cases }));
+}
+
+// One case: Name, Name = value, Name(Type, …), or Name { Type field; … }.
+// 케이스 하나.
+NodeId caseItem(&mut Parser parser) {
+    Token name = expectName(parser);
+    mut Vec<NodeId> fields = Vec::new();
+    mut Vec<NodeId> types = Vec::new();
+    mut Option<NodeId> value = None;
+
+    if(isAt(parser, "{")) {
+        fields = fieldsIn(parser);
+    } else if(isAt(parser, "(")) {
+        types = typeList(parser, ")");
+    } else if(isAt(parser, "=")) {
+        parser.at++;
+        value = Some(expression(parser, ABOVE_ASSIGNMENT));
+    }
+
+    return(add(parser, Node::Case { name, fields, types, value }));
+}
+
+// typedef Type Name;  An array size may stand after the name: typedef u16 Row[3];
+// 이름 뒤에 배열 크기가 올 수 있다.
+pub NodeId alias(&mut Parser parser) {
+    bool public = publicWord(parser);
+
+    parser.at++;
+
+    NodeId found = typeNode(parser);
+    Token name = expectName(parser);
+    NodeId target = arrayType(parser, found);
+
+    expect(parser, ";");
+
+    return(add(parser, Node::Alias { public, target, name }));
+}
+
+// const Type NAME = value;  static [mut] Type NAME = value;  Sizes may stand after the name, and the
+// value may be a { … } list: const u8 TABLE[2] = {1, 2};
+// 이름 뒤에 크기가 올 수 있고, 값은 { … } 목록일 수 있다.
+pub NodeId constant(&mut Parser parser) {
+    bool public = publicWord(parser);
+    Token keyword = parser.tokens[parser.at];
+
+    parser.at++;
+
+    bool mutable = isAt(parser, "mut");
+
+    if(mutable) {
+        parser.at++;
+    }
+
+    NodeId found = typeNode(parser);
+    Token name = expectName(parser);
+    NodeId declared = arrayType(parser, found);
+
+    expect(parser, "=");
+
+    NodeId value = initial(parser);
+
+    expect(parser, ";");
+
+    return(add(parser, Node::Constant { public, keyword, mutable, declared, name, value }));
+}
+
+// <'a, T> after the name of a function or a struct. For now only names: a lifetime or a type name.
+// 함수나 구조체 이름 뒤의 <'a, T>. 지금은 이름만 받는다: 라이프타임이나 타입 이름.
+pub Vec<Token> genericParams(&mut Parser parser) {
+    mut Vec<Token> found = Vec::new();
+
+    if(isAt(parser, "<")) {
+        parser.at++;
+
+        while(parser.at < parser.tokens.len() && isAt(parser, ">") == false) {
+            switch(current(parser)) {
+                Some(auto token) if token.kind in [Kind::Lifetime, Kind::Identifier] => {
+                    found.push(token);
+                }
+                _ => {
+                    report(parser, "제네릭 매개변수가 와야 합니다");
+                }
+            }
+
+            parser.at++;
+
+            if(isAt(parser, ",")) {
+                parser.at++;
+            }
+        }
+
+        expect(parser, ">");
+    }
+
+    return(found);
+}

@@ -1,0 +1,32 @@
+i32 added((i32, i32) (a, b), (i32 c, i32 d), mut u32 n) {
+    return(a + b + c + d);
+}
+
+void main() {
+    (usize at, &str text) = (7, "ab");
+    auto (left, _) = pair;
+    (a, b) = (b, a);
+
+    with(usize n = 10, auto guard = lock.lock().unwrap()) {
+        n++;
+    }
+
+    if(u32 since = n; since > 3) {
+        go();
+    }
+
+    while(auto Some(item) = stack.pop()) {
+        seen.push(item);
+    }
+
+    for((usize i, &&str name) in names.iter().enumerate()) {
+        go();
+    }
+
+    u32 n = "12".parse::<u32>().unwrap();
+
+    switch(verb, true) {
+        (251, true) => {}
+        _ => {}
+    }
+}

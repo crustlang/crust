@@ -1,0 +1,6 @@
+// expect: Hello, CRust!
+// The shortest program. Run it with: Crust hello.crs   (or: rustc hello.crs && ./hello)
+// 가장 짧은 프로그램. 돌려 보기: Crust hello.crs
+void main() {
+    println!("Hello, CRust!");
+}

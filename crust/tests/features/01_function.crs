@@ -1,0 +1,32 @@
+// expect: 5|hi xen|true|1
+pub i32 add(i32 x, i32 y) {
+    return(x + y);
+}
+
+void greet(&str name) {
+    println!("hi {name}");
+}
+
+std::io::Result<void> sent() {
+    return(Ok(void));
+}
+
+noreturn fail(&str why) {
+    panic!("{why}");
+}
+
+void send(mut Vec<u8> out) {
+    out.push(1);
+    println!("{}", out.len());
+}
+
+void main() {
+    println!("{}", add(2, 3));
+    greet("xen");
+    println!("{}", sent().is_ok());
+    send(Vec::new());
+
+    if(false) {
+        fail("never");
+    }
+}

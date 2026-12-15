@@ -1,0 +1,9 @@
+// error: non-const
+u32 three() {
+    return(3);
+}
+
+const u32 X = three();
+
+void main() {
+}

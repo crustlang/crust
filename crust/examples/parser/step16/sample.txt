@@ -1,0 +1,49 @@
+// expect: 4 16 shape 2|square
+use std::fmt::Debug;
+
+trait Shape: Debug {
+    typedef Unit;
+    typedef Clone + Debug Piece;
+    const u32 SIDES;
+    const u32 DIMS = 2;
+    f64 area(&self);
+    String name(&self) {
+        return("shape".to_string());
+    }
+}
+
+#[derive(Debug)]
+struct Square { f64 side; }
+
+impl Shape for Square {
+    typedef () Unit;
+    typedef Vec<f64> Piece;
+    const u32 SIDES = 4;
+    f64 area(&self) {
+        return(self.side * self.side);
+    }
+}
+
+impl Square {
+    pub &'static str kind(&self) {
+        return("square");
+    }
+}
+
+void main() {
+    Square s = Square { side = 4.0 };
+
+    println!("{} {} {} {}", Square::SIDES, s.area(), s.name(), Square::DIMS);
+    println!("{}", s.kind());
+}
+
+unsafe extern "C" {
+    usize strlen(*const c_char text);
+    pub static c_int errno;
+}
+
+struct Id(pub u32);
+struct Nothing;
+macro_rules! twice { ($x:expr) => { $x * 2 }; }
+thread_local! { static COUNT: Cell<u32> = Cell::new(4); }
+union Bits { whole: u32, parts: [u8; 4] }

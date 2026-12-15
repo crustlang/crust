@@ -1,0 +1,8 @@
+// error: E0106
+&str nothing() {
+    return("x");
+}
+
+void main() {
+    println!("{}", nothing());
+}

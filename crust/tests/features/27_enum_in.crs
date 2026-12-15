@@ -1,0 +1,27 @@
+// expect: true|copied|hangul false|true
+#[derive(Debug, Clone)]
+enum Lang {
+    Ko,
+    En,
+}
+
+enum Next {
+    Stay,
+    Quit,
+}
+
+void main() {
+    Lang lang = Lang::Ko;
+    Lang other = lang;
+    u32 code = 0xAC01;
+    Vec<u32> codes = vec![1, 2];
+
+    println!("{}", Next::Stay == Next::Stay);
+
+    if(lang == other) {
+        println!("copied");
+    }
+
+    println!("{} {}", (code in 0xAC00..=0xD7A3) => "hangul" else "other", 3 in codes);
+    println!("{}", 3 in codes == false);
+}

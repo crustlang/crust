@@ -1,0 +1,25 @@
+// expect: false|true|op|2
+struct S { u32 n; u32 catch; }
+
+impl S {
+    bool is(&self, u32 n) {
+        return(self.n == n);
+    }
+}
+
+bool is(u32 n) {
+    return(n == 1);
+}
+
+void main() {
+    S s = S { n = 1, catch = 2 };
+    println!("{}", is(2));
+    bool is = s.is(1);
+    println!("{is}");
+    println!("{}", (s.n is 1) => "op" else "no");
+    require u32 catch = "x".parse::<u32>() catch(auto e) {
+        println!("{}", s.catch);
+        return;
+    }
+    println!("{catch}");
+}
