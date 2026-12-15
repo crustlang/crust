@@ -597,8 +597,12 @@ impl<'a> State<'a> {
                         self.print_visibility(&field.vis);
                         self.print_mut_restriction(field.mut_restriction());
                         if crs {
-                            // Type name;
+                            // Type name; or Type name = default; (Rust's field default values)
                             self.print_decl(Some(&field.ty), |s| s.print_ident(field.ident.unwrap()));
+                            if let Some(found) = field.default_value() {
+                                self.word(" = ");
+                                self.print_expr(&found.value, FixupContext::default());
+                            }
                             self.word(";");
                         } else {
                             self.print_ident(field.ident.unwrap());

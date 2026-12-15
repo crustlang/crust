@@ -9,16 +9,17 @@ The language tests (`crust/tests/run.sh`) build and run them too, so they always
 | `hello.crs` | the shortest program | 가장 짧은 프로그램 |
 | `tour.crs` | every form, one after another | 모든 형태를 차례로 |
 | `chosung.crs` | initial-consonant search: ㅎㄱ finds 한국, 학교, 한글 | 초성 검색 |
+| `defaults.crs` | field defaults and `..` (Rust keeps them behind a feature gate) | 필드 기본값과 `..` |
 | `wordcount.crs` | the most common words of a text (give it a file, or it counts its own) | 낱말 세기 |
 | `echo/` | a tokio echo server, a cargo crate: `cargo +crust run`, then `nc 127.0.0.1 7000` | tokio 에코 서버 |
 
 ## The parser, step by step · 파서, 단계별로
 
 CRust's own parser, kept as it stood at the end of each step. Every step is a crate that builds with today's
-compiler and prints what it read from its `sample.txt`: `cd parser/step04 && cargo +crust run`. Step 25 is the
+compiler and prints what it read from its `sample.txt`: `cd parser/step04 && cargo +crust run`. Step 26 is the
 parser inside the compiler (`compiler/rustc_crs`), less its bridge to rustc.
 CRust 의 파서를 단계마다 끝난 모습 그대로 남겼습니다. 단계마다 지금 컴파일러로 빌드되는 크레이트이고, 제
-`sample.txt`를 읽은 결과를 찍습니다. 25단계가 컴파일러 안(`compiler/rustc_crs`)에 들어 있는 파서입니다.
+`sample.txt`를 읽은 결과를 찍습니다. 26단계가 컴파일러 안(`compiler/rustc_crs`)에 들어 있는 파서입니다.
 
 | step | added | 더한 것 |
 |---|---|---|
@@ -47,3 +48,4 @@ CRust 의 파서를 단계마다 끝난 모습 그대로 남겼습니다. 단계
 | 23 | items inside functions, pub(crate), attributes, qualified types, for<'a> | 함수 안 항목, pub(crate), 한정 타입 |
 | 24 | errors that name the form and write the fix, in Korean and English | 형태 이름과 고친 모양을 내는 한영 에러 |
 | 25 | (shape) groups in a pattern; a name with mut takes its own mark (mut auto n) | 패턴의 (모양) 묶기, mut 붙은 이름의 제 표시 |
+| 26 | field defaults (Token token = Token::dummy();) and .. for the rest | 필드 기본값과 나머지를 채우는 .. |

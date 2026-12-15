@@ -1,0 +1,21 @@
+// expect: 7 0 true|3 9 false|7 1 true
+// A field may have a default, written as in C++; a struct value ends in .. to leave the other fields to
+// their defaults. Rust has this only behind #![feature(default_field_values)].
+// 필드 기본값과, 빠진 필드를 기본값으로 채우는 구조체 값 끝의 .. .
+#![feature(default_field_values)]
+
+struct Settings {
+    u32 width = 7;
+    u32 height;
+    bool visible = true;
+}
+
+void main() {
+    Settings a = Settings { height = 0, .. };
+    Settings b = Settings { width = 3, height = 9, visible = false };
+    Settings c = { height = 1, .. };
+
+    println!("{} {} {}", a.width, a.height, a.visible);
+    println!("{} {} {}", b.width, b.height, b.visible);
+    println!("{} {} {}", c.width, c.height, c.visible);
+}

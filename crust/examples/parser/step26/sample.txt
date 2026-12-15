@@ -1,0 +1,17 @@
+// expect: 5|hidden
+mod helper {
+    pub u32 five() {
+        return(5);
+    }
+
+    pub mod inner {
+        pub &'static str word() {
+            return("hidden");
+        }
+    }
+}
+
+void main() {
+    println!("{}", helper::five());
+    println!("{}", helper::inner::word());
+}

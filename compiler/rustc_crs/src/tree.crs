@@ -100,7 +100,9 @@ pub variant Node {
     TupleMember { Option<Token> public; NodeId declared; },
     // A member (field) of a struct or of a case: [pub] Type name;  (Field above is the access, a.b)
     // 구조체나 케이스의 멤버(필드). (위의 Field 는 a.b 같은 접근이다)
-    Member { Option<Token> public; NodeId declared; Token name; },
+    // [pub] Type name [= value]; the value is what the field takes when a struct value leaves it out.
+    // 필드. = 값 은 구조체 값이 이 필드를 빼면 받는 기본값이다.
+    Member { Option<Token> public; NodeId declared; Token name; Option<NodeId> fallback; },
     // enum Name { A, B = 2 } and variant Name { Leaf { Token token; }, Tick(u64), Quit }: one node for both.
     // enum 과 variant 를 한 노드로.
     // plain is set for enum (names only, compared and copied like an int), not for variant.
@@ -127,6 +129,9 @@ pub variant Node {
     // A struct value: Path { name = value, name, … }.
     // 구조체 값.
     StructValue { NodeId path; Vec<NodeId> fields; },
+    // .. at the end of a struct value: the fields not written take their defaults.
+    // 구조체 값 끝의 .. : 적지 않은 필드는 기본값을 받는다.
+    RestOfFields { Token token; },
     // A range with an end left open: start.. , ..end , .. .
     // 한쪽 끝이 열린 범위.
     OpenRange { Option<NodeId> from; Token operator; Option<NodeId> to; },

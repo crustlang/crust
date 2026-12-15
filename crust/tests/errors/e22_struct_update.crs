@@ -1,0 +1,7 @@
+// error: 구조체 갱신
+struct Point { i32 x; i32 y; }
+
+void main() {
+    Point q = Point { x = 1, y = 2 };
+    Point p = Point { x = 3, ..q };
+}

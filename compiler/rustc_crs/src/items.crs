@@ -175,18 +175,25 @@ Vec<NodeId> fieldsIn(&mut Parser parser) {
     return(fields);
 }
 
-// [pub] Type name;  A C-style array size may stand after the name: u8 buf[1024];
-// 필드 하나. 이름 뒤에 C식 배열 크기가 올 수 있다.
+// [pub] Type name [= value];  A C-style array size may stand after the name: u8 buf[1024];
+// The value is the field's default, as in C++: Token token = Token::dummy();
+// 필드 하나. 이름 뒤에 C식 배열 크기가 올 수 있다. = 값 은 C++ 처럼 필드의 기본값이다.
 NodeId field(&mut Parser parser) {
     Vec<NodeId> marks = attributes(parser);
     Option<Token> public = publicWord(parser);
     NodeId found = typeNode(parser);
     Token name = expectName(parser);
     NodeId declared = arrayType(parser, found);
+    mut Option<NodeId> fallback = None;
+
+    if(isAt(parser, "=")) {
+        parser.at++;
+        fallback = Some(initial(parser));
+    }
 
     expect(parser, ";");
 
-    NodeId member = add(parser, Node::Member { public, declared, name });
+    NodeId member = add(parser, Node::Member { public, declared, name, fallback });
 
     return(marked(parser, marks, member));
 }

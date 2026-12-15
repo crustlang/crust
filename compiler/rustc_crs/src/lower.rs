@@ -1273,17 +1273,26 @@ impl<'a> Lower<'a> {
             let span = ty.span;
             return FieldDef { attrs: AttrVec::new(), id: DUMMY_NODE_ID, span, vis: self.visibility(public, span), extras: None, ident: None, ty, is_placeholder: false };
         }
-        let Node::Member { public, declared, name } = &self.state.nodes[id] else { self.psess.dcx().fatal("this is not a member") };
+        let Node::Member { public, declared, name, fallback } = &self.state.nodes[id] else { self.psess.dcx().fatal("this is not a member") };
         let ident = self.ident(*name);
         let ty = self.ty(*declared);
         let span = ty.span.to(ident.span);
+        // Token token = Token::dummy(); : the default goes where rustc keeps a field's default value.
+        // 필드의 기본값은 rustc 가 필드 기본값을 두는 자리로 간다.
+        let extras = fallback.map(|found| {
+            Box::new(ast::FieldDefExtras {
+                safety: ast::Safety::Default,
+                mut_restriction: ast::MutRestriction { kind: ast::RestrictionKind::Unrestricted, span: rustc_span::DUMMY_SP },
+                default: Some(AnonConst { id: DUMMY_NODE_ID, value: self.typed(found, Some(*declared)) }),
+            })
+        });
 
         return FieldDef {
             attrs: AttrVec::new(),
             id: DUMMY_NODE_ID,
             span,
             vis: self.visibility(public, span),
-            extras: None,
+            extras,
             ident: Some(ident),
             ty,
             is_placeholder: false,
@@ -1414,8 +1423,9 @@ impl<'a> Lower<'a> {
             Some(Node::TypeArray { element, .. }) => Some(*element),
             _ => None,
         };
-        // Only name = value makes a struct value; a name alone is the variable of that name: {IAC, WILL}.
-        let named = items.iter().any(|item| matches!(&self.state.nodes[*item], Node::Named { value: Some(_), .. }));
+        // Only name = value (or .. for the defaults) makes a struct value; a name alone is the variable of
+        // that name: {IAC, WILL}.
+        let named = items.iter().any(|item| matches!(&self.state.nodes[*item], Node::Named { value: Some(_), .. } | Node::RestOfFields { .. }));
 
         if named == false && items.len() == 1 {
             let item = self.named_value(items[0], element);
@@ -1453,8 +1463,15 @@ impl<'a> Lower<'a> {
 
     // Path { name = value, name, … }
     fn struct_value(&self, path: ast::Path, fields: &[NodeId], span: Span) -> Box<ast::Expr> {
+        // .. at the end: the fields not written take their defaults.
+        // 끝의 .. : 적지 않은 필드는 기본값을 받는다.
+        let rest = fields.iter().find_map(|found| match &self.state.nodes[*found] {
+            Node::RestOfFields { token } => Some(StructRest::Rest(self.span(*token))),
+            _ => None,
+        });
         let fields: ThinVec<ExprField> = fields
             .iter()
+            .filter(|found| !matches!(&self.state.nodes[**found], Node::RestOfFields { .. }))
             .map(|found| match &self.state.nodes[*found] {
                 Node::Named { name, value } => {
                     let ident = self.ident(*name);
@@ -1465,10 +1482,10 @@ impl<'a> Lower<'a> {
                     let span = ident.span.to(expr.span);
                     ExprField { attrs: AttrVec::new(), id: DUMMY_NODE_ID, span, ident, expr, is_shorthand, is_placeholder: false }
                 }
-                _ => self.psess.dcx().fatal("a struct value takes name = value or a name alone"),
+                _ => self.psess.dcx().span_fatal(span, say("구조체 값에는 `이름 = 값`이나 이름 하나만 옵니다", "a struct value takes name = value or a name alone")),
             })
             .collect();
-        let value = StructExpr { qself: None, path, fields, rest: StructRest::None };
+        let value = StructExpr { qself: None, path, fields, rest: rest.unwrap_or(StructRest::None) };
 
         return self.made(ExprKind::Struct(Box::new(value)), span);
     }

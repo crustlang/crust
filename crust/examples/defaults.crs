@@ -1,0 +1,25 @@
+// expect: 삐약이 hp 100 lv 1|zetop hp 250 lv 1
+// Field defaults. Rust keeps them behind a feature gate for now (default_field_values); here they are
+// written the way C++ writes a member's first value. A struct value that leaves fields out ends in ..,
+// so the reader sees that the rest take their defaults, instead of having them filled in silently.
+// 필드 기본값. Rust 는 아직 기능 스위치 뒤에 두었다. 여기서는 C++ 의 멤버 초기값처럼 쓴다. 필드를 빼는
+// 구조체 값은 .. 로 끝나서, 나머지가 기본값을 받는다는 게 글자로 보인다.
+#![feature(default_field_values)]
+
+struct Hero {
+    String name;
+    u32 hp = 100;
+    u32 level = 1;
+    bool alive = true;
+}
+
+void main() {
+    Hero chick = Hero { name = "삐약이".to_string(), .. };
+    Hero boss = Hero { name = "zetop".to_string(), hp = 250, .. };
+
+    for(&Hero hero in [&chick, &boss]) {
+        if(hero.alive) {
+            println!("{} hp {} lv {}", hero.name, hero.hp, hero.level);
+        }
+    }
+}

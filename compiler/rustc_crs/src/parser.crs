@@ -1433,7 +1433,9 @@ NodeId namedItem(&mut Parser parser) {
     bool named = isKindAt(parser, Kind::Identifier) && (nextText(parser) in ["=", ",", "}"]);
     NodeId found;
 
-    if(named) {
+    if(isAt(parser, "..")) {
+        found = restOfFields(parser);
+    } else if(named) {
         Token name = parser.tokens[parser.at];
         mut Option<NodeId> value = None;
 
@@ -1450,6 +1452,22 @@ NodeId namedItem(&mut Parser parser) {
     }
 
     return(found);
+}
+
+// .. at the end of a struct value: the fields left out take their defaults. ..base (Rust's struct
+// update) is not written here: the value is copied whole and the fields that change are set.
+// 구조체 값 끝의 .. : 빠진 필드는 기본값을 받는다. ..base(Rust 의 구조체 갱신)는 쓰지 않는다.
+NodeId restOfFields(&mut Parser parser) {
+    Token token = parser.tokens[parser.at];
+
+    parser.at++;
+
+    if(isAt(parser, "}") == false) {
+        explain(parser, words("구조체 갱신(struct update syntax)은 쓰지 않습니다", "struct update syntax is not used"), words("통째로 복사한 뒤 바뀌는 필드만 대입합니다: mut Path p = base; p.x = 1;", "copy the whole value, then set the fields that change: mut Path p = base; p.x = 1;"));
+        initial(parser);
+    }
+
+    return(add(parser, Node::RestOfFields { token }));
 }
 
 // A name or a path, so that a { right after it opens a struct value: Token { … }, Node::Leaf { … }.
