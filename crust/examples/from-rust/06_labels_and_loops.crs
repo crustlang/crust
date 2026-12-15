@@ -1,0 +1,32 @@
+// 라벨 블록과 값을 내는 loop → goto · Labelled blocks and value loops become goto
+// 'search: { ... break 'search v; ... } 처럼 값을 내는 라벨 블록은 { ... } search: 와 goto search 로 씁니다.
+// 값은 미리 선언한 변수에 넣고 goto 로 블록을 빠져나갑니다. 값을 내는 loop 도 C 처럼 변수에 넣고 break 합니다.
+// A labelled block that gives a value, 'search: { ... break 'search v; ... }, is written { ... } search: with goto search.
+// The value goes into a variable declared before, and goto leaves the block. A loop that gives a value does the same with break, as C does.
+
+Option<(usize, usize)> find(&[[u32; 3]; 3] grid, u32 wanted) {
+    auto found;
+        {
+        for(auto (row, line) in grid.iter().enumerate()) {
+            for(auto (col, value) in line.iter().enumerate()) {
+                if(*value ==
+                    wanted) { found = Some((row, col)); goto search; }
+            }
+        }
+        found = None;
+    } search:
+    return(found);
+}
+
+u32 first_square_over(u32 limit) {
+    mut auto n = 0;
+    auto square;
+        loop { n += 1; if(n * n > limit) { { square = n * n; break; } } }
+    return(square);
+}
+
+void main() {
+    auto grid = [[1, 2, 3], [4, 5, 6], [7, 8, 9]];
+    println!("{:?} {:?}", find(&grid, 6), find(&grid, 10));
+    println!("{}", first_square_over(50));
+}

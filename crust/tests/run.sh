@@ -64,3 +64,30 @@ for file in "${HERE}"/errors/*.crs; do
         echo "VAGUE ${name}: ${first}"
     fi
 done
+
+# Rust brought over by the converter (examples/from-rust, also shown on wordpedia.net/crust): each .rs is converted
+# again and must give its .crs word for word, and both must print the same.
+# 변환기로 옮긴 Rust 예제. .rs 를 다시 바꾸면 .crs 와 똑같아야 하고, 둘의 출력도 같아야 한다.
+for file in "${HERE}"/../examples/from-rust/*.rs; do
+    name="from-rust/$(basename "${file}" .rs)"
+    base="${file%.rs}"
+    out="${OUT}/$(basename "${base}")"
+    if ! "${RUSTC}" -Zunpretty=crs --edition 2024 "${file}" > "${out}.crs" 2> "${out}.log"; then
+        echo "FAIL ${name}: the converter stopped"
+        continue
+    fi
+    if ! cmp -s "${out}.crs" "${base}.crs"; then
+        echo "DIFF ${name}: the converter now writes it differently (diff ${out}.crs ${base}.crs)"
+        continue
+    fi
+    if ! "${RUSTC}" --edition 2024 -A warnings "${file}" -o "${out}.rsbin" > "${out}.log" 2>&1 \
+        || ! "${RUSTC}" --edition 2024 -A warnings "${base}.crs" -o "${out}.crsbin" > "${out}.log" 2>&1; then
+        echo "FAIL ${name}: $(grep -m1 -E "^error" "${out}.log" | cut -c1-150)"
+        continue
+    fi
+    if [ "$(timeout 5 "${out}.rsbin" 2>&1)" == "$(timeout 5 "${out}.crsbin" 2>&1)" ]; then
+        echo "ok   ${name}"
+    else
+        echo "DIFF ${name}: the .rs and the .crs print differently"
+    fi
+done

@@ -1,0 +1,15 @@
+// 키워드와 같은 이름 → r# · Names spelled like keywords take r#
+// switch, choose, with 처럼 crust 의 키워드와 같은 글자인 Rust 이름은 r#switch 처럼 씁니다. Rust 의 r#type 과 같은 방식입니다.
+// Rust names spelled like crust keywords (switch, choose, with) are written r#switch, the same way Rust writes r#type.
+
+struct Query {
+    bool r#switch;
+    u32 r#choose;
+}
+
+u32 r#with(u32 a, u32 b) { return(a * 10 + b); }
+
+void main() {
+    auto query = Query { r#switch = true, r#choose = 3 };
+    println!("{} {} {}", query.switch, query.choose, with(4, 2));
+}

@@ -1,0 +1,21 @@
+// 가드 · Guards
+// 갈래 뒤의 if 조건(가드)은 그대로 씁니다. 조건이 틀리면 다음 갈래로 넘어갑니다.
+// Ok(auto n) if n >= 90 처럼 이름을 만든 뒤에 조건을 봅니다.
+// A guard after an arm stays as it is; when it fails, the next arm is tried.
+// The name is made first, Ok(auto n), and then the condition looks at it.
+
+String grade(Result<u32, String> score) {
+    return(choose(score) {
+            Ok(auto n) if n >= 90 => String::from("A"),
+            Ok(auto n) if n >= 70 => format!("B ({n})"),
+            Ok(_) => String::from("C"),
+            Err(auto message) => message,
+        });
+}
+
+void main() {
+    println!("{}", grade(Ok(95)));
+    println!("{}", grade(Ok(75)));
+    println!("{}", grade(Ok(10)));
+    println!("{}", grade(Err(String::from("absent"))));
+}

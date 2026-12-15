@@ -1,0 +1,43 @@
+// match → choose 와 switch · match becomes choose and switch
+// Rust 의 match 는 값을 내기도 하고 일만 하기도 합니다. crust 는 둘을 나눕니다: 값을 내면 choose, 일만 하면 switch.
+// 패턴에서 새로 생기는 이름에는 auto 가 붙습니다. 데이터를 품은 enum 은 variant 입니다.
+// Rust's match both gives values and only does work. crust splits the two: choose gives a value, switch does work.
+// A name made in a pattern carries auto. An enum that holds data is a variant.
+
+variant Shape {
+    Circle(f64),
+    Rect {
+        f64 w;
+        f64 h;
+    },
+    Empty,
+}
+
+f64 area(&Shape shape) {
+    return(choose(shape) {
+            Shape::Circle(auto r) => 3.0 * r * r,
+            Shape::Rect {
+            auto w, auto h
+            } => w * h,
+            Shape::Empty => 0.0,
+        });
+}
+
+void describe(&Shape shape) {
+    switch(shape) {
+        Shape::Circle(auto r) => { println!("circle {r}"); }
+        Shape::Rect {
+        auto w, auto h
+        } => { println!("rect {w} x {h}"); }
+        Shape::Empty => {}
+    }
+}
+
+void main() {
+    auto shapes = [Shape::Circle(2.0), Shape::Rect { w = 3.0, h = 4.0 },
+                Shape::Empty];
+    for(auto shape in &shapes) {
+        describe(shape);
+        println!("{}", area(shape));
+    }
+}
