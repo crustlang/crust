@@ -1986,7 +1986,10 @@ impl<'a> State<'a> {
                 if mutbl.is_mut() {
                     self.word_nbsp("mut");
                 }
-                let marked = self.marks && crs::is_binding_name(*ident);
+                // A name with mut or ref takes its own mark even inside a whole auto: auto (mut auto a, b).
+                // mut 이나 ref 가 붙는 이름은 통째 auto 안에서도 제 표시를 단다.
+                let flagged = mutbl.is_mut() || matches!(by_ref, ByRef::Yes(..));
+                let marked = (self.marks || flagged) && crs::is_binding_name(*ident);
                 if let ByRef::Yes(pinnedness, rmutbl) = by_ref {
                     self.word_nbsp("ref");
                     if pinnedness.is_pinned() {

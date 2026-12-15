@@ -127,7 +127,7 @@ PATH=/path/to/crust-toolchain/bin:$PATH bash crust/tests/run.sh   # the language
 | place | what is there |
 |---|---|
 | `compiler/rustc_crs` | the parser (`.crs`), the bridge to rustc's tree (`lower.rs`), the CRust printer |
-| `crust/examples` | examples to read first (a tour of every form, a Korean initial-consonant search, a tokio server), and the parser itself step by step, from a bare lexer (step 1) to the one in the compiler (step 24) |
+| `crust/examples` | examples to read first (a tour of every form, a Korean initial-consonant search, a tokio server), and the parser itself step by step, from a bare lexer (step 1) to the one in the compiler (step 25) |
 | `crust/tests` | the language tests: programs and their output, and errors with the fix they must suggest |
 | `crust/docs` | design notes, in Korean, kept from the start (when CRust was still a macro) |
 | `crust/macros` | helper macros the tests use (`xprintln!` and friends) |
@@ -184,7 +184,7 @@ Debian 13, Fedora 40 이후)에서 돕니다. Rust처럼 C 링커(`cc`)가 필�
 언어 시험은 릴리스의 cargo를 PATH 앞에 두고 `bash crust/tests/run.sh`입니다.
 
 처음 읽을 것은 `crust/examples`입니다. 모든 형태를 보여 주는 둘러보기, 한글 초성 검색, tokio 서버가 있고, CRust의
-파서를 렉서만 있던 1단계부터 컴파일러 안에 든 24단계까지 단계별로 남겨 두었습니다.
+파서를 렉서만 있던 1단계부터 컴파일러 안에 든 25단계까지 단계별로 남겨 두었습니다.
 
 설계 기록(`crust/docs/design-notes.md`)은 CRust가 아직 매크로이던 때부터 적은 것이라 지금과 다른 이야기도 들어 있습니다.
 

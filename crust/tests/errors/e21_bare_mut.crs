@@ -1,0 +1,5 @@
+// error: 제 표시
+// fix: mut auto a
+void main() {
+    auto (mut a, b) = (1, 2);
+}

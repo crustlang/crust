@@ -15,10 +15,10 @@ The language tests (`crust/tests/run.sh`) build and run them too, so they always
 ## The parser, step by step · 파서, 단계별로
 
 CRust's own parser, kept as it stood at the end of each step. Every step is a crate that builds with today's
-compiler and prints what it read from its `sample.txt`: `cd parser/step04 && cargo +crust run`. Step 24 is the
+compiler and prints what it read from its `sample.txt`: `cd parser/step04 && cargo +crust run`. Step 25 is the
 parser inside the compiler (`compiler/rustc_crs`), less its bridge to rustc.
 CRust 의 파서를 단계마다 끝난 모습 그대로 남겼습니다. 단계마다 지금 컴파일러로 빌드되는 크레이트이고, 제
-`sample.txt`를 읽은 결과를 찍습니다. 24단계가 컴파일러 안(`compiler/rustc_crs`)에 들어 있는 파서입니다.
+`sample.txt`를 읽은 결과를 찍습니다. 25단계가 컴파일러 안(`compiler/rustc_crs`)에 들어 있는 파서입니다.
 
 | step | added | 더한 것 |
 |---|---|---|
@@ -46,3 +46,4 @@ CRust 의 파서를 단계마다 끝난 모습 그대로 남겼습니다. 단계
 | 22 | C-style sizes with auto, macros called as items | auto 의 C식 크기, 항목 자리 매크로 |
 | 23 | items inside functions, pub(crate), attributes, qualified types, for<'a> | 함수 안 항목, pub(crate), 한정 타입 |
 | 24 | errors that name the form and write the fix, in Korean and English | 형태 이름과 고친 모양을 내는 한영 에러 |
+| 25 | (shape) groups in a pattern; a name with mut takes its own mark (mut auto n) | 패턴의 (모양) 묶기, mut 붙은 이름의 제 표시 |

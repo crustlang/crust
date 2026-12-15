@@ -11,7 +11,7 @@
 // mark is something that is there already (None, LIMIT), held up against the value.
 // 패턴에서도 이름은 다른 곳처럼 타입이나 auto 가 표시한 자리에서만 생긴다. 표시 없는 이름은 이미 있는
 // 것(None, LIMIT)이고, 값과 견준다.
-use crate::parser::{add, current, expect, expectName, isAt, isKindAt, nextText, report, reportFix, textAt, textOf, words, Parser};
+use crate::parser::{add, current, expect, expectName, isAt, isKindAt, nextText, report, reportFix, sourceOf, textAt, textOf, words, Parser};
 use crate::token::{Kind, Token};
 use crate::tree::{Node, NodeId};
 use crate::types::{isBinding, typeNode};
@@ -112,10 +112,12 @@ pub NodeId single(&mut Parser parser) {
     return(found);
 }
 
-// [ref] [mut] name [@ shape] after a whole auto, where a plain name is a new one: auto (mut a, b),
-// while(auto Some(&(mut n)) = …).
-// 통째로 붙은 auto 뒤에서 표시 없는 이름 앞의 ref 와 mut.
+// ref or mut on a plain name after a whole auto: auto (mut a, b). The name has no mark of its own then,
+// so it is an error, and the fix gives it one: auto (mut auto a, b). It is read on as that binding.
+// 통째로 붙은 auto 뒤의 표시 없는 이름에 붙은 ref 나 mut. 그러면 이름에 제 표시가 없으니 에러이고, 고친
+// 모양은 표시를 붙인다. 파서는 그 이름으로 읽고 이어 간다.
 NodeId bareBinding(&mut Parser parser) {
+    usize first = parser.at;
     bool byRef = isAt(parser, "ref");
     mut Option<NodeId> shape = None;
 
@@ -129,7 +131,11 @@ NodeId bareBinding(&mut Parser parser) {
         parser.at++;
     }
 
+    usize at = parser.at;
     Token name = expectName(parser);
+    String fix = format!("{} auto {}", sourceOf(parser, first, at - 1), textOf(parser, name));
+
+    reportFix(parser, first, at, words("mut 이나 ref 가 붙는 이름에는 제 표시를 붙입니다 (pattern binding)", "a name with mut or ref takes a mark of its own"), words("`mut auto 이름`이나 `mut 타입 이름`으로 씁니다", "write `mut auto name` or `mut Type name`"), Some(fix));
 
     if(isAt(parser, "@")) {
         parser.at++;
