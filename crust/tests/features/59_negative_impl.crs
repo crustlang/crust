@@ -1,0 +1,17 @@
+// expect: made|true
+// A negative impl, as in Rust (nightly, negative_impls): impl !Trait for Type says the type never has the trait.
+// 부정 impl. impl !Trait for Type 은 그 타입이 그 트레이트를 갖지 않는다는 뜻이다.
+#![feature(negative_impls)]
+
+struct Marker {
+    u32 depth;
+}
+
+impl !Clone for Marker {}
+
+void main() {
+    Marker marker = Marker { depth = 0 };
+
+    println!("made");
+    println!("{}", marker.depth == 0);
+}

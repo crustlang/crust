@@ -224,7 +224,9 @@ pub variant Node {
     TypeQualified { NodeId target; Option<NodeId> traitPath; Vec<Token> names; Vec<NodeId> arguments; },
     // [unsafe] impl<…> [Trait for] Type [where …] { items }
     // 타입에 함수를 붙이는 블록. Trait for 가 있으면 그 trait 를 그 타입에 갖춘다.
-    Impl { bool unchecked; Vec<NodeId> generics; Option<NodeId> implemented; NodeId target; Vec<NodeId> wheres; Vec<NodeId> items; },
+    // negative: impl !Trait for Type, which says the type never has the trait (Rust's negative_impls).
+    // negative: impl !Trait for Type. 그 타입은 그 트레이트를 갖지 않는다는 뜻이다.
+    Impl { bool unchecked; bool negative; Vec<NodeId> generics; Option<NodeId> implemented; NodeId target; Vec<NodeId> wheres; Vec<NodeId> items; },
 
     // [pub] [unsafe] trait Name<…> [: Supertraits] [where …] { items }: what a type can promise to have.
     // 타입이 갖추겠다고 약속할 수 있는 것.

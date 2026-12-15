@@ -586,25 +586,29 @@ impl<'a> Bridge<'a> {
 
     // [unsafe] impl<…> [Trait for] Type [where …] { items }
     Box<ast::Item> impl_item(&self, NodeId id) {
-        (auto unchecked, auto generics, auto implemented, auto target, auto wheres, auto items) = choose(&self.state.nodes[id]) { Node::Impl {
+        (auto unchecked, auto negative, auto generics, auto implemented, auto target, auto wheres, auto items) = choose(&self.state.nodes[id]) { Node::Impl {
             auto unchecked,
+            auto negative,
             auto generics,
             auto implemented,
             auto target,
             auto wheres,
             auto items
-            } => (unchecked, generics, implemented, target, wheres, items), _ => {
+            } => (unchecked, negative, generics, implemented, target, wheres, items), _ => {
             self.psess.dcx().fatal("this is not an impl");
         } };
         auto self_ty = self.ty(*target);
         auto span = self_ty.span;
         auto safety = (*unchecked => Safety::Unsafe(span.shrink_to_lo()) else Safety::Default);
+        // impl !Trait for Type
+        // 부정 impl
+        auto polarity = (*negative => ast::ImplPolarity::Negative(span.shrink_to_lo()) else ast::ImplPolarity::Positive);
         auto of_trait = implemented.map(|found|
                     {
                     return(Box::new(ast::TraitImplHeader {
                             defaultness = Defaultness::Implicit,
                             safety,
-                            polarity = ast::ImplPolarity::Positive,
+                            polarity,
                             trait_ref = ast::TraitRef {
                                 path = self.type_path(found),
                                 ref_id = DUMMY_NODE_ID,

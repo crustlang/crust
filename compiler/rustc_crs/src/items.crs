@@ -336,9 +336,9 @@ pub NodeId moduleItem(&mut Parser parser) {
     return(add(parser, Node::Module { public, name, items }));
 }
 
-// [unsafe] impl<…> [Trait for] Type [where …] { items }: the parser is at its first word. Between the
-// generics and the where it reads as Rust does: Trait for Type.
-// 파서는 그 첫 단어에 서 있다. 제네릭과 where 사이는 Rust 처럼 읽는다: Trait for Type.
+// [unsafe] impl<…> [[!]Trait for] Type [where …] { items }: the parser is at its first word. Between the
+// generics and the where it reads as Rust does: Trait for Type, or !Trait for Type for a negative impl.
+// 파서는 그 첫 단어에 서 있다. 제네릭과 where 사이는 Rust 처럼 읽는다: Trait for Type, 부정 impl 은 !Trait for Type.
 pub NodeId implItem(&mut Parser parser) {
     bool unchecked = isAt(parser, "unsafe");
     mut Option<NodeId> implemented = None;
@@ -350,6 +350,12 @@ pub NodeId implItem(&mut Parser parser) {
     parser.at++;
 
     Vec<NodeId> generics = genericParams(parser);
+    bool negative = isAt(parser, "!");
+
+    if(negative) {
+        parser.at++;
+    }
+
     mut NodeId target = typeNode(parser);
 
     if(isAt(parser, "for")) {
@@ -361,7 +367,11 @@ pub NodeId implItem(&mut Parser parser) {
     Vec<NodeId> wheres = whereClause(parser);
     Vec<NodeId> items = innerItems(parser, false);
 
-    return(add(parser, Node::Impl { unchecked, generics, implemented, target, wheres, items }));
+    if(negative && implemented.is_none()) {
+        report(parser, words("! 는 트레이트 앞에만 옵니다: impl !Trait for Type", "! goes only in front of a trait: impl !Trait for Type"));
+    }
+
+    return(add(parser, Node::Impl { unchecked, negative, generics, implemented, target, wheres, items }));
 }
 
 // [pub] [unsafe] trait Name<…> [: Supertraits] [where …] { items }: the parser is at its first word.

@@ -391,6 +391,10 @@ impl<'a> State<'a> {
             While(..) | ForLoop(..) | Loop(..) | Block(_, Some(_)) if sink == Sink::Drop => {
                 self.print_expr(e, FixupContext::default())
             }
+            // while and for never give a value, so at the end of a closure or a function they stay statements:
+            // |s| { for item in items { … } } is not return(for …).
+            // while 와 for 는 값을 내지 않는다. 클로저나 함수 끝에 와도 문장으로 둔다. return(for …) 가 아니다.
+            While(..) | ForLoop(..) => self.print_expr(e, FixupContext::default()),
             Struct(se) if matches!(se.rest, ast::StructRest::Base(_)) => self.print_struct_update(se, sink),
             // A loop that leaves only by return (or never) gives no value: it stays a statement, not
             // return(loop { … }).

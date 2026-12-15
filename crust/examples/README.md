@@ -16,10 +16,10 @@ The language tests (`crust/tests/run.sh`) build and run them too, so they always
 ## The parser, step by step · 파서, 단계별로
 
 CRust's own parser, kept as it stood at the end of each step. Every step is a crate that builds with today's
-compiler and prints what it read from its `sample.txt`: `cd parser/step04 && cargo +crust run`. Step 29 is the
+compiler and prints what it read from its `sample.txt`: `cd parser/step04 && cargo +crust run`. Step 30 is the
 parser inside the compiler (`compiler/rustc_crs`), less its bridge to rustc.
 CRust 의 파서를 단계마다 끝난 모습 그대로 남겼습니다. 단계마다 지금 컴파일러로 빌드되는 크레이트이고, 제
-`sample.txt`를 읽은 결과를 찍습니다. 29단계가 컴파일러 안(`compiler/rustc_crs`)에 들어 있는 파서입니다.
+`sample.txt`를 읽은 결과를 찍습니다. 30단계가 컴파일러 안(`compiler/rustc_crs`)에 들어 있는 파서입니다.
 
 | step | added | 더한 것 |
 |---|---|---|
@@ -52,3 +52,4 @@ CRust 의 파서를 단계마다 끝난 모습 그대로 남겼습니다. 단계
 | 27 | r#name, Type _ in closures, && as two &; enough to carry all of rustc_parse over | r#이름, 클로저의 타입 _, 패턴의 && ; rustc_parse 전체가 넘어온다 |
 | 28 | ~in, the operator not in: x ~in [a, b] | ~in, "안에 없다" 연산자 |
 | 29 | attributes on the fields of a struct value (#[cfg(…)] prev = EOF_CHAR); enough for rustc_lexer | 구조체 값 필드의 속성; rustc_lexer 가 넘어온다 |
+| 30 | a negative impl (impl !Clone for T {}); enough for the printer inside the compiler | 부정 impl; 컴파일러 안의 프린터가 넘어온다 |
