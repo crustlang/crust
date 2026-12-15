@@ -6,6 +6,12 @@
 #![feature(deref_patterns)]
 #![feature(iter_intersperse)]
 #![recursion_limit = "256"]
+// This crate is .crs written by the converter (rustc -Zunpretty=crs) from rustc's own .rs. The converter does not
+// know types, so it leaves a few things rustc warns about: return(x) of a call that never comes back, a `_ => {}`
+// after a shape that always matches, a mut or a name not needed. They change nothing; let them through.
+// 이 크레이트는 변환기가 rustc 의 .rs 에서 써 낸 .crs 다. 변환기는 타입을 몰라서 경고 거리를 조금 남긴다.
+// 동작은 그대로이니 통과시킨다.
+#![allow(unreachable_code, unreachable_patterns, unused_mut, unused_variables)]
 // tidy-alphabetical-end
 
 use std::path::{Path, PathBuf};

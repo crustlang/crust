@@ -3,6 +3,8 @@
 This repository is rustc with a second front end: it reads `.crs` files with the parser in
 `compiler/rustc_crs` (written in CRust itself), and turns that parser's tree into rustc's tree in
 `compiler/rustc_crs/src/lower.rs` (the bridge). After that everything is plain rustc.
+rustc's own parser, `compiler/rustc_parse`, is .crs too: the converter (`rustc -Zunpretty=crs`) wrote it over
+from the .rs, and the rustc built with it passes rustc's whole UI suite and builds itself.
 
 | file | what it does |
 |---|---|

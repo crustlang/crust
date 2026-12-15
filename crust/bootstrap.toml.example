@@ -1,5 +1,6 @@
 # Copy this to bootstrap.toml at the top of the repository, and set the two paths to the toolchain
-# unpacked from a release (the official Rust compiler cannot read the .crs files of compiler/rustc_crs).
+# unpacked from a release (the official Rust compiler cannot read the .crs files of compiler/rustc_crs and
+# compiler/rustc_parse). Use 0.1.1 or newer: rustc_parse needs what parser step 27 reads.
 profile = "compiler"
 change-id = "ignore"
 
