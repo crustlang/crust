@@ -13,6 +13,7 @@ mod macro_blocks;
 mod parser;
 mod print;
 mod patterns;
+mod places;
 mod generics;
 mod token;
 mod tree;

@@ -1797,6 +1797,9 @@ impl<'a> Lower<'a> {
         let start = self.state.tokens[first].start;
         let end = self.state.tokens[last].end;
         let stream = unwrap_or_emit_fatal(source_piece_to_stream(self.psess, &self.source[start..end], self.base + BytePos(start as u32)));
+        // println!("{token.line}"): the wide places of a format string are named first (places.crs).
+        // 서식 문자열의 넓은 자리에 먼저 이름을 붙인다.
+        let stream = crate::places::widened(self.psess, self.text(name), stream);
         let keeps = matches!(self.text(name), "vec" | "dbg");
         let mut bound: Vec<Bound> = Vec::new();
         let values: Vec<NodeId> = arguments

@@ -1,0 +1,378 @@
+// In a .crs file, println!, format!, write! and the other macros that take a format string take whole
+// expressions in their places, not only names:
+//     println!("{token.line}: {text}")  →  println!("{__crs_place0}: {text}", __crs_place0 = (token.line))
+// A place that Rust reads already ({}, {0}, {name}, {name:>5}) is left as it is. Rust has no reading for
+// {token.line} (it is an error there), so taking it in clashes with nothing.
+// .crs 에서는 println!, format!, write! 같은 서식 매크로의 자리에 이름만이 아니라 식을 통째로 쓴다.
+// Rust 가 이미 읽는 자리({}, {0}, {name})는 그대로 둔다. Rust 에서 {token.line} 은 에러라서 겹치는 뜻이 없다.
+use rustc_ast as ast;
+use rustc_ast::token::{self, Delimiter, TokenKind};
+use rustc_ast::tokenstream::{DelimSpacing, DelimSpan, Spacing, TokenStream, TokenTree};
+use rustc_ast::util::literal::escape_string_symbol;
+use rustc_parse::{source_piece_to_stream, source_str_to_stream, unwrap_or_emit_fatal};
+use rustc_session::parse::ParseSess;
+use rustc_span::{BytePos, FileName, Span, Symbol};
+
+// A wide place: its expression, and where that starts in the string's text (in bytes).
+// 넓은 자리 하나: 그 식과, 문자열 안에서 식이 시작하는 자리(바이트).
+struct Wide {
+    String expression;
+    usize start;
+}
+
+// The macros with a format string: first, or second after the writer for write! and writeln!.
+// 서식 문자열을 받는 매크로. 첫째 인자, write! 와 writeln! 은 쓸 곳 다음의 둘째 인자.
+const &str FORMATTERS[12] = [
+    "print", "println", "eprint", "eprintln", "format", "format_args", "panic", "unreachable", "todo",
+    "unimplemented", "write", "writeln",
+];
+
+// A macro call as rustc's tokens (name ! ( … )), with the wide places of every format string in it named:
+// its own, and those of the format macros inside it, such as println!("{}", format!("{a.b}")). Those inside
+// would reach rustc later, past the bridge, so they are done here too.
+// 매크로 호출의 토큰. 그 안의 모든 서식 문자열(안에 든 format! 같은 것까지)의 넓은 자리에 이름을 붙인다.
+// 안쪽 매크로는 나중에 브리지를 거치지 않고 rustc 로 가니 여기서 같이 한다.
+pub(crate) TokenStream widened(&ParseSess psess, &str _name, TokenStream stream) {
+    return(TokenStream::new(walk(psess, stream.iter().cloned().collect())));
+}
+
+// Every tree, and every tree inside brackets; the brackets right after a format macro's name ! get theirs
+// rewritten.
+// 모든 토큰과 괄호 안의 토큰까지 훑는다. 서식 매크로 이름 ! 바로 뒤의 괄호는 안을 고쳐 쓴다.
+Vec<TokenTree> walk(&ParseSess psess, Vec<TokenTree> trees) {
+    mut Vec<TokenTree> out = Vec::new();
+
+    for(auto (at, tree) in trees.iter().enumerate()) {
+        Option<String> caller = formatter_before(&trees, at);
+        TokenTree found = choose(tree) {
+            TokenTree::Delimited(auto span, auto spacing, auto delim, auto inner) =>
+                TokenTree::Delimited(*span, *spacing, *delim, arguments(psess, caller, inner)),
+            _ => tree.clone(),
+        };
+
+        out.push(found);
+    }
+
+    return(out);
+}
+
+// The name of the format macro whose brackets stand at `at` (name ! before them), or None.
+// at 에 선 괄호가 서식 매크로의 것이면(앞에 이름 ! 가 있으면) 그 이름.
+Option<String> formatter_before(&[TokenTree] trees, usize at) {
+    mut Option<String> found = None;
+
+    if(at >= 2 && is_token(&trees[at - 1], TokenKind::Bang)) {
+        switch(&trees[at - 2]) {
+            TokenTree::Token(auto token, _) => {
+                String name = token.ident().map(|pair| pair.0.name.to_string()).unwrap_or_default();
+
+                if(FORMATTERS.contains(&name.as_str())) {
+                    found = Some(name);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    return(found);
+}
+
+// The trees inside brackets: those deeper in first, then the format string when the brackets are a format
+// macro's. The names of its wide places are added at the end.
+// 괄호 안의 토큰. 더 안쪽부터 고치고, 서식 매크로의 괄호면 서식 문자열을 고쳐 쓴다. 이름은 끝에 덧붙인다.
+TokenStream arguments(&ParseSess psess, Option<String> caller, &TokenStream inner) {
+    mut Vec<TokenTree> trees = walk(psess, inner.iter().cloned().collect());
+
+    switch(caller) {
+        Some(String name) => {
+            usize place = (name.as_str() in ["write", "writeln"]) => 1 else 0;
+
+            switch(format_string_at(&trees, place)) {
+                Some(usize at) => {
+                    widen_at(psess, &mut trees, at);
+                }
+                None => {}
+            }
+        }
+        None => {}
+    }
+
+    return(TokenStream::new(trees));
+}
+
+// Where the format string stands: the token that begins argument number `place`, when it is a string alone.
+// 서식 문자열의 자리. place 번째 인자가 문자열 하나일 때 그 토큰의 자리.
+Option<usize> format_string_at(&[TokenTree] trees, usize place) {
+    mut usize argument = 0;
+    mut usize at = 0;
+
+    while(argument < place && at < trees.len()) {
+        if(is_comma(&trees[at])) {
+            argument += 1;
+        }
+        at += 1;
+    }
+
+    bool alone = at + 1 >= trees.len() || is_comma(&trees[at + 1]);
+    bool string = at < trees.len() && string_text(&trees[at]).is_some();
+    Option<usize> found = (alone && string) => Some(at) else None;
+
+    return(found);
+}
+
+// Puts the rewritten string in place and adds `, __crs_placeN = (expression)` for each wide place.
+// 고친 문자열을 제자리에 넣고, 넓은 자리마다 `, __crs_placeN = (식)` 을 덧붙인다.
+void widen_at(&ParseSess psess, &mut Vec<TokenTree> trees, usize at) {
+    Option<(String, Vec<Wide>)> found = string_text(&trees[at]).and_then(|text| rewritten(text.as_str()));
+    bool exact = is_exact(&trees[at]);
+
+    switch(found) {
+        Some(auto pair) => {
+            Span span = trees[at].span();
+            token::Lit lit = token::Lit::new(token::LitKind::Str, escape_string_symbol(Symbol::intern(&pair.0)), None);
+
+            trees[at] = TokenTree::token_alone(TokenKind::Literal(lit), span);
+            if(trees.last().is_some_and(|tree| is_comma(tree)) == false) {
+                trees.push(TokenTree::token_alone(TokenKind::Comma, span));
+            }
+            for(auto (n, wide) in pair.1.iter().enumerate()) {
+                if(n > 0) {
+                    trees.push(TokenTree::token_alone(TokenKind::Comma, span));
+                }
+                trees.push(TokenTree::token_alone(TokenKind::Ident(Symbol::intern(&format!("__crs_place{n}")), token::IdentKind::Normal), span));
+                trees.push(TokenTree::token_alone(TokenKind::Eq, span));
+                trees.extend(expression_tokens(psess, wide, span, exact).iter().cloned());
+            }
+        }
+        None => {}
+    }
+}
+
+// The expression of a place as tokens, in ( ). When the string is written with no escapes, its text is the
+// file's text, so each token gets its real place there and a mistake is marked on the very word. Otherwise
+// every token takes the place of the whole string.
+// 자리의 식을 토큰으로, ( ) 로 감싸서. 문자열에 이스케이프가 없으면 그 글이 파일의 글 그대로라, 토큰마다
+// 파일 안의 실제 자리를 단다. 실수가 바로 그 낱말에 표시된다. 아니면 문자열 전체의 자리를 단다.
+TokenStream expression_tokens(&ParseSess psess, &Wide wide, Span span, bool exact) {
+    TokenStream inner = (exact) => in_place(psess, wide, span) else on_string(psess, wide, span);
+    DelimSpacing spacing = DelimSpacing::new(Spacing::Alone, Spacing::Alone);
+    TokenTree group = TokenTree::Delimited(DelimSpan::from_single(span), spacing, Delimiter::Parenthesis, inner);
+
+    return(TokenStream::new(vec![group]));
+}
+
+// After the opening quote, the text of the string is the file's own.
+// 여는 따옴표 다음부터는 문자열의 글이 파일의 글 그대로다.
+TokenStream in_place(&ParseSess psess, &Wide wide, Span span) {
+    BytePos at = span.lo() + BytePos((1 + wide.start) as u32);
+
+    return(unwrap_or_emit_fatal(source_piece_to_stream(psess, &wide.expression, at)));
+}
+
+TokenStream on_string(&ParseSess psess, &Wide wide, Span span) {
+    // The name carries the expression: rustc keeps one file per name, so a fixed name would hand back the
+    // first expression every time.
+    // 이름에 식을 담는다. rustc 는 이름마다 파일 하나만 두어서, 같은 이름이면 첫 식만 돌려준다.
+    FileName name = FileName::Custom(format!("format place {}", wide.expression));
+
+    return(unwrap_or_emit_fatal(source_str_to_stream(psess, name, wide.expression.clone(), Some(span))));
+}
+
+// A "…" string written with no escapes: its value is its text.
+// 이스케이프 없이 쓴 "…" 문자열. 값이 쓴 글 그대로다.
+bool is_exact(&TokenTree tree) {
+    mut bool found = false;
+
+    switch(tree) {
+        TokenTree::Token(auto token, _) => {
+            switch(&token.kind) {
+                TokenKind::Literal(auto lit) => {
+                    found = lit.kind == token::LitKind::Str && string_text(tree) == Some(lit.symbol);
+                }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+
+    return(found);
+}
+
+bool is_comma(&TokenTree tree) {
+    return(is_token(tree, TokenKind::Comma));
+}
+
+bool is_token(&TokenTree tree, TokenKind kind) {
+    bool found = choose(tree) {
+        TokenTree::Token(auto token, _) => token.kind == kind,
+        _ => false,
+    };
+
+    return(found);
+}
+
+// The value of a string literal token, with its escapes worked out.
+// 문자열 리터럴 토큰의 값. 이스케이프를 푼 것.
+Option<Symbol> string_text(&TokenTree tree) {
+    mut Option<Symbol> found = None;
+
+    switch(tree) {
+        TokenTree::Token(auto token, _) => {
+            switch(&token.kind) {
+                TokenKind::Literal(auto lit) => {
+                    switch(ast::LitKind::from_token_lit(*lit)) {
+                        Ok(ast::LitKind::Str(auto symbol, _)) => {
+                            found = Some(symbol);
+                        }
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+
+    return(found);
+}
+
+// The format string with its wide places named: "{a.b} {}" → ("{__crs_place0} {}", [a.b]).
+// None when no place is wide, or a place never closes (rustc says so then).
+// 넓은 자리에 이름을 붙인 서식 문자열. 넓은 자리가 없거나 닫히지 않은 자리가 있으면 None.
+Option<(String, Vec<Wide>)> rewritten(&str text) {
+    Vec<char> chars = text.chars().collect();
+    mut String out = String::new();
+    mut Vec<Wide> wides = Vec::new();
+    mut usize at = 0;
+    mut bool broken = false;
+
+    while(!broken && at < chars.len()) {
+        char c = chars[at];
+
+        at += 1;
+        if(c == '{' && at < chars.len() && chars[at] == '{') {
+            out.push_str("{{");
+            at += 1;
+        } else if(c == '{') {
+            switch(closing(&chars, at)) {
+                Some(usize end) => {
+                    String field = chars[at..end].iter().collect();
+                    usize start = chars[..at].iter().map(|&char c| c.len_utf8()).sum::<usize>();
+
+                    out.push_str(&place(&field, start, &mut wides));
+                    at = end + 1;
+                }
+                None => {
+                    broken = true;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+
+    Option<(String, Vec<Wide>)> found = (broken || wides.is_empty()) => None else Some((out, wides));
+
+    return(found);
+}
+
+// One place: left as it is when Rust reads it, else named __crs_placeN with its spec kept.
+// 자리 하나. Rust 가 읽는 자리면 그대로, 아니면 __crs_placeN 이라는 이름을 붙이고 서식은 그대로 둔다.
+String place(&str field, usize start, &mut Vec<Wide> wides) {
+    Option<usize> colon = spec_colon(field);
+    &str expression = field[..colon.unwrap_or(field.len())].trim();
+    usize lead = field.len() - field.trim_start().len();
+    mut String out = format!("{{{field}}}");
+
+    if(is_wide(expression)) {
+        String tail = colon.map(|usize c| format!(":{}", &field[c + 1..])).unwrap_or_default();
+
+        out = format!("{{__crs_place{}{tail}}}", wides.len());
+        wides.push(Wide { expression = expression.to_string(), start = start + lead });
+    }
+
+    return(out);
+}
+
+// Wide: anything but nothing, a number or a plain name. self counts as wide, since Rust does not take it.
+// 넓은 자리: 비었거나 숫자거나 이름 하나가 아닌 것. self 는 Rust 가 받지 않으니 넓은 자리로 친다.
+bool is_wide(&str expression) {
+    bool name = expression.chars().next().is_some_and(|char c| c.is_alphabetic() || c == '_')
+        && expression.chars().all(|char c| c.is_alphanumeric() || c == '_');
+    bool number = expression.chars().all(|char c| c.is_ascii_digit());
+
+    return(expression == "self" || !(name || number));
+}
+
+// Where a place that starts at `from` closes. Brackets inside it nest and text in quotes is passed over,
+// so "{names.join(\"}\")}" comes out whole.
+// from 에서 시작한 자리가 닫히는 곳. 안의 괄호는 짝을 맞추고 따옴표 안은 건너뛴다.
+Option<usize> closing(&[char] chars, usize from) {
+    mut usize at = from;
+    mut i32 depth = 0;
+    mut bool quoted = false;
+    mut Option<usize> found = None;
+
+    while(found.is_none() && at < chars.len()) {
+        char c = chars[at];
+
+        if(quoted) {
+            if(c == '\\') {
+                at += 1;
+            } else if(c == '"') {
+                quoted = false;
+            }
+        } else if(c == '"') {
+            quoted = true;
+        } else if(c in ['(', '[', '{']) {
+            depth += 1;
+        } else if(c in [')', ']']) {
+            depth -= 1;
+        } else if(c == '}' && depth == 0) {
+            found = Some(at);
+        } else if(c == '}') {
+            depth -= 1;
+        }
+        at += 1;
+    }
+
+    return(found);
+}
+
+// In "expression:spec", the colon that starts the spec. The :: of a path and colons inside brackets or
+// quotes are passed over.
+// "식:서식"에서 서식이 시작되는 콜론. 경로의 :: 와 괄호나 따옴표 안의 콜론은 건너뛴다.
+Option<usize> spec_colon(&str field) {
+    &[u8] bytes = field.as_bytes();
+    mut i32 depth = 0;
+    mut bool quoted = false;
+    mut usize at = 0;
+    mut Option<usize> colon = None;
+
+    while(colon.is_none() && at < bytes.len()) {
+        u8 b = bytes[at];
+
+        if(quoted) {
+            if(b == b'\\') {
+                at += 1;
+            } else if(b == b'"') {
+                quoted = false;
+            }
+        } else if(b == b'"') {
+            quoted = true;
+        } else if(b in [b'(', b'[', b'{']) {
+            depth += 1;
+        } else if(b in [b')', b']', b'}']) {
+            depth -= 1;
+        } else if(b == b':' && depth == 0) {
+            if(bytes.get(at + 1) == Some(&b':')) {
+                at += 1;
+            } else {
+                colon = Some(at);
+            }
+        }
+        at += 1;
+    }
+
+    return(colon);
+}

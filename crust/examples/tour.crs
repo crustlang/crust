@@ -1,4 +1,4 @@
-// expect: hana says hi|hana (5)|high|true true|odd|6|30|42|Ok(5) 0|7|dul (0)|4
+// expect: hana says hi|hana (5)|high|true true|odd|6|30|42|Ok(5) 0|7|dul (0)|4|hana has 5
 // A tour of CRust: the forms one after another, each with a line on what it does.
 // Run it with: Crust tour.crs   (or: rustc tour.crs && ./tour)
 // CRust 둘러보기: 형태를 하나씩 차례로 보여 준다. 돌려 보기: Crust tour.crs
@@ -166,4 +166,8 @@ void main() {
     u8 buf[4] = {0};
 
     println!("{}", buf.len());
+
+    // A format string takes whole expressions in its places: fields, indexes, method calls.
+    // 서식 문자열의 자리에 식을 통째로 쓴다. 필드, 인덱스, 메서드 호출.
+    println!("{hana.name} has {hana.score}");
 }

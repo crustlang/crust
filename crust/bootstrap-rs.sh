@@ -42,7 +42,7 @@ for pair in "rustc_parse:${PARSE_RS_COMMIT}" "rustc_lexer:${LEXER_RS_COMMIT}"; d
 done
 
 # 2b. single .crs files inside .rs crates (rustc_errors/src/crust_lang.crs, …): written out as Rust one by one
-MIXED="$(find compiler -name '*.crs' -not -path 'compiler/rustc_crs/*' -not -path 'compiler/rustc_parse/*' -not -path 'compiler/rustc_lexer/*')"
+MIXED="$(find compiler -name '*.crs' -not -path 'compiler/rustc_parse/*' -not -path 'compiler/rustc_lexer/*')"
 for f in ${MIXED}; do
     # Alone, the file names crates it cannot see: the converter prints it whole, then exits with 1. So the
     # written file is what counts, not the exit code.

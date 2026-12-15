@@ -1,0 +1,32 @@
+// expect: 7: let|   12|{braces} 3|hana, dul|2 of 3|hana says hi|left 0
+// println!, format!, write! and the like take whole expressions in their places, not only names: fields,
+// indexes, method calls, paths. A place Rust reads already ({}, {0}, {name}) stays as it is.
+// println!, format!, write! 같은 서식 매크로의 자리에 이름만이 아니라 식을 쓴다. 필드, 인덱스, 메서드 호출,
+// 경로. Rust 가 이미 읽는 자리({}, {0}, {name})는 그대로다.
+use std::fmt::Write;
+
+struct Token {
+    usize line;
+    String text;
+}
+
+struct Point {
+    i32 x;
+}
+
+void main() {
+    Token token = Token { line = 7, text = "let".to_string() };
+    Point p = Point { x = 12 };
+    Vec<&str> names = vec!["hana", "dul", "set"];
+
+    println!("{token.line}: {token.text}");
+    println!("{p.x:>5}");
+    println!("{{braces}} {names.len()}");
+    println!("{}", format!("{names[0]}, {names[1]}"));
+    println!("{} of {names.len()}", names.iter().filter(|n| n.len() == 3).count());
+
+    mut String out = String::new();
+    write!(out, "{names[0]} says {}", "hi").unwrap();
+    println!("{out}");
+    println!("left {i32::MIN.wrapping_add(i32::MIN)}");
+}
