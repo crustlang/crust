@@ -1498,7 +1498,7 @@ impl<'a> Lower<'a> {
         };
         // Only name = value (or .. for the defaults) makes a struct value; a name alone is the variable of
         // that name: {IAC, WILL}.
-        let named = items.iter().any(|item| matches!(&self.state.nodes[*item], Node::Named { value: Some(_), .. } | Node::RestOfFields { .. }));
+        let named = items.iter().any(|item| matches!(&self.state.nodes[self.unmarked(*item)], Node::Named { value: Some(_), .. } | Node::RestOfFields { .. }));
 
         if named == false && items.len() == 1 {
             let item = self.named_value(items[0], element);
@@ -1545,22 +1545,42 @@ impl<'a> Lower<'a> {
         let fields: ThinVec<ExprField> = fields
             .iter()
             .filter(|found| !matches!(&self.state.nodes[**found], Node::RestOfFields { .. }))
-            .map(|found| match &self.state.nodes[*found] {
-                Node::Named { name, value } => {
-                    let ident = self.ident(*name);
-                    let (expr, is_shorthand) = match value {
-                        Some(given) => (self.typed(*given, None), false),
-                        None => (self.made(ExprKind::Path(None, ast::Path::from_ident(ident)), ident.span), true),
-                    };
-                    let span = ident.span.to(expr.span);
-                    ExprField { attrs: AttrVec::new(), id: DUMMY_NODE_ID, span, ident, expr, is_shorthand, is_placeholder: false }
-                }
-                _ => self.psess.dcx().span_fatal(span, say("구조체 값에는 `이름 = 값`이나 이름 하나만 옵니다", "a struct value takes name = value or a name alone")),
-            })
+            .map(|found| self.field_value(*found, span))
             .collect();
         let value = StructExpr { qself: None, path, fields, rest: rest.unwrap_or(StructRest::None) };
 
         return self.made(ExprKind::Struct(Box::new(value)), span);
+    }
+
+    // One field of a struct value: name = value or a name alone, with the attributes put in front of it.
+    // 구조체 값의 필드 하나. 앞에 붙은 속성도 함께 옮긴다.
+    fn field_value(&self, id: NodeId, span: Span) -> ExprField {
+        return match &self.state.nodes[id] {
+            Node::Attributed { attributes, item } => {
+                let mut field = self.field_value(*item, span);
+                field.attrs.extend(attributes.iter().map(|mark| self.attribute(*mark)));
+                field
+            }
+            Node::Named { name, value } => {
+                let ident = self.ident(*name);
+                let (expr, is_shorthand) = match value {
+                    Some(given) => (self.typed(*given, None), false),
+                    None => (self.made(ExprKind::Path(None, ast::Path::from_ident(ident)), ident.span), true),
+                };
+                let span = ident.span.to(expr.span);
+                ExprField { attrs: AttrVec::new(), id: DUMMY_NODE_ID, span, ident, expr, is_shorthand, is_placeholder: false }
+            }
+            _ => self.psess.dcx().span_fatal(span, say("구조체 값에는 `이름 = 값`이나 이름 하나만 옵니다", "a struct value takes name = value or a name alone")),
+        };
+    }
+
+    // The node under its attributes, or the node itself when it has none.
+    // 속성 아래의 노드. 속성이 없으면 그 노드 그대로.
+    fn unmarked(&self, id: NodeId) -> NodeId {
+        return match &self.state.nodes[id] {
+            Node::Attributed { item, .. } => *item,
+            _ => id,
+        };
     }
 
     // A rough place for a node, for an error or a span: the place of its first token we can find.

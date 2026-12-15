@@ -1677,6 +1677,23 @@ impl<'a> State<'a> {
 
         let has_attrs = self.print_inner_attributes(attrs);
         let sink = self.sink.take().unwrap_or(Sink::Drop);
+        let tails = first_tail(&blk.stmts);
+        // A tail with attributes is printed from a copy without them (the attributes go in front). The
+        // copies are made here, before the loop, so the values hoisted out of them are found by address.
+        // 속성 달린 마지막 값은 속성을 뺀 복사본으로 쓴다. 꺼내 둔 값을 주소로 찾으니 복사는 여기서 한 번만 한다.
+        let plains: Vec<Option<ast::Expr>> = blk
+            .stmts
+            .iter()
+            .enumerate()
+            .map(|(i, st)| match &st.kind {
+                ast::StmtKind::Expr(e) if i >= tails && !e.attrs.is_empty() => {
+                    let mut plain = (**e).clone();
+                    plain.attrs = ast::AttrVec::new();
+                    Some(plain)
+                }
+                _ => None,
+            })
+            .collect();
 
         for (i, st) in blk.stmts.iter().enumerate() {
             match &st.kind {
@@ -1688,15 +1705,24 @@ impl<'a> State<'a> {
                 }
                 ast::StmtKind::Expr(e) | ast::StmtKind::Semi(e) => {
                     self.maybe_print_comment(st.span.lo());
-                    self.print_hoists(e, true);
+                    self.print_hoists(plains[i].as_ref().unwrap_or(&**e), true);
                 }
                 _ => {}
             }
             match &st.kind {
-                ast::StmtKind::Expr(expr) if i == blk.stmts.len() - 1 => {
+                ast::StmtKind::Expr(expr) if i >= tails => {
                     self.maybe_print_comment(st.span.lo());
                     self.space_if_not_bol();
-                    self.print_tail(expr, sink.clone());
+                    // The attributes go first, so a value under #[cfg(…)] keeps its #[cfg(…)].
+                    // 속성을 먼저 쓴다. #[cfg(…)] 아래의 값은 그 #[cfg(…)] 를 그대로 단다.
+                    match &plains[i] {
+                        Some(plain) => {
+                            self.print_outer_attributes(&expr.attrs);
+                            self.space_if_not_bol();
+                            self.print_tail(plain, sink.clone());
+                        }
+                        None => self.print_tail(expr, sink.clone()),
+                    }
                     self.maybe_print_trailing_comment(expr.span, Some(blk.span.hi()));
                 }
                 _ => self.print_stmt(st),
@@ -2563,4 +2589,24 @@ fn is_plain_path(ty: &ast::Ty) -> bool {
         ast::TyKind::Path(None, path) => path.segments.iter().all(|segment| segment.args.is_none()),
         _ => false,
     };
+}
+
+/// Where the tails of a block begin. Mostly only the last statement is one. But a block may end in
+/// several values that #[cfg(…)] picks from, and each of them is a tail:
+///     #[cfg(debug_assertions)] { self.prev }  #[cfg(not(debug_assertions))] { EOF_CHAR }
+/// So we walk back over the values with attributes in front of the last one.
+/// 블록의 마지막 값이 어디서 시작하는지. 보통은 마지막 문장 하나다. 하지만 #[cfg(…)] 로 고르는 값이 여럿 올
+/// 수 있고, 그때는 모두 마지막 값이다.
+fn first_tail(stmts: &[ast::Stmt]) -> usize {
+    let mut at = stmts.len();
+    if let Some(ast::Stmt { kind: ast::StmtKind::Expr(_), .. }) = stmts.last() {
+        at -= 1;
+        while at > 0
+            && let ast::StmtKind::Expr(e) = &stmts[at - 1].kind
+            && !e.attrs.is_empty()
+        {
+            at -= 1;
+        }
+    }
+    return at;
 }

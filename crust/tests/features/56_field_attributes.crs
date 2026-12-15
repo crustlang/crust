@@ -1,0 +1,32 @@
+// expect: 3|kept|4|kept
+// A field of a struct value may carry attributes, as in Rust: #[cfg(…)] keeps it only where the cfg holds.
+// 구조체 값의 필드에 속성을 붙일 수 있다(Rust 와 같다). #[cfg(…)] 는 조건이 맞을 때만 필드를 남긴다.
+struct Counter {
+    u32 count;
+    #[cfg(any())]
+    u32 never;
+    #[cfg(all())]
+    &'static str note;
+}
+
+void main() {
+    Counter first = Counter {
+        count = 3,
+        #[cfg(any())]
+        never = 9,
+        #[cfg(all())]
+        note = "kept",
+    };
+    println!("{}", first.count);
+    println!("{}", first.note);
+    // The same with the type known from the left: { … } alone.
+    Counter second = {
+        count = 4,
+        #[cfg(any())]
+        never = 9,
+        #[cfg(all())]
+        note = "kept",
+    };
+    println!("{}", second.count);
+    println!("{}", second.note);
+}

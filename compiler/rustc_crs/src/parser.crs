@@ -1427,9 +1427,11 @@ Vec<NodeId> namedList(&mut Parser parser) {
     return(items);
 }
 
-// name = value, a name alone, or a value (which may be a { … } list again).
-// name = value, 이름만, 아니면 값(다시 { … } 목록일 수 있다).
+// name = value, a name alone, or a value (which may be a { … } list again). Attributes may come first, as in
+// Rust: #[cfg(debug_assertions)] prev = EOF_CHAR keeps the field only in a debug build.
+// name = value, 이름만, 아니면 값(다시 { … } 목록일 수 있다). 앞에 속성이 올 수 있다(Rust 와 같다).
 NodeId namedItem(&mut Parser parser) {
+    Vec<NodeId> marks = attributes(parser);
     bool named = isKindAt(parser, Kind::Identifier) && (nextText(parser) in ["=", ",", "}"]);
     NodeId found;
 
@@ -1451,7 +1453,7 @@ NodeId namedItem(&mut Parser parser) {
         found = initial(parser);
     }
 
-    return(found);
+    return(marks.is_empty() => found else add(parser, Node::Attributed { attributes = marks, item = found }));
 }
 
 // .. at the end of a struct value: the fields left out take their defaults. ..base (Rust's struct
