@@ -8,7 +8,7 @@
 
 mod items;
 mod lexer;
-mod lower;
+mod bridge;
 mod macro_blocks;
 mod parser;
 mod print;
@@ -19,6 +19,6 @@ mod token;
 mod tree;
 mod types;
 
-pub use lower::{parse_file, parse_module};
+pub use bridge::{parse_file, parse_module};
 pub use macro_blocks::{keep_blocks, swap_blocks};
 pub use print::print_crate;

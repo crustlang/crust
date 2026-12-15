@@ -2,7 +2,7 @@
 
 This repository is rustc with a second front end: it reads `.crs` files with the parser in
 `compiler/rustc_crs` (written in CRust itself), and turns that parser's tree into rustc's tree in
-`compiler/rustc_crs/src/lower.rs` (the bridge). After that everything is plain rustc.
+`compiler/rustc_crs/src/bridge.crs` (the bridge, in crust too). After that everything is plain rustc.
 rustc's own lexer and parser, `compiler/rustc_lexer` and `compiler/rustc_parse`, are .crs too: the converter
 (`rustc -Zunpretty=crs`) wrote them over from the .rs, and the rustc built with them passes rustc's whole UI suite.
 
@@ -22,7 +22,7 @@ rustc's own lexer and parser, `compiler/rustc_lexer` and `compiler/rustc_parse`,
 | `editor/` | Vim and Neovim files |
 | `docs/` | design notes (Korean) and the logo |
 
-The usual round: change the parser or `lower.rs`, then `check.sh`, `build.sh`, `promote.sh`.
+The usual round: change the parser or `bridge.crs`, then `check.sh`, `build.sh`, `promote.sh`.
 
 The compiler that builds this fork (stage 0) must read `.crs`, since the parser is written in it: it is a build
 of the fork itself, such as the toolchain on the Releases page. When the parser starts to use a form that

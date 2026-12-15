@@ -1,0 +1,3986 @@
+// The bridge: reads a .crs file with our own lexer and parser and hands rustc the tree it wants
+// (rustc_ast). No Rust text is made on the way.
+//
+// For now the file is a row of statements, set into a main(): a declaration stays a declaration, an
+// assignment (or ++, --) stays a statement, and any other expression has its value printed, as a
+// calculator would. The frame of that main() is read by rustc's own parser from a few lines of
+// Rust, and our statements are set into it.
+use std::cell::{Cell, RefCell};
+use std::path::Path;
+
+use rustc_ast::{self as ast, token};
+use rustc_ast::{
+    AngleBracketedArg, AngleBracketedArgs, AnonConst, AssignOpKind, AttrVec,
+    BinOpKind, BindingMode, BlockCheckMode, BorrowKind, ConstItem,
+    DUMMY_NODE_ID, Defaultness, EnumDef, ExprField, ExprKind, Extern,
+    FieldDef, FnDecl, FnHeader, FnPtrTy, FnRetTy, FnSig, ForLoopKind,
+    GenericArg, GenericArgs, GenericParam, GenericParamKind, Generics,
+    ItemKind, LocalKind, MethodCall, ModSpans, Mutability, PatKind,
+    PathSegment, RangeLimits, Recovered, Safety, StaticItem, StmtKind,
+    StructExpr, StructRest, TyAlias, TyKind, UnOp, Variant, VariantData,
+    Visibility, VisibilityKind,
+};
+use rustc_ast::{
+    ByRef, MatchKind, PatField, PatFieldsRest, Pinnedness, RangeEnd,
+    RangeSyntax,
+};
+use rustc_ast::tokenstream::{TokenStream, TokenTree};
+use rustc_parse::parser::attr::InnerAttrPolicy;
+use rustc_parse::lexer::StripTokens;
+use rustc_parse::parser::{
+    AllowConstBlockItems, FollowedByType, ForceCollect, Parser as RustParser,
+};
+use rustc_parse::{
+    new_parser_from_source_str, source_piece_to_stream, unwrap_or_emit_fatal,
+};
+use rustc_session::parse::ParseSess;
+use rustc_span::{BytePos, FileName, Ident, Span, Symbol, kw, respan, sym};
+use thin_vec::ThinVec;
+
+use crate::parser::{self, Parser};
+use crate::token::{Kind, Token};
+use crate::tree::{Node, NodeId};
+
+// The root file of a crate. A file with no function in it may be a script (statements only).
+pub ast::Crate parse_file(&ParseSess psess, &Path path) {
+    return(read(psess, path, true));
+}
+
+// A file that `mod name;` points at: always items, never a script.
+pub ast::Crate parse_module(&ParseSess psess, &Path path) {
+    return(read(psess, path, false));
+}
+
+// The inside of a block written in a .crs file that rustc meets again in what a macro handed back
+// (tokio::select! { r = f => { … } }): the statements between the braces, read by our parser from the
+// file's own text at their own place, and made into rustc's block. rustc_parse calls it through the
+// hook set in read().
+// English or Korean for our messages: CRUST_LANG (ko or en) when it is set, else the system's language
+// (LC_ALL, LC_MESSAGES, LANG). Korean only when it starts with ko.
+// 우리 메시지의 언어. CRUST_LANG(ko 나 en)이 있으면 그것, 없으면 시스템 언어. ko 로 시작할 때만 한국어.
+bool english() {
+    auto read = |&str name|
+            std::env::var(name).ok().filter(|value| !value.is_empty());
+    auto lang = read("CRUST_LANG").or_else(||
+                            read("LC_ALL")).or_else(||
+                        read("LC_MESSAGES")).or_else(||
+                    read("LANG")).unwrap_or_default();
+
+    return(!lang.starts_with("ko"));
+}
+
+// One of our messages, in the language picked above.
+// 위에서 고른 언어로 된 우리 메시지 하나.
+String say(&str ko, &str en) {
+    return((english() => en.to_string() else ko.to_string()));
+}
+
+Option<Box<ast::Block>> block_from_source(&ParseSess psess, Span span) {
+    auto source = psess.source_map().span_to_snippet(span).ok()?;
+    auto tokens = crate::lexer::scan(&source);
+    mut auto state = parser::start(&source, &tokens);
+    auto id = parser::blockInside(&mut state);
+    // Not ours to read (the Rust body of a macro_rules! written in a .crs file): rustc reads it.
+    if(state.problems.is_empty() == false) { return(None); }
+    auto bridge = Bridge {
+            psess,
+            base = span.lo(),
+            source = &source,
+            state = &state,
+            labels = RefCell::new(Vec::new()),
+            label_used = RefCell::new(Vec::new()),
+            made_labels = Cell::new(0),
+            loops = RefCell::new(Vec::new()),
+            opener = RefCell::new(None),
+        };
+    auto block = bridge.block(id);
+
+    crate::macro_blocks::note_block(span.lo(), span.hi(), &block);
+    return(Some(block));
+}
+
+ast::Crate read(&ParseSess psess, &Path path, bool script) {
+    auto _ = rustc_parse::CRS_BLOCK.set(block_from_source as
+                Option<Box<ast::Block>> fn(&ParseSess, Span));
+    auto file = psess.source_map().load_file(path).unwrap_or_else(|error|
+                {
+                return(psess.dcx().fatal(format!("couldn't read `{}`: {error}", path.display())));
+            });
+    String source = file.src.as_ref().map(|text|
+                    text.to_string()).unwrap_or_default();
+    auto tokens = crate::lexer::scan(&source);
+    mut auto state = parser::start(&source, &tokens);
+    auto statements = parser::parse(&mut state);
+    auto bridge = Bridge {
+            psess,
+            base = file.start_pos,
+            source = &source,
+            state = &state,
+            labels = RefCell::new(Vec::new()),
+            label_used = RefCell::new(Vec::new()),
+            made_labels = Cell::new(0),
+            loops = RefCell::new(Vec::new()),
+            opener = RefCell::new(None),
+        };
+
+    // Our parser's syntax errors, told by rustc with the place in the .crs file.
+    for(auto problem in state.problems.iter()) { bridge.tell(problem); }
+    psess.dcx().abort_if_errors();
+
+    // A file with a function in it is a program: functions, use and mod at its top. A file with none
+    // is a row of statements, set into a main() as a script is.
+    // A file is a script only when it has something to run and no function: a library root with only
+    // mod, use and macro calls in it is a program all the same.
+    auto program = script == false ||
+                statements.iter().any(|id|
+                        matches!(&state.nodes[*id], Node::Function { .. })) ||
+            statements.iter().all(|id| bridge.runs(*id) == false);
+    if(program) {
+    auto krate = bridge.program(&statements);
+    psess.dcx().abort_if_errors();
+    return(krate);
+}
+
+    mut Vec<Box<ast::Item>> items = Vec::new();
+    mut Vec<Made> made = Vec::new();
+    for(auto id in statements.iter()) {
+        switch(bridge.item(*id)) {
+            Some(auto found) => { items.push(found); }
+            None => { made.push(bridge.statement(*id)); }
+        }
+    }
+    psess.dcx().abort_if_errors();
+
+    mut auto krate = framed(psess, made);
+    krate.items.extend(items);
+    return(krate);
+}
+
+// What every .crs file says of itself: names in camelCase (isDigit, nextToken) are this language's way,
+// so rustc is not to call them wrong. The translator puts the same on each item.
+AttrVec house_rules(&ParseSess psess) {
+    mut auto parser = unwrap_or_emit_fatal(new_parser_from_source_str(psess,
+                FileName::Custom(String::from("crs house rules")),
+                String::from("#![allow(non_snake_case, unused_labels)]"),
+                StripTokens::Nothing));
+
+    return(parser.parse_inner_attributes().unwrap_or_else(|error|
+                {
+                error.emit();
+                return(psess.dcx().fatal("the house rules could not be read"));
+            }));
+}
+
+// What one of our statements becomes, and so which slot of the frame it takes.
+variant Made {
+    Declared(Box<ast::Local>),
+    Done(Box<ast::Expr>),
+    Shown(Box<ast::Expr>),
+}
+
+// The frame, read by rustc's parser: a slot for each statement, each later swapped for ours.
+//   declaration          let _ = 0;
+//   assignment, ++, --   0;
+//   anything else        let v = 0; println!("{:?}", v);
+ast::Crate framed(&ParseSess psess, Vec<Made> made) {
+    mut auto text = String::from("#![allow(unused, non_snake_case, unused_labels)]\nfn main() {\n");
+    for(auto (n, statement) in made.iter().enumerate()) {
+        auto slot = choose(statement) {
+                    Made::Declared(_) => String::from("let _ = 0;"),
+                    Made::Done(_) => String::from("0;"),
+                    Made::Shown(_) => format!("let v{n} = 0; println!(\"{{:?}}\", v{n});"),
+                };
+        text.push_str(&format!("    {slot}\n"));
+    }
+    text.push_str("}\n");
+
+    mut auto frame = unwrap_or_emit_fatal(new_parser_from_source_str(psess,
+                FileName::Custom(String::from("crs frame")), text,
+                StripTokens::Nothing));
+    mut auto krate = frame.parse_crate_mod().unwrap_or_else(|error|
+                {
+                error.emit();
+                return(psess.dcx().fatal("the frame of main() could not be read"));
+            });
+    auto main = choose(&mut krate.items[0].kind) { ItemKind::Fn(auto main) => main, _ => {
+        psess.dcx().fatal("the frame has no main()");
+    } };
+    auto body = main.body.as_mut().expect("main() has a body");
+    mut auto at = 0;
+    for(auto statement in made.into_iter()) {
+        switch(statement) {
+            Made::Declared(auto local) => {
+            body.stmts[at].kind = StmtKind::Let(local);
+            at += 1;
+        }
+            Made::Done(auto value) => {
+            body.stmts[at].kind = StmtKind::Semi(value);
+            at += 1;
+        }
+            Made::Shown(auto value) => {
+            auto local = choose(&mut body.stmts[at].kind) { StmtKind::Let(auto local) => local, _ => {
+                psess.dcx().fatal("the frame has no let");
+            } };
+            local.kind = LocalKind::Init(value);
+            at += 2;
+        }
+        }
+    }
+
+    return(krate);
+}
+
+struct Bridge<'a> {
+    &'a ParseSess psess;
+    BytePos base;
+    &'a str source;
+    &'a Parser<'a> state;
+    // The labels of the choose arms we are inside, the innermost last: a yield breaks out of that one.
+    RefCell<Vec<Ident>> labels;
+    // For each of those labels: has a yield used it? An arm no yield leaves gets no label, so a plain
+    // break in it still leaves the loop around: None => { break; }.
+    RefCell<Vec<bool>> label_used;
+    Cell<u32> made_labels;
+    // The loops we are inside, the innermost last: a label made for it, how many labelled blocks
+    // ({ … } done:) we are inside since the loop, and whether a break or continue used the label.
+    // Rust wants a label on a break that crosses a labelled block; C does not, so it is added here.
+    // 감싸는 loop 들: 만들어 둔 라벨, 그 loop 안에서 들어온 라벨 블록 수, 라벨을 썼는가.
+    // Rust 는 라벨 블록을 건너는 break 에 라벨을 요구한다. C 는 아니니 여기서 붙인다.
+    RefCell<Vec<(Ident, usize, bool)>> loops;
+    // The items of require's helper, read once.
+    RefCell<Option<Vec<Box<ast::Item>>>> opener;
+}
+
+impl<'a> Bridge<'a> {
+    &'a str text(&self, Token token) {
+        return(&self.source[token.start..token.end]);
+    }
+
+    // A token's place in rustc's own count of positions: the file's start plus the token's offsets.
+    Span span(&self, Token token) {
+        return(Span::with_root_ctxt(self.base + BytePos(token.start as u32),
+                self.base + BytePos(token.end as u32)));
+    }
+
+    // The place of a line and column (both from 1, the column in characters).
+    // One of our parser's syntax errors, told by rustc: the stretch it points at, how to put it right,
+    // and that stretch written the right way, shown as a suggestion.
+    // 우리 파서의 구문 오류를 rustc 로 알린다: 짚는 범위, 고치는 법, 그 범위를 바르게 쓴 것(제안).
+    void tell(&self, &crate::tree::Problem problem) {
+        auto lo = self.base + BytePos(problem.start as u32);
+        auto hi = self.base + BytePos(problem.end as u32);
+        auto span = Span::with_root_ctxt(lo, hi);
+        auto english = english();
+        auto message = (english => &problem.message.en else &problem.message.ko);
+        auto help = (english => &problem.help.en else &problem.help.ko);
+        mut auto diag = self.psess.dcx().struct_span_err(span,
+                message.clone());
+        switch(&problem.fix) {
+            Some(auto fix) => {
+            auto words = (help.is_empty() => say("이렇게 고칩니다",
+                        "write it like this") else help.clone());
+            diag.span_suggestion_verbose(span, words, fix.clone(),
+                rustc_errors::Applicability::MachineApplicable);
+        }
+            None if !help.is_empty() => { diag.help(help.clone()); }
+            None => {}
+        }
+        diag.emit();
+    }
+
+    Span place(&self, u32 line, u32 column) {
+        usize start = self.source.split_inclusive('\n').take(line as usize -
+                            1).map(|text| text.len()).sum();
+        auto rest = &self.source[start.min(self.source.len())..];
+        usize within = rest.chars().take(column as usize -
+                            1).map(|letter| letter.len_utf8()).sum();
+        auto at = self.base + BytePos((start + within) as u32);
+
+        return(Span::with_root_ctxt(at, at + BytePos(1)));
+    }
+
+    Box<ast::Expr> made(&self, ExprKind kind, Span span) {
+        return(Box::new(ast::Expr {
+                    id = DUMMY_NODE_ID,
+                    kind,
+                    span,
+                    attrs = ThinVec::new(),
+                    tokens = None,
+                }));
+    }
+
+    // One statement of ours at the top of the file, sorted into the frame's slots.
+    Made statement(&self, NodeId id) {
+        return(choose(&self.state.nodes[id]) {
+                    Node::Declaration { .. } | Node::Unpack { ..
+                    } => Made::Declared(self.local(id)),
+                    Node::Postfix { .. } | Node::Switch { .. } | Node::Scoped {
+                    .. } | Node::WhileMatches { .. } | Node::Verbatim { .. } |
+                    Node::Labeled { .. } | Node::Loop { .. } | Node::MacroCall {
+                    .. } | Node::Block { .. } | Node::If { .. } | Node::While {
+                    .. } | Node::For { .. } | Node::Jump { ..
+                    } => Made::Done(self.expr(id)),
+                    Node::Binary {
+                    auto operator,
+                    ..
+                    } if matches!(self.text(*operator), "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "^=" | "&=" | "|=" | "<<=" | ">>=") => {
+                    yield Made::Done(self.expr(id));
+                }
+                    _ => Made::Shown(self.expr(id)),
+                });
+    }
+
+    // switch and choose: rustc's match. A switch arm's body is its block; a choose arm gives a value, or
+    // is a block that gives one with yield (a break out of the arm's own labelled block).
+    Box<ast::Expr> cases(&self, NodeId value, &[NodeId] arms, bool valued) {
+        auto value = self.expr(self.unwrapped(value));
+        ThinVec<ast::Arm> arms = arms.iter().map(|found|
+                        self.arm(*found, valued)).collect();
+        auto span = value.span;
+
+        return(self.made(ExprKind::Match(value, arms, MatchKind::Prefix),
+                span));
+    }
+
+    ast::Arm arm(&self, NodeId id, bool valued) {
+        (auto pattern, auto guard, auto body) = choose(&self.state.nodes[id]) { Node::Arm {
+            auto pattern, auto guard, auto body
+            } => (pattern, guard, body), _ => {
+            self.psess.dcx().fatal("this is not an arm");
+        } };
+        auto pat = self.pat(*pattern);
+        auto span = pat.span;
+        mut Vec<ast::Stmt> lets = Vec::new();
+        self.typed_bindings(*pattern, &mut lets);
+        auto guard = guard.map(|found|
+                    {
+                    auto cond = self.expr(found);
+                    auto span_with_leading_if = cond.span;
+                    return(Box::new(ast::Guard {
+                            cond = *cond,
+                            span_with_leading_if,
+                        }));
+                });
+        auto body = (valued => self.chosen_arm(*body,
+                    lets) else self.work_arm(*body, lets));
+
+        return(ast::Arm {
+                attrs = AttrVec::new(),
+                pat,
+                guard,
+                body = Some(body),
+                span,
+                id = DUMMY_NODE_ID,
+                is_placeholder = false,
+            });
+    }
+
+    // A switch arm: its block, with the typed names given their types first.
+    Box<ast::Expr> work_arm(&self, NodeId body, Vec<ast::Stmt> lets) {
+        (auto inner,
+            auto label) = choose(&self.state.nodes[body]) {
+                    Node::Labeled {
+                    auto block, auto label
+                    } => (*block, Some(self.label(*label))),
+                    _ => (body, None),
+                };
+        mut auto block = self.block(inner);
+        for(auto (at, found) in lets.into_iter().enumerate()) {
+            block.stmts.insert(at, found);
+        }
+        auto span = block.span;
+
+        return(self.made(ExprKind::Block(block, label), span));
+    }
+
+    // A choose arm: a value, or a block whose yield breaks out of it with the value.
+    Box<ast::Expr> chosen_arm(&self, NodeId body, Vec<ast::Stmt> lets) {
+        if(&self.state.nodes[body] is Node::Block {
+        ..
+        }) {
+        auto number = self.made_labels.get();
+        self.made_labels.set(number + 1);
+        // The label takes its place from the block once it is made; place_of() would lower the block
+        // early, before the label is there for its yield.
+        mut auto label = Ident::new(Symbol::intern(&format!("'crs_yield_{number}")),
+                Span::with_root_ctxt(self.base, self.base));
+        self.labels.borrow_mut().push(label);
+        self.label_used.borrow_mut().push(false);
+        mut auto block = self.inside_label(|| self.block(body));
+        self.labels.borrow_mut().pop();
+        auto used = self.label_used.borrow_mut().pop().unwrap_or(true);
+        label.span = block.span.shrink_to_lo();
+        for(auto (at, found) in lets.into_iter().enumerate()) {
+            block.stmts.insert(at, found);
+        }
+        auto span = block.span;
+        auto label = (used => Some(ast::Label { ident = label }) else None);
+        return(self.made(ExprKind::Block(block, label), span));
+    }
+
+        auto value = self.expr(body);
+        if(lets.is_empty()) { return(value); }
+        auto span = value.span;
+        mut ThinVec<ast::Stmt> stmts = lets.into_iter().collect();
+        stmts.push(ast::Stmt {
+                id = DUMMY_NODE_ID,
+                kind = StmtKind::Expr(value),
+                span,
+            });
+        auto block = self.wrapped(stmts);
+
+        return(self.made(ExprKind::Block(block, None), span));
+    }
+
+    // A name made with a type in a pattern, u32 n: rustc's pattern has the name alone, and the arm
+    // begins with let n: u32 = n; so the type is checked, as for(u32 n in …) does.
+    void typed_bindings(&self, NodeId id, &mut Vec<ast::Stmt> lets) {
+        switch(&self.state.nodes[id]) {
+            Node::PatternBinding {
+            auto declared, auto name, auto shape, auto mutable,
+            ..
+            } => {
+            require auto found = declared {
+            auto ident = self.ident(*name);
+            auto again = self.made(ExprKind::Path(None,
+                        ast::Path::from_ident(ident)), ident.span);
+            auto local = Box::new(ast::Local {
+                        id = DUMMY_NODE_ID,
+                        super_ = None,
+                        pat = self.binding(*name, *mutable),
+                        ty = Some(self.ty(*found)),
+                        kind = LocalKind::Init(again),
+                        span = ident.span,
+                        colon_sp = None,
+                        attrs = AttrVec::new(),
+                        tokens = None,
+                    });
+            lets.push(ast::Stmt {
+                    id = DUMMY_NODE_ID,
+                    kind = StmtKind::Let(local),
+                    span = ident.span,
+                });
+        }
+            require auto inner = shape { self.typed_bindings(*inner, lets); }
+        }
+            Node::PatternTuple { auto items, .. } | Node::PatternOr {
+            auto items
+            } => {
+            for(auto item in items.iter()) {
+                self.typed_bindings(*item, lets);
+            }
+        }
+            Node::PatternStruct {
+            auto fields,
+            ..
+            } => {
+            for(auto field in fields.iter()) {
+                self.typed_bindings(*field, lets);
+            }
+        }
+            Node::PatternField {
+            auto pattern,
+            ..
+            } => { self.typed_bindings(*pattern, lets); }
+            Node::PatternReference {
+            auto inner,
+            ..
+            } => { self.typed_bindings(*inner, lets); }
+            _ => {}
+        }
+    }
+
+    // [move] |params| body  →  rustc's closure. A parameter's type, when written, goes after its name;
+    // one not written is left to rustc (_), and so is what it gives back.
+    Box<ast::Expr> closure(&self, bool moving, &[NodeId] params,
+        NodeId body) {
+        ThinVec<ast::Param> inputs = params.iter().map(|found|
+                        {
+                        auto pat = self.pat(*found);
+                        auto ty = self.pattern_type(*found);
+                        auto span = pat.span;
+                        return(ast::Param {
+                            attrs = AttrVec::new(),
+                            ty,
+                            pat,
+                            id = DUMMY_NODE_ID,
+                            span,
+                            is_placeholder = false,
+                            has_const_keyword = false,
+                        });
+                    }).collect();
+        auto body = choose(&self.state.nodes[body]) {
+                    Node::Block {
+                    ..
+                    } => {
+                    auto block = self.block(body);
+                    auto span = block.span;
+                    yield self.made(ExprKind::Block(block, None), span);
+                }
+                    _ => self.expr(body),
+                };
+        auto span = inputs.first().map(|found|
+                        found.span.to(body.span)).unwrap_or(body.span);
+        auto capture_clause = (moving => ast::CaptureBy::Value {
+                    move_kw = span.shrink_to_lo(),
+                } else ast::CaptureBy::Ref);
+        auto fn_decl = Box::new(FnDecl {
+                    inputs,
+                    output = FnRetTy::Default(body.span.shrink_to_lo()),
+                });
+        auto made = ast::Closure {
+                binder = ast::ClosureBinder::NotPresent,
+                capture_clause,
+                constness = ast::Const::No,
+                coroutine_marker = None,
+                movability = ast::Movability::Movable,
+                fn_decl,
+                body,
+                fn_decl_span = span,
+                fn_arg_span = span,
+            };
+
+        return(self.made(ExprKind::Closure(Box::new(made)), span));
+    }
+
+    // [pub] mod name { items }: a module written in the same file.
+    Box<ast::Item> module_item(&self, NodeId id) {
+        (auto public, auto name, auto items) = choose(&self.state.nodes[id]) { Node::Module {
+            auto public, auto name, auto items
+            } => (public, name, items), _ => {
+            self.psess.dcx().fatal("this is not a module");
+        } };
+        auto ident = self.ident(*name);
+        auto span = ident.span;
+        mut ThinVec<Box<ast::Item>> made = ThinVec::new();
+        for(auto found in items.iter()) {
+            switch(self.item(*found).or_else(|| self.macro_item(*found))) {
+                Some(auto item) => { made.push(item); }
+                None => {
+                auto span = self.stmt(*found).span;
+                self.psess.dcx().span_err(span,
+                    say("문장은 함수 안에 씁니다",
+                        "statements go inside a function"));
+            }
+            }
+        }
+        auto inner = made.first().map(|item|
+                        item.span.to(made.last().map(|last|
+                                        last.span).unwrap_or(item.span))).unwrap_or(span);
+        auto spans = ModSpans {
+                inner_span = inner,
+                inject_use_span = inner.shrink_to_lo(),
+            };
+        auto kind = ItemKind::Mod(Safety::Default, ident,
+                ast::ModKind::Loaded(made, ast::Inline::Yes, spans));
+
+        return(Box::new(ast::Item {
+                    attrs = AttrVec::new(),
+                    id = DUMMY_NODE_ID,
+                    span,
+                    vis = self.visibility(public, span),
+                    kind,
+                    tokens = None,
+                }));
+    }
+
+    // [unsafe] impl<…> [Trait for] Type [where …] { items }
+    Box<ast::Item> impl_item(&self, NodeId id) {
+        (auto unchecked, auto generics, auto implemented, auto target, auto wheres, auto items) = choose(&self.state.nodes[id]) { Node::Impl {
+            auto unchecked,
+            auto generics,
+            auto implemented,
+            auto target,
+            auto wheres,
+            auto items
+            } => (unchecked, generics, implemented, target, wheres, items), _ => {
+            self.psess.dcx().fatal("this is not an impl");
+        } };
+        auto self_ty = self.ty(*target);
+        auto span = self_ty.span;
+        auto safety = (*unchecked => Safety::Unsafe(span.shrink_to_lo()) else Safety::Default);
+        auto of_trait = implemented.map(|found|
+                    {
+                    return(Box::new(ast::TraitImplHeader {
+                            defaultness = Defaultness::Implicit,
+                            safety,
+                            polarity = ast::ImplPolarity::Positive,
+                            trait_ref = ast::TraitRef {
+                                path = self.type_path(found),
+                                ref_id = DUMMY_NODE_ID,
+                            },
+                        }));
+                });
+        ThinVec<Box<ast::AssocItem>> items = items.iter().map(|found|
+                        self.assoc_item(*found)).collect();
+        auto kind = ItemKind::Impl(ast::Impl {
+                    generics = self.generics(generics, wheres, span),
+                    constness = ast::Const::No,
+                    of_trait,
+                    self_ty,
+                    items,
+                });
+
+        return(Box::new(ast::Item {
+                    attrs = AttrVec::new(),
+                    id = DUMMY_NODE_ID,
+                    span,
+                    vis = self.visibility(&None, span),
+                    kind,
+                    tokens = None,
+                }));
+    }
+
+    // [pub] [unsafe] trait Name<…> [: Supers] [where …] { items }
+    Box<ast::Item> trait_item(&self, NodeId id) {
+        (auto public, auto unchecked, auto name, auto generics, auto supers, auto wheres, auto items) = choose(&self.state.nodes[id]) { Node::Trait {
+            auto public,
+            auto unchecked,
+            auto name,
+            auto generics,
+            auto supers,
+            auto wheres,
+            auto items
+            } => (public, unchecked, name, generics, supers, wheres, items), _ => {
+            self.psess.dcx().fatal("this is not a trait");
+        } };
+        auto ident = self.ident(*name);
+        auto span = ident.span;
+        auto made = ast::Trait {
+                impl_restriction = ast::ImplRestriction {
+                    kind = ast::RestrictionKind::Unrestricted,
+                    span = span.shrink_to_lo(),
+                },
+                constness = ast::Const::No,
+                safety = (*unchecked => Safety::Unsafe(span.shrink_to_lo()) else Safety::Default),
+                is_auto = ast::IsAuto::No,
+                ident,
+                generics = self.generics(generics, wheres, span),
+                bounds = supers.iter().map(|found|
+                            self.bound(*found)).collect(),
+                items = items.iter().map(|found|
+                            self.assoc_item(*found)).collect(),
+            };
+        auto kind = ItemKind::Trait(Box::new(made));
+
+        return(Box::new(ast::Item {
+                    attrs = AttrVec::new(),
+                    id = DUMMY_NODE_ID,
+                    span,
+                    vis = self.visibility(public, span),
+                    kind,
+                    tokens = None,
+                }));
+    }
+
+    // [unsafe] extern "C" { functions with no body, statics with no value }
+    Box<ast::Item> extern_block(&self, NodeId id) {
+        (auto unchecked, auto abi, auto items) = choose(&self.state.nodes[id]) { Node::Extern {
+            auto unchecked, auto abi, auto items
+            } => (unchecked, abi, items), _ => {
+            self.psess.dcx().fatal("this is not an extern block");
+        } };
+        auto span = self.span(*abi);
+        auto text = self.text(*abi);
+        auto symbol = Symbol::intern(&text[1..text.len() - 1]);
+        auto abi = ast::StrLit {
+                symbol,
+                suffix = None,
+                symbol_unescaped = symbol,
+                style = ast::StrStyle::Cooked,
+                span,
+            };
+        ThinVec<Box<ast::ForeignItem>> items = items.iter().map(|found|
+                        {
+                        auto item = self.item(*found).unwrap_or_else(||
+                                    self.psess.dcx().fatal("this cannot stand in an extern block"));
+                        auto ast::Item { attrs, id, span, vis, kind, tokens
+                            } = *item;
+                        auto kind = choose(kind) {
+                                    ItemKind::Fn(auto found) => ast::ForeignItemKind::Fn(found),
+                                    ItemKind::Static(auto found) => ast::ForeignItemKind::Static(found),
+                                    ItemKind::MacCall(auto found) => ast::ForeignItemKind::MacCall(found),
+                                    _ => self.psess.dcx().span_fatal(span,
+                                        say("extern 블록 안에는 함수와 static 이 옵니다",
+                                            "only functions and static can go in an extern block")),
+                                };
+                        return(Box::new(ast::Item {
+                                attrs,
+                                id,
+                                span,
+                                vis,
+                                kind,
+                                tokens,
+                            }));
+                    }).collect();
+        auto safety = (*unchecked => Safety::Unsafe(span.shrink_to_lo()) else Safety::Default);
+        auto kind = ItemKind::ForeignMod(ast::ForeignMod {
+                    extern_span = span,
+                    safety,
+                    abi = Some(abi),
+                    items,
+                });
+
+        return(Box::new(ast::Item {
+                    attrs = AttrVec::new(),
+                    id = DUMMY_NODE_ID,
+                    span,
+                    vis = self.visibility(&None, span),
+                    kind,
+                    tokens = None,
+                }));
+    }
+
+    // An item inside an impl (or a trait): made as an item at the top would be, then moved over.
+    Box<ast::AssocItem> assoc_item(&self, NodeId id) {
+        auto item = self.item(id).unwrap_or_else(||
+                    self.psess.dcx().fatal("this cannot stand in an impl"));
+        auto ast::Item { attrs, id, span, vis, kind, tokens } = *item;
+        auto kind = choose(kind) {
+                    ItemKind::Fn(auto found) => ast::AssocItemKind::Fn(found),
+                    ItemKind::Const(auto found) => ast::AssocItemKind::Const(found),
+                    ItemKind::TyAlias(auto found) => ast::AssocItemKind::Type(found),
+                    ItemKind::MacCall(auto found) => ast::AssocItemKind::MacCall(found),
+                    _ => self.psess.dcx().span_fatal(span,
+                        say("impl 안에는 함수, const, typedef 가 옵니다",
+                            "only functions, const and typedef can go in an impl")),
+                };
+
+        return(Box::new(ast::Item { attrs, id, span, vis, kind, tokens }));
+    }
+
+    // A statement of ours as rustc's statements: one, or several for a require … else with a list.
+    Vec<ast::Stmt> stmts(&self, NodeId id) {
+        return(choose(&self.state.nodes[id]) {
+                    Node::Require {
+                    ..
+                    } => self.r#require(id),
+                    _ => vec![self.stmt(id)],
+                });
+    }
+
+    // A label of ours, done, as rustc's: 'done.
+    // A loop's body, with a label ready for a break inside it that crosses a labelled block. The loop
+    // gets the label only when such a break used it.
+    // loop 의 몸통. 라벨 블록을 건너는 break 가 쓸 라벨을 준비해 두고, 쓰였을 때만 loop 에 붙인다.
+    (Box<ast::Block>,
+        Option<ast::Label>) looped(&self,
+        impl FnOnce() -> Box<ast::Block> lower_body) {
+        auto number = self.made_labels.get();
+        self.made_labels.set(number + 1);
+        auto made = Ident::new(Symbol::intern(&format!("'crs_loop_{number}")),
+                Span::with_root_ctxt(self.base, self.base));
+        self.loops.borrow_mut().push((made, 0, false));
+        auto body = lower_body();
+        (mut auto ident, _,
+            auto used) = self.loops.borrow_mut().pop().unwrap_or((made, 0,
+                    false));
+        ident.span = body.span.shrink_to_lo();
+        auto label = (used => Some(ast::Label { ident }) else None);
+        return((body, label));
+    }
+
+    // A labelled block of the loop we are in: a plain break inside it needs the loop's label.
+    // 지금 loop 안의 라벨 블록. 그 안의 그냥 break 에는 loop 의 라벨이 필요하다.
+    Box<ast::Block> inside_label(&self,
+        impl FnOnce() -> Box<ast::Block> lower_block) {
+        require auto top = self.loops.borrow_mut().last_mut() { top.1 += 1; }
+        auto block = lower_block();
+        require auto top = self.loops.borrow_mut().last_mut() { top.1 -= 1; }
+        return(block);
+    }
+
+    // The label a plain break or continue takes: the loop's, when a labelled block stands between.
+    // 그냥 break 나 continue 가 받는 라벨. 사이에 라벨 블록이 있으면 loop 의 라벨이다.
+    Option<ast::Label> loop_label(&self) {
+        mut auto loops = self.loops.borrow_mut();
+        auto top = loops.last_mut()?;
+        if(top.1 == 0) { return(None); }
+        top.2 = true;
+        return(Some(ast::Label { ident = top.0 }));
+    }
+
+    ast::Label label(&self, Token token) {
+        return(ast::Label {
+                ident = Ident::new(Symbol::intern(&format!("'{}", self.text(token))),
+                    self.span(token)),
+            });
+    }
+
+    Span place_of_require(&self, NodeId id) {
+        auto list = choose(&self.state.nodes[id]) { Node::Require { auto list,
+            ..
+            } => list, _ => {
+            return(Span::with_root_ctxt(self.base, self.base));
+        } };
+        return(list.first().map(|found|
+                        self.place_of_required(*found)).unwrap_or(Span::with_root_ctxt(self.base,
+                    self.base)));
+    }
+
+    Span place_of_required(&self, NodeId id) {
+        auto pattern = choose(&self.state.nodes[id]) { Node::Required {
+            auto pattern, ..
+            } => pattern, _ => {
+            return(Span::with_root_ctxt(self.base, self.base));
+        } };
+        return(self.pat(*pattern).span);
+    }
+
+    // require …, by its form:
+    //   T x = v else { … }           let Some(x): Option<T> = opened(v) else { … };   (one for each in a list)
+    //   T x = v catch(E e) { … }     let x: T = match v { Ok(held) => held, Err(e) => { let e: E = e; … } };
+    //   T x = v { … } else { … }     if let Some(x) = opened(v) && … { let x: T = x; … } else { … }
+    //   T x = v { … } catch(E e) {…} match v { Ok(x) => { let x: T = x; … } Err(e) => { … } }  (one inside the next)
+    // opened() lets an Option, a Result and a reference to either be opened the same way.
+    Vec<ast::Stmt> r#require(&self, NodeId id) {
+        (auto list, auto body, auto error, auto otherwise) = choose(&self.state.nodes[id]) { Node::Require {
+            auto list, auto body, auto error, auto otherwise
+            } => (list, body, error, otherwise), _ => {
+            self.psess.dcx().fatal("this is not a require");
+        } };
+        Vec<(NodeId,
+            NodeId)> pairs = list.iter().filter_map(|found|
+                        choose(&self.state.nodes[*found]) {
+                                Node::Required {
+                                auto pattern, auto value
+                                } => Some((*pattern, *value)),
+                                _ => None,
+                            }).collect();
+
+        return(choose((body, error)) {
+                    (None,
+                    None) => pairs.iter().map(|(pattern, value)|
+                                self.let_else(*pattern, *value,
+                                    otherwise.unwrap())).collect(),
+                    (None,
+                    Some(auto caught)) => pairs.iter().map(|(pattern, value)|
+                                self.let_caught(*pattern, *value, *caught,
+                                    otherwise.unwrap())).collect(),
+                    (Some(auto run),
+                    None) => vec![self.expr_stmt(self.if_present(&pairs, *run, *otherwise))],
+                    (Some(auto run),
+                    Some(auto caught)) => vec![self.expr_stmt(self.match_ok(&pairs, *run, *caught, otherwise.unwrap()))],
+                });
+    }
+
+    ast::Stmt expr_stmt(&self, Box<ast::Expr> value) {
+        auto span = value.span;
+        return(ast::Stmt {
+                id = DUMMY_NODE_ID,
+                kind = StmtKind::Expr(value),
+                span,
+            });
+    }
+
+    ast::Stmt let_else(&self, NodeId pattern, NodeId value,
+        NodeId otherwise) {
+        auto pat = self.some_pat(self.pat(pattern), "option", "Option",
+                "Some");
+        auto span = pat.span;
+        auto ty = self.global_ty(&["core", "option", "Option"],
+                self.pattern_type(pattern), span);
+        auto init = self.opened(self.expr(value), span, None);
+        auto local = Box::new(ast::Local {
+                    id = DUMMY_NODE_ID,
+                    super_ = None,
+                    pat,
+                    ty = Some(ty),
+                    kind = LocalKind::InitElse(init, self.block(otherwise)),
+                    span,
+                    colon_sp = None,
+                    attrs = AttrVec::new(),
+                    tokens = None,
+                });
+
+        return(ast::Stmt {
+                id = DUMMY_NODE_ID,
+                kind = StmtKind::Let(local),
+                span,
+            });
+    }
+
+    ast::Stmt let_caught(&self, NodeId pattern, NodeId value, NodeId caught,
+        NodeId otherwise) {
+        auto pat = self.pat(pattern);
+        auto span = pat.span;
+        auto held = Ident::new(Symbol::intern(HELD), span);
+        auto again = self.made(ExprKind::Path(None,
+                    ast::Path::from_ident(held)), span);
+        auto ok = ast::Arm {
+                attrs = AttrVec::new(),
+                pat = self.some_pat(Box::new(ast::Pat {
+                            id = DUMMY_NODE_ID,
+                            kind = PatKind::Ident(BindingMode::NONE, held, None),
+                            span,
+                        }), "result", "Result", "Ok"),
+                guard = None,
+                body = Some(again),
+                span,
+                id = DUMMY_NODE_ID,
+                is_placeholder = false,
+            };
+        auto failed = self.err_arm(caught, otherwise);
+        auto init = self.made(ExprKind::Match(self.expr(value),
+                    ThinVec::from([ok, failed]), MatchKind::Prefix), span);
+        auto local = Box::new(ast::Local {
+                    id = DUMMY_NODE_ID,
+                    super_ = None,
+                    pat,
+                    ty = Some(self.pattern_type(pattern)),
+                    kind = LocalKind::Init(init),
+                    span,
+                    colon_sp = None,
+                    attrs = AttrVec::new(),
+                    tokens = None,
+                });
+
+        return(ast::Stmt {
+                id = DUMMY_NODE_ID,
+                kind = StmtKind::Let(local),
+                span,
+            });
+    }
+
+    // Err(e) => { let e: E = e; … }
+    ast::Arm err_arm(&self, NodeId caught, NodeId otherwise) {
+        auto pat = self.some_pat(self.pat(caught), "result", "Result", "Err");
+        auto span = pat.span;
+        auto block = self.block_with_types(otherwise, caught);
+        auto body = self.made(ExprKind::Block(block, None), span);
+
+        return(ast::Arm {
+                attrs = AttrVec::new(),
+                pat,
+                guard = None,
+                body = Some(body),
+                span,
+                id = DUMMY_NODE_ID,
+                is_placeholder = false,
+            });
+    }
+
+    // if let Some(a) = opened(x, A) && let Some(b) = opened(y, B) { … } else { … }
+    Box<ast::Expr> if_present(&self, &[(NodeId, NodeId)] pairs, NodeId run,
+        Option<NodeId> otherwise) {
+        mut Option<Box<ast::Expr>> test = None;
+        for(auto (pattern, value) in pairs.iter()) {
+            auto pat = self.some_pat(self.pat(*pattern), "option", "Option",
+                    "Some");
+            auto span = pat.span;
+            auto opened = self.opened(self.expr(*value), span,
+                    Some(self.pattern_type(*pattern)));
+            auto one = self.made(ExprKind::Let(pat, opened, span,
+                        Recovered::No), span);
+            test =
+                Some(choose(test) {
+                            None => one,
+                            Some(auto before) => {
+                            auto joined = before.span.to(span);
+                            yield self.made(ExprKind::Binary(respan(span,
+                                        BinOpKind::And), before, one), joined);
+                        }
+                        });
+        }
+        auto test = test.unwrap_or_else(||
+                    self.psess.dcx().fatal("require has nothing to take"));
+        auto block = self.block(run);
+        auto span = test.span.to(block.span);
+        auto otherwise = otherwise.map(|found|
+                    {
+                    auto block = self.block(found);
+                    auto span = block.span;
+                    return(self.made(ExprKind::Block(block, None), span));
+                });
+
+        return(self.made(ExprKind::If(test, block, otherwise), span));
+    }
+
+    // match x { Ok(a) => { match y { Ok(b) => { … } Err(e) => { … } } } Err(e) => { … } }
+    Box<ast::Expr> match_ok(&self, &[(NodeId, NodeId)] pairs, NodeId run,
+        NodeId caught, NodeId otherwise) {
+        mut Option<Box<ast::Expr>> inner = None;
+        for(auto (pattern, value) in pairs.iter().rev()) {
+            mut Vec<ast::Stmt> lets = Vec::new();
+            self.typed_bindings(*pattern, &mut lets);
+            mut auto block = choose(inner) {
+                        None => self.block(run),
+                        Some(auto found) => {
+                        auto span = found.span;
+                        yield self.wrapped(ThinVec::from([ast::Stmt {
+                                            id = DUMMY_NODE_ID,
+                                            kind = StmtKind::Expr(found),
+                                            span,
+                                        }]));
+                    }
+                    };
+            for(auto (at, found) in lets.into_iter().enumerate()) {
+                block.stmts.insert(at, found);
+            }
+            auto pat = self.some_pat(self.pat(*pattern), "result", "Result",
+                    "Ok");
+            auto span = pat.span;
+            auto body = self.made(ExprKind::Block(block, None), span);
+            auto ok = ast::Arm {
+                    attrs = AttrVec::new(),
+                    pat,
+                    guard = None,
+                    body = Some(body),
+                    span,
+                    id = DUMMY_NODE_ID,
+                    is_placeholder = false,
+                };
+            auto failed = self.err_arm(caught, otherwise);
+            inner =
+                Some(self.made(ExprKind::Match(self.expr(*value),
+                            ThinVec::from([ok, failed]), MatchKind::Prefix), span));
+        }
+
+        return(inner.unwrap_or_else(||
+                    self.psess.dcx().fatal("require has nothing to take")));
+    }
+
+    // ::core::<module>::<kind>::<case>(inner): Some(x), Ok(x), Err(e).
+    Box<ast::Pat> some_pat(&self, Box<ast::Pat> inner, &str module, &str kind,
+        &str case) {
+        auto span = inner.span;
+        auto path = self.global_path(&["core", module, kind, case], span);
+
+        return(Box::new(ast::Pat {
+                    id = DUMMY_NODE_ID,
+                    kind = PatKind::TupleStruct(None, path,
+                        ThinVec::from([*inner])),
+                    span,
+                }));
+    }
+
+    // ::a::b::c
+    ast::Path global_path(&self, &[&str] names, Span span) {
+        mut auto segments = ThinVec::from([PathSegment::path_root(span)]);
+        for(auto name in names.iter()) {
+            segments.push(PathSegment::from_ident(Ident::new(Symbol::intern(name),
+                        span)));
+        }
+
+        return(ast::Path { span, segments });
+    }
+
+    // ::a::b::Kind<inner>
+    Box<ast::Ty> global_ty(&self, &[&str] names, Box<ast::Ty> inner,
+        Span span) {
+        mut auto path = self.global_path(names, span);
+        auto args = AngleBracketedArgs {
+                span,
+                args = ThinVec::from([AngleBracketedArg::Arg(GenericArg::Type(inner))]),
+            };
+        require auto segment = path.segments.last_mut() {
+        segment.args = Some(Box::new(GenericArgs::AngleBracketed(args)));
+    }
+
+        return(Box::new(ast::Ty {
+                    id = DUMMY_NODE_ID,
+                    kind = TyKind::Path(None, path),
+                    span,
+                }));
+    }
+
+    // { trait CrsRequire<T> { … } impl … ; CrsRequire::crs_require(value) }: an Option, a Result, or a
+    // reference to either, opened as an Option. Each kind has one impl, so rustc picks the one that fits.
+    // With a type, the value is first held under that type: { …; let __crs_found: Option<T> = …; __crs_found }.
+    // So the name a require makes is checked where it is taken out, and needs no second let in the block.
+    Box<ast::Expr> opened(&self, Box<ast::Expr> value, Span span,
+        Option<Box<ast::Ty>> ty) {
+        mut ThinVec<ast::Stmt> stmts = self.require_items().into_iter().map(|item|
+                        ast::Stmt {
+                            id = DUMMY_NODE_ID,
+                            kind = StmtKind::Item(item),
+                            span,
+                        }).collect();
+        auto callee = ast::Path {
+                span,
+                segments = ThinVec::from([PathSegment::from_ident(Ident::new(Symbol::intern(OPENER),
+                                    span)),
+                            PathSegment::from_ident(Ident::new(Symbol::intern(OPEN),
+                                    span))]),
+            };
+        auto taken = self.made(ExprKind::Path(None,
+                    ast::Path::from_ident(Ident::new(Symbol::intern(VALUE),
+                            span))), span);
+        auto call = self.made(ExprKind::Call(self.made(ExprKind::Path(None,
+                            callee), span), ThinVec::from([taken])), span);
+        auto last = choose(ty) {
+                    Some(auto found) => {
+                    auto held = Ident::new(Symbol::intern(FOUND), span);
+                    auto local = Box::new(ast::Local {
+                                id = DUMMY_NODE_ID,
+                                super_ = None,
+                                pat = Box::new(ast::Pat {
+                                        id = DUMMY_NODE_ID,
+                                        kind = PatKind::Ident(BindingMode::NONE, held, None),
+                                        span,
+                                    }),
+                                ty = Some(self.global_ty(&["core", "option", "Option"],
+                                        found, span)),
+                                kind = LocalKind::Init(call),
+                                span,
+                                colon_sp = None,
+                                attrs = AttrVec::new(),
+                                tokens = None,
+                            });
+                    stmts.push(ast::Stmt {
+                            id = DUMMY_NODE_ID,
+                            kind = StmtKind::Let(local),
+                            span,
+                        });
+                    yield self.made(ExprKind::Path(None,
+                            ast::Path::from_ident(held)), span);
+                }
+                    None => call,
+                };
+        stmts.push(ast::Stmt {
+                id = DUMMY_NODE_ID,
+                kind = StmtKind::Expr(last),
+                span,
+            });
+        auto block = Box::new(ast::Block {
+                    stmts,
+                    id = DUMMY_NODE_ID,
+                    rules = BlockCheckMode::Default,
+                    span,
+                });
+
+        // The value goes into a match first, not into the block: then what it borrows for a while (a
+        // borrow_mut() guard) lives on to the end of the if, as in Rust's if let. In the last line of a block
+        // it would be dropped at the end of the block (Rust 2024).
+        // 값은 블록이 아니라 match 에 먼저 넣는다. 그래야 잠깐 빌린 것(borrow_mut() 가드)이 Rust 의 if let
+        // 처럼 if 가 끝날 때까지 산다. 블록의 마지막 줄에 두면 블록이 끝날 때 버려진다(Rust 2024).
+        auto inner = self.made(ExprKind::Block(block, None), span);
+        auto named = Ident::new(Symbol::intern(VALUE), span);
+        auto arm = ast::Arm {
+                attrs = AttrVec::new(),
+                pat = Box::new(ast::Pat {
+                        id = DUMMY_NODE_ID,
+                        kind = PatKind::Ident(BindingMode::NONE, named, None),
+                        span,
+                    }),
+                guard = None,
+                body = Some(inner),
+                span,
+                id = DUMMY_NODE_ID,
+                is_placeholder = false,
+            };
+
+        return(self.made(ExprKind::Match(value, ThinVec::from([arm]),
+                    MatchKind::Prefix), span));
+    }
+
+    // The trait and its impls that opened() puts in front of the value, read once by rustc's parser.
+    Vec<Box<ast::Item>> require_items(&self) {
+        require auto found = self.opener.borrow().as_ref() {
+        return(found.clone());
+    }
+        mut auto parser = unwrap_or_emit_fatal(new_parser_from_source_str(self.psess,
+                    FileName::Custom(String::from("crs require")),
+                    String::from(REQUIRE_ITEMS), StripTokens::Nothing));
+        mut Vec<Box<ast::Item>> items = Vec::new();
+        loop {
+            switch(parser.parse_item(ForceCollect::No,
+                    AllowConstBlockItems::DoesNotMatter)) {
+                Ok(Some(auto item)) => { items.push(item); }
+                Ok(None) => { break; }
+                Err(auto error) => {
+                error.emit();
+                self.psess.dcx().fatal("the require helper could not be read");
+            }
+            }
+        }
+        *self.opener.borrow_mut() = Some(items.clone());
+
+        return(items);
+    }
+
+    // <T, 'a, …> of ours as rustc's generic arguments.
+    Box<GenericArgs> generic_args(&self, &[NodeId] arguments, Span span) {
+        ThinVec<AngleBracketedArg> args = arguments.iter().map(
+                    // Item = u32
+                    // ::<{ N - 16 }>
+                    |argument|
+                        choose(&self.state.nodes[*argument]) {
+                                Node::Lifetime {
+                                auto token
+                                } => AngleBracketedArg::Arg(GenericArg::Lifetime(ast::Lifetime {
+                                            id = DUMMY_NODE_ID,
+                                            ident = Ident::new(Symbol::intern(self.text(*token)),
+                                                self.span(*token)),
+                                        })),
+                                Node::TypeConstraint {
+                                auto name, auto value
+                                } => {
+                                auto ident = self.ident(*name);
+                                auto ty = self.ty(*value);
+                                auto span = ident.span.to(ty.span);
+                                yield AngleBracketedArg::Constraint(ast::AssocItemConstraint {
+                                        id = DUMMY_NODE_ID,
+                                        ident,
+                                        gen_args = None,
+                                        kind = ast::AssocItemConstraintKind::Equality {
+                                            term = ast::Term::Ty(ty),
+                                        },
+                                        span,
+                                    });
+                            }
+                                Node::ConstArgument {
+                                auto value
+                                } => {
+                                yield AngleBracketedArg::Arg(GenericArg::Const(AnonConst {
+                                            id = DUMMY_NODE_ID,
+                                            value = self.expr(*value),
+                                        }));
+                            }
+                                _ => AngleBracketedArg::Arg(GenericArg::Type(self.ty(*argument))),
+                            }).collect();
+
+        return(Box::new(GenericArgs::AngleBracketed(AngleBracketedArgs {
+                        span,
+                        args,
+                    })));
+    }
+
+    // The type a pattern spells out: (usize at, &str text) is (usize, &str). What it does not spell
+    // out (auto, _, a shape with a path) is left to rustc: _.
+    Box<ast::Ty> pattern_type(&self, NodeId id) {
+        auto span = self.place_of_pattern(id);
+        auto kind = choose(&self.state.nodes[id]) {
+                    Node::PatternBinding {
+                    declared = Some(auto found), shape = None,
+                    ..
+                    } => { return(self.ty(*found)); }
+                    // |(_, span)| : no type written anywhere, so rustc works it out (a tuple type here would be wrong
+                    // when the value is a reference to a tuple).
+                    // 어디에도 타입이 없으면 rustc 가 알아낸다(값이 튜플의 참조일 때 튜플 타입은 틀린다).
+                    _ if self.pattern_has_type(id) == false => TyKind::Infer,
+                    Node::PatternTuple {
+                    path = None, auto items
+                    } => TyKind::Tup(items.iter().map(|item|
+                                    self.pattern_type(*item)).collect()),
+                    Node::PatternReference {
+                    auto mutable, auto inner
+                    } => {
+                    auto changing = (*mutable => Mutability::Mut else Mutability::Not);
+                    yield TyKind::Ref(None, self.pattern_type(*inner),
+                        changing);
+                }
+                    _ => TyKind::Infer,
+                };
+
+        return(Box::new(ast::Ty { id = DUMMY_NODE_ID, kind, span }));
+    }
+
+    // Whether a type is written somewhere in a parameter's pattern: (i32 a, auto b).
+    // 매개변수 패턴 어딘가에 타입이 적혀 있는가.
+    bool pattern_has_type(&self, NodeId id) {
+        return(choose(&self.state.nodes[id]) {
+                    Node::PatternBinding {
+                    auto declared, shape = None,
+                    ..
+                    } => declared.is_some(),
+                    Node::PatternTuple {
+                    path = None, auto items
+                    } => items.iter().any(|item| self.pattern_has_type(*item)),
+                    Node::PatternReference {
+                    auto inner,
+                    ..
+                    } => self.pattern_has_type(*inner),
+                    _ => false,
+                });
+    }
+
+    Span place_of_pattern(&self, NodeId id) { return(self.pat(id).span); }
+
+    // A loop's block with the names its pattern declares with a type declared again at its top.
+    Box<ast::Block> block_with_types(&self, NodeId body, NodeId pattern) {
+        mut Vec<ast::Stmt> lets = Vec::new();
+        self.typed_bindings(pattern, &mut lets);
+        mut auto block = self.block(body);
+        for(auto (at, found) in lets.into_iter().enumerate()) {
+            block.stmts.insert(at, found);
+        }
+
+        return(block);
+    }
+
+    // A pattern of ours as rustc's.
+    Box<ast::Pat> pat(&self, NodeId id) {
+        (auto kind,
+            auto span) = choose(&self.state.nodes[id]) {
+                    Node::PatternWild {
+                    auto token
+                    } => (PatKind::Wild, self.span(*token)),
+                    Node::PatternRest {
+                    auto token
+                    } => (PatKind::Rest, self.span(*token)),
+                    // Type _ : a place with a type and no name.
+                    Node::PatternBinding {
+                    auto name, shape = None,
+                    ..
+                    } if self.text(*name) ==
+                        "_" => (PatKind::Wild, self.span(*name)),
+                    Node::PatternBinding {
+                    auto byRef, auto mutable, auto name, auto shape,
+                    ..
+                    } => {
+                    auto ident = self.ident(*name);
+                    auto changing = (*mutable => Mutability::Mut else Mutability::Not);
+                    auto mode = (*byRef => BindingMode(ByRef::Yes(Pinnedness::Not,
+                                    changing),
+                                Mutability::Not) else BindingMode(ByRef::No, changing));
+                    yield (PatKind::Ident(mode, ident,
+                            shape.map(|found| self.pat(found))), ident.span);
+                }
+                    Node::PatternValue {
+                    auto value
+                    } => choose(&self.state.nodes[*value]) {
+                            Node::Leaf {
+                            auto token
+                            } if token.kind == Kind::Identifier &&
+                                matches!(self.text(*token), "true" | "false") ==
+                                    false => {
+                            mut auto segments = ThinVec::new();
+                            auto span = self.path(*value, &mut segments);
+                            yield (PatKind::Path(None, ast::Path { span, segments }),
+                                span);
+                        }
+                            Node::Path {
+                            ..
+                            } => {
+                            mut auto segments = ThinVec::new();
+                            auto span = self.path(*value, &mut segments);
+                            yield (PatKind::Path(None, ast::Path { span, segments }),
+                                span);
+                        }
+                            Node::Binary {
+                            auto operator, auto left, auto right
+                            } => {
+                            auto low = self.expr(*left);
+                            auto high = self.expr(*right);
+                            auto span = low.span.to(high.span);
+                            auto end = (self.text(*operator) ==
+                                        "..=" => RangeEnd::Included(RangeSyntax::DotDotEq) else RangeEnd::Excluded);
+                            yield (PatKind::Range(Some(low), Some(high),
+                                    respan(self.span(*operator), end)), span);
+                        }
+                            _ => {
+                            auto value = self.expr(*value);
+                            auto span = value.span;
+                            yield (PatKind::Expr(value), span);
+                        }
+                        },
+                    Node::PatternTuple {
+                    auto path, auto items
+                    } => {
+                    ThinVec<ast::Pat> items = items.iter().map(|item|
+                                    *self.pat(*item)).collect();
+                    switch(path) {
+                        Some(auto found) => {
+                        mut auto segments = ThinVec::new();
+                        auto span = self.path(*found, &mut segments);
+                        yield (PatKind::TupleStruct(None,
+                                ast::Path { span, segments }, items), span);
+                    }
+                        None => {
+                        auto span = items.first().map(|item|
+                                        item.span).unwrap_or(Span::with_root_ctxt(self.base,
+                                    self.base));
+                        yield (PatKind::Tuple(items), span);
+                    }
+                    }
+                }
+                    Node::PatternStruct {
+                    auto path, auto fields, auto rest
+                    } => {
+                    mut auto segments = ThinVec::new();
+                    auto span = self.path(*path, &mut segments);
+                    ThinVec<PatField> fields = fields.iter().map(|found|
+                                    {
+                                    (auto name, auto pattern, auto shorthand) = choose(&self.state.nodes[*found]) { Node::PatternField {
+                                        auto name, auto pattern, auto shorthand
+                                        } => (name, pattern, shorthand), _ => {
+                                        self.psess.dcx().fatal("this is not a field of a pattern");
+                                    } };
+                                    auto ident = self.ident(*name);
+                                    auto pat = self.pat(*pattern);
+                                    auto span = ident.span.to(pat.span);
+                                    return(PatField {
+                                        ident,
+                                        pat,
+                                        is_shorthand = *shorthand,
+                                        attrs = AttrVec::new(),
+                                        id = DUMMY_NODE_ID,
+                                        span,
+                                        is_placeholder = false,
+                                    });
+                                }).collect();
+                    auto rest = (*rest => PatFieldsRest::Rest(span) else PatFieldsRest::None);
+                    yield (PatKind::Struct(None, ast::Path { span, segments },
+                            fields, rest), span);
+                }
+                    Node::PatternReference {
+                    auto mutable, auto inner
+                    } => {
+                    auto inner = self.pat(*inner);
+                    auto span = inner.span;
+                    auto changing = (*mutable => Mutability::Mut else Mutability::Not);
+                    yield (PatKind::Ref(inner, Pinnedness::Not, changing),
+                        span);
+                }
+                    Node::PatternOr {
+                    auto items
+                    } => {
+                    ThinVec<ast::Pat> items = items.iter().map(|item|
+                                    *self.pat(*item)).collect();
+                    auto span = items.first().map(|item|
+                                    item.span).unwrap_or(Span::with_root_ctxt(self.base,
+                                self.base));
+                    yield (PatKind::Or(items), span);
+                }
+                    _ => self.psess.dcx().fatal("this is not a pattern"),
+                };
+
+        return(Box::new(ast::Pat { id = DUMMY_NODE_ID, kind, span }));
+    }
+
+    // A program: its functions, use and mod. A statement out here has no place to run.
+    ast::Crate program(&self, &[NodeId] statements) {
+        mut ThinVec<Box<ast::Item>> items = ThinVec::new();
+        mut auto attrs = house_rules(self.psess);
+        for(auto id in statements.iter()) {
+            switch(self.item(*id)) {
+                Some(mut auto found) => {
+                // #![…] is about the whole file, not the item it stands in front of: it goes up to the crate.
+                (AttrVec inner,
+                    AttrVec outer) = found.attrs.drain(..).partition(|mark|
+                            mark.style == ast::AttrStyle::Inner);
+                attrs.extend(inner);
+                found.attrs = outer;
+                items.push(found);
+            }
+                None => {
+                    switch(self.macro_item(*id)) {
+                        // name!( … ); at the top of a program: an item, as in Rust (impl_Integer!(u8, …);).
+                        Some(auto found) => { items.push(found); }
+                        None => {
+                        auto span = self.stmt(*id).span;
+                        self.psess.dcx().span_err(span,
+                            say("문장은 함수 안에 씁니다",
+                                "statements go inside a function"));
+                    }
+                    }
+                }
+            }
+        }
+        auto whole = Span::with_root_ctxt(self.base,
+                self.base + BytePos(self.source.len() as u32));
+
+        return(ast::Crate {
+                id = DUMMY_NODE_ID,
+                attrs,
+                items,
+                spans = ModSpans {
+                    inner_span = whole,
+                    inject_use_span = whole.shrink_to_lo(),
+                },
+                is_placeholder = false,
+            });
+    }
+
+    // One thing at the top of the file as an item, or None when it is a statement.
+    Option<Box<ast::Item>> item(&self, NodeId id) {
+        mut auto found = self.item_made(id);
+
+        // An enum (names only) is compared with == and copied like an int: it gets PartialEq, Eq, Clone
+        // and Copy, all but those its own #[derive(…)] already has.
+        auto inner = choose(&self.state.nodes[id]) {
+                    Node::Attributed {
+                    auto item,
+                    ..
+                    } => *item,
+                    _ => id,
+                };
+        switch((&self.state.nodes[inner], found.as_mut())) {
+        (Node::Enumeration { plain = true, .. },
+        Some(auto made)) => { self.add_derives(made); }
+        _ => {}
+        }
+        return(found);
+    }
+
+    // #[derive(PartialEq, Eq, Clone, Copy)] for an enum, without the ones already derived.
+    void add_derives(&self, &mut Box<ast::Item> item) {
+        mut Vec<String> have = Vec::new();
+        for(auto attr in item.attrs.iter()) {
+            if(attr.has_name(sym::derive)) {
+            for(auto inner in attr.meta_item_list().unwrap_or_default().iter()) {
+                require auto ident = inner.ident() {
+                have.push(ident.name.to_string());
+            }
+            }
+        }
+        }
+        Vec<&str> missing = ENUM_DERIVES.iter().copied().filter(|name|
+                        have.iter().any(|found| found == name) == false).collect();
+        if(missing.is_empty()) { return; }
+        auto text = format!("#[derive({})]", missing.join(", "));
+        // The source map hands back the first text it was given under a name, so each list has its own name.
+        auto name = FileName::Custom(format!("crs enum {}", missing.join(" ")));
+        mut auto parser = unwrap_or_emit_fatal(new_parser_from_source_str(self.psess,
+                    name, text, StripTokens::Nothing));
+        auto attr = parser.parse_attribute(InnerAttrPolicy::Permitted).unwrap_or_else(|error|
+                    {
+                    error.emit();
+                    return(self.psess.dcx().fatal("the derives of an enum could not be read"));
+                });
+        item.attrs.push(attr);
+    }
+
+    Option<Box<ast::Item>> item_made(&self, NodeId id) {
+        return(choose(&self.state.nodes[id]) {
+                    Node::Function {
+                    ..
+                    } => Some(self.function(id)),
+                    Node::Verbatim {
+                    auto first, auto last
+                    } if self.is_item(*first,
+                        *last) => Some(self.verbatim_item(id)),
+                    Node::Struct { .. } | Node::Enumeration { .. } |
+                    Node::Alias { .. } | Node::Constant { ..
+                    } => Some(self.declared_item(id)),
+                    Node::Impl {
+                    ..
+                    } => Some(self.impl_item(id)),
+                    Node::Module {
+                    ..
+                    } => Some(self.module_item(id)),
+                    Node::TraitType {
+                    ..
+                    } => Some(self.declared_item(id)),
+                    Node::Trait {
+                    ..
+                    } => Some(self.trait_item(id)),
+                    Node::Extern {
+                    ..
+                    } => Some(self.extern_block(id)),
+                    Node::Attributed {
+                    auto attributes, auto item
+                    } => {
+                    mut auto found = self.item_made(*item).or_else(||
+                                    self.macro_item(*item)).unwrap_or_else(||
+                                self.psess.dcx().fatal("an attribute stands in front of a statement"));
+                    Vec<ast::Attribute> marks = attributes.iter().map(|mark|
+                                    self.attribute(*mark)).collect();
+                    // The item starts at its first attribute. A derive that reads the item again gets every token
+                    // at this place, and derive(Diagnostic) checks a message's indent against its column.
+                    // 항목은 첫 속성에서 시작한다. derive(Diagnostic) 는 이 열로 메시지 들여쓰기를 검사한다.
+                    require auto first = marks.first() {
+                    found.span = first.span.with_hi(found.span.hi());
+                }
+                    found.attrs.extend(marks);
+                    yield Some(found);
+                }
+                    _ => None,
+                });
+    }
+
+    // An attribute, #[…], read by rustc's own parser from the file as written.
+    ast::Attribute attribute(&self, NodeId id) {
+        // /// text or //! text: made right here, rustc's parser only reads #[…].
+        switch(&self.state.nodes[id]) {
+        Node::Verbatim {
+        auto first,
+        ..
+        } => {
+        auto token = self.state.tokens[*first];
+        if(token.kind ==
+            Kind::DocComment) { return(self.doc_comment(token)); }
+    }
+        _ => {}
+        }
+        mut auto parser = self.rust_parser(id);
+
+        return(parser.parse_attribute(InnerAttrPolicy::Permitted).unwrap_or_else(|error|
+                    {
+                    error.emit();
+                    self.psess.dcx().abort_if_errors();
+                    return(self.psess.dcx().fatal("rustc could not read this attribute"));
+                }));
+    }
+
+    ast::Attribute doc_comment(&self, Token token) {
+        auto text = self.text(token);
+        auto style = (text.starts_with("//!") ||
+                    text.starts_with("/*!") => ast::AttrStyle::Inner else ast::AttrStyle::Outer);
+        (auto kind,
+            auto body) = (text.starts_with("//") => (token::CommentKind::Line,
+                    &text[3..]) else (token::CommentKind::Block,
+                    &text[3..text.len() - 2]));
+
+        return(ast::attr::mk_doc_comment(&self.psess.attr_id_generator, kind,
+                style, Symbol::intern(body), self.span(token)));
+    }
+
+    // pub as it was written: pub(crate), pub(in path) and the rest are read by rustc itself.
+    Visibility visibility(&self, &Option<Token> public, Span at) {
+        require auto word = public else {
+            return(Visibility {
+                    kind = VisibilityKind::Inherited,
+                    span = at.shrink_to_lo(),
+                });
+        }
+        auto text = &self.source[word.start..word.end];
+        if(text ==
+            "pub") {
+        return(Visibility {
+                kind = VisibilityKind::Public,
+                span = self.span(*word),
+            });
+    }
+        auto stream = unwrap_or_emit_fatal(source_piece_to_stream(self.psess,
+                    text, self.base + BytePos(word.start as u32)));
+        mut auto parser = RustParser::new(self.psess, stream, None);
+        auto found = parser.parse_visibility(FollowedByType::No).unwrap_or_else(|error|
+                    {
+                    error.emit();
+                    self.psess.dcx().abort_if_errors();
+                    return(self.psess.dcx().fatal("rustc could not read this pub"));
+                });
+        return(found);
+    }
+
+    // <'a, T> of ours: lifetimes and plain type names.
+    // <'a, Clone T = u8, const usize N> and where … of ours as rustc's generics.
+    Generics generics(&self, &[NodeId] params, &[NodeId] wheres, Span at) {
+        ThinVec<GenericParam> params = params.iter().map(|found|
+                        self.generic_param(*found)).collect();
+        ThinVec<ast::WherePredicate> predicates = wheres.iter().map(|found|
+                        self.where_predicate(*found)).collect();
+        auto where_clause = ast::WhereClause {
+                has_where_token = predicates.is_empty() == false,
+                predicates,
+                span = at,
+            };
+
+        return(Generics { params, where_clause, span = at });
+    }
+
+    GenericParam generic_param(&self, NodeId id) {
+        switch(&self.state.nodes[id]) {
+        Node::Attributed {
+        auto attributes, auto item
+        } => {
+        mut auto found = self.generic_param(*item);
+        found.attrs.extend(attributes.iter().map(|mark|
+                    self.attribute(*mark)));
+        return(found);
+    }
+        _ => {}
+        }
+        (auto name, auto bounds,
+            auto kind) = choose(&self.state.nodes[id]) {
+                    Node::GenericLifetime {
+                    auto name, auto bounds
+                    } => (*name, bounds.clone(), GenericParamKind::Lifetime),
+                    Node::GenericType {
+                    auto bounds, auto name, auto fallback
+                    } => {
+                    yield (*name, bounds.clone(),
+                        GenericParamKind::Type {
+                            default = fallback.map(|found| self.ty(found)),
+                        });
+                }
+                    Node::GenericConst {
+                    auto declared, auto name, auto fallback
+                    } => {
+                    auto ty = self.ty(*declared);
+                    auto default = fallback.map(|found|
+                                AnonConst { id = DUMMY_NODE_ID, value = self.expr(found) });
+                    yield (*name, Vec::new(),
+                        GenericParamKind::Const {
+                            ty,
+                            span = self.span(*name),
+                            default,
+                        });
+                }
+                    _ => self.psess.dcx().fatal("this is not a generic parameter"),
+                };
+        return(GenericParam {
+                id = DUMMY_NODE_ID,
+                ident = Ident::new(Symbol::intern(self.text(name)),
+                    self.span(name)),
+                attrs = AttrVec::new(),
+                bounds = bounds.iter().map(|found|
+                            self.bound(*found)).collect(),
+                is_placeholder = false,
+                kind,
+                colon_span = None,
+            });
+    }
+
+    // Bounds Type  →  Type: Bounds;  'a: 'b stays.
+    ast::WherePredicate where_predicate(&self, NodeId id) {
+        // for<'a> … : the lifetimes go on the condition.
+        switch(&self.state.nodes[id]) {
+        Node::ForLifetimes {
+        auto params, auto inner
+        } => {
+        mut auto found = self.where_predicate(*inner);
+        switch(&mut found.kind) {
+        ast::WherePredicateKind::BoundPredicate(auto predicate) => {
+        predicate.bound_generic_params =
+            params.iter().map(|param| self.generic_param(*param)).collect();
+    }
+        _ => {}
+        }
+        return(found);
+    }
+        _ => {}
+        }
+        (auto bounds, auto bounded) = choose(&self.state.nodes[id]) { Node::WherePredicate {
+            auto bounds, auto bounded
+            } => (bounds, bounded), _ => {
+            self.psess.dcx().fatal("this is not a where predicate");
+        } };
+        ast::GenericBounds bounds = bounds.iter().map(|found|
+                        self.bound(*found)).collect();
+        (auto kind,
+            auto span) = choose(&self.state.nodes[*bounded]) {
+                    Node::Lifetime {
+                    auto token
+                    } => {
+                    auto lifetime = self.lifetime(*token);
+                    auto span = lifetime.ident.span;
+                    yield (ast::WherePredicateKind::RegionPredicate(ast::WhereRegionPredicate {
+                                lifetime,
+                                bounds,
+                            }), span);
+                }
+                    _ => {
+                    auto bounded_ty = self.ty(*bounded);
+                    auto span = bounded_ty.span;
+                    yield (ast::WherePredicateKind::BoundPredicate(ast::WhereBoundPredicate {
+                                bound_generic_params = ThinVec::new(),
+                                bounded_ty,
+                                bounds,
+                            }), span);
+                }
+                };
+
+        return(ast::WherePredicate {
+                attrs = AttrVec::new(),
+                kind,
+                id = DUMMY_NODE_ID,
+                span,
+                is_placeholder = false,
+            });
+    }
+
+    // What a type must have: a trait (Clone, IntoIterator<Item = u32>, Fn(u32) -> u32) or a lifetime.
+    ast::GenericBound bound(&self, NodeId id) {
+        // for<'a> Fn(&'a u8): the lifetimes go on the trait.
+        switch(&self.state.nodes[id]) {
+        Node::ForLifetimes {
+        auto params, auto inner
+        } => {
+        mut auto found = self.bound(*inner);
+        switch(&mut found) {
+        ast::GenericBound::Trait(auto poly) => {
+        poly.bound_generic_params =
+            params.iter().map(|param| self.generic_param(*param)).collect();
+    }
+        _ => {}
+        }
+        return(found);
+    }
+        _ => {}
+        }
+        switch(&self.state.nodes[id]) {
+        Node::Lifetime {
+        auto token
+        } => { return(ast::GenericBound::Outlives(self.lifetime(*token))); }
+        _ => {}
+        }
+        auto path = self.type_path(id);
+        auto span = path.span;
+        auto trait_ref = ast::TraitRef { path, ref_id = DUMMY_NODE_ID };
+
+        return(ast::GenericBound::Trait(ast::PolyTraitRef {
+                    bound_generic_params = ThinVec::new(),
+                    modifiers = ast::TraitBoundModifiers::NONE,
+                    trait_ref,
+                    span,
+                    parens = ast::Parens::No,
+                }));
+    }
+
+    ast::Lifetime lifetime(&self, Token token) {
+        return(ast::Lifetime {
+                id = DUMMY_NODE_ID,
+                ident = Ident::new(Symbol::intern(self.text(token)),
+                    self.span(token)),
+            });
+    }
+
+    // The path of a named type, with its generic arguments: Vec<u8>, IntoIterator<Item = u32>, Fn(u32) -> u32.
+    ast::Path type_path(&self, NodeId id) {
+        return(choose(&self.state.nodes[id]) {
+                    Node::TypePath {
+                    auto names, auto arguments
+                    } => {
+                    mut ThinVec<PathSegment> segments = names.iter().map(|name|
+                                    PathSegment::from_ident(self.ident(*name))).collect();
+                    auto first = names.first().map(|name|
+                                    self.span(*name)).unwrap_or(Span::with_root_ctxt(self.base,
+                                self.base));
+                    auto last = names.last().map(|name|
+                                    self.span(*name)).unwrap_or(first);
+                    if(arguments.is_empty() ==
+                        false) {
+                    auto generic = self.generic_args(arguments, last);
+                    require auto segment = segments.last_mut() {
+                    segment.args = Some(generic);
+                }
+                }
+                    yield ast::Path { span = first.to(last), segments };
+                }
+                    Node::TypeCallable {
+                    auto names, auto inputs, auto output
+                    } => {
+                    mut ThinVec<PathSegment> segments = names.iter().map(|name|
+                                    PathSegment::from_ident(self.ident(*name))).collect();
+                    auto first = names.first().map(|name|
+                                    self.span(*name)).unwrap_or(Span::with_root_ctxt(self.base,
+                                self.base));
+                    auto last = names.last().map(|name|
+                                    self.span(*name)).unwrap_or(first);
+                    ThinVec<ast::Param> inputs = inputs.iter().map(|found|
+                                    {
+                                    auto ty = self.ty(*found);
+                                    auto span = ty.span;
+                                    auto pat = Box::new(ast::Pat {
+                                                id = DUMMY_NODE_ID,
+                                                kind = PatKind::Missing,
+                                                span,
+                                            });
+                                    return(ast::Param {
+                                        attrs = AttrVec::new(),
+                                        ty,
+                                        pat,
+                                        id = DUMMY_NODE_ID,
+                                        span,
+                                        is_placeholder = false,
+                                        has_const_keyword = false,
+                                    });
+                                }).collect();
+                    auto output = choose(output) {
+                                Some(auto found) => FnRetTy::Ty(self.ty(*found)),
+                                None => FnRetTy::Default(last.shrink_to_hi()),
+                            };
+                    auto args = ast::ParenthesizedArgs {
+                            span = last,
+                            inputs,
+                            inputs_span = last,
+                            output,
+                        };
+                    require auto segment = segments.last_mut() {
+                    segment.args =
+                        Some(Box::new(GenericArgs::Parenthesized(args)));
+                }
+                    yield ast::Path { span = first.to(last), segments };
+                }
+                    _ => self.psess.dcx().fatal("a trait is named by a path"),
+                });
+    }
+
+    // [pub] Type name;  →  [pub] name: Type
+    FieldDef member(&self, NodeId id) {
+        switch(&self.state.nodes[id]) {
+        Node::Attributed {
+        auto attributes, auto item
+        } => {
+        mut auto found = self.member(*item);
+        found.attrs.extend(attributes.iter().map(|mark|
+                    self.attribute(*mark)));
+        return(found);
+    }
+        _ => {}
+        }
+        // [pub] Type of a tuple struct: a field with no name.
+        switch(&self.state.nodes[id]) {
+        Node::TupleMember {
+        auto public, auto declared
+        } => {
+        auto ty = self.ty(*declared);
+        auto span = ty.span;
+        return(FieldDef {
+                attrs = AttrVec::new(),
+                id = DUMMY_NODE_ID,
+                span,
+                vis = self.visibility(public, span),
+                extras = None,
+                ident = None,
+                ty,
+                is_placeholder = false,
+            });
+    }
+        _ => {}
+        }
+        (auto public, auto declared, auto name, auto fallback) = choose(&self.state.nodes[id]) { Node::Member {
+            auto public, auto declared, auto name, auto fallback
+            } => (public, declared, name, fallback), _ => {
+            self.psess.dcx().fatal("this is not a member");
+        } };
+        auto ident = self.ident(*name);
+        auto ty = self.ty(*declared);
+        auto span = ty.span.to(ident.span);
+        // Token token = Token::dummy(); : the default goes where rustc keeps a field's default value.
+        // 필드의 기본값은 rustc 가 필드 기본값을 두는 자리로 간다.
+        auto extras = fallback.map(|found|
+                    {
+                    return(Box::new(ast::FieldDefExtras {
+                            safety = ast::Safety::Default,
+                            mut_restriction = ast::MutRestriction {
+                                kind = ast::RestrictionKind::Unrestricted,
+                                span = rustc_span::DUMMY_SP,
+                            },
+                            default = Some(AnonConst {
+                                    id = DUMMY_NODE_ID,
+                                    value = self.typed(found, Some(*declared)),
+                                }),
+                        }));
+                });
+
+        return(FieldDef {
+                attrs = AttrVec::new(),
+                id = DUMMY_NODE_ID,
+                span,
+                vis = self.visibility(public, span),
+                extras,
+                ident = Some(ident),
+                ty,
+                is_placeholder = false,
+            });
+    }
+
+    // struct, enum and variant, typedef, const and static.
+    Box<ast::Item> declared_item(&self, NodeId id) {
+        (auto public, auto ident,
+            auto kind) = choose(&self.state.nodes[id]) {
+                    Node::Struct {
+                    auto public,
+                    auto name,
+                    auto generics,
+                    auto fields,
+                    auto tuple,
+                    auto unit,
+                    auto wheres
+                    } => {
+                    auto ident = self.ident(*name);
+                    ThinVec<FieldDef> fields = fields.iter().map(|found|
+                                    self.member(*found)).collect();
+                    auto data = (*tuple => VariantData::Tuple(fields,
+                                DUMMY_NODE_ID) else (*unit => VariantData::Unit(DUMMY_NODE_ID) else VariantData::Struct {
+                                    fields,
+                                    recovered = Recovered::No,
+                                }));
+                    yield (public, ident,
+                        ItemKind::Struct(ident,
+                            self.generics(generics, wheres, ident.span), data));
+                }
+                    Node::Enumeration {
+                    auto public, auto name, auto generics, auto cases,
+                    ..
+                    } => {
+                    auto ident = self.ident(*name);
+                    ThinVec<Variant> variants = cases.iter().map(|found|
+                                    self.case(*found)).collect();
+                    yield (public, ident,
+                        ItemKind::Enum(ident,
+                            self.generics(generics, &[], ident.span),
+                            EnumDef { variants }));
+                }
+                    Node::Alias {
+                    auto public, auto target, auto name
+                    } => {
+                    auto ident = self.ident(*name);
+                    auto alias = TyAlias {
+                            defaultness = Defaultness::Implicit,
+                            ident,
+                            generics = Generics::default(),
+                            after_where_clause = Default::default(),
+                            bounds = ThinVec::new(),
+                            ty = Some(self.ty(*target)),
+                        };
+                    yield (public, ident, ItemKind::TyAlias(Box::new(alias)));
+                }
+                    // typedef [bounds] Name; in a trait  →  type Name[: bounds];
+                    Node::TraitType {
+                    auto bounds, auto name
+                    } => {
+                    auto ident = self.ident(*name);
+                    auto alias = TyAlias {
+                            defaultness = Defaultness::Implicit,
+                            ident,
+                            generics = Generics::default(),
+                            after_where_clause = Default::default(),
+                            bounds = bounds.iter().map(|found|
+                                        self.bound(*found)).collect(),
+                            ty = None,
+                        };
+                    yield (&None, ident, ItemKind::TyAlias(Box::new(alias)));
+                }
+                    Node::Constant {
+                    auto public,
+                    auto keyword,
+                    auto mutable,
+                    auto declared,
+                    auto name,
+                    auto value
+                    } => {
+                    auto ident = self.ident(*name);
+                    auto ty = self.ty(*declared);
+                    auto value = value.map(|found|
+                                self.typed(found, Some(*declared)));
+                    auto kind;
+                        if(self.text(*keyword) ==
+                            "static") {
+                        auto mutability = (*mutable => Mutability::Mut else Mutability::Not);
+                        kind = ItemKind::Static(Box::new(StaticItem {
+                                    ident,
+                                    ty,
+                                    safety = Safety::Default,
+                                    mutability,
+                                    expr = value,
+                                    define_opaque = None,
+                                    eii_impl = Default::default(),
+                                }));
+                    } else {
+                        kind = ItemKind::Const(Box::new(ConstItem {
+                                    defaultness = Defaultness::Implicit,
+                                    ident,
+                                    generics = Generics::default(),
+                                    ty,
+                                    body = value,
+                                    define_opaque = None,
+                                }));
+                    }
+                    yield (public, ident, kind);
+                }
+                    _ => self.psess.dcx().fatal("this is not an item"),
+                };
+        auto span = ident.span;
+
+        return(Box::new(ast::Item {
+                    attrs = AttrVec::new(),
+                    id = DUMMY_NODE_ID,
+                    span,
+                    vis = self.visibility(public, span),
+                    kind,
+                    tokens = None,
+                }));
+    }
+
+    // A case: Name, Name = value, Name(Type, …), Name { Type field; … }.
+    Variant case(&self, NodeId id) {
+        switch(&self.state.nodes[id]) {
+        Node::Attributed {
+        auto attributes, auto item
+        } => {
+        mut auto found = self.case(*item);
+        found.attrs.extend(attributes.iter().map(|mark|
+                    self.attribute(*mark)));
+        return(found);
+    }
+        _ => {}
+        }
+        (auto name, auto fields, auto types, auto value) = choose(&self.state.nodes[id]) { Node::Case {
+            auto name, auto fields, auto types, auto value
+            } => (name, fields, types, value), _ => {
+            self.psess.dcx().fatal("this is not a case");
+        } };
+        auto ident = self.ident(*name);
+        auto data;
+            if(fields.is_empty() ==
+                false) {
+            data = VariantData::Struct {
+                fields = fields.iter().map(|found|
+                            self.member(*found)).collect(),
+                recovered = Recovered::No,
+            };
+        } else if(types.is_empty() ==
+                false) {
+            ThinVec<FieldDef> items = types.iter().map(
+                        // A field read as a tuple struct's is, with its attributes.
+                        |found|
+                            choose(&self.state.nodes[*found]) {
+                                    Node::TupleMember { .. } | Node::Attributed { ..
+                                    } => self.member(*found),
+                                    _ => {
+                                    auto ty = self.ty(*found);
+                                    auto span = ty.span;
+                                    yield FieldDef {
+                                        attrs = AttrVec::new(),
+                                        id = DUMMY_NODE_ID,
+                                        span,
+                                        vis = self.visibility(&None, span),
+                                        extras = None,
+                                        ident = None,
+                                        ty,
+                                        is_placeholder = false,
+                                    };
+                                }
+                                }).collect();
+            data = VariantData::Tuple(items, DUMMY_NODE_ID);
+        } else { data = VariantData::Unit(DUMMY_NODE_ID); }
+        auto disr_expr = value.map(|found|
+                    AnonConst { id = DUMMY_NODE_ID, value = self.expr(found) });
+
+        return(Variant {
+                attrs = AttrVec::new(),
+                id = DUMMY_NODE_ID,
+                span = ident.span,
+                vis = self.visibility(&None, ident.span),
+                ident,
+                data,
+                disr_expr,
+                is_placeholder = false,
+            });
+    }
+
+    // A value given to a place of a known type. A { … } list becomes what that type asks for:
+    //   [T; N] and {a, b}       an array, each item given T
+    //   [T; N] and {x} alone    the array filled with x
+    //   a struct type and { name = value, … }   that struct
+    Box<ast::Expr> typed(&self, NodeId value, Option<NodeId> ty) {
+        // [ … ] given an array type: each item gets the element type, so [ { name = … }, … ] knows its
+        // struct and [{0}, {1}] knows what to fill.
+        switch((&self.state.nodes[value],
+            ty.map(|found| &self.state.nodes[found]))) {
+        (Node::Array { auto items },
+        Some(Node::TypeArray { auto element, ..
+        })) => {
+        ThinVec<Box<ast::Expr>> items = items.iter().map(|item|
+                        self.typed(*item, Some(*element))).collect();
+        auto span = items.first().map(|item|
+                        item.span).unwrap_or(Span::with_root_ctxt(self.base,
+                    self.base));
+        return(self.made(ExprKind::Array(items), span));
+    }
+        _ => {}
+        }
+        auto items = choose(&self.state.nodes[value]) { Node::Braced {
+            auto items } => items, _ => { return(self.expr(value)); } };
+        auto span = self.place_of(value);
+
+        // What the braces hold says what they are (6.4, 6.5): { value } always fills, whatever the type
+        // (a typedef may hide the array), { a, b, c } lists the items of an array, and a list with
+        // name = value in it is a struct value. The type, when it is known, gives the length and the
+        // type of the items.
+        auto known = ty.map(|found| &self.state.nodes[found]);
+        auto element = choose(known) {
+                    Some(Node::TypeArray { auto element, ..
+                    }) => Some(*element),
+                    _ => None,
+                };
+        // Only name = value (or .. for the defaults) makes a struct value; a name alone is the variable of
+        // that name: {IAC, WILL}.
+        auto named = items.iter().any(|item|
+                    matches!(&self.state.nodes[self.unmarked(*item)], Node::Named { value: Some(_), .. } | Node::RestOfFields { .. }));
+        if(named == false &&
+            items.len() ==
+                1) {
+        auto item = self.named_value(items[0], element);
+        auto length = choose(known) {
+                    Some(Node::TypeArray { auto length, ..
+                    }) => self.expr(*length),
+                    _ => self.made(ExprKind::Underscore, span),
+                };
+        return(self.made(ExprKind::Repeat(item,
+                    AnonConst { id = DUMMY_NODE_ID, value = length }), span));
+    }
+
+        if(named ==
+            false) {
+        ThinVec<Box<ast::Expr>> items = items.iter().map(|item|
+                        self.named_value(*item, element)).collect();
+        return(self.made(ExprKind::Array(items), span));
+    }
+
+        return(choose(known) {
+                    Some(Node::TypePath { auto names, ..
+                    }) => {
+                    ThinVec<PathSegment> segments = names.iter().map(|name|
+                                    PathSegment::from_ident(self.ident(*name))).collect();
+                    yield self.struct_value(ast::Path { span, segments }, items,
+                        span);
+                }
+                    _ => self.psess.dcx().span_fatal(span,
+                        say("{ name = value } 목록은 구조체 타입을 아는 자리에만 씁니다",
+                            "a { name = value } list goes only where the struct type is known")),
+                });
+    }
+
+    // An item of a list: name alone is the variable of that name; otherwise the value, given its type.
+    Box<ast::Expr> named_value(&self, NodeId id, Option<NodeId> ty) {
+        return(choose(&self.state.nodes[id]) {
+                    Node::Named {
+                    auto name, value = None
+                    } => {
+                    auto ident = self.ident(*name);
+                    yield self.made(ExprKind::Path(None,
+                            ast::Path::from_ident(ident)), ident.span);
+                }
+                    _ => self.typed(id, ty),
+                });
+    }
+
+    // Path { name = value, name, … }
+    Box<ast::Expr> struct_value(&self, ast::Path path, &[NodeId] fields,
+        Span span) {
+        // .. at the end: the fields not written take their defaults.
+        // 끝의 .. : 적지 않은 필드는 기본값을 받는다.
+        auto rest = fields.iter().find_map(|found|
+                    choose(&self.state.nodes[*found]) {
+                            Node::RestOfFields {
+                            auto token
+                            } => Some(StructRest::Rest(self.span(*token))),
+                            _ => None,
+                        });
+        ThinVec<ExprField> fields = fields.iter().filter(|found|
+                            !matches!(&self.state.nodes[**found], Node::RestOfFields { .. })).map(|found|
+                        self.field_value(*found, span)).collect();
+        auto value = StructExpr {
+                qself = None,
+                path,
+                fields,
+                rest = rest.unwrap_or(StructRest::None),
+            };
+
+        return(self.made(ExprKind::Struct(Box::new(value)), span));
+    }
+
+    // One field of a struct value: name = value or a name alone, with the attributes put in front of it.
+    // 구조체 값의 필드 하나. 앞에 붙은 속성도 함께 옮긴다.
+    ExprField field_value(&self, NodeId id, Span span) {
+        return(choose(&self.state.nodes[id]) {
+                    Node::Attributed {
+                    auto attributes, auto item
+                    } => {
+                    mut auto field = self.field_value(*item, span);
+                    field.attrs.extend(attributes.iter().map(|mark|
+                                self.attribute(*mark)));
+                    yield field;
+                }
+                    Node::Named {
+                    auto name, auto value
+                    } => {
+                    auto ident = self.ident(*name);
+                    (auto expr,
+                        auto is_shorthand) = choose(value) {
+                                Some(auto given) => (self.typed(*given, None), false),
+                                None => (self.made(ExprKind::Path(None,
+                                            ast::Path::from_ident(ident)), ident.span), true),
+                            };
+                    auto span = ident.span.to(expr.span);
+                    yield ExprField {
+                        attrs = AttrVec::new(),
+                        id = DUMMY_NODE_ID,
+                        span,
+                        ident,
+                        expr,
+                        is_shorthand,
+                        is_placeholder = false,
+                    };
+                }
+                    _ => self.psess.dcx().span_fatal(span,
+                        say("구조체 값에는 `이름 = 값`이나 이름 하나만 옵니다",
+                            "a struct value takes name = value or a name alone")),
+                });
+    }
+
+    // The node under its attributes, or the node itself when it has none.
+    // 속성 아래의 노드. 속성이 없으면 그 노드 그대로.
+    NodeId unmarked(&self, NodeId id) {
+        return(choose(&self.state.nodes[id]) {
+                    Node::Attributed {
+                    auto item,
+                    ..
+                    } => *item,
+                    _ => id,
+                });
+    }
+
+    // A rough place for a node, for an error or a span: the place of its first token we can find.
+    Span place_of(&self, NodeId id) {
+        return(choose(&self.state.nodes[id]) {
+                    Node::Braced {
+                    auto items
+                    } => items.first().map(|item|
+                                self.place_of(*item)).unwrap_or(Span::with_root_ctxt(self.base,
+                            self.base)),
+                    Node::Named {
+                    auto name,
+                    ..
+                    } => self.span(*name),
+                    _ => self.expr(id).span,
+                });
+    }
+
+    // [pub] ReturnType name(Type a, mut Type b) { … }  →  [pub] fn name(a: Type, mut b: Type) -> ReturnType { … }
+    Box<ast::Item> function(&self, NodeId id) {
+        (auto public, auto constant, auto waits, auto unchecked, auto abi, auto returns, auto name, auto generics, auto params, auto wheres, auto body) = choose(&self.state.nodes[id]) { Node::Function {
+            auto public,
+            auto constant,
+            auto waits,
+            auto unchecked,
+            auto abi,
+            auto returns,
+            auto name,
+            auto generics,
+            auto params,
+            auto wheres,
+            auto body
+            } => (public, constant, waits, unchecked, abi, returns, name, generics, params, wheres, body), _ => {
+            self.psess.dcx().fatal("this is not a function");
+        } };
+        auto ident = self.ident(*name);
+        ThinVec<ast::Param> inputs = params.iter().map(|found|
+                        self.param(*found)).collect();
+        // A function only declared (in a trait, an extern block) has no body.
+        auto body = body.map(|found| self.block(found));
+        auto end = body.as_ref().map(|found|
+                        found.span).unwrap_or(ident.span);
+        auto output = self.returned(*returns, end.shrink_to_lo());
+        auto span = ident.span.to(end);
+        // const u32 two() { … }  →  const fn two() -> u32 { … }: rustc checks what its body may do.
+        mut auto header = FnHeader::default();
+        if(*constant) {
+        header.constness = ast::Const::Yes(ident.span.shrink_to_lo());
+    }
+        // async u32 read() { … }  →  async fn read() -> u32 { … }
+        if(*waits) {
+        header.coroutine_marker =
+            Some(ast::CoroutineMarker::new(ast::CoroutineKind::Async,
+                    ident.span.shrink_to_lo()));
+    }
+        // unsafe u8 peeked(…)  →  unsafe fn peeked(…) -> u8
+        if(*unchecked) {
+        header.safety = Safety::Unsafe(ident.span.shrink_to_lo());
+    }
+        // extern "C" u32 doubled(…)  →  extern "C" fn doubled(…) -> u32
+        require auto found = abi {
+        auto span = self.span(*found);
+        auto text = self.text(*found);
+        auto symbol = Symbol::intern(&text[1..text.len() - 1]);
+        auto lit = ast::StrLit {
+                symbol,
+                suffix = None,
+                symbol_unescaped = symbol,
+                style = ast::StrStyle::Cooked,
+                span,
+            };
+        header.ext = Extern::Explicit(lit, span);
+    }
+        auto sig = FnSig {
+                header,
+                decl = Box::new(FnDecl { inputs, output }),
+                span = ident.span,
+            };
+        auto function = ast::Fn {
+                defaultness = Defaultness::Implicit,
+                ident,
+                generics = self.generics(generics, wheres, ident.span),
+                sig,
+                contract = None,
+                define_opaque = None,
+                body,
+                eii_impl = Default::default(),
+            };
+        auto vis = self.visibility(public, ident.span);
+
+        return(Box::new(ast::Item {
+                    attrs = AttrVec::new(),
+                    id = DUMMY_NODE_ID,
+                    span,
+                    vis,
+                    kind = ItemKind::Fn(Box::new(function)),
+                    tokens = None,
+                }));
+    }
+
+    // What a function gives back: void is nothing, noreturn is never, anything else is that type.
+    FnRetTy returned(&self, NodeId id, Span at) {
+        switch(&self.state.nodes[id]) {
+        Node::TypePath {
+        auto names, auto arguments
+        } => {
+        if(names.len() == 1 &&
+            arguments.is_empty()) {
+        switch(self.text(names[0])) {
+            "void" => { return(FnRetTy::Default(at)); }
+            "noreturn" => {
+            auto span = self.span(names[0]);
+            return(FnRetTy::Ty(Box::new(ast::Ty {
+                            id = DUMMY_NODE_ID,
+                            kind = TyKind::Never,
+                            span,
+                        })));
+        }
+            _ => {}
+        }
+    }
+    }
+        _ => {}
+        }
+        return(FnRetTy::Ty(self.ty(id)));
+    }
+
+    ast::Param param(&self, NodeId id) {
+        // &self, &mut self, self, mut self
+        switch(&self.state.nodes[id]) {
+        Node::SelfParam {
+        auto reference, auto mutable, auto lifetime, auto token
+        } => {
+        auto span = self.span(*token);
+        auto changing = (*mutable => Mutability::Mut else Mutability::Not);
+        auto kind = (*reference => ast::SelfKind::Region(lifetime.map(|found|
+                            self.lifetime(found)),
+                    changing) else ast::SelfKind::Value(changing));
+        return(ast::Param::from_self(AttrVec::new(), respan(span, kind),
+                Ident::new(kw::SelfLower, span)));
+    }
+        _ => {}
+        }
+        (auto declared, auto pattern) = choose(&self.state.nodes[id]) { Node::Param {
+            auto declared, auto pattern
+            } => (declared, pattern), _ => {
+            self.psess.dcx().fatal("this is not a parameter");
+        } };
+        // (i32 a, i32 b) has its types inside the pattern: they are gathered into (i32, i32).
+        auto ty = choose(declared) {
+                    Some(auto found) => self.ty(*found),
+                    None => self.pattern_type(*pattern),
+                };
+        auto pat = self.pat(*pattern);
+        auto span = ty.span.to(pat.span);
+
+        return(ast::Param {
+                attrs = AttrVec::new(),
+                ty,
+                pat,
+                id = DUMMY_NODE_ID,
+                span,
+                is_placeholder = false,
+                has_const_keyword = false,
+            });
+    }
+
+    // Is the piece that starts at token `first` an item (use, mod, pub …) rather than a macro call?
+    bool is_item(&self, usize first, usize last) {
+        auto tokens = &self.state.tokens;
+        auto word = matches!(self.text(tokens[first]), "use" | "mod" | "pub" | "union" | "extern");
+        // name! { … }, std::thread_local! { … }, macro_rules! name { … }, or name!( … ); kept with
+        // its ; (inside an impl)
+        auto called = choose(self.bang_of(first, last)) {
+                    Some(auto bang) => {
+                    yield bang + 1 < tokens.len() &&
+                        (self.text(tokens[bang + 1]) == "{" ||
+                                    tokens[bang + 1].kind == Kind::Identifier ||
+                                self.text(tokens[last]) == ";");
+                }
+                    None => false,
+                };
+
+        return(word || called);
+    }
+
+    // Does this statement do something when it is run? Items, kept pieces and macro calls do not count:
+    // a file made only of them is no script.
+    bool runs(&self, NodeId id) {
+        return(choose(&self.state.nodes[id]) {
+                    Node::Attributed {
+                    auto item,
+                    ..
+                    } => self.runs(*item),
+                    Node::Function { .. } | Node::Struct { .. } |
+                    Node::Enumeration { .. } | Node::Alias { .. } |
+                    Node::Constant { .. } | Node::Impl { .. } | Node::Trait { ..
+                    } | Node::Extern { .. } | Node::Module { .. } |
+                    Node::TraitType { .. } | Node::Verbatim { .. } => false,
+                    _ => true,
+                });
+    }
+
+    // The ! of a macro call after its path: name!, a::b::name!, ::a::name!.
+    Option<usize> bang_of(&self, usize first, usize last) {
+        auto tokens = &self.state.tokens;
+        mut auto at = (self.text(tokens[first]) ==
+                    "::" => first + 1 else first);
+        while(at < last) {
+            if(tokens[at].kind != Kind::Identifier) { return(None); }
+            switch(self.text(tokens[at + 1])) {
+                "!" => { return(Some(at + 1)); }
+                "::" => { at += 2; }
+                _ => { return(None); }
+            }
+        }
+        return(None);
+    }
+
+    // A macro call kept as written, name!( … ), read as an item with the ; after it.
+    Option<Box<ast::Item>> macro_item(&self, NodeId id) {
+        (auto first, auto last) = choose(&self.state.nodes[id]) { Node::Verbatim {
+            auto first, auto last
+            } => (first, last), _ => { return(None); } };
+        auto tokens = &self.state.tokens;
+        if(self.bang_of(*first, *last).is_none()) { return(None); }
+        auto end = (*last + 1 < tokens.len() &&
+                    self.text(tokens[*last + 1]) ==
+                        ";" => *last + 1 else *last);
+        mut auto parser = self.rust_parser_over(*first, end);
+        auto found = parser.parse_item(ForceCollect::No,
+                    AllowConstBlockItems::DoesNotMatter).unwrap_or_else(|error|
+                    {
+                    error.emit();
+                    self.psess.dcx().abort_if_errors();
+                    return(self.psess.dcx().fatal("rustc could not read this piece"));
+                });
+        return(found);
+    }
+
+    // The tokens from first to last, as written, read again by rustc's lexer with their real places.
+    RustParser<'a> rust_parser_over(&self, usize first, usize last) {
+        auto start = self.state.tokens[first].start;
+        auto end = self.state.tokens[last].end;
+        auto stream = unwrap_or_emit_fatal(source_piece_to_stream(self.psess,
+                    &self.source[start..end],
+                    self.base + BytePos(start as u32)));
+
+        return(RustParser::new(self.psess, stream, None));
+    }
+
+    // A piece of the file kept as written: rustc's own lexer reads it again, with its real places.
+    RustParser<'a> rust_parser(&self, NodeId id) {
+        (auto first, auto last) = choose(&self.state.nodes[id]) { Node::Verbatim {
+            auto first, auto last
+            } => (first, last), _ => {
+            self.psess.dcx().fatal("this is not kept as written");
+        } };
+        auto start = self.state.tokens[*first].start;
+        auto end = self.state.tokens[*last].end;
+        auto stream = unwrap_or_emit_fatal(source_piece_to_stream(self.psess,
+                    &self.source[start..end],
+                    self.base + BytePos(start as u32)));
+
+        return(RustParser::new(self.psess, stream, None));
+    }
+
+    Box<ast::Item> verbatim_item(&self, NodeId id) {
+        mut auto parser = self.rust_parser(id);
+        auto found = parser.parse_item(ForceCollect::No,
+                    AllowConstBlockItems::DoesNotMatter).unwrap_or_else(|error|
+                    {
+                    error.emit();
+                    self.psess.dcx().abort_if_errors();
+                    return(self.psess.dcx().fatal("rustc could not read this piece"));
+                });
+        return(found.unwrap_or_else(||
+                    self.psess.dcx().fatal("an item was expected here")));
+    }
+
+    // name!(…) of a macro that takes values. An argument written the way Rust writes it stays as
+    // written. An argument in a form of ours is made into rustc's tree first and bound to a hidden
+    // name, and the macro is given that name:
+    //   println!("{}", n is 0..=9)  →  match (&(match n { 0..=9 => true, _ => false }),) { (__crs0,) => println!("{}", *__crs0) }
+    // println!, format!, assert_eq! and the like only borrow what they are given, so they get a
+    // reference. vec! and dbg! keep it, and so does the writer of write!: they get the value.
+    Box<ast::Expr> macro_call(&self, usize first, usize last, Token name,
+        &[NodeId] arguments) {
+        auto start = self.state.tokens[first].start;
+        auto end = self.state.tokens[last].end;
+        auto stream = unwrap_or_emit_fatal(source_piece_to_stream(self.psess,
+                    &self.source[start..end],
+                    self.base + BytePos(start as u32)));
+        // println!("{token.line}"): the wide places of a format string are named first (places.crs).
+        // 서식 문자열의 넓은 자리에 먼저 이름을 붙인다.
+        auto stream = crate::places::widened(self.psess, self.text(name),
+                stream);
+        auto keeps = matches!(self.text(name), "vec" | "dbg");
+        mut Vec<Bound> bound = Vec::new();
+        Vec<NodeId> values = arguments.iter().filter_map(|argument|
+                        choose(&self.state.nodes[*argument]) {
+                                Node::MacroArgument {
+                                auto value,
+                                ..
+                                } => Some(*value),
+                                _ => None,
+                            }).collect();
+        // Once one argument is bound, the others are bound too, in the order they are written, so
+        // they are worked out in that order still. Only what does nothing when it is read (a name, a
+        // field, a literal) stays in the call.
+        auto binds = values.iter().any(|value|
+                    self.is_plain(*value) == false);
+
+        for(auto (index, argument) in arguments.iter().enumerate()) {
+            (auto first, auto last, auto value) = choose(&self.state.nodes[*argument]) { Node::MacroArgument {
+                auto first, auto last, auto value
+                } => (first, last, value), _ => { continue; } };
+            if(binds == false || self.is_still(*value)) { continue; }
+            auto lo = self.base +
+                    BytePos(self.state.tokens[*first].start as u32);
+            auto hi = self.base +
+                    BytePos(self.state.tokens[*last].end as u32);
+            auto by_value = keeps ||
+                    (index == 0 &&
+                            matches!(self.text(name), "write" | "writeln"));
+            auto hidden = Symbol::intern(&format!("__crs{}", bound.len()));
+            bound.push(Bound {
+                    lo,
+                    hi,
+                    hidden,
+                    span = Span::with_root_ctxt(lo, hi),
+                    value = self.expr(*value),
+                    by_value,
+                    written = false,
+                });
+        }
+
+        // Every argument is the way Rust writes it: the call goes to rustc as it stands.
+        if(bound.is_empty()) { return(self.rust_expr(stream)); }
+
+        Vec<TokenTree> trees = stream.iter().map(|tree|
+                        choose(tree) {
+                                TokenTree::Delimited(auto dspan, auto spacing, auto delim,
+                                auto inner) => {
+                                yield TokenTree::Delimited(*dspan, *spacing, *delim,
+                                    self.swapped(inner, &mut bound));
+                            }
+                                _ => tree.clone(),
+                            }).collect();
+        auto call = self.rust_expr(TokenStream::new(trees));
+        auto span = call.span;
+        mut ThinVec<Box<ast::Expr>> values = ThinVec::new();
+        mut ThinVec<ast::Pat> names = ThinVec::new();
+        for(auto found in bound.into_iter()) {
+            auto value = (found.by_value => found.value else self.made(ExprKind::AddrOf(BorrowKind::Ref,
+                            Mutability::Not, found.value), found.span));
+            values.push(value);
+            names.push(ast::Pat {
+                    id = DUMMY_NODE_ID,
+                    kind = PatKind::Ident(BindingMode::NONE,
+                        Ident::new(found.hidden, found.span), None),
+                    span = found.span,
+                });
+        }
+        auto pat = Box::new(ast::Pat {
+                    id = DUMMY_NODE_ID,
+                    kind = PatKind::Tuple(names),
+                    span,
+                });
+        auto arm = ast::Arm {
+                attrs = AttrVec::new(),
+                pat,
+                guard = None,
+                body = Some(call),
+                span,
+                id = DUMMY_NODE_ID,
+                is_placeholder = false,
+            };
+        auto scrutinee = self.made(ExprKind::Tup(values), span);
+
+        return(self.made(ExprKind::Match(scrutinee, ThinVec::from([arm]),
+                    MatchKind::Prefix), span));
+    }
+
+    // The tokens inside a macro call's brackets, with each bound argument's tokens put out and its
+    // hidden name (*__crsN, or __crsN for a value) put in their place.
+    TokenStream swapped(&self, &TokenStream inner, &mut Vec<Bound> bound) {
+        mut Vec<TokenTree> trees = Vec::new();
+        for(auto tree in inner.iter()) {
+            auto lo = tree.span().lo();
+            switch(bound.iter_mut().find(|found|
+                        found.lo <= lo && lo < found.hi)) {
+                Some(auto found) => {
+                if(found.written ==
+                    false) {
+                if(found.by_value ==
+                    false) {
+                trees.push(TokenTree::token_alone(token::TokenKind::Star,
+                        found.span));
+            }
+                trees.push(TokenTree::token_alone(token::TokenKind::Ident(found.hidden,
+                            token::IdentKind::Normal), found.span));
+                found.written = true;
+            }
+            }
+                None => { trees.push(tree.clone()); }
+            }
+        }
+
+        return(TokenStream::new(trees));
+    }
+
+    // Does reading this value do nothing more than read it? A name, a path, a field of one, a literal.
+    bool is_still(&self, NodeId id) {
+        return(choose(&self.state.nodes[id]) {
+                    Node::Leaf {
+                    auto token
+                    } => token.kind != Kind::RawString &&
+                        self.text(*token) != "void",
+                    Node::Field { auto object, .. } | Node::Path { auto object,
+                    .. } | Node::Generic { auto object, ..
+                    } => self.is_still(*object),
+                    _ => false,
+                });
+    }
+
+    // Does this value read the same in Rust? Then a macro can be given it as written.
+    bool is_plain(&self, NodeId id) {
+        return(choose(&self.state.nodes[id]) {
+                    Node::Leaf {
+                    auto token
+                    } => token.kind != Kind::RawString &&
+                        self.text(*token) != "void",
+                    Node::Group {
+                    auto inner
+                    } => self.is_plain(*inner),
+                    Node::Array { auto items } | Node::Tuple { auto items
+                    } => items.iter().all(|item| self.is_plain(*item)),
+                    Node::Prefix { auto operand, .. } | Node::Borrow {
+                    auto operand, .. } => self.is_plain(*operand),
+                    Node::Await { auto value, .. } | Node::Try { auto value, ..
+                    } => self.is_plain(*value),
+                    Node::Binary {
+                    auto operator, auto left, auto right
+                    } => !matches!(self.text(*operator), "in" | "~in") &&
+                            self.is_plain(*left) && self.is_plain(*right),
+                    Node::Call {
+                    auto callee, auto arguments
+                    } => self.is_plain(*callee) &&
+                        arguments.iter().all(|item| self.is_plain(*item)),
+                    Node::Index {
+                    auto object, auto index
+                    } => self.is_plain(*object) && self.is_plain(*index),
+                    Node::Field { auto object, .. } | Node::Path { auto object,
+                    .. } | Node::Generic { auto object, ..
+                    } => self.is_plain(*object),
+                    Node::Cast {
+                    auto value,
+                    ..
+                    } => self.is_plain(*value),
+                    Node::Verbatim {
+                    ..
+                    } => true,
+                    // A closure whose parameters are plain names reads the same in Rust.
+                    Node::Closure {
+                    auto params, auto body,
+                    ..
+                    } => {
+                    yield params.iter().all(|found|
+                                choose(&self.state.nodes[*found]) {
+                                        Node::PatternBinding {
+                                        declared = None, shape = None, byRef = false, .. } |
+                                        Node::PatternWild { .. } => true,
+                                        _ => false,
+                                    }) && self.is_plain(*body);
+                }
+                    Node::MacroCall {
+                    auto arguments,
+                    ..
+                    } => arguments.iter().all(|item|
+                            choose(&self.state.nodes[*item]) {
+                                    Node::MacroArgument {
+                                    auto value,
+                                    ..
+                                    } => self.is_plain(*value),
+                                    _ => true,
+                                }),
+                    _ => false,
+                });
+    }
+
+    Box<ast::Expr> rust_expr(&self, TokenStream stream) {
+        mut auto parser = RustParser::new(self.psess, stream, None);
+
+        return(parser.parse_expr().unwrap_or_else(|error|
+                    {
+                    error.emit();
+                    self.psess.dcx().abort_if_errors();
+                    return(self.psess.dcx().fatal("rustc could not read this macro call"));
+                }));
+    }
+
+    Box<ast::Expr> verbatim_expr(&self, NodeId id) {
+        mut auto parser = self.rust_parser(id);
+
+        return(parser.parse_expr().unwrap_or_else(|error|
+                    {
+                    error.emit();
+                    self.psess.dcx().abort_if_errors();
+                    return(self.psess.dcx().fatal("rustc could not read this piece"));
+                }));
+    }
+
+    // One statement of ours inside a block.
+    ast::Stmt stmt(&self, NodeId id) {
+        auto kind = choose(&self.state.nodes[id]) {
+                    Node::Declaration { .. } | Node::Unpack { ..
+                    } => StmtKind::Let(self.local(id)),
+                    Node::Block { .. } | Node::If { .. } | Node::While { .. } |
+                    Node::For { .. } | Node::Scoped { .. } |
+                    Node::WhileMatches { .. } => StmtKind::Expr(self.expr(id)),
+                    Node::Switch {
+                    ..
+                    } => StmtKind::Semi(self.expr(id)),
+                    Node::Labeled { .. } | Node::Unsafe { .. } | Node::Loop { ..
+                    } => StmtKind::Expr(self.expr(id)),
+                    Node::Require {
+                    ..
+                    } => {
+                    mut auto found = self.r#require(id);
+                    if(found.len() !=
+                        1) {
+                    self.psess.dcx().span_fatal(self.place_of_require(id),
+                        say("require … else 는 블록 안에 한 문장으로 씁니다",
+                            "require … else is written as one statement inside a block"));
+                }
+                    return(found.remove(0));
+                }
+                    // #[cfg(…)] on a statement: the statement keeps it.
+                    Node::Attributed {
+                    auto attributes, auto item
+                    } if self.runs(*item) => {
+                    mut auto found = self.stmt(*item);
+                    Vec<ast::Attribute> marks = attributes.iter().map(|mark|
+                                    self.attribute(*mark)).collect();
+                    switch(&mut found.kind) {
+                        StmtKind::Let(auto local) => { local.attrs.extend(marks); }
+                        StmtKind::Expr(auto e) |
+                        StmtKind::Semi(auto e) => { e.attrs.extend(marks); }
+                        StmtKind::Item(auto item) => { item.attrs.extend(marks); }
+                        StmtKind::MacCall(auto mac) => { mac.attrs.extend(marks); }
+                        StmtKind::Empty => {}
+                    }
+                    return(found);
+                }
+                    // An item inside a function: const, use, struct, a function of its own …
+                    _ if self.runs(id) ==
+                        false => choose(self.item(id)) {
+                            Some(auto found) => StmtKind::Item(found),
+                            None => StmtKind::Semi(self.expr(id)),
+                        },
+                    _ => StmtKind::Semi(self.expr(id)),
+                };
+        auto span = choose(&kind) {
+                    StmtKind::Let(auto local) => local.span,
+                    StmtKind::Item(auto found) => found.span,
+                    StmtKind::Expr(auto found) |
+                    StmtKind::Semi(auto found) => found.span,
+                    _ => Span::with_root_ctxt(self.base, self.base),
+                };
+
+        return(ast::Stmt { id = DUMMY_NODE_ID, kind, span });
+    }
+
+    // A block of ours: its statements. A body that is one statement and no block is made a block.
+    Box<ast::Block> block(&self, NodeId id) {
+        ThinVec<ast::Stmt> stmts = choose(&self.state.nodes[id]) {
+                    Node::Block {
+                    auto statements
+                    } => statements.iter().flat_map(|found|
+                                self.stmts(*found)).collect(),
+                    _ => self.stmts(id).into_iter().collect(),
+                };
+
+        return(self.wrapped(stmts));
+    }
+
+    Box<ast::Block> wrapped(&self, ThinVec<ast::Stmt> stmts) {
+        auto first = stmts.first().map(|found|
+                        found.span).unwrap_or(Span::with_root_ctxt(self.base,
+                    self.base));
+        auto last = stmts.last().map(|found| found.span).unwrap_or(first);
+
+        return(Box::new(ast::Block {
+                    stmts,
+                    id = DUMMY_NODE_ID,
+                    rules = BlockCheckMode::Default,
+                    span = first.to(last),
+                }));
+    }
+
+    // A block whose value is one expression: the arms of cond => a else b.
+    Box<ast::Block> valued(&self, NodeId id) {
+        auto value = self.expr(self.unwrapped(id));
+        auto span = value.span;
+
+        return(self.wrapped(ThinVec::from([ast::Stmt {
+                                id = DUMMY_NODE_ID,
+                                kind = StmtKind::Expr(value),
+                                span,
+                            }])));
+    }
+
+    // A node with any ( ) round it taken off: (x) as a condition is just x to rustc.
+    NodeId unwrapped(&self, NodeId id) {
+        return(choose(&self.state.nodes[id]) {
+                    Node::Group {
+                    auto inner
+                    } => self.unwrapped(*inner),
+                    _ => id,
+                });
+    }
+
+    // A declaration of ours: let [mut] name[: Type] [= value];
+    Box<ast::Local> local(&self, NodeId id) {
+        return(choose(&self.state.nodes[id]) {
+                    Node::Declaration {
+                    auto mutable, auto declared, auto name, auto value
+                    } => {
+                    auto ident = self.ident(*name);
+                    auto binding = (*mutable => BindingMode::MUT else BindingMode::NONE);
+                    auto pat = Box::new(ast::Pat {
+                                id = DUMMY_NODE_ID,
+                                kind = PatKind::Ident(binding, ident, None),
+                                span = ident.span,
+                            });
+                    auto ty = declared.map(|found| self.ty(found));
+                    auto kind = choose(value) {
+                                Some(auto found) => LocalKind::Init(self.typed(*found,
+                                        *declared)),
+                                None => LocalKind::Decl,
+                            };
+                    auto span = choose(&kind) {
+                                LocalKind::Init(auto found) => ident.span.to(found.span),
+                                _ => ident.span,
+                            };
+                    yield Box::new(ast::Local {
+                            id = DUMMY_NODE_ID,
+                            super_ = None,
+                            pat,
+                            ty,
+                            kind,
+                            span,
+                            colon_sp = None,
+                            attrs = AttrVec::new(),
+                            tokens = None,
+                        });
+                }
+                    // pattern = value;  →  let pattern[: the types written in it] = value;
+                    Node::Unpack {
+                    auto pattern, auto value
+                    } => {
+                    auto pat = self.pat(*pattern);
+                    auto ty = self.pattern_type(*pattern);
+                    auto init = self.expr(*value);
+                    auto span = pat.span.to(init.span);
+                    yield Box::new(ast::Local {
+                            id = DUMMY_NODE_ID,
+                            super_ = None,
+                            pat,
+                            ty = Some(ty),
+                            kind = LocalKind::Init(init),
+                            span,
+                            colon_sp = None,
+                            attrs = AttrVec::new(),
+                            tokens = None,
+                        });
+                }
+                    _ => self.psess.dcx().fatal("this is not a declaration"),
+                });
+    }
+
+    // A binding name in a pattern: name, or mut name.
+    Box<ast::Pat> binding(&self, Token name, bool mutable) {
+        auto ident = self.ident(name);
+        auto mode = (mutable => BindingMode::MUT else BindingMode::NONE);
+
+        return(Box::new(ast::Pat {
+                    id = DUMMY_NODE_ID,
+                    kind = PatKind::Ident(mode, ident, None),
+                    span = ident.span,
+                }));
+    }
+
+    // A type of ours as rustc's.
+    Box<ast::Ty> ty(&self, NodeId id) {
+        (auto kind,
+            auto span) = choose(&self.state.nodes[id]) {
+                    // <Type as Trait>::Name<…>
+                    Node::TypeQualified {
+                    auto target, auto traitPath, auto names, auto arguments
+                    } => {
+                    auto target = self.ty(*target);
+                    mut auto span = target.span;
+                    mut ThinVec<PathSegment> segments = ThinVec::new();
+                    mut auto position = 0;
+                    require auto found = traitPath {
+                    auto path = self.type_path(*found);
+                    position = path.segments.len();
+                    span = span.to(path.span);
+                    segments.extend(path.segments);
+                }
+                    for(auto name in names.iter()) {
+                        segments.push(PathSegment::from_ident(self.ident(*name)));
+                        span = span.to(self.span(*name));
+                    }
+                    if(!arguments.is_empty()) {
+                    auto args = self.generic_args(arguments, span);
+                    require auto last = segments.last_mut() {
+                    last.args = Some(args);
+                }
+                }
+                    auto qself = Box::new(ast::QSelf {
+                                ty = target,
+                                path_span = span,
+                                position,
+                            });
+                    yield (TyKind::Path(Some(qself),
+                            ast::Path { span, segments }), span);
+                }
+                    // _ : the compiler works the type out.
+                    Node::TypePath {
+                    auto names, auto arguments
+                    } if names.len() == 1 && arguments.is_empty() &&
+                        self.text(names[0]) ==
+                            "_" => { yield (TyKind::Infer, self.span(names[0])); }
+                    // void and noreturn stand for () and ! wherever a type does: Result<void>.
+                    Node::TypePath {
+                    auto names, auto arguments
+                    } if names.len() == 1 && arguments.is_empty() &&
+                        matches!(self.text(names[0]), "void" | "noreturn") => {
+                    auto span = self.span(names[0]);
+                    auto kind = (self.text(names[0]) ==
+                                "void" => TyKind::Tup(ThinVec::new()) else TyKind::Never);
+                    yield (kind, span);
+                }
+                    // auto name[N]: the items' type is left to rustc.
+                    Node::TypeInfer {
+                    auto token
+                    } => (TyKind::Infer, self.span(*token)),
+                    // impl Bounds, dyn Bounds
+                    Node::TypeTrait {
+                    auto dynamic, auto bounds
+                    } => {
+                    ast::GenericBounds bounds = bounds.iter().map(|found|
+                                    self.bound(*found)).collect();
+                    auto span = bounds.first().map(|found|
+                                    found.span()).unwrap_or(Span::with_root_ctxt(self.base,
+                                self.base));
+                    auto kind = (*dynamic => TyKind::TraitObject(bounds,
+                                ast::TraitObjectSyntax::Dyn) else TyKind::ImplTrait(DUMMY_NODE_ID,
+                                bounds));
+                    yield (kind, span);
+                }
+                    Node::TypePath { .. } | Node::TypeCallable { ..
+                    } => {
+                    auto path = self.type_path(id);
+                    auto span = path.span;
+                    yield (TyKind::Path(None, path), span);
+                }
+                    // The span starts at the & , as rustc's own does: its messages put 'a right after it.
+                    // In &&str the one token makes two references; the inner one starts at the second &.
+                    Node::TypeReference {
+                    auto ampersand, auto lifetime, auto mutable, auto inner
+                    } => {
+                    auto outer = matches!(&self.state.nodes[*inner], Node::TypeReference { ampersand: inside, .. } if inside.start == ampersand.start);
+                    mut auto start = self.span(*ampersand).lo();
+                    if(self.text(*ampersand) == "&&" &&
+                        !outer) { start = start + BytePos(1); }
+                    auto inner = self.ty(*inner);
+                    auto span = inner.span.with_lo(start);
+                    auto lifetime = lifetime.map(|token|
+                                ast::Lifetime {
+                                    id = DUMMY_NODE_ID,
+                                    ident = Ident::new(Symbol::intern(self.text(token)),
+                                        self.span(token)),
+                                });
+                    auto mutability = (*mutable => Mutability::Mut else Mutability::Not);
+                    yield (TyKind::Ref(lifetime, inner, mutability), span);
+                }
+                    // *const T, *mut T
+                    Node::TypePointer {
+                    auto mutable, auto inner
+                    } => {
+                    auto inner = self.ty(*inner);
+                    auto span = inner.span;
+                    auto changing = (*mutable => Mutability::Mut else Mutability::Not);
+                    yield (TyKind::Ptr(inner, changing), span);
+                }
+                    Node::TypeSlice {
+                    auto element
+                    } => {
+                    auto element = self.ty(*element);
+                    auto span = element.span;
+                    yield (TyKind::Slice(element), span);
+                }
+                    Node::TypeArray {
+                    auto element, auto length
+                    } => {
+                    auto element = self.ty(*element);
+                    auto length = self.expr(*length);
+                    auto span = element.span.to(length.span);
+                    yield (TyKind::Array(element,
+                            AnonConst { id = DUMMY_NODE_ID, value = length }), span);
+                }
+                    // The span takes in the parentheses: rustc's lint that drops them works from it.
+                    Node::TypeGroup {
+                    auto open, auto inner, auto close
+                    } => {
+                    auto inner = self.ty(*inner);
+                    auto span = self.span(*open).to(self.span(*close));
+                    yield (TyKind::Paren(inner), span);
+                }
+                    Node::TypeTuple {
+                    auto items
+                    } => {
+                    ThinVec<Box<ast::Ty>> items = items.iter().map(|item|
+                                    self.ty(*item)).collect();
+                    auto span = items.first().map(|item|
+                                    item.span).unwrap_or(Span::with_root_ctxt(self.base,
+                                self.base));
+                    yield (TyKind::Tup(items), span);
+                }
+                    Node::TypeFunction {
+                    auto returns, auto params
+                    } => {
+                    ThinVec<ast::Param> inputs = params.iter().map(|found|
+                                    {
+                                    auto ty = self.ty(*found);
+                                    auto span = ty.span;
+                                    auto pat = Box::new(ast::Pat {
+                                                id = DUMMY_NODE_ID,
+                                                kind = PatKind::Missing,
+                                                span,
+                                            });
+                                    return(ast::Param {
+                                        attrs = AttrVec::new(),
+                                        ty,
+                                        pat,
+                                        id = DUMMY_NODE_ID,
+                                        span,
+                                        is_placeholder = false,
+                                        has_const_keyword = false,
+                                    });
+                                }).collect();
+                    auto span = inputs.first().map(|found|
+                                    found.span).unwrap_or(Span::with_root_ctxt(self.base,
+                                self.base));
+                    auto output = self.returned(*returns, span);
+                    auto decl = Box::new(FnDecl { inputs, output });
+                    auto pointer = FnPtrTy {
+                            safety = Safety::Default,
+                            ext = Extern::None,
+                            generic_params = ThinVec::new(),
+                            decl,
+                            decl_span = span,
+                        };
+                    yield (TyKind::FnPtr(Box::new(pointer)), span);
+                }
+                    _ => self.psess.dcx().fatal("this is not a type"),
+                };
+
+        return(Box::new(ast::Ty { id = DUMMY_NODE_ID, kind, span }));
+    }
+
+    ThinVec<Box<ast::Expr>> all(&self, &[NodeId] ids) {
+        return(ids.iter().map(|id| self.expr(*id)).collect());
+    }
+
+    Box<ast::Expr> expr(&self, NodeId id) {
+        return(choose(&self.state.nodes[id]) {
+                    // #[cfg(…)] on a value in a list
+                    Node::Attributed {
+                    auto attributes, auto item
+                    } => {
+                    mut auto found = self.expr(*item);
+                    found.attrs.extend(attributes.iter().map(|mark|
+                                self.attribute(*mark)));
+                    yield found;
+                }
+                    Node::Leaf {
+                    auto token
+                    } => self.leaf(*token),
+                    Node::Group {
+                    auto inner
+                    } => {
+                    auto inner = self.expr(*inner);
+                    auto span = inner.span;
+                    yield self.made(ExprKind::Paren(inner), span);
+                }
+                    Node::Array {
+                    auto items
+                    } => {
+                    auto items = self.all(items);
+                    auto span = items.first().map(|item|
+                                    item.span).unwrap_or(Span::with_root_ctxt(self.base,
+                                self.base));
+                    yield self.made(ExprKind::Array(items), span);
+                }
+                    Node::Prefix {
+                    auto operator, auto operand
+                    } => self.prefix(*operator, *operand),
+                    Node::Borrow {
+                    auto operator, auto mutable, auto operand
+                    } => {
+                    auto value = self.expr(*operand);
+                    auto span = self.span(*operator).to(value.span);
+                    auto changing = (*mutable => Mutability::Mut else Mutability::Not);
+                    yield self.made(ExprKind::AddrOf(BorrowKind::Ref, changing,
+                            value), span);
+                }
+                    Node::Postfix {
+                    auto operator, auto operand
+                    } => {
+                    auto target = self.expr(*operand);
+                    auto span = target.span.to(self.span(*operator));
+                    auto kind = (self.text(*operator) ==
+                                "++" => AssignOpKind::AddAssign else AssignOpKind::SubAssign);
+                    auto one = self.made(ExprKind::Lit(token::Lit::new(token::LitKind::Integer,
+                                    sym::integer(1), None)), span);
+                    yield self.made(ExprKind::AssignOp(respan(self.span(*operator),
+                                kind), target, one), span);
+                }
+                    Node::Binary {
+                    auto operator, auto left, auto right
+                    } => self.binary(*operator, *left, *right),
+                    Node::Call {
+                    auto callee, auto arguments
+                    } => self.call(*callee, arguments),
+                    Node::Index {
+                    auto object, auto index
+                    } => {
+                    auto object = self.expr(*object);
+                    auto index = self.expr(*index);
+                    auto span = object.span.to(index.span);
+                    yield self.made(ExprKind::Index(object, index, span), span);
+                }
+                    Node::Field {
+                    auto object, auto name
+                    } => {
+                    mut auto object = self.expr(*object);
+                    auto whole = self.span(*name);
+                    auto span = object.span.to(whole);
+                    // pair.0.0 : the lexer reads 0.0 as one number, so it is two fields here.
+                    // 렉서는 0.0 을 수 하나로 읽으니 여기서 필드 둘로 나눈다.
+                    auto text = self.text(*name);
+                    switch(text.split_once('.')) {
+                    Some((auto first,
+                    auto second)) => {
+                    auto inner = object.span.to(whole.with_hi(whole.lo() +
+                                    BytePos(first.len() as u32)));
+                    object =
+                        self.made(ExprKind::Field(object,
+                                Ident::new(Symbol::intern(first), whole)), inner);
+                    return(self.made(ExprKind::Field(object,
+                                Ident::new(Symbol::intern(second), whole)), span));
+                }
+                    _ => {}
+                    }
+                    yield self.made(ExprKind::Field(object, self.ident(*name)),
+                        span);
+                }
+                    Node::Path {
+                    ..
+                    } => {
+                    mut auto segments = ThinVec::new();
+                    auto span = self.path(id, &mut segments);
+                    yield self.made(ExprKind::Path(None,
+                            ast::Path { span, segments }), span);
+                }
+                    Node::Block {
+                    ..
+                    } => {
+                    auto block = self.block(id);
+                    auto span = block.span;
+                    yield self.made(ExprKind::Block(block, None), span);
+                }
+                    Node::If {
+                    auto condition, auto then, auto otherwise
+                    } => {
+                    auto test = self.expr(self.unwrapped(*condition));
+                    auto then = self.block(*then);
+                    auto span = test.span.to(then.span);
+                    auto otherwise = otherwise.map(|found|
+                                choose(&self.state.nodes[found]) {
+                                        Node::If {
+                                        ..
+                                        } => self.expr(found),
+                                        _ => {
+                                        auto block = self.block(found);
+                                        auto span = block.span;
+                                        yield self.made(ExprKind::Block(block, None), span);
+                                    }
+                                    });
+                    yield self.made(ExprKind::If(test, then, otherwise), span);
+                }
+                    Node::While {
+                    auto condition, auto body
+                    } => {
+                    auto test = self.expr(self.unwrapped(*condition));
+                    (auto body, auto label) = self.looped(|| self.block(*body));
+                    auto span = test.span.to(body.span);
+                    yield self.made(ExprKind::While(test, body, label), span);
+                }
+                    Node::For {
+                    auto pattern, auto iterable, auto body
+                    } => {
+                    auto iter = self.expr(*iterable);
+                    // A name with a type in the loop's pattern is declared again with it, as a first statement.
+                    (auto body,
+                        auto label) = self.looped(||
+                                self.block_with_types(*body, *pattern));
+                    auto span = iter.span.to(body.span);
+                    auto looped = ast::ForLoop {
+                            pat = self.pat(*pattern),
+                            iter,
+                            body,
+                            label,
+                            kind = ForLoopKind::For,
+                        };
+                    yield self.made(ExprKind::ForLoop(Box::new(looped)), span);
+                }
+                    // while(auto pattern = value) { … }  →  while let pattern = value { … }
+                    Node::WhileMatches {
+                    auto pattern, auto value, auto body
+                    } => {
+                    auto value = self.expr(*value);
+                    auto pat = self.pat(*pattern);
+                    auto span = pat.span.to(value.span);
+                    auto test = self.made(ExprKind::Let(pat, value, span,
+                                Recovered::No), span);
+                    (auto body,
+                        auto label) = self.looped(||
+                                self.block_with_types(*body, *pattern));
+                    yield self.made(ExprKind::While(test, body, label), span);
+                }
+                    // with(…) { … } and if(declaration; condition): a block, its lets first, and then the body.
+                    Node::Scoped {
+                    auto declarations, auto body
+                    } => {
+                    mut ThinVec<ast::Stmt> stmts = declarations.iter().map(|found|
+                                    self.stmt(*found)).collect();
+                    switch(&self.state.nodes[*body]) {
+                        Node::Block {
+                        auto statements
+                        } => {
+                            stmts.extend(statements.iter().flat_map(|found|
+                                        self.stmts(*found)));
+                        }
+                        _ => { stmts.push(self.stmt(*body)); }
+                    }
+                    auto block = self.wrapped(stmts);
+                    auto span = block.span;
+                    yield self.made(ExprKind::Block(block, None), span);
+                }
+                    Node::Tuple {
+                    auto items
+                    } => {
+                    auto items = self.all(items);
+                    auto span = items.first().map(|item|
+                                    item.span).unwrap_or(Span::with_root_ctxt(self.base,
+                                self.base));
+                    yield self.made(ExprKind::Tup(items), span);
+                }
+                    Node::Generic {
+                    ..
+                    } => {
+                    mut auto segments = ThinVec::new();
+                    auto span = self.path(id, &mut segments);
+                    yield self.made(ExprKind::Path(None,
+                            ast::Path { span, segments }), span);
+                }
+                    Node::Jump {
+                    auto keyword, auto value
+                    } => {
+                    auto span = self.span(*keyword);
+                    auto kind = choose(self.text(*keyword)) {
+                                "return" => ExprKind::Ret(value.map(|found|
+                                            self.expr(self.unwrapped(found)))),
+                                "yield" => {
+                                auto label = self.labels.borrow().last().copied();
+                                require auto used = self.label_used.borrow_mut().last_mut() {
+                                *used = true;
+                            }
+                                auto label = label.unwrap_or_else(||
+                                            self.psess.dcx().span_fatal(span,
+                                                say("yield 는 choose 의 블록 갈래 안에서만 씁니다",
+                                                    "yield is used only inside a block arm of choose")));
+                                yield ExprKind::Break(Some(ast::Label { ident = label }),
+                                    value.map(|found| self.expr(self.unwrapped(found))));
+                            }
+                                "break" => ExprKind::Break(self.loop_label(), None),
+                                _ => ExprKind::Continue(self.loop_label()),
+                            };
+                    yield self.made(kind, span);
+                }
+                    Node::Choice {
+                    auto condition, auto chosen, auto otherwise
+                    } => {
+                    auto test = self.expr(self.unwrapped(*condition));
+                    auto chosen = self.valued(*chosen);
+                    auto otherwise = choose(&self.state.nodes[*otherwise]) {
+                                Node::Choice {
+                                ..
+                                } => self.expr(*otherwise),
+                                _ => {
+                                auto block = self.valued(*otherwise);
+                                auto span = block.span;
+                                yield self.made(ExprKind::Block(block, None), span);
+                            }
+                            };
+                    auto span = test.span.to(otherwise.span);
+                    yield self.made(ExprKind::If(test, chosen, Some(otherwise)),
+                        span);
+                }
+                    Node::Verbatim {
+                    ..
+                    } => self.verbatim_expr(id),
+                    Node::Closure {
+                    auto moving, auto params, auto body
+                    } => self.closure(*moving, params, *body),
+                    // loop { … }
+                    Node::Loop {
+                    auto keyword, auto body
+                    } => {
+                    (auto block,
+                        auto label) = self.looped(|| self.block(*body));
+                    auto span = self.span(*keyword).to(block.span);
+                    yield self.made(ExprKind::Loop(block, label, span), span);
+                }
+                    // value.await
+                    Node::Await {
+                    auto value, auto keyword
+                    } => {
+                    auto value = self.expr(*value);
+                    auto at = self.span(*keyword);
+                    auto span = value.span.to(at);
+                    yield self.made(ExprKind::Await(value, at), span);
+                }
+                    // value?
+                    Node::Try {
+                    auto value, auto mark
+                    } => {
+                    auto value = self.expr(*value);
+                    auto span = value.span.to(self.span(*mark));
+                    yield self.made(ExprKind::Try(value), span);
+                }
+                    // async [move] { … }
+                    Node::AsyncBlock {
+                    auto keyword, auto moving, auto block
+                    } => {
+                    auto block = self.block(*block);
+                    auto at = self.span(*keyword);
+                    auto span = at.to(block.span);
+                    auto capture = (*moving => ast::CaptureBy::Value {
+                                move_kw = at,
+                            } else ast::CaptureBy::Ref);
+                    yield self.made(ExprKind::Gen(capture, block,
+                            ast::CoroutineKind::Async, span), span);
+                }
+                    Node::Unsafe {
+                    auto block,
+                    ..
+                    } => {
+                    mut auto block = self.block(*block);
+                    block.rules =
+                        BlockCheckMode::Unsafe(ast::UnsafeSource::UserProvided);
+                    auto span = block.span;
+                    yield self.made(ExprKind::Block(block, None), span);
+                }
+                    // { … } done:  →  'done: { … }
+                    Node::Labeled {
+                    auto block, auto label
+                    } => {
+                    auto block = self.inside_label(|| self.block(*block));
+                    auto span = block.span;
+                    yield self.made(ExprKind::Block(block,
+                            Some(self.label(*label))), span);
+                }
+                    // goto done;  →  break 'done;
+                    Node::Goto {
+                    auto keyword, auto label
+                    } => {
+                    auto span = self.span(*keyword).to(self.span(*label));
+                    yield self.made(ExprKind::Break(Some(self.label(*label)),
+                            None), span);
+                }
+                    Node::MacroCall {
+                    auto first, auto last, auto name, auto arguments
+                    } => self.macro_call(*first, *last, *name, arguments),
+                    Node::Switch {
+                    auto value, auto arms
+                    } => self.cases(*value, arms, false),
+                    Node::Choose {
+                    auto value, auto arms
+                    } => self.cases(*value, arms, true),
+                    Node::Is {
+                    auto value, auto pattern
+                    } => {
+                    // value is pattern: match value { pattern => true, _ => false }, which is what matches! is.
+                    auto value = self.expr(self.unwrapped(*value));
+                    auto span = value.span;
+                    auto yes = self.made(ExprKind::Lit(token::Lit::new(token::LitKind::Bool,
+                                    kw::True, None)), span);
+                    auto no = self.made(ExprKind::Lit(token::Lit::new(token::LitKind::Bool,
+                                    kw::False, None)), span);
+                    auto wild = Box::new(ast::Pat {
+                                id = DUMMY_NODE_ID,
+                                kind = PatKind::Wild,
+                                span,
+                            });
+                    auto arms = ThinVec::from([ast::Arm {
+                                        attrs = AttrVec::new(),
+                                        pat = self.pat(*pattern),
+                                        guard = None,
+                                        body = Some(yes),
+                                        span,
+                                        id = DUMMY_NODE_ID,
+                                        is_placeholder = false,
+                                    },
+                                    ast::Arm {
+                                        attrs = AttrVec::new(),
+                                        pat = wild,
+                                        guard = None,
+                                        body = Some(no),
+                                        span,
+                                        id = DUMMY_NODE_ID,
+                                        is_placeholder = false,
+                                    }]);
+                    yield self.made(ExprKind::Match(value, arms,
+                            MatchKind::Prefix), span);
+                }
+                    Node::StructValue {
+                    auto path, auto fields
+                    } => {
+                    mut auto segments = ThinVec::new();
+                    auto span = self.path(*path, &mut segments);
+                    yield self.struct_value(ast::Path { span, segments },
+                        fields, span);
+                }
+                    Node::OpenRange {
+                    auto from, auto operator, auto to
+                    } => {
+                    auto limits = (self.text(*operator) ==
+                                "..=" => RangeLimits::Closed else RangeLimits::HalfOpen);
+                    auto from = from.map(|found| self.expr(found));
+                    auto to = to.map(|found| self.expr(found));
+                    mut auto span = self.span(*operator);
+                    require auto found = &from { span = found.span.to(span); }
+                    require auto found = &to { span = span.to(found.span); }
+                    yield self.made(ExprKind::Range(from, to, limits), span);
+                }
+                    Node::Cast {
+                    auto value, auto target
+                    } => {
+                    auto value = self.expr(*value);
+                    auto target = self.ty(*target);
+                    auto span = value.span.to(target.span);
+                    yield self.made(ExprKind::Cast(value, target), span);
+                }
+                    Node::Invalid {
+                    auto token
+                    } => {
+                    auto span = self.span(*token);
+                    yield self.psess.dcx().span_fatal(span,
+                        "this is not an expression");
+                }
+                    // { … } where no type is written: nothing says what it fills or which struct it is.
+                    Node::Braced {
+                    ..
+                    } => self.psess.dcx().span_fatal(self.place_of(id),
+                        say("{ } 값(채우기, 구조체의 속)은 타입을 적은 자리에서만 씁니다: u8 buf[4] = {0};  Point p = { x = 1 };  여기서는 Point { x = 1 } 처럼 타입 이름을 적으세요",
+                            "a { } value (a fill, or the inside of a struct) goes only where a type is written: u8 buf[4] = {0};  Point p = { x = 1 };  here, write the type name, as in Point { x = 1 }")),
+                    _ => self.psess.dcx().fatal("a declaration or a type cannot stand where an expression is wanted"),
+                });
+    }
+
+    // An identifier of ours. In rustc's tree a name is only a symbol: whether it would have been a
+    // keyword in Rust text (type, let, match) is a matter for rustc's parser, which is not asked here.
+    // r#with is the name with: rustc keeps a name as its letters only.
+    // r#with 는 이름 with 다. rustc 는 이름을 글자로만 갖는다.
+    Ident ident(&self, Token token) {
+        auto text = self.text(token);
+        return(Ident::new(Symbol::intern(text.strip_prefix("r#").unwrap_or(text)),
+                self.span(token)));
+    }
+
+    Box<ast::Expr> leaf(&self, Token token) {
+        auto text = self.text(token);
+        auto span = self.span(token);
+        auto inner = |usize from| Symbol::intern(&text[from..text.len() - 1]);
+
+        auto lit = choose(token.kind) {
+                    Kind::Identifier if matches!(text, "true" | "false") => token::Lit::new(token::LitKind::Bool,
+                        Symbol::intern(text), None),
+                    // void as a value is (): Ok(void).
+                    Kind::Identifier if text ==
+                        "void" => {
+                    return(self.made(ExprKind::Tup(ThinVec::new()), span));
+                }
+                    // _ = value; : the value is looked at and let go, as in Rust.
+                    // _ = 값; 은 Rust 처럼 값을 버린다.
+                    Kind::Identifier if text ==
+                        "_" => { return(self.made(ExprKind::Underscore, span)); }
+                    Kind::Identifier => {
+                    return(self.made(ExprKind::Path(None,
+                                ast::Path::from_ident(self.ident(token))), span));
+                }
+                    Kind::Number => number(text),
+                    Kind::String => token::Lit::new(token::LitKind::Str,
+                        inner(1), None),
+                    Kind::Char => token::Lit::new(token::LitKind::Char,
+                        inner(1), None),
+                    Kind::Byte => token::Lit::new(token::LitKind::Byte,
+                        inner(2), None),
+                    Kind::ByteString => token::Lit::new(token::LitKind::ByteStr,
+                        inner(2), None),
+                    Kind::RawString => {
+                    // $tag$ text $tag$: the text is raw; rustc only wants to know it is, not how it was written.
+                    auto tag = text[1..].find('$').map(|at|
+                                    at + 2).unwrap_or(text.len());
+                    {
+                    // r"…" needs as many # as it takes so that no "## inside closes it early.
+                    auto inner = &text[tag..text.len() - tag];
+                    mut u8 hashes = 0;
+                    while(inner.contains(&format!("\"{}", "#".repeat(hashes as usize)))) {
+                        hashes += 1;
+                    }
+                    yield token::Lit::new(token::LitKind::StrRaw(hashes),
+                        Symbol::intern(inner), None);
+                }
+                }
+                    _ => self.psess.dcx().span_fatal(span,
+                        "this token cannot stand in an expression yet"),
+                };
+
+        return(self.made(ExprKind::Lit(lit), span));
+    }
+
+    Box<ast::Expr> prefix(&self, Token operator, NodeId operand) {
+        auto value = self.expr(operand);
+        auto span = self.span(operator).to(value.span);
+        auto kind = choose(self.text(operator)) {
+                    "-" => ExprKind::Unary(UnOp::Neg, value),
+                    "!" => ExprKind::Unary(UnOp::Not, value),
+                    "*" => ExprKind::Unary(UnOp::Deref, value),
+                    _ => ExprKind::AddrOf(BorrowKind::Ref, Mutability::Not,
+                        value),
+                };
+
+        return(self.made(kind, span));
+    }
+
+    Box<ast::Expr> binary(&self, Token operator, NodeId left, NodeId right) {
+        auto sign = self.text(operator);
+        auto at = self.span(operator);
+
+        if(sign == "in") { return(self.membership(operator, left, right)); }
+        // x ~in [a, b]: in turned over, !(x == a || x == b).
+        // x ~in [a, b] 는 in 을 뒤집은 것이다.
+        if(sign ==
+            "~in") {
+        auto test = self.membership(operator, left, right);
+        auto span = test.span;
+        return(self.made(ExprKind::Unary(UnOp::Not, test), span));
+    }
+
+        auto before = self.expr(left);
+        auto after = self.expr(right);
+        auto span = before.span.to(after.span);
+        auto plain = |BinOpKind kind|
+                ExprKind::Binary(respan(at, kind), before.clone(),
+                    after.clone());
+        auto assign = |AssignOpKind kind|
+                ExprKind::AssignOp(respan(at, kind), before.clone(),
+                    after.clone());
+
+        auto kind = choose(sign) {
+                    "+" => plain(BinOpKind::Add),
+                    "-" => plain(BinOpKind::Sub),
+                    "*" => plain(BinOpKind::Mul),
+                    "/" => plain(BinOpKind::Div),
+                    "%" => plain(BinOpKind::Rem),
+                    "&&" => plain(BinOpKind::And),
+                    "||" => plain(BinOpKind::Or),
+                    "^" => plain(BinOpKind::BitXor),
+                    "&" => plain(BinOpKind::BitAnd),
+                    "|" => plain(BinOpKind::BitOr),
+                    "<<" => plain(BinOpKind::Shl),
+                    ">>" => plain(BinOpKind::Shr),
+                    "==" => plain(BinOpKind::Eq),
+                    "<" => plain(BinOpKind::Lt),
+                    "<=" => plain(BinOpKind::Le),
+                    "!=" => plain(BinOpKind::Ne),
+                    ">=" => plain(BinOpKind::Ge),
+                    ">" => plain(BinOpKind::Gt),
+                    "=" => ExprKind::Assign(before.clone(), after.clone(), at),
+                    "+=" => assign(AssignOpKind::AddAssign),
+                    "-=" => assign(AssignOpKind::SubAssign),
+                    "*=" => assign(AssignOpKind::MulAssign),
+                    "/=" => assign(AssignOpKind::DivAssign),
+                    "%=" => assign(AssignOpKind::RemAssign),
+                    "^=" => assign(AssignOpKind::BitXorAssign),
+                    "&=" => assign(AssignOpKind::BitAndAssign),
+                    "|=" => assign(AssignOpKind::BitOrAssign),
+                    "<<=" => assign(AssignOpKind::ShlAssign),
+                    ">>=" => assign(AssignOpKind::ShrAssign),
+                    ".." => ExprKind::Range(Some(before.clone()),
+                        Some(after.clone()), RangeLimits::HalfOpen),
+                    "..=" => ExprKind::Range(Some(before.clone()),
+                        Some(after.clone()), RangeLimits::Closed),
+                    _ => self.psess.dcx().span_fatal(at,
+                        "this operator is not known to the bridge"),
+                };
+
+        return(self.made(kind, span));
+    }
+
+    // x in [a, b..=c]  →  (x == a || (b <= x && x <= c));   x in list  →  list.contains(&x)
+    Box<ast::Expr> membership(&self, Token operator, NodeId left,
+        NodeId right) {
+        auto at = self.span(operator);
+        auto value = self.grouped(left);
+
+        auto items = choose(&self.state.nodes[right]) { Node::Array {
+            auto items
+            } => items, _ => {
+            auto holder = self.grouped(right);
+            auto span = value.span.to(holder.span);
+            auto borrowed = self.made(ExprKind::AddrOf(BorrowKind::Ref,
+                        Mutability::Not, value), span);
+            auto call = MethodCall {
+                    seg = PathSegment::from_ident(Ident::new(Symbol::intern(CONTAINS),
+                            at)),
+                    receiver = holder,
+                    args = ThinVec::from([borrowed]),
+                    span = at,
+                };
+            return(self.made(ExprKind::MethodCall(Box::new(call)), span));
+        } };
+
+        auto both = |BinOpKind kind, Box<ast::Expr> a, Box<ast::Expr> b|
+                {
+                auto span = a.span.to(b.span);
+                return(self.made(ExprKind::Binary(respan(at, kind), a, b),
+                    span));
+            };
+        mut Option<Box<ast::Expr>> whole = None;
+
+        for(auto item in items.iter()) {
+            auto test = choose(&self.state.nodes[*item]) {
+                        // A range in the list asks the range: (0x80..=0xFF).contains(&x). Spelled out as two
+                        // comparisons, one of them can be always true (x <= 0xFF for a u8) and rustc warns of it.
+                        Node::Binary {
+                        auto operator,
+                        ..
+                        } if matches!(self.text(*operator), ".." | "..=") => {
+                        auto range = self.expr(*item);
+                        auto span = range.span;
+                        auto borrowed = self.made(ExprKind::AddrOf(BorrowKind::Ref,
+                                    Mutability::Not, value.clone()), span);
+                        auto call = MethodCall {
+                                seg = PathSegment::from_ident(Ident::new(Symbol::intern(CONTAINS),
+                                        at)),
+                                receiver = range,
+                                args = ThinVec::from([borrowed]),
+                                span = at,
+                            };
+                        yield self.made(ExprKind::MethodCall(Box::new(call)), span);
+                    }
+                        _ => both(BinOpKind::Eq, value.clone(),
+                            self.grouped(*item)),
+                    };
+            whole =
+                Some(choose(whole) {
+                            Some(auto before) => both(BinOpKind::Or, before, test),
+                            None => test,
+                        });
+        }
+
+        auto span = value.span.to(at);
+        return(choose(whole) {
+                    Some(auto tests) => tests,
+                    None => self.made(ExprKind::Lit(token::Lit::new(token::LitKind::Bool,
+                                kw::False, None)), span),
+                });
+    }
+
+    // A node as one piece. In rustc's tree the shape itself says what binds to what, so no ( ) is
+    // added; a ( ) the writer put there is taken off too, so rustc does not call it needless.
+    Box<ast::Expr> grouped(&self, NodeId id) {
+        return(self.expr(self.unwrapped(id)));
+    }
+
+    // callee(arguments). When the callee is object.name, that is a method call in rustc's tree.
+    Box<ast::Expr> call(&self, NodeId callee, &[NodeId] arguments) {
+        auto args = self.all(arguments);
+
+        switch(&self.state.nodes[callee]) {
+        Node::Field {
+        auto object, auto name
+        } => {
+        auto receiver = self.expr(*object);
+        auto span = receiver.span.to(self.span(*name));
+        auto call = MethodCall {
+                seg = PathSegment::from_ident(self.ident(*name)),
+                receiver,
+                args,
+                span = self.span(*name),
+            };
+        return(self.made(ExprKind::MethodCall(Box::new(call)), span));
+    }
+        _ => {}
+        }
+        // object.name::<T>(…): a method call whose segment carries the generic arguments.
+        switch(&self.state.nodes[callee]) {
+            Node::Generic {
+            object = auto inner, auto arguments
+            } => {
+            switch(&self.state.nodes[*inner]) {
+                Node::Field {
+                auto object, auto name
+                } => {
+                auto receiver = self.expr(*object);
+                auto span = receiver.span.to(self.span(*name));
+                mut auto seg = PathSegment::from_ident(self.ident(*name));
+                seg.args =
+                    Some(self.generic_args(arguments, self.span(*name)));
+                auto call = MethodCall {
+                        seg,
+                        receiver,
+                        args,
+                        span = self.span(*name),
+                    };
+                return(self.made(ExprKind::MethodCall(Box::new(call)), span));
+            }
+                _ => {}
+            }
+        }
+            _ => {}
+        }
+
+        auto target = self.expr(callee);
+        auto span = target.span;
+        return(self.made(ExprKind::Call(target, args), span));
+    }
+
+    // a::b::c: the names of a path, the first one first. Hands back the span of the whole.
+    Span path(&self, NodeId id, &mut ThinVec<PathSegment> segments) {
+        return(choose(&self.state.nodes[id]) {
+                    Node::Path {
+                    auto object, auto name
+                    } => {
+                    auto before = self.path(*object, segments);
+                    segments.push(PathSegment::from_ident(self.ident(*name)));
+                    yield before.to(self.span(*name));
+                }
+                    Node::Leaf {
+                    auto token
+                    } if token.kind ==
+                        Kind::Identifier => {
+                    segments.push(PathSegment::from_ident(self.ident(*token)));
+                    yield self.span(*token);
+                }
+                    // ::core::ptr: the path starts at the root of all crates.
+                    Node::PathRoot {
+                    auto token
+                    } => {
+                    segments.push(PathSegment::path_root(self.span(*token)));
+                    yield self.span(*token);
+                }
+                    // name::<T>: the generic arguments go on the last segment so far.
+                    Node::Generic {
+                    auto object, auto arguments
+                    } => {
+                    auto span = self.path(*object, segments);
+                    auto args = self.generic_args(arguments, span);
+                    require auto segment = segments.last_mut() {
+                    segment.args = Some(args);
+                }
+                    yield span;
+                }
+                    _ => self.psess.dcx().fatal("a path can only start with a name yet"),
+                });
+    }
+}
+
+// Names the bridge makes up for require: the hidden name of a value held for a moment, and the trait
+// and the method that open what is required. (Constants, as rustc wants for a fixed text it interns.)
+const &str HELD = "__crs_held";
+const &str FOUND = "__crs_found";
+const &str VALUE = "__crs_value";
+const &str OPENER = "CrsRequire";
+const &str OPEN = "crs_require";
+
+// What an enum (names only) gets, so that it is compared and copied like an int (8.4).
+const &str ENUM_DERIVES[4] = ["PartialEq", "Eq", "Clone", "Copy"];
+
+// What opened() puts in front of a required value: one way to open an Option, a Result and a
+// reference to either.
+const &str REQUIRE_ITEMS =
+    "
+trait CrsRequire<T> { fn crs_require(self) -> ::core::option::Option<T>; }
+impl<T> CrsRequire<T> for ::core::option::Option<T> { fn crs_require(self) -> ::core::option::Option<T> { return self; } }
+impl<T, E> CrsRequire<T> for ::core::result::Result<T, E> { fn crs_require(self) -> ::core::option::Option<T> { return self.ok(); } }
+impl<'a, T> CrsRequire<&'a T> for &'a ::core::option::Option<T> { fn crs_require(self) -> ::core::option::Option<&'a T> { return self.as_ref(); } }
+impl<'a, T, E> CrsRequire<&'a T> for &'a ::core::result::Result<T, E> { fn crs_require(self) -> ::core::option::Option<&'a T> { return self.as_ref().ok(); } }
+impl<'a, T> CrsRequire<&'a mut T> for &'a mut ::core::option::Option<T> { fn crs_require(self) -> ::core::option::Option<&'a mut T> { return self.as_mut(); } }
+impl<'a, T, E> CrsRequire<&'a mut T> for &'a mut ::core::result::Result<T, E> { fn crs_require(self) -> ::core::option::Option<&'a mut T> { return self.as_mut().ok(); } }
+";
+
+// An argument of a macro call that is made into rustc's tree and bound to a hidden name.
+struct Bound {
+    BytePos lo;
+    BytePos hi;
+    Symbol hidden;
+    Span span;
+    Box<ast::Expr> value;
+    bool by_value;
+    bool written;
+}
+
+// The name of the method the membership operator calls. (A constant, not a literal at the call: rustc
+// wants its own fixed names written into its symbol table, and this one is ours.)
+const &str CONTAINS = "contains";
+
+// A numeric literal of ours as rustc's: the digits as they stand, and the suffix apart.
+token::Lit number(&str text) {
+    const &str SUFFIXES[14] =
+        ["usize",
+        "isize",
+        "u128",
+        "i128",
+        "u16",
+        "u32",
+        "u64",
+        "i16",
+        "i32",
+        "i64",
+        "f32",
+        "f64",
+        "u8",
+        "i8"];
+    auto suffix = SUFFIXES.iter().find(|suffix|
+                text.ends_with(**suffix) && text.len() > suffix.len());
+    auto digits = choose(suffix) {
+                Some(auto found) => &text[..text.len() - found.len()],
+                None => text,
+            };
+    auto prefixed = digits.starts_with("0x") || digits.starts_with("0o") ||
+            digits.starts_with("0b");
+    auto float = prefixed == false &&
+            (digits.contains('.') || digits.contains('e') ||
+                    digits.contains('E'));
+    auto kind = (float => token::LitKind::Float else token::LitKind::Integer);
+
+    return(token::Lit::new(kind, Symbol::intern(digits),
+            suffix.map(|found| Symbol::intern(found))));
+}
