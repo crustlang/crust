@@ -13,7 +13,7 @@ use crate::generics::{boundList, genericParams, whereClause};
 use crate::parser::{add, arrayType, expect, expectName, expression, function, initial, isAt, isKindAt, nextText, report, skipGroup, textAt, textOf, topLevel, words, ABOVE_ASSIGNMENT, Parser};
 use crate::token::{Kind, Token};
 use crate::tree::{Node, NodeId};
-use crate::types::{isFunction, typeList, typeNode};
+use crate::types::{isFunction, typeNode};
 
 // #[…] #[…]: each one is kept as written, from its # to its ] . None at all when the parser is not at a #.
 // 속성들. 하나하나를 # 부터 ] 까지 쓴 그대로 둔다. 파서가 # 에 서 있지 않으면 하나도 없다.
@@ -250,7 +250,9 @@ NodeId caseItem(&mut Parser parser) {
     if(isAt(parser, "{")) {
         fields = fieldsIn(parser);
     } else if(isAt(parser, "(")) {
-        types = typeList(parser, ")");
+        // Read as the fields of a tuple struct are, so they may carry attributes: Tick(#[primary_span] Span).
+        // 튜플 구조체의 필드처럼 읽어서 속성이 붙을 수 있다.
+        types = tupleFields(parser);
     } else if(isAt(parser, "=")) {
         parser.at++;
         value = Some(expression(parser, ABOVE_ASSIGNMENT));

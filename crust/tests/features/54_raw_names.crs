@@ -1,0 +1,21 @@
+// expect: 3|7|t 8
+// r#name is a name even when it is spelled like a keyword, as in Rust. Rust code whose names are CRust
+// words (switch, choose, with, …) comes over this way.
+// r#이름 은 키워드와 같은 글자라도 이름이다. 이름이 CRust 낱말인 Rust 코드가 이렇게 넘어온다.
+struct Options {
+    u32 r#choose;
+    String r#type;
+}
+
+u32 r#with(u32 a, u32 b) {
+    return(a + b);
+}
+
+void main() {
+    u32 r#switch = 3;
+    Options opts = Options { r#choose = 8, r#type = "t".to_string() };
+
+    println!("{}", r#switch);
+    println!("{}", r#with(3, 4));
+    println!("{} {}", opts.r#type, opts.r#choose);
+}

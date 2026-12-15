@@ -197,12 +197,24 @@ Token nextToken(&[u8] bytes, &mut Cursor cursor) {
         b'b' if second == b'\''         => byteLiteral(bytes, cursor),
         b'b' if second == b'"'          => byteString(bytes, cursor),
         b'$'                            => rawString(bytes, cursor, start),
+        b'r' if second == b'#' && isIdentifierStart(peekNext(bytes, cursor)) => rawIdentifier(bytes, cursor),
         b'0'..=b'9'                     => number(bytes, cursor, first),
         _ if isIdentifierStart(first)   => identifier(bytes, cursor),
         _                               => punctuation(bytes, cursor, start),
     };
 
     return(Token { kind, start, end = cursor.at, line, column });
+}
+
+// r#name: a name even when it is spelled like a keyword, as in Rust: r#with(1, 2), r#type. The parser
+// compares keywords by their text, so r#switch is never one; the bridge takes the r# off.
+// r#이름: 키워드와 같은 글자라도 이름이다(Rust 와 같다). 파서는 키워드를 글자로 견주니 r#switch 는 키워드가
+// 아니다. r# 은 다리가 떼어 낸다.
+Kind rawIdentifier(&[u8] bytes, &mut Cursor cursor) {
+    step(bytes, cursor);
+    consumeWhile(bytes, cursor, isIdentifierContinue);
+
+    return(Kind::Identifier);
 }
 
 // An identifier or a keyword: the lexer does not tell the two apart.

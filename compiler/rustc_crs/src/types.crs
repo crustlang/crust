@@ -168,7 +168,9 @@ pub bool isBinding(&Parser parser) {
     Option<Look> end = (textIn(parser, look) == "auto") => Some(past(look)) else skipType(parser, look);
     bool autoInside = textIn(parser, look) == "&" && isAutoAfterRef(parser, look);
     bool named = choose(end) {
-        Some(auto after) => isNameIn(parser, after) && (textIn(parser, past(after)) in [",", ")", "}", "]", "=>", "|", "if", "@", "=", "in", ""]),
+        // Type _ : a typed place with no name, as in a function's parameters: |&Self _, &Token token|.
+        // Type _ : 이름 없는 자리. 함수 매개변수에서와 같다.
+        Some(auto after) => (isNameIn(parser, after) || textIn(parser, after) == "_") && (textIn(parser, past(after)) in [",", ")", "}", "]", "=>", "|", "if", "@", "=", "in", ""]),
         None => false,
     };
 

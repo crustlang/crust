@@ -1919,11 +1919,20 @@ NodeId call(&mut Parser parser, NodeId callee) {
 // object[index]: the parser is at the [ .
 // 인덱스 식. 파서는 [ 에 서 있다.
 NodeId index(&mut Parser parser, NodeId object) {
+    // Inside brackets a { … } after a name is a struct value again, even where the value outside
+    // must not take one (the value of require … { }): Rust does the same.
+    // 괄호 안에서는 바깥의 제한과 상관없이 이름 뒤의 { … } 가 다시 구조체 값이다(Rust 와 같다).
+    bool outer = parser.noStruct;
+
+    parser.noStruct = false;
+
     parser.at++;
 
     NodeId index = expression(parser, ABOVE_ASSIGNMENT);
 
     expect(parser, "]");
+
+    parser.noStruct = outer;
 
     return(add(parser, Node::Index { object, index }));
 }
@@ -2004,6 +2013,13 @@ NodeId macroCall(&mut Parser parser, usize first) {
 // name = value 는 값을 읽는다. 읽을 수 없는 인자가 있으면(파서가 아직 모르는 형태) 되돌아가서 호출을
 // 쓴 그대로 둔다.
 Option<NodeId> macroArguments(&mut Parser parser, usize first, Token name) {
+    // Inside brackets a { … } after a name is a struct value again, even where the value outside
+    // must not take one (the value of require … { }): Rust does the same.
+    // 괄호 안에서는 바깥의 제한과 상관없이 이름 뒤의 { … } 가 다시 구조체 값이다(Rust 와 같다).
+    bool outer = parser.noStruct;
+
+    parser.noStruct = false;
+
     usize at = parser.at;
     usize nodes = parser.nodes.len();
     usize problems = parser.problems.len();
@@ -2045,6 +2061,8 @@ Option<NodeId> macroArguments(&mut Parser parser, usize first, Token name) {
         parser.problems.truncate(problems);
     }
 
+    parser.noStruct = outer;
+
     return(found);
 }
 
@@ -2079,6 +2097,13 @@ NodeId increment(&mut Parser parser, NodeId operand) {
 // 파서는 여는 괄호에 서 있다. close 까지 a, b, c 를 읽고 close 를 건너뛴다.
 // ; 에서도 멈춘다. 닫히지 않은 괄호가 뒤의 문장들을 먹어 버리면 안 된다.
 Vec<NodeId> list(&mut Parser parser, &str close) {
+    // Inside brackets a { … } after a name is a struct value again, even where the value outside
+    // must not take one (the value of require … { }): Rust does the same.
+    // 괄호 안에서는 바깥의 제한과 상관없이 이름 뒤의 { … } 가 다시 구조체 값이다(Rust 와 같다).
+    bool outer = parser.noStruct;
+
+    parser.noStruct = false;
+
     mut Vec<NodeId> items = Vec::new();
     mut bool more = true;
 
@@ -2101,6 +2126,8 @@ Vec<NodeId> list(&mut Parser parser, &str close) {
     }
 
     expect(parser, close);
+
+    parser.noStruct = outer;
 
     return(items);
 }
@@ -2241,6 +2268,13 @@ NodeId leaf(&mut Parser parser, Token token) {
 // (inner), or a tuple (a, b) when a comma follows: the parser is at the ( . A tuple of one is (a,).
 // 괄호로 묶은 식, 쉼표가 이어지면 튜플 (a, b). 파서는 ( 에 서 있다. 하나짜리 튜플은 (a,) 이다.
 NodeId group(&mut Parser parser) {
+    // Inside brackets a { … } after a name is a struct value again, even where the value outside
+    // must not take one (the value of require … { }): Rust does the same.
+    // 괄호 안에서는 바깥의 제한과 상관없이 이름 뒤의 { … } 가 다시 구조체 값이다(Rust 와 같다).
+    bool outer = parser.noStruct;
+
+    parser.noStruct = false;
+
     NodeId found;
 
     if(nextText(parser) == ")") {
@@ -2275,6 +2309,8 @@ NodeId group(&mut Parser parser) {
 
         expect(parser, ")");
     }
+
+    parser.noStruct = outer;
 
     return(found);
 }
