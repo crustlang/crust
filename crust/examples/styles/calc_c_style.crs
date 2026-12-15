@@ -1,0 +1,96 @@
+// expect: 1 + 2 * 3 = 7|(1 + 2) * 3 = 9|10 / 4 - 1 = 1|2 * (3 + 4) * 5 = 70
+// One small calculator, written three ways (calc_c_style, calc_oop_style, calc_functional_style); all three
+// print the same. This one is C style, the way old C books do it: two stacks, one for numbers and one for
+// operators; an operator waits on its stack until one of lower rank comes, then it is worked out.
+// 같은 계산기를 세 가지로 짠다. 이건 C 스타일, 옛날 C 책의 방식이다. 숫자 스택과 연산자 스택 두 개를 두고,
+// 연산자는 자기보다 낮은 연산자가 올 때까지 스택에서 기다렸다가 계산된다.
+
+const &str SAMPLES[4] = ["1 + 2 * 3", "(1 + 2) * 3", "10 / 4 - 1", "2 * (3 + 4) * 5"];
+
+struct Calc {
+    Vec<char> chars;
+    usize at;
+    Vec<i64> numbers;
+    Vec<char> operators;
+}
+
+void main() {
+    for(&str text in SAMPLES) {
+        println!("{text} = {}", calculate(text));
+    }
+}
+
+i64 calculate(&str text) {
+    mut Calc calc = Calc { chars = text.chars().collect(), at = 0, numbers = Vec::new(), operators = Vec::new() };
+
+    while(calc.at < calc.chars.len()) {
+        char c = calc.chars[calc.at];
+
+        if(c.is_ascii_digit()) {
+            i64 value = number(&mut calc);
+
+            calc.numbers.push(value);
+        } else {
+            if(c == '(') {
+                calc.operators.push(c);
+            } else if(c == ')') {
+                while(calc.operators.last() != Some(&'(')) {
+                    apply(&mut calc);
+                }
+                calc.operators.pop();
+            } else if(c in ['+', '-', '*', '/']) {
+                while(calc.operators.last().is_some_and(|top| rank(*top) >= rank(c))) {
+                    apply(&mut calc);
+                }
+                calc.operators.push(c);
+            }
+            calc.at++;
+        }
+    }
+    while(!calc.operators.is_empty()) {
+        apply(&mut calc);
+    }
+
+    return(calc.numbers[0]);
+}
+
+// Reads the digits from where the calculator stands.
+// 계산기가 선 곳부터 숫자를 읽는다.
+i64 number(&mut Calc calc) {
+    mut i64 value = 0;
+
+    while(calc.at < calc.chars.len() && calc.chars[calc.at].is_ascii_digit()) {
+        value = value * 10 + i64::from(calc.chars[calc.at].to_digit(10).unwrap_or(0));
+        calc.at++;
+    }
+
+    return(value);
+}
+
+// Works out the operator on top with the two numbers on top, and puts the result back.
+// 맨 위 연산자를 맨 위 숫자 둘로 계산해서 결과를 다시 올린다.
+void apply(&mut Calc calc) {
+    char operator = calc.operators.pop().unwrap_or('+');
+    i64 right = calc.numbers.pop().unwrap_or(0);
+    i64 left = calc.numbers.pop().unwrap_or(0);
+    i64 value = choose(operator) {
+        '+' => left + right,
+        '-' => left - right,
+        '*' => left * right,
+        _ => left / right,
+    };
+
+    calc.numbers.push(value);
+}
+
+// * and / go before + and -; ( waits for its ).
+// * 와 / 가 + 와 - 보다 먼저다. ( 는 짝 ) 를 기다린다.
+u8 rank(char operator) {
+    u8 found = choose(operator) {
+        '*' | '/' => 2,
+        '+' | '-' => 1,
+        _ => 0,
+    };
+
+    return(found);
+}

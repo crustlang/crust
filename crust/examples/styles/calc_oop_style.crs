@@ -1,0 +1,134 @@
+// expect: 1 + 2 * 3 = 7|(1 + 2) * 3 = 9|10 / 4 - 1 = 1|2 * (3 + 4) * 5 = 70
+// The same calculator in object style: a Parser object reads the text into a tree of expressions with its
+// methods (expression, term, factor: one method for each rank), and the tree works itself out (eval).
+// 같은 계산기를 객체 스타일로. Parser 객체가 메서드로 글을 읽어 식의 트리를 만들고(순위마다 메서드 하나:
+// expression, term, factor), 트리는 스스로 계산한다(eval).
+
+const &str SAMPLES[4] = ["1 + 2 * 3", "(1 + 2) * 3", "10 / 4 - 1", "2 * (3 + 4) * 5"];
+
+// An expression: a number, or two expressions with an operator between them.
+// 식: 숫자 하나, 아니면 연산자를 사이에 둔 식 둘.
+variant Expr {
+    Number(i64),
+    Binary(Box<Expr>, char, Box<Expr>),
+}
+
+impl Expr {
+    i64 eval(&self) {
+        i64 found = choose(self) {
+            Expr::Number(auto n) => *n,
+            Expr::Binary(auto left, auto operator, auto right) => {
+                i64 a = left.eval();
+                i64 b = right.eval();
+
+                yield choose(operator) {
+                    '+' => a + b,
+                    '-' => a - b,
+                    '*' => a * b,
+                    _ => a / b,
+                };
+            }
+        };
+
+        return(found);
+    }
+}
+
+struct Parser {
+    Vec<char> chars;
+    usize at;
+}
+
+impl Parser {
+    Parser new(&str text) {
+        return(Parser { chars = text.chars().collect(), at = 0 });
+    }
+
+    // + and -, the lowest rank: terms joined by them.
+    // 가장 낮은 순위인 + 와 - : 그것으로 이어진 항들.
+    Expr expression(&mut self) {
+        mut Expr left = self.term();
+
+        while(auto Some(operator) = self.operator(&['+', '-'])) {
+            left = Expr::Binary(Box::new(left), operator, Box::new(self.term()));
+        }
+
+        return(left);
+    }
+
+    // * and /: factors joined by them.
+    // * 와 / : 그것으로 이어진 인수들.
+    Expr term(&mut self) {
+        mut Expr left = self.factor();
+
+        while(auto Some(operator) = self.operator(&['*', '/'])) {
+            left = Expr::Binary(Box::new(left), operator, Box::new(self.factor()));
+        }
+
+        return(left);
+    }
+
+    // A number, or a whole expression in ( ).
+    // 숫자 하나, 아니면 ( ) 안의 식 하나.
+    Expr factor(&mut self) {
+        Expr found = choose(self.peek()) {
+            Some('(') => {
+                self.at++;
+
+                Expr inner = self.expression();
+
+                self.peek();
+                self.at++;
+                yield inner;
+            }
+            _ => Expr::Number(self.number()),
+        };
+
+        return(found);
+    }
+
+    // Takes one of the operators asked for when it comes next.
+    // 다음에 오는 것이 바라는 연산자면 가져간다.
+    Option<char> operator(&mut self, &[char] wanted) {
+        mut Option<char> found = None;
+
+        switch(self.peek()) {
+            Some(char c) if wanted.contains(&c) => {
+                self.at++;
+                found = Some(c);
+            }
+            _ => {}
+        }
+
+        return(found);
+    }
+
+    i64 number(&mut self) {
+        mut i64 value = 0;
+
+        while(self.peek().is_some_and(|char c| c.is_ascii_digit())) {
+            value = value * 10 + i64::from(self.chars[self.at].to_digit(10).unwrap_or(0));
+            self.at++;
+        }
+
+        return(value);
+    }
+
+    // The next character after any spaces.
+    // 빈칸을 건너뛴 다음 글자.
+    Option<char> peek(&mut self) {
+        while(self.chars.get(self.at).is_some_and(|c| c.is_whitespace())) {
+            self.at++;
+        }
+
+        return(self.chars.get(self.at).copied());
+    }
+}
+
+void main() {
+    for(&str text in SAMPLES) {
+        Expr tree = Parser::new(text).expression();
+
+        println!("{text} = {tree.eval()}");
+    }
+}

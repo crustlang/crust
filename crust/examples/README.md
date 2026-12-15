@@ -13,17 +13,16 @@ The language tests (`crust/tests/run.sh`) build and run them too, so they always
 | `wordcount.crs` | the most common words of a text (give it a file, or it counts its own) | 낱말 세기 |
 | `echo/` | a tokio echo server, a cargo crate: `cargo +crust run`, then `nc 127.0.0.1 7000` | tokio 에코 서버 |
 
-## One lexer, three styles · 렉서 하나, 스타일 셋
+## One task, three styles · 일 하나, 스타일 셋
 
-crust asks for no style. `styles/` cuts `x = 1 + 22 * (y - 3)` into tokens three times, and the three print the
-same, line for line (the tests check it):
-crust 는 스타일을 강요하지 않습니다. `styles/` 는 같은 식을 세 가지로 토큰으로 자르고, 셋의 출력은 똑같습니다.
+crust asks for no style. Each task in `styles/` is written three times, and the three print the same, line for
+line (the tests check it):
+crust 는 스타일을 강요하지 않습니다. `styles/` 의 일은 저마다 세 가지로 짰고, 셋의 출력은 똑같습니다.
 
-| file | how it is written | 짜는 방식 |
-|---|---|---|
-| `styles/c_style.crs` | a plain struct handed to plain functions, a while loop over an index, if-else | 구조체를 함수에 넘기고, 인덱스로 while, if-else |
-| `styles/oop_style.crs` | state kept inside, methods in `impl`, the lexer is an `Iterator`, a token shows itself (`Display`) | 상태를 감추고 메서드로, `Iterator` 구현, `Display` |
-| `styles/functional_style.crs` | no `mut`, no loop: a function calling itself on the rest, functions handed to functions, `choose`, an iterator chain | `mut` 도 루프도 없이: 재귀, 함수를 넘기기, `choose`, 반복자 사슬 |
+| task | C style | object style | functional style |
+|---|---|---|---|
+| a lexer: `x = 1 + 22 * (y - 3)` into tokens · 렉서 | `lexer_c_style.crs`: a struct handed to functions, a while over an index | `lexer_oop_style.crs`: methods, the lexer is an `Iterator`, a token shows itself (`Display`) | `lexer_functional_style.crs`: no `mut`, no loop; recursion, functions handed to functions |
+| a calculator: `2 * (3 + 4) * 5 = 70` · 계산기 | `calc_c_style.crs`: two stacks, numbers and operators, as old C books do | `calc_oop_style.crs`: a `Parser` object builds a tree, the tree works itself out (`eval`) | `calc_functional_style.crs`: every function gives back a value and where it stopped |
 
 The compiler holds the first two for real: the crust parser (`compiler/rustc_crs`) is C style, and rustc's own lexer
 (`compiler/rustc_lexer`, written over into crust) is object style.
