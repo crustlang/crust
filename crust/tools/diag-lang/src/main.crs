@@ -1,0 +1,45 @@
+// diag-lang: puts rustc's error messages into Korean, Chinese and Japanese with the OpenAI API.
+//   diag-lang extract <compiler folder> <messages.json>   finds the messages in rustc's source
+//   diag-lang translate <messages.json> <table folder> [ko,zh,ja]   fills in ko.json, zh.json and ja.json there
+// zh is Traditional Chinese. The last word picks the languages (all three when it is left out). translate reads
+// the key from OPENAI_API_KEY and picks up where it left off: a message already in the tables is not sent again. It is also an example of a crust program that walks files, calls a web API and
+// reads JSON (ask.crs is the part to take away for other work).
+// rustc 의 에러 메시지를 OpenAI API 로 한국어, 중국어, 일본어로 옮긴다. extract 는 소스에서 메시지를 뽑고,
+// translate 는 번역 표를 채운다. 키는 OPENAI_API_KEY 에서만 읽고, 끊기면 남은 것부터 다시 한다.
+mod ask;
+mod extract;
+mod table;
+
+// Any error at all, handed up to main with ?.
+// 어떤 에러든 ? 로 main 까지 올려 보낸다.
+typedef Box<dyn std::error::Error> Failure;
+
+const &str USAGE = "diag-lang extract <compiler folder> <messages.json>
+diag-lang translate <messages.json> <table folder> [ko,zh,ja]";
+
+Result<void, Failure> main() {
+    Vec<String> args = std::env::args().skip(1).collect();
+
+    if(args.len() ~in [3, 4]) {
+        eprintln!("{USAGE}");
+        std::process::exit(2);
+    }
+
+    switch(args[0].as_str()) {
+        "extract" => {
+            extract::run(&args[1], &args[2])?;
+        }
+        "translate" => {
+            &str picked = args.get(3).map(|s| s.as_str()).unwrap_or("ko,zh,ja");
+            Vec<String> langs = picked.split(',').map(|s| s.trim().to_string()).collect();
+
+            table::translate(&args[1], &args[2], &langs)?;
+        }
+        _ => {
+            eprintln!("{USAGE}");
+            std::process::exit(2);
+        }
+    }
+
+    return(Ok(()));
+}

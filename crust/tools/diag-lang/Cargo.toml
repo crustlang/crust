@@ -1,0 +1,16 @@
+[package]
+name = "diag-lang"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+serde_json = "1"
+ureq = { version = "2", features = ["json"] }
+
+# The source is .crs, read by the CRust compiler (cargo +crust run).
+[[bin]]
+name = "diag-lang"
+path = "src/main.crs"
+
+# A crate of its own, not a part of rustc's workspace.
+[workspace]

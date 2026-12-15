@@ -1,0 +1,33 @@
+// One question to the OpenAI API that wants a JSON object back. Take this file along for other work: give it
+// what the model should do (system) and the data (user), and read what comes back as JSON.
+// The key comes from OPENAI_API_KEY only, so it never ends up in the code or in the repository.
+// OpenAI API 에 묻고 JSON 으로 답을 받는다. 다른 일에도 이 파일만 가져가면 된다.
+// 키는 OPENAI_API_KEY 에서만 읽어서 코드나 저장소에 남지 않는다.
+use serde_json::{Value, json};
+use std::time::Duration;
+
+const &str API = "https://api.openai.com/v1/chat/completions";
+const &str MODEL = "gpt-5.5";
+const u64 WAIT_SECONDS = 300;
+
+pub Result<Value, crate::Failure> answer(&str system, &str user) {
+    String key = std::env::var("OPENAI_API_KEY")?;
+    Value body = json!({
+        "model": MODEL,
+        "reasoning_effort": "low",
+        "response_format": { "type": "json_object" },
+        "messages": [
+            { "role": "system", "content": system },
+            { "role": "user", "content": user }
+        ]
+    });
+    ureq::Agent agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(WAIT_SECONDS)).build();
+    String bearer = format!("Bearer {key}");
+    Value reply = agent.post(API).set("Authorization", &bearer).send_json(body)?.into_json()?;
+
+    // The model's words are a JSON text inside the reply's JSON, so they are read once more.
+    // 모델이 쓴 글은 답 JSON 안에 든 JSON 글이라 한 번 더 읽는다.
+    &str content = reply["choices"][0]["message"]["content"].as_str().unwrap_or("{}");
+
+    return(Ok(serde_json::from_str(content)?));
+}

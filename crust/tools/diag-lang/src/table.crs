@@ -1,0 +1,191 @@
+// The translation tables: ko.json, zh.json and ja.json, each English template → its translation. rustc reads
+// them (compiler/rustc_errors/lang) and swaps a message just before it is shown.
+// 번역 표. 영어 틀 → 번역. rustc 가 읽어서 메시지를 보여 주기 직전에 바꾼다.
+use serde_json::{Map, Value, json};
+use std::path::{Path, PathBuf};
+
+const usize BATCH = 40;
+// How many batches go out at the same time.
+// 동시에 보내는 묶음 수.
+const usize AT_ONCE = 6;
+
+const &str RULES = "You translate the error messages of the Rust compiler (rustc) for programmers.
+The user gives JSON: {\"items\": [{\"id\": 0, \"text\": \"...\"}, ...]}.
+Answer with JSON only, one item for every id: {\"items\": [{\"id\": 0, LANGS}, ...]}.
+NAMES
+
+Each text is a Fluent message template. Keep these exactly as they are:
+- every placeholder such as {$name} (you may move it within the sentence);
+- select expressions such as {$n -> [one] a thing *[other] things}: the same variable, the same keys in [ ], the * mark; translate only the words inside;
+- everything between backticks, and code, attribute, flag and error-code names (#[derive], -Z, E0308);
+- line breaks.
+
+Use the words programmers in that language really use (Korean: 타입, 트레이트, 라이프타임, 매크로, 클로저, 제네릭,
+mutable 가변, immutable 불변; Japanese: mutable 可変, immutable 不変; Chinese as in Taiwan: 型別, 函式, 變數, 可變,
+不可變); when there is no settled word, keep the English one. Messages are often short lowercase fragments: translate
+them as short fragments too, and add no full stop the original does not have. Korean in the polite -ㅂ니다 style when it
+is a sentence; Japanese in です/ます when it is a sentence.";
+
+pub Result<void, crate::Failure> translate(&str messages, &str folder, &[String] langs) {
+    Vec<String> all = serde_json::from_str(&std::fs::read_to_string(messages)?)?;
+    String system = rules(langs);
+    mut Vec<Map<String, Value>> tables = Vec::new();
+
+    for(&String lang in langs) {
+        tables.push(load(folder, lang)?);
+    }
+
+    Vec<String> left = all.iter().filter(|m| tables.iter().any(|t| !t.contains_key(m.as_str()))).cloned().collect();
+
+    println!("{} messages, {} left to translate into {}", all.len(), left.len(), langs.join(", "));
+
+    for(auto (n, group) in left.chunks(BATCH * AT_ONCE).enumerate()) {
+        Vec<Result<Value, String>> answers = ask_all(&system, group);
+        mut usize kept = 0;
+
+        for(auto (chunk, found) in group.chunks(BATCH).zip(&answers)) {
+            switch(found) {
+                Ok(auto answer) => {
+                    kept += keep(chunk, answer, langs, &mut tables);
+                }
+                Err(auto problem) => {
+                    eprintln!("a batch failed, it is tried again next time: {problem}");
+                }
+            }
+        }
+
+        save(folder, langs, &tables)?;
+        println!("round {} of {}: {kept} of {} kept", n + 1, left.len().div_ceil(BATCH * AT_ONCE), group.len());
+    }
+
+    return(Ok(()));
+}
+
+// The rules with the languages asked for filled in.
+// 고른 언어를 채워 넣은 규칙.
+String rules(&[String] langs) {
+    Vec<String> fields = langs.iter().map(|lang| format!("\"{lang}\": \"...\"")).collect();
+    Vec<String> names = langs.iter().map(|lang| format!("{lang} is {}.", name(lang))).collect();
+
+    return(RULES.replace("LANGS", &fields.join(", ")).replace("NAMES", &names.join(" ")));
+}
+
+&'static str name(&str lang) {
+    &'static str found = choose(lang) {
+        "ko" => "Korean",
+        "zh" => "Traditional Chinese as written in Taiwan (繁體中文)",
+        "ja" => "Japanese",
+        _ => "the language of that code",
+    };
+
+    return(found);
+}
+
+// Sends the batches of a group all at once, one thread each, and waits for every answer.
+// 한 무리의 묶음을 한꺼번에 보낸다. 묶음마다 스레드 하나, 답이 다 올 때까지 기다린다.
+Vec<Result<Value, String>> ask_all(&str system, &[String] group) {
+    Vec<String> requests = group.chunks(BATCH).map(request).collect();
+    Vec<Result<Value, String>> answers = std::thread::scope(|scope| {
+        auto handles = requests
+            .iter()
+            .map(|text| scope.spawn(move || crate::ask::answer(system, text).map_err(|e| e.to_string())))
+            .collect::<Vec<_>>();
+
+        return(handles.into_iter().map(|h| h.join().unwrap_or(Err("the thread broke down".to_string()))).collect());
+    });
+
+    return(answers);
+}
+
+PathBuf table_path(&str folder, &str lang) {
+    return(Path::new(folder).join(format!("{lang}.json")));
+}
+
+// A table as it was saved last time, or an empty one.
+// 지난번에 저장한 표, 없으면 빈 표.
+Result<Map<String, Value>, crate::Failure> load(&str folder, &str lang) {
+    PathBuf path = table_path(folder, lang);
+    mut Map<String, Value> table = Map::new();
+
+    if(path.exists()) {
+        table = serde_json::from_str(&std::fs::read_to_string(&path)?)?;
+    }
+
+    return(Ok(table));
+}
+
+// Saved after every round, so a run that breaks off loses one round at most.
+// 한 바퀴마다 저장한다. 중간에 끊겨도 잃는 것은 한 바퀴까지다.
+Result<void, crate::Failure> save(&str folder, &[String] langs, &[Map<String, Value>] tables) {
+    for(auto (lang, table) in langs.iter().zip(tables)) {
+        std::fs::write(table_path(folder, lang), serde_json::to_string_pretty(table)? + "\n")?;
+    }
+
+    return(Ok(()));
+}
+
+// The messages of one batch, numbered, as the user's text.
+// 한 묶음의 메시지에 번호를 붙여 보낸다.
+String request(&[String] chunk) {
+    mut Vec<Value> items = Vec::new();
+
+    for(auto (id, text) in chunk.iter().enumerate()) {
+        items.push(json!({ "id": id, "text": text }));
+    }
+
+    return(json!({ "items": items }).to_string());
+}
+
+// Takes in the translations that fit; the others are tried again next time.
+// 맞는 번역만 표에 넣는다. 나머지는 다음에 다시 한다.
+usize keep(&[String] chunk, &Value answer, &[String] langs, &mut [Map<String, Value>] tables) {
+    Vec<Value> items = answer["items"].as_array().cloned().unwrap_or_default();
+    mut usize kept = 0;
+
+    for(Value item in items) {
+        usize id = item["id"].as_u64().unwrap_or(u64::MAX) as usize;
+
+        if(id < chunk.len() && fits(&chunk[id], &item, langs)) {
+            for(auto (lang, table) in langs.iter().zip(tables.iter_mut())) {
+                table.insert(chunk[id].clone(), item[lang.as_str()].clone());
+            }
+            kept++;
+        }
+    }
+
+    return(kept);
+}
+
+// A translation fits when every language is there and keeps the shape of the original.
+// 번역이 맞으려면 고른 언어가 다 있고 원문의 모양을 지켜야 한다.
+bool fits(&str original, &Value item, &[String] langs) {
+    return(langs.iter().all(|lang| item[lang.as_str()].as_str().is_some_and(|text| same_shape(original, text))));
+}
+
+// The same {$name} places, and as many { , } and -> (select expressions) as the original. An original may
+// hold an odd brace as a Fluent string, {"{"}, so the count is compared with the original's.
+// 같은 {$이름}, 원문과 같은 수의 { } 와 ->. 원문에 {"{"} 처럼 짝 없는 괄호가 있을 수 있어 원문과 견준다.
+bool same_shape(&str original, &str text) {
+    bool places = names(original) == names(text);
+    bool braces = text.matches('{').count() == original.matches('{').count()
+        && text.matches('}').count() == original.matches('}').count();
+    bool selects = original.matches("->").count() == text.matches("->").count();
+
+    return(places && braces && selects);
+}
+
+// The {$name} places of a message, sorted, since a translation may put them in another order.
+// 메시지의 {$이름} 자리들. 번역은 순서를 바꿀 수 있으니 정렬한다.
+Vec<String> names(&str text) {
+    mut Vec<String> found = Vec::new();
+
+    for(auto (at, _) in text.match_indices("{$")) {
+        &str rest = &text[at + 2..];
+        usize end = rest.find(|char c| !(c.is_alphanumeric() || c == '_')).unwrap_or(rest.len());
+
+        found.push(rest[..end].to_string());
+    }
+    found.sort();
+
+    return(found);
+}
