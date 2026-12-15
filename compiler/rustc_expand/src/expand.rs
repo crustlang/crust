@@ -817,6 +817,10 @@ impl<'a, 'b> MacroExpander<'a, 'b> {
                                 None,
                             )
                         }
+                        // A method or other associated item from a .crs file has no tokens either.
+                        Annotatable::AssocItem(item_inner, _) if item_inner.tokens.is_none() => {
+                            rustc_parse::fake_token_stream_for_assoc_item(&self.cx.sess.psess, item_inner)
+                        }
                         Annotatable::ForeignItem(item_inner) if item_inner.tokens.is_none() => {
                             rustc_parse::fake_token_stream_for_foreign_item(
                                 &self.cx.sess.psess,
@@ -952,7 +956,7 @@ impl<'a, 'b> MacroExpander<'a, 'b> {
                             .span_err(span, "macro `derive` does not support const derives");
                         return ExpandResult::Ready(fragment_kind.dummy(span, guar));
                     }
-                    let body = item.to_tokens();
+                    let body = item.to_tokens_or_fake(&self.cx.sess.psess);
                     match expander.expand_derive(self.cx, span, &body) {
                         Ok(tok_result) => {
                             let fragment =

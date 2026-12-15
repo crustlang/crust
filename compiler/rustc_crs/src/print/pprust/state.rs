@@ -239,6 +239,9 @@ pub struct State<'a> {
     /// Values worked out before their statement, and the names they got.
     hoisted: Vec<(*const ast::Expr, String)>,
     hoist_count: usize,
+    /// The labelled blocks that give a value, inside out, and where that value goes: break 'a v is
+    /// written as the value going there, then goto a.
+    label_sinks: Vec<(rustc_span::Symbol, Sink)>,
 }
 
 const INDENT_UNIT: isize = 4;
@@ -264,6 +267,7 @@ pub fn print_crate<'a>(
         marks: false,
         hoisted: Vec::new(),
         hoist_count: 0,
+        label_sinks: Vec::new(),
     };
 
     print_crate_inner(&mut s, krate, is_expanded, edition, g);
@@ -285,6 +289,7 @@ pub fn print_crate_as_interface(
             marks: false,
             hoisted: Vec::new(),
             hoist_count: 0,
+            label_sinks: Vec::new(),
         };
 
     print_crate_inner(&mut s, krate, false, edition, g);
@@ -429,23 +434,25 @@ pub fn doc_comment_to_string(
     }
 }
 
+/// The text of a raw string written as a plain string: \\ and \" escaped, the rest as it is.
+fn escaped(text: &str) -> String {
+    return text.replace('\\', "\\\\").replace('"', "\\\"");
+}
+
 fn literal_to_string(lit: tk::Lit) -> String {
     let tk::Lit { kind, symbol, suffix } = lit;
     let mut out = match kind {
         tk::Byte => format!("b'{symbol}'"),
         tk::Char => format!("'{symbol}'"),
         tk::Str => format!("\"{symbol}\""),
-        tk::StrRaw(n) => {
-            format!("r{delim}\"{string}\"{delim}", delim = "#".repeat(n as usize), string = symbol)
-        }
+        // A raw string among tokens (an attribute's, which rustc reads): this language writes raw strings
+        // as $$…$$, which rustc would not read there, so it becomes the same text as a plain string.
+        // 토큰 사이의 날 문자열(rustc 가 읽는 속성 안). $$…$$ 는 거기서 못 읽으니 같은 글의 보통 문자열로 쓴다.
+        tk::StrRaw(_) => format!("\"{}\"", escaped(symbol.as_str())),
         tk::ByteStr => format!("b\"{symbol}\""),
-        tk::ByteStrRaw(n) => {
-            format!("br{delim}\"{string}\"{delim}", delim = "#".repeat(n as usize), string = symbol)
-        }
+        tk::ByteStrRaw(_) => format!("b\"{}\"", escaped(symbol.as_str())),
         tk::CStr => format!("c\"{symbol}\""),
-        tk::CStrRaw(n) => {
-            format!("cr{delim}\"{symbol}\"{delim}", delim = "#".repeat(n as usize))
-        }
+        tk::CStrRaw(_) => format!("c\"{}\"", escaped(symbol.as_str())),
         tk::Integer | tk::Float | tk::Bool | tk::Err(_) => symbol.to_string(),
     };
 
@@ -477,7 +484,13 @@ pub trait PrintState<'a>: std::ops::Deref<Target = pp::Printer> + std::ops::Dere
     fn print_generic_args(&mut self, args: &ast::GenericArgs, colons_before_params: bool);
 
     fn print_ident(&mut self, ident: Ident) {
-        self.word(IdentPrinter::for_ast_ident(ident, ident.guess_print_mode()).to_string());
+        // A Rust name spelled like a word of CRust (switch, choose, with, …) is written r#name.
+        // CRust 의 낱말과 글자가 같은 Rust 이름은 r#이름 으로 쓴다.
+        if crs::is_crs_keyword(ident) {
+            self.word(format!("r#{}", ident.name));
+        } else {
+            self.word(IdentPrinter::for_ast_ident(ident, ident.guess_print_mode()).to_string());
+        }
         self.ann_post(ident)
     }
 
@@ -745,7 +758,14 @@ pub trait PrintState<'a>: std::ops::Deref<Target = pp::Printer> + std::ops::Dere
                 self.print_path(&item.path, false, 0);
                 self.space();
                 self.word_space("=");
-                let token_str = self.expr_to_string(expr);
+                // #[doc = r#"…"#]: rustc reads the attribute, so a raw string is written as a plain one.
+                // 속성은 rustc 가 읽으니 날 문자열은 보통 문자열로 쓴다.
+                let token_str = match &expr.kind {
+                    ast::ExprKind::Lit(lit) if matches!(lit.kind, tk::LitKind::StrRaw(_)) => {
+                        literal_to_string(tk::Lit { kind: tk::LitKind::StrRaw(0), ..*lit })
+                    }
+                    _ => self.expr_to_string(expr),
+                };
                 self.word(token_str);
             }
         }
@@ -1255,6 +1275,7 @@ impl<'a> State<'a> {
             marks: false,
             hoisted: Vec::new(),
             hoist_count: 0,
+            label_sinks: Vec::new(),
         }
     }
 
@@ -2423,7 +2444,15 @@ impl<'a> State<'a> {
     }
 
     fn print_meta_item_lit(&mut self, lit: &ast::MetaItemLit) {
-        self.print_token_literal(lit.as_token_lit(), lit.span)
+        // #[doc = r#"…"#]: rustc reads the attribute, so a raw string there is a plain one (not $$…$$).
+        // 속성은 rustc 가 읽으니 그 안의 날 문자열은 $$…$$ 가 아니라 보통 문자열로 쓴다.
+        let token_lit = lit.as_token_lit();
+        if let tk::LitKind::StrRaw(_) = token_lit.kind {
+            self.maybe_print_comment(lit.span.lo());
+            self.word(literal_to_string(tk::Lit { kind: tk::LitKind::StrRaw(0), ..token_lit }));
+            return;
+        }
+        self.print_token_literal(token_lit, lit.span)
     }
 
     fn print_token_literal(&mut self, token_lit: tk::Lit, span: Span) {

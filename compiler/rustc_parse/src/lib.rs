@@ -345,6 +345,15 @@ pub fn fake_token_stream_for_foreign_item(
     unwrap_or_emit_fatal(source_str_to_stream(psess, filename, source, Some(item.span)))
 }
 
+/// The tokens of an associated item that has none (one made by the .crs bridge), for an attribute macro
+/// on it: #[instrument] on a method. The item is printed and the text lexed again.
+/// 토큰이 없는 연관 항목(.crs 다리가 만든 것)의 토큰. 그 위의 속성 매크로가 쓴다. 항목을 찍어서 다시 자른다.
+pub fn fake_token_stream_for_assoc_item(psess: &ParseSess, item: &ast::AssocItem) -> TokenStream {
+    let source = pprust::assoc_item_to_string(item);
+    let filename = FileName::macro_expansion_source_code(&source);
+    unwrap_or_emit_fatal(source_str_to_stream(psess, filename, source, Some(item.span)))
+}
+
 pub fn fake_token_stream_for_crate(psess: &ParseSess, krate: &ast::Crate) -> TokenStream {
     let source = pprust::crate_to_string_for_macros(krate);
     let filename = FileName::macro_expansion_source_code(&source);

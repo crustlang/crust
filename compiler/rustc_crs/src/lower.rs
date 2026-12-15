@@ -70,7 +70,7 @@ fn block_from_source(psess: &ParseSess, span: Span) -> Option<Box<ast::Block>> {
     if state.problems.is_empty() == false {
         return None;
     }
-    let lower = Lower { psess, base: span.lo(), source: &source, state: &state, labels: RefCell::new(Vec::new()), label_used: RefCell::new(Vec::new()), made_labels: Cell::new(0), opener: RefCell::new(None) };
+    let lower = Lower { psess, base: span.lo(), source: &source, state: &state, labels: RefCell::new(Vec::new()), label_used: RefCell::new(Vec::new()), made_labels: Cell::new(0), loops: RefCell::new(Vec::new()), opener: RefCell::new(None) };
     let block = lower.block(id);
 
     crate::macro_blocks::note_block(span.lo(), span.hi(), &block);
@@ -86,7 +86,7 @@ fn read(psess: &ParseSess, path: &Path, script: bool) -> ast::Crate {
     let tokens = crate::lexer::scan(&source);
     let mut state = parser::start(&source, &tokens);
     let statements = parser::parse(&mut state);
-    let lower = Lower { psess, base: file.start_pos, source: &source, state: &state, labels: RefCell::new(Vec::new()), label_used: RefCell::new(Vec::new()), made_labels: Cell::new(0), opener: RefCell::new(None) };
+    let lower = Lower { psess, base: file.start_pos, source: &source, state: &state, labels: RefCell::new(Vec::new()), label_used: RefCell::new(Vec::new()), made_labels: Cell::new(0), loops: RefCell::new(Vec::new()), opener: RefCell::new(None) };
 
     // Our parser's syntax errors, told by rustc with the place in the .crs file.
     for problem in state.problems.iter() {
@@ -207,6 +207,12 @@ struct Lower<'a> {
     // break in it still leaves the loop around: None => { break; }.
     label_used: RefCell<Vec<bool>>,
     made_labels: Cell<u32>,
+    // The loops we are inside, the innermost last: a label made for it, how many labelled blocks
+    // ({ … } done:) we are inside since the loop, and whether a break or continue used the label.
+    // Rust wants a label on a break that crosses a labelled block; C does not, so it is added here.
+    // 감싸는 loop 들: 만들어 둔 라벨, 그 loop 안에서 들어온 라벨 블록 수, 라벨을 썼는가.
+    // Rust 는 라벨 블록을 건너는 break 에 라벨을 요구한다. C 는 아니니 여기서 붙인다.
+    loops: RefCell<Vec<(Ident, usize, bool)>>,
     // The items of require's helper, read once.
     opener: RefCell<Option<Vec<Box<ast::Item>>>>,
 }
@@ -336,7 +342,7 @@ impl<'a> Lower<'a> {
             let mut label = Ident::new(Symbol::intern(&format!("'crs_yield_{number}")), Span::with_root_ctxt(self.base, self.base));
             self.labels.borrow_mut().push(label);
             self.label_used.borrow_mut().push(false);
-            let mut block = self.block(body);
+            let mut block = self.inside_label(|| self.block(body));
             self.labels.borrow_mut().pop();
             let used = self.label_used.borrow_mut().pop().unwrap_or(true);
             label.span = block.span.shrink_to_lo();
@@ -556,6 +562,46 @@ impl<'a> Lower<'a> {
     }
 
     // A label of ours, done, as rustc's: 'done.
+    // A loop's body, with a label ready for a break inside it that crosses a labelled block. The loop
+    // gets the label only when such a break used it.
+    // loop 의 몸통. 라벨 블록을 건너는 break 가 쓸 라벨을 준비해 두고, 쓰였을 때만 loop 에 붙인다.
+    fn looped(&self, lower_body: impl FnOnce() -> Box<ast::Block>) -> (Box<ast::Block>, Option<ast::Label>) {
+        let number = self.made_labels.get();
+        self.made_labels.set(number + 1);
+        let made = Ident::new(Symbol::intern(&format!("'crs_loop_{number}")), Span::with_root_ctxt(self.base, self.base));
+        self.loops.borrow_mut().push((made, 0, false));
+        let body = lower_body();
+        let (mut ident, _, used) = self.loops.borrow_mut().pop().unwrap_or((made, 0, false));
+        ident.span = body.span.shrink_to_lo();
+        let label = if used { Some(ast::Label { ident }) } else { None };
+        return (body, label);
+    }
+
+    // A labelled block of the loop we are in: a plain break inside it needs the loop's label.
+    // 지금 loop 안의 라벨 블록. 그 안의 그냥 break 에는 loop 의 라벨이 필요하다.
+    fn inside_label(&self, lower_block: impl FnOnce() -> Box<ast::Block>) -> Box<ast::Block> {
+        if let Some(top) = self.loops.borrow_mut().last_mut() {
+            top.1 += 1;
+        }
+        let block = lower_block();
+        if let Some(top) = self.loops.borrow_mut().last_mut() {
+            top.1 -= 1;
+        }
+        return block;
+    }
+
+    // The label a plain break or continue takes: the loop's, when a labelled block stands between.
+    // 그냥 break 나 continue 가 받는 라벨. 사이에 라벨 블록이 있으면 loop 의 라벨이다.
+    fn loop_label(&self) -> Option<ast::Label> {
+        let mut loops = self.loops.borrow_mut();
+        let top = loops.last_mut()?;
+        if top.1 == 0 {
+            return None;
+        }
+        top.2 = true;
+        return Some(ast::Label { ident: top.0 });
+    }
+
     fn label(&self, token: Token) -> ast::Label {
         return ast::Label { ident: Ident::new(Symbol::intern(&format!("'{}", self.text(token))), self.span(token)) };
     }
@@ -855,6 +901,10 @@ impl<'a> Lower<'a> {
         let span = self.place_of_pattern(id);
         let kind = match &self.state.nodes[id] {
             Node::PatternBinding { declared: Some(found), shape: None, .. } => return self.ty(*found),
+            // |(_, span)| : no type written anywhere, so rustc works it out (a tuple type here would be wrong
+            // when the value is a reference to a tuple).
+            // 어디에도 타입이 없으면 rustc 가 알아낸다(값이 튜플의 참조일 때 튜플 타입은 틀린다).
+            _ if self.pattern_has_type(id) == false => TyKind::Infer,
             Node::PatternTuple { path: None, items } => TyKind::Tup(items.iter().map(|item| self.pattern_type(*item)).collect()),
             Node::PatternReference { mutable, inner } => {
                 let changing = if *mutable { Mutability::Mut } else { Mutability::Not };
@@ -864,6 +914,17 @@ impl<'a> Lower<'a> {
         };
 
         return Box::new(ast::Ty { id: DUMMY_NODE_ID, kind, span });
+    }
+
+    // Whether a type is written somewhere in a parameter's pattern: (i32 a, auto b).
+    // 매개변수 패턴 어딘가에 타입이 적혀 있는가.
+    fn pattern_has_type(&self, id: NodeId) -> bool {
+        return match &self.state.nodes[id] {
+            Node::PatternBinding { declared, shape: None, .. } => declared.is_some(),
+            Node::PatternTuple { path: None, items } => items.iter().any(|item| self.pattern_has_type(*item)),
+            Node::PatternReference { inner, .. } => self.pattern_has_type(*inner),
+            _ => false,
+        };
     }
 
     fn place_of_pattern(&self, id: NodeId) -> Span {
@@ -887,6 +948,8 @@ impl<'a> Lower<'a> {
         let (kind, span) = match &self.state.nodes[id] {
             Node::PatternWild { token } => (PatKind::Wild, self.span(*token)),
             Node::PatternRest { token } => (PatKind::Rest, self.span(*token)),
+            // Type _ : a place with a type and no name.
+            Node::PatternBinding { name, shape: None, .. } if self.text(*name) == "_" => (PatKind::Wild, self.span(*name)),
             Node::PatternBinding { byRef, mutable, name, shape, .. } => {
                 let ident = self.ident(*name);
                 let changing = if *mutable { Mutability::Mut } else { Mutability::Not };
@@ -1063,6 +1126,12 @@ impl<'a> Lower<'a> {
                     .or_else(|| self.macro_item(*item))
                     .unwrap_or_else(|| self.psess.dcx().fatal("an attribute stands in front of a statement"));
                 let marks: Vec<ast::Attribute> = attributes.iter().map(|mark| self.attribute(*mark)).collect();
+                // The item starts at its first attribute. A derive that reads the item again gets every token
+                // at this place, and derive(Diagnostic) checks a message's indent against its column.
+                // 항목은 첫 속성에서 시작한다. derive(Diagnostic) 는 이 열로 메시지 들여쓰기를 검사한다.
+                if let Some(first) = marks.first() {
+                    found.span = first.span.with_hi(found.span.hi());
+                }
                 found.attrs.extend(marks);
                 Some(found)
             }
@@ -1384,10 +1453,14 @@ impl<'a> Lower<'a> {
         } else if types.is_empty() == false {
             let items: ThinVec<FieldDef> = types
                 .iter()
-                .map(|found| {
-                    let ty = self.ty(*found);
-                    let span = ty.span;
-                    FieldDef { attrs: AttrVec::new(), id: DUMMY_NODE_ID, span, vis: self.visibility(&None, span), extras: None, ident: None, ty, is_placeholder: false }
+                .map(|found| match &self.state.nodes[*found] {
+                    // A field read as a tuple struct's is, with its attributes.
+                    Node::TupleMember { .. } | Node::Attributed { .. } => self.member(*found),
+                    _ => {
+                        let ty = self.ty(*found);
+                        let span = ty.span;
+                        FieldDef { attrs: AttrVec::new(), id: DUMMY_NODE_ID, span, vis: self.visibility(&None, span), extras: None, ident: None, ty, is_placeholder: false }
+                    }
                 })
                 .collect();
             VariantData::Tuple(items, DUMMY_NODE_ID)
@@ -2150,8 +2223,17 @@ impl<'a> Lower<'a> {
                 self.made(ExprKind::Index(object, index, span), span)
             }
             Node::Field { object, name } => {
-                let object = self.expr(*object);
-                let span = object.span.to(self.span(*name));
+                let mut object = self.expr(*object);
+                let whole = self.span(*name);
+                let span = object.span.to(whole);
+                // pair.0.0 : the lexer reads 0.0 as one number, so it is two fields here.
+                // 렉서는 0.0 을 수 하나로 읽으니 여기서 필드 둘로 나눈다.
+                let text = self.text(*name);
+                if let Some((first, second)) = text.split_once('.') {
+                    let inner = object.span.to(whole.with_hi(whole.lo() + BytePos(first.len() as u32)));
+                    object = self.made(ExprKind::Field(object, Ident::new(Symbol::intern(first), whole)), inner);
+                    return self.made(ExprKind::Field(object, Ident::new(Symbol::intern(second), whole)), span);
+                }
                 self.made(ExprKind::Field(object, self.ident(*name)), span)
             }
             Node::Path { .. } => {
@@ -2180,16 +2262,16 @@ impl<'a> Lower<'a> {
             }
             Node::While { condition, body } => {
                 let test = self.expr(self.unwrapped(*condition));
-                let body = self.block(*body);
+                let (body, label) = self.looped(|| self.block(*body));
                 let span = test.span.to(body.span);
-                self.made(ExprKind::While(test, body, None), span)
+                self.made(ExprKind::While(test, body, label), span)
             }
             Node::For { pattern, iterable, body } => {
                 let iter = self.expr(*iterable);
                 // A name with a type in the loop's pattern is declared again with it, as a first statement.
-                let body = self.block_with_types(*body, *pattern);
+                let (body, label) = self.looped(|| self.block_with_types(*body, *pattern));
                 let span = iter.span.to(body.span);
-                let looped = ast::ForLoop { pat: self.pat(*pattern), iter, body, label: None, kind: ForLoopKind::For };
+                let looped = ast::ForLoop { pat: self.pat(*pattern), iter, body, label, kind: ForLoopKind::For };
                 self.made(ExprKind::ForLoop(Box::new(looped)), span)
             }
             // while(auto pattern = value) { … }  →  while let pattern = value { … }
@@ -2198,8 +2280,8 @@ impl<'a> Lower<'a> {
                 let pat = self.pat(*pattern);
                 let span = pat.span.to(value.span);
                 let test = self.made(ExprKind::Let(pat, value, span, Recovered::No), span);
-                let body = self.block_with_types(*body, *pattern);
-                self.made(ExprKind::While(test, body, None), span)
+                let (body, label) = self.looped(|| self.block_with_types(*body, *pattern));
+                self.made(ExprKind::While(test, body, label), span)
             }
             // with(…) { … } and if(declaration; condition): a block, its lets first, and then the body.
             Node::Scoped { declarations, body } => {
@@ -2234,8 +2316,8 @@ impl<'a> Lower<'a> {
                         let label = label.unwrap_or_else(|| self.psess.dcx().span_fatal(span, say("yield 는 choose 의 블록 갈래 안에서만 씁니다", "yield is used only inside a block arm of choose")));
                         ExprKind::Break(Some(ast::Label { ident: label }), value.map(|found| self.expr(self.unwrapped(found))))
                     }
-                    "break" => ExprKind::Break(None, None),
-                    _ => ExprKind::Continue(None),
+                    "break" => ExprKind::Break(self.loop_label(), None),
+                    _ => ExprKind::Continue(self.loop_label()),
                 };
                 self.made(kind, span)
             }
@@ -2257,9 +2339,9 @@ impl<'a> Lower<'a> {
             Node::Closure { moving, params, body } => self.closure(*moving, params, *body),
             // loop { … }
             Node::Loop { keyword, body } => {
-                let block = self.block(*body);
+                let (block, label) = self.looped(|| self.block(*body));
                 let span = self.span(*keyword).to(block.span);
-                self.made(ExprKind::Loop(block, None, span), span)
+                self.made(ExprKind::Loop(block, label, span), span)
             }
             // value.await
             Node::Await { value, keyword } => {
@@ -2290,7 +2372,7 @@ impl<'a> Lower<'a> {
             }
             // { … } done:  →  'done: { … }
             Node::Labeled { block, label } => {
-                let block = self.block(*block);
+                let block = self.inside_label(|| self.block(*block));
                 let span = block.span;
                 self.made(ExprKind::Block(block, Some(self.label(*label))), span)
             }
@@ -2354,8 +2436,11 @@ impl<'a> Lower<'a> {
 
     // An identifier of ours. In rustc's tree a name is only a symbol: whether it would have been a
     // keyword in Rust text (type, let, match) is a matter for rustc's parser, which is not asked here.
+    // r#with is the name with: rustc keeps a name as its letters only.
+    // r#with 는 이름 with 다. rustc 는 이름을 글자로만 갖는다.
     fn ident(&self, token: Token) -> Ident {
-        return Ident::new(Symbol::intern(self.text(token)), self.span(token));
+        let text = self.text(token);
+        return Ident::new(Symbol::intern(text.strip_prefix("r#").unwrap_or(text)), self.span(token));
     }
 
     fn leaf(&self, token: Token) -> Box<ast::Expr> {
@@ -2368,6 +2453,11 @@ impl<'a> Lower<'a> {
             // void as a value is (): Ok(void).
             Kind::Identifier if text == "void" => {
                 return self.made(ExprKind::Tup(ThinVec::new()), span);
+            }
+            // _ = value; : the value is looked at and let go, as in Rust.
+            // _ = 값; 은 Rust 처럼 값을 버린다.
+            Kind::Identifier if text == "_" => {
+                return self.made(ExprKind::Underscore, span);
             }
             Kind::Identifier => {
                 return self.made(ExprKind::Path(None, ast::Path::from_ident(self.ident(token))), span);
@@ -2599,6 +2689,8 @@ impl<T> CrsRequire<T> for ::core::option::Option<T> { fn crs_require(self) -> ::
 impl<T, E> CrsRequire<T> for ::core::result::Result<T, E> { fn crs_require(self) -> ::core::option::Option<T> { return self.ok(); } }
 impl<'a, T> CrsRequire<&'a T> for &'a ::core::option::Option<T> { fn crs_require(self) -> ::core::option::Option<&'a T> { return self.as_ref(); } }
 impl<'a, T, E> CrsRequire<&'a T> for &'a ::core::result::Result<T, E> { fn crs_require(self) -> ::core::option::Option<&'a T> { return self.as_ref().ok(); } }
+impl<'a, T> CrsRequire<&'a mut T> for &'a mut ::core::option::Option<T> { fn crs_require(self) -> ::core::option::Option<&'a mut T> { return self.as_mut(); } }
+impl<'a, T, E> CrsRequire<&'a mut T> for &'a mut ::core::result::Result<T, E> { fn crs_require(self) -> ::core::option::Option<&'a mut T> { return self.as_mut().ok(); } }
 ";
 
 // An argument of a macro call that is made into rustc's tree and bound to a hidden name.

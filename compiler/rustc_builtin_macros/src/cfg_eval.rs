@@ -97,7 +97,7 @@ impl CfgEval<'_> {
         // where `$item` is `#[cfg_attr] struct Foo {}`. We want to make
         // sure to evaluate *all* `#[cfg]` and `#[cfg_attr]` attributes - the simplest
         // way to do this is to do a single parse of the token stream.
-        let orig_tokens = annotatable.to_tokens();
+        let orig_tokens = annotatable.to_tokens_or_fake(&self.0.sess.psess);
 
         // Re-parse the tokens, setting the `capture_cfg` flag to save extra information
         // for all occurrences of `#[cfg]` and `#[cfg_attr]`.

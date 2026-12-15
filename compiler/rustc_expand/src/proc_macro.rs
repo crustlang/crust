@@ -106,7 +106,7 @@ impl MultiItemModifier for DeriveProcMacro {
         // (e.g. `fn foo() { #[derive(Debug)] struct Bar; }`)
         let is_stmt = matches!(item, Annotatable::Stmt(..));
 
-        let input = item.to_tokens();
+        let input = item.to_tokens_or_fake(&ecx.sess.psess);
 
         let invoc_id = ecx.current_expansion.id;
 

@@ -760,6 +760,7 @@ impl<'a> State<'a> {
             ast::ExprKind::Path(Some(qself), path) => self.print_qpath(path, qself, true),
             // break 'outer and continue 'outer: goto to where the label stands (see print_labeled_loop).
             // break 'outer 와 continue 'outer 는 라벨이 선 곳으로 가는 goto 다.
+            ast::ExprKind::Break(Some(label), Some(value)) if self.print_value_break(label, value) => {}
             ast::ExprKind::Break(Some(label), None) => {
                 self.word_nbsp("goto");
                 self.word(crs::label_name(label));

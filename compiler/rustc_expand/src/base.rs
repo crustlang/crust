@@ -116,6 +116,18 @@ impl Annotatable {
     }
 
     /// Converts the `Annotatable` to a token stream, e.g. to hand to a proc macro.
+    /// The tokens, or for an item that has none (one made by the .crs bridge) tokens made by printing
+    /// it and lexing the text again, so attribute and derive macros can take it.
+    /// 토큰. 토큰이 없는 항목(.crs 다리가 만든 것)은 찍어서 다시 잘라 만든다. 속성 매크로와 derive 가 쓴다.
+    pub fn to_tokens_or_fake(&self, psess: &rustc_session::parse::ParseSess) -> TokenStream {
+        return match self {
+            Annotatable::Item(node) if node.tokens.is_none() => rustc_parse::fake_token_stream_for_item(psess, node, None),
+            Annotatable::AssocItem(node, _) if node.tokens.is_none() => rustc_parse::fake_token_stream_for_assoc_item(psess, node),
+            Annotatable::ForeignItem(node) if node.tokens.is_none() => rustc_parse::fake_token_stream_for_foreign_item(psess, node),
+            _ => self.to_tokens(),
+        };
+    }
+
     pub fn to_tokens(&self) -> TokenStream {
         match self {
             Annotatable::Item(node) => TokenStream::from_ast(node),

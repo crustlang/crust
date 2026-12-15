@@ -34,6 +34,10 @@ pub(crate) fn needs_sink(e: &ast::Expr) -> bool {
         ast::ExprKind::Paren(inner) => needs_sink(inner),
         // Path { segments, ..path }: written as a copy and assignments (see print_struct_update).
         ast::ExprKind::Struct(se) => matches!(se.rest, ast::StructRest::Base(_)),
+        // 'a: { … break 'a v; … } as a value: written as statements with goto (see print_value_label_block).
+        ast::ExprKind::Block(_, Some(_)) => true,
+        // loop { … break v; … } as a value: this language has no value loop (see print_value_loop).
+        ast::ExprKind::Loop(body, label, _) => breaks_with_value(body, label.as_ref()),
         // A match whose arms are tried one after another (slice patterns, a let in a guard).
         ast::ExprKind::Match(_, arms, _) => needs_arm_chain(arms),
         _ => false,
@@ -153,6 +157,8 @@ pub(crate) fn hoistable<'e>(e: &'e ast::Expr, top: bool, out: &mut Vec<&'e ast::
                 }
             }
         }
+        Block(_, Some(_)) if !top => out.push(e),
+        Loop(body, label, _) if !top && breaks_with_value(body, label.as_ref()) => out.push(e),
         Closure(..) | Gen(..) | Loop(..) | While(..) | ForLoop(..) | Block(_, Some(_))
         | MacCall(..) | ConstBlock(..) | Let(..) => {}
         _ => visit::walk_expr(&mut Hoist { out }, e),
@@ -337,6 +343,20 @@ impl<'a> State<'a> {
     /// 값을 그 값이 갈 곳과 함께 쓴다.
     pub(crate) fn print_tail(&mut self, e: &ast::Expr, sink: Sink) {
         use ast::ExprKind::*;
+        // expr = if let Some(expr) = v { expr } … : inside, expr is the new name, so the value goes to a
+        // fresh name first and then over to expr.
+        // 안쪽에서 같은 이름이 새로 생기면 값은 새 이름에 먼저 담고 나서 넘긴다.
+        if let Sink::Assign(name) = &sink
+            && shadows(e, name)
+        {
+            let fresh = self.new_name("value");
+            self.word(format!("auto {fresh};"));
+            self.hardbreak();
+            self.print_tail(e, Sink::Assign(fresh.clone()));
+            self.hardbreak();
+            self.word(format!("{name} = {fresh};"));
+            return;
+        }
         match &e.kind {
             Paren(inner) if needs_sink(inner) => self.print_tail(inner, sink),
             If(cond, then, els) if sink == Sink::Drop || !is_simple_if(e) => {
@@ -363,6 +383,10 @@ impl<'a> State<'a> {
             ForLoop(ast::ForLoop { label: Some(label), .. }) => self.print_labeled_loop(e, label),
             Loop(blk, Some(label), _) if sink == Sink::Drop || !breaks_with_value(blk, Some(label)) => {
                 self.print_labeled_loop(e, label)
+            }
+            Block(blk, Some(label)) if sink != Sink::Drop => self.print_value_label_block(blk, label, sink),
+            Loop(body, label, _) if sink != Sink::Drop && breaks_with_value(body, label.as_ref()) => {
+                self.print_value_loop(e, sink)
             }
             While(..) | ForLoop(..) | Loop(..) | Block(_, Some(_)) if sink == Sink::Drop => {
                 self.print_expr(e, FixupContext::default())
@@ -699,6 +723,29 @@ impl<'a> State<'a> {
                     }
                 }
             }
+            // let (mut path, path_span); : names made now and given values later, one by one. Each is
+            // declared on its own: mut auto path; auto path_span;
+            // 지금 만들고 값은 나중에 하나씩 받는 이름들. 하나씩 따로 선언한다.
+            PatKind::Tuple(pats)
+                if value.is_none()
+                    && pats.iter().all(|pat| matches!(&pat.kind, PatKind::Ident(BindingMode(ByRef::No, _), ident, None) if is_binding_name(*ident))) =>
+            {
+                let types = match loc.ty.as_deref().map(|t| &t.kind) {
+                    Some(ast::TyKind::Tup(list)) if list.len() == pats.len() => Some(list),
+                    _ => None,
+                };
+                for (at, pat) in pats.iter().enumerate() {
+                    let PatKind::Ident(BindingMode(_, m), ident, _) = &pat.kind else { continue };
+                    if at > 0 {
+                        self.space_if_not_bol();
+                    }
+                    if m.is_mut() {
+                        self.word_nbsp("mut");
+                    }
+                    self.print_decl(types.map(|list| &*list[at]), |s| s.print_ident(*ident));
+                    self.word(";");
+                }
+            }
             PatKind::Tuple(pats) => {
                 let types = match loc.ty.as_deref().map(|t| &t.kind) {
                     Some(ast::TyKind::Tup(list)) if list.len() == pats.len() => Some(list),
@@ -981,7 +1028,45 @@ impl<'a> State<'a> {
     ///   switch(v) { P => {} _ => { … } }                    none
     /// require 가 받지 못하는 let-else 는 choose 로 쓴다. 패턴이 맞으면 이름을 내고, 아니면 else 블록이 돈다.
     pub(crate) fn print_let_else_choose(&mut self, pat: &ast::Pat, init: &ast::Expr, els: &ast::Block) {
-        let names = pattern_names(pat);
+        // An | names the same names in each alternative: each counts once.
+        // | 의 갈래마다 같은 이름이 나온다. 한 번씩만 센다.
+        let mut names = pattern_names(pat);
+        let mut seen = Vec::new();
+        names.retain(|(_, ident)| if seen.contains(&ident.name) { false } else { seen.push(ident.name); true });
+        if has_slice(pat) && !names.is_empty() {
+            // A slice pattern cannot stand in a choose arm: the same thing as a match, which is opened
+            // arm after arm, its names taken out as a tuple.
+            // 슬라이스 패턴은 choose 갈래에 못 선다. 같은 뜻의 match 로 만들어 갈래를 차례로 연다.
+            let span = init.span;
+            let given: thin_vec::ThinVec<Box<ast::Expr>> = names.iter().map(|(_, ident)| Box::new(name_expr(ident.name.as_str(), span))).collect();
+            let declared: thin_vec::ThinVec<ast::Pat> = names
+                .iter()
+                .map(|(mutable, ident)| {
+                    let m = if *mutable { ast::Mutability::Mut } else { ast::Mutability::Not };
+                    ast::Pat { id: ast::DUMMY_NODE_ID, kind: PatKind::Ident(BindingMode(ByRef::No, m), *ident, None), span }
+                })
+                .collect();
+            let (value, target) = if names.len() == 1 {
+                (*given[0].clone(), declared[0].clone())
+            } else {
+                (made(ast::ExprKind::Tup(given), span), ast::Pat { id: ast::DUMMY_NODE_ID, kind: PatKind::Tuple(declared), span })
+            };
+            let arm = |pat: ast::Pat, body: ast::Expr| ast::Arm {
+                attrs: ast::AttrVec::new(),
+                pat: Box::new(pat),
+                guard: None,
+                body: Some(Box::new(body)),
+                span,
+                id: ast::DUMMY_NODE_ID,
+                is_placeholder: false,
+            };
+            let wild = ast::Pat { id: ast::DUMMY_NODE_ID, kind: PatKind::Wild, span };
+            let otherwise = made(ast::ExprKind::Block(Box::new(els.clone()), None), span);
+            let test = made(ast::ExprKind::Match(Box::new(init.clone()), thin_vec::thin_vec![arm(pat.clone(), value), arm(wild, otherwise)], ast::MatchKind::Prefix), span);
+            let ast::StmtKind::Let(local) = let_stmt(target, test, span).kind else { return };
+            self.print_crs_let(&local);
+            return;
+        }
         if names.is_empty() {
             self.word("switch(");
             self.print_expr(init, FixupContext::default());
@@ -1026,22 +1111,88 @@ impl<'a> State<'a> {
     /// else 를 건너뛴다.
     pub(crate) fn print_let_chain(&mut self, parts: &[&ast::Expr], then: &ast::Block, els: Option<&ast::Expr>, sink: Sink) {
         let span = then.span;
-        let skip = els.is_some() && matches!(sink, Sink::Drop | Sink::Assign(_));
+        let owned: Vec<Part> = parts
+            .iter()
+            .map(|part| match &part.kind {
+                ast::ExprKind::Let(pat, scrutinee, ..) => Part::Let((**pat).clone(), (**scrutinee).clone()),
+                _ => Part::Cond((*part).clone()),
+            })
+            .collect();
+        let many = owned.iter().any(|part| matches!(part, Part::Let(pat, _) if alternatives_of(pat).len() > 1));
+        let skip = (els.is_some() || many) && matches!(sink, Sink::Drop | Sink::Assign(_));
         let label = if skip { Some(self.new_label("matched", span)) } else { None };
-        let mut steps = Vec::new();
-        for part in parts {
-            self.part_steps(part, &mut steps);
-        }
-        let inner = sink_into(then, &sink, label.as_ref());
-        let body = nest(steps, inner, span);
-        let mut stmts = body.stmts.clone();
+        let mut stmts = self.chain_stmts(&owned, then, &sink, label.as_ref(), span);
         if let Some(els) = els {
             // The tests, then the else as the block's last value with the sink.
             // 검사들 다음에 else 가 블록의 마지막 값으로 sink 를 받는다.
             settle(&mut stmts);
             stmts.push(stmt_of(ast::StmtKind::Expr(Box::new(els.clone())), span));
+        } else if many {
+            settle(&mut stmts);
         }
         self.print_steps_block(stmts, if els.is_some() { sink } else { Sink::Drop }, label.as_ref(), span);
+    }
+
+    /// The tests of a let chain and the body. let [a] | [b, c] = v makes one chain for each alternative,
+    /// tried in turn; what stands before it, and v itself, are worked out once for all of them.
+    /// let 체인의 검사들과 몸통. 슬라이스가 든 | 는 갈래마다 체인 하나씩 차례로 시험한다. 그 앞의 조건과
+    /// 값 v 는 모든 갈래를 위해 한 번만 계산한다.
+    fn chain_stmts(&mut self, parts: &[Part], then: &ast::Block, sink: &Sink, label: Option<&ast::Label>, span: rustc_span::Span) -> thin_vec::ThinVec<ast::Stmt> {
+        let split = parts.iter().position(|part| matches!(part, Part::Let(pat, value) if alternatives_of(pat).len() > 1 && !is_place(value)));
+        if let Some(at) = split
+            && let Part::Let(pat, value) = &parts[at]
+        {
+            let mut steps = Vec::new();
+            for part in &parts[..at] {
+                self.owned_part_steps(part, &mut steps);
+            }
+            let name = self.new_name("value");
+            steps.push(Step::Hold(name.clone(), value.clone()));
+            let mut rest = vec![Part::Let(pat.clone(), name_expr(&name, value.span))];
+            rest.extend(parts[at + 1..].iter().cloned());
+            let inner = self.chain_stmts(&rest, then, sink, label, span);
+            return nest(steps, *block_of(inner, span), span).stmts.clone();
+        }
+        let mut ways: Vec<Vec<Part>> = vec![Vec::new()];
+        for part in parts {
+            match part {
+                Part::Let(pat, value) => {
+                    let found = alternatives_of(pat);
+                    ways = ways
+                        .into_iter()
+                        .flat_map(|way| {
+                            found.iter().map(move |alternative| {
+                                let mut next = way.clone();
+                                next.push(Part::Let(alternative.clone(), value.clone()));
+                                next
+                            })
+                        })
+                        .collect();
+                }
+                Part::Cond(_) => {
+                    for way in ways.iter_mut() {
+                        way.push(part.clone());
+                    }
+                }
+            }
+        }
+        let mut stmts: thin_vec::ThinVec<ast::Stmt> = thin_vec::ThinVec::new();
+        for way in ways {
+            let mut steps = Vec::new();
+            for part in &way {
+                self.owned_part_steps(part, &mut steps);
+            }
+            let inner = sink_into(then, sink, label);
+            stmts.extend(nest(steps, inner, span).stmts.iter().cloned());
+        }
+        return stmts;
+    }
+
+    fn owned_part_steps(&mut self, part: &Part, steps: &mut Vec<Step>) {
+        match part {
+            Part::Let(pat, value) => self.let_steps(pat, value, steps),
+            Part::Cond(cond) => steps.push(Step::Cond(cond.clone())),
+        }
     }
 
     /// A match that needs it (slice patterns, or a let in a guard), arm after arm:
@@ -1051,13 +1202,24 @@ impl<'a> State<'a> {
         let span = scrutinee.span;
         let skip = matches!(sink, Sink::Drop | Sink::Assign(_));
         let label = if skip { Some(self.new_label("matched", span)) } else { None };
-        let held = if is_place(scrutinee) { None } else { Some(self.new_name("slice")) };
+        // match *boxed { … }: what is held is the box, and the items are taken as values.
+        // match *상자 { … } : 붙잡는 것은 상자이고, 원소는 값으로 받는다.
+        let (kept, by_value) = behind_deref(scrutinee);
+        let held = if is_place(kept) { None } else { Some(self.new_name("slice")) };
         let value = match &held {
             Some(name) => name_expr(name, span),
-            None => scrutinee.clone(),
+            None => kept.clone(),
         };
+        let value = if by_value { deref_of(value) } else { value };
         let mut stmts: thin_vec::ThinVec<ast::Stmt> = thin_vec::ThinVec::new();
         let mut caught = false;
+        // [a] | [b, c] => body: one arm for each alternative, each with the same body.
+        // 슬라이스가 든 | 갈래는 갈래마다 하나씩, 몸통은 똑같이.
+        let arms: Vec<ast::Arm> = arms
+            .iter()
+            .flat_map(|arm| alternatives_of(&arm.pat).into_iter().map(move |pat| ast::Arm { pat: Box::new(pat), ..arm.clone() }))
+            .collect();
+        let arms = arms.as_slice();
         for (at, arm) in arms.iter().enumerate() {
             let Some(body) = &arm.body else { continue };
             let block = match &body.kind {
@@ -1077,13 +1239,46 @@ impl<'a> State<'a> {
                 break;
             }
             let mut steps = Vec::new();
-            self.pattern_steps(&arm.pat, &value, &mut steps);
-            if let Some(guard) = &arm.guard {
+            let names = binding_names(&arm.pat);
+            // A slice pattern's names are references or copies already: nothing moves before the guard.
+            // 슬라이스 패턴의 이름은 이미 참조나 복사본이다. 가드 전에 옮겨 가는 것이 없다.
+            // The names go through a reference first only where cond uses them as bounds.as_slice() or
+            // span.lo: those read the same through it. (n > 5 would not, and n is most often a copy.)
+            // 이름이 bounds.as_slice() 나 span.lo 처럼만 쓰일 때만 참조를 거쳐 먼저 본다. 그런 쓰임은 참조를
+            // 거쳐도 똑같이 읽힌다(n > 5 는 아니다. 그런 n 은 대개 복사되는 값이다).
+            let first = arm.guard.as_ref().is_some_and(|guard| !names.is_empty() && !has_slice(&arm.pat) && only_reads_through(&guard.cond, &names));
+            let mut guard = arm.guard.as_ref().map(|found| found.cond.clone());
+            if first && let Some(cond) = guard.as_mut() {
+                // Ok(expr) if cond: the shape and cond come first, and only then the names are taken, so a
+                // failed cond moves nothing out of the value (the next arm still looks at it, as in Rust).
+                // With no name in cond the shape has none. Else the shape is matched against &value under
+                // names of its own (name_ref), and cond reads them through *.
+                // 모양과 cond 를 먼저 보고 그 다음에 이름을 받는다. cond 가 틀려도 값에서 옮겨 가는 것이
+                // 없다(Rust 와 같다). cond 에 이름이 없으면 모양에도 이름이 없다. 있으면 &값 에 대해
+                // 따로 붙인 이름(이름_ref)으로 받고, cond 는 * 로 읽는다.
+                if mentions(cond, &names) {
+                    let read: Vec<rustc_span::Symbol> = names.iter().copied().filter(|name| mentions(cond, &[*name])).collect();
+                    read_through(cond, &names);
+                    let seen = seen_names(&only_names(&arm.pat, &read));
+                    self.pattern_steps_by(&seen, &addr_of(value.clone(), false, span), &mut steps, false);
+                } else {
+                    self.pattern_steps_by(&without_names(&arm.pat), &value, &mut steps, by_value);
+                }
+            } else {
+                self.pattern_steps_by(&arm.pat, &value, &mut steps, by_value);
+            }
+            if let Some(cond) = &guard {
                 let mut parts = Vec::new();
-                flatten_and(&guard.cond, &mut parts);
+                flatten_and(cond, &mut parts);
                 for part in parts {
                     self.part_steps(part, &mut steps);
                 }
+            }
+            if first {
+                // The names again, now for the body; those it never reads stay out.
+                // 이제 몸통을 위해 이름을 다시 받는다. 몸통이 읽지 않는 이름은 뺀다.
+                let read: Vec<rustc_span::Symbol> = names.iter().copied().filter(|name| block_mentions(&block, *name)).collect();
+                self.pattern_steps_by(&only_names(&arm.pat, &read), &value, &mut steps, by_value);
             }
             let inner = sink_into(&block, &sink, label.as_ref());
             stmts.extend(nest(steps, inner, span).stmts.iter().cloned());
@@ -1108,7 +1303,7 @@ impl<'a> State<'a> {
             // switch(value) { auto sliceN => { … } }: the value and what it borrows live through the arms,
             // as they do for match.
             // 값과 그 값이 빌린 임시값이 갈래들 끝까지 산다(match 와 같다).
-            Some(name) => hold(&name, scrutinee.clone(), core, span),
+            Some(name) => hold(&name, kept.clone(), core, span),
             None => core,
         };
         self.print_tail(&whole, Sink::Drop);
@@ -1126,21 +1321,28 @@ impl<'a> State<'a> {
 
     fn part_steps(&mut self, part: &ast::Expr, steps: &mut Vec<Step>) {
         match &part.kind {
-            ast::ExprKind::Let(pat, scrutinee, ..) => {
-                if has_slice(pat) {
-                    let value = if is_place(scrutinee) {
-                        (**scrutinee).clone()
-                    } else {
-                        let name = self.new_name("slice");
-                        steps.push(Step::Hold(name.clone(), (**scrutinee).clone()));
-                        name_expr(&name, scrutinee.span)
-                    };
-                    self.pattern_steps(pat, &value, steps);
-                } else {
-                    steps.push(Step::Match(pat.clone(), (**scrutinee).clone()));
-                }
-            }
+            ast::ExprKind::Let(pat, scrutinee, ..) => self.let_steps(pat, scrutinee, steps),
             _ => steps.push(Step::Cond(part.clone())),
+        }
+    }
+
+    /// let pat = scrutinee as steps: a slice opens into its length and items (the value held first when
+    /// it is not a place), anything else is a switch.
+    /// let 패턴 = 값 을 단계로. 슬라이스는 길이와 원소로 펴고, 그 밖은 switch 다.
+    fn let_steps(&mut self, pat: &ast::Pat, scrutinee: &ast::Expr, steps: &mut Vec<Step>) {
+        if has_slice(pat) {
+            let (kept, by_value) = behind_deref(scrutinee);
+            let value = if is_place(kept) {
+                kept.clone()
+            } else {
+                let name = self.new_name("slice");
+                steps.push(Step::Hold(name.clone(), kept.clone()));
+                name_expr(&name, scrutinee.span)
+            };
+            let value = if by_value { deref_of(value) } else { value };
+            self.pattern_steps_by(pat, &value, steps, by_value);
+        } else {
+            steps.push(Step::Match(Box::new(pat.clone()), scrutinee.clone()));
         }
     }
 
@@ -1148,6 +1350,28 @@ impl<'a> State<'a> {
     ///   [a, .., b]  →  if(v.len() >= 2) { auto a = &v[0]; auto b = &v[v.len() - 1]; … }
     /// value 를 pat 으로 시험하는 단계들. 슬라이스 패턴은 길이와 원소들로 편다.
     fn pattern_steps(&mut self, pat: &ast::Pat, value: &ast::Expr, steps: &mut Vec<Step>) {
+        self.pattern_steps_by(pat, value, steps, false);
+    }
+
+    /// by_value: the items are taken as they are (under an explicit &[…]), not as references.
+    /// by_value: 원소를 참조가 아니라 그대로 받는다(&[…] 아래에서).
+    fn pattern_steps_by(&mut self, pat: &ast::Pat, value: &ast::Expr, steps: &mut Vec<Step>, by_value: bool) {
+        if let PatKind::Ref(inner, ..) = &pat.kind {
+            if has_slice(inner) {
+                self.pattern_steps_by(inner, value, steps, true);
+                return;
+            }
+        }
+        // name @ [ … ]: the name takes the whole slice, then the slice pattern is opened as usual.
+        // 이름 @ [ … ] : 이름은 슬라이스 전체를 받고, 안쪽 슬라이스 패턴은 늘 하던 대로 편다.
+        if let PatKind::Ident(BindingMode(_, mutbl), ident, Some(sub)) = &pat.kind {
+            if has_slice(sub) {
+                let whole = ast::Pat { id: ast::DUMMY_NODE_ID, kind: PatKind::Ident(BindingMode(ByRef::No, *mutbl), *ident, None), span: pat.span };
+                steps.push(Step::Decl(Box::new(whole), value.clone()));
+                self.pattern_steps_by(sub, value, steps, by_value);
+                return;
+            }
+        }
         let PatKind::Slice(items) = &pat.kind else {
             if !is_catch_all(pat) || matches!(pat.kind, PatKind::Ident(..)) {
                 match &pat.kind {
@@ -1197,11 +1421,13 @@ impl<'a> State<'a> {
                     let (taken, mutable) = match by_ref {
                         ByRef::Yes(_, m) => (addr_of(place, m.is_mut(), span), ast::Mutability::Not),
                         ByRef::No if mutbl.is_mut() => (place, ast::Mutability::Mut),
+                        ByRef::No if by_value => (place, ast::Mutability::Not),
                         ByRef::No => (addr_of(place, false, span), ast::Mutability::Not),
                     };
                     let plain = ast::Pat { id: ast::DUMMY_NODE_ID, kind: PatKind::Ident(BindingMode(ByRef::No, mutable), *ident, None), span };
                     steps.push(Step::Decl(Box::new(plain), taken));
                 }
+                _ if by_value => self.pattern_steps_by(item, &place, steps, true),
                 _ => self.pattern_steps(item, &addr_of(place, false, span), steps),
             }
         }
@@ -1263,7 +1489,13 @@ fn nest(steps: Vec<Step>, inner: ast::Block, span: rustc_span::Span) -> Box<ast:
                     id: ast::DUMMY_NODE_ID,
                     is_placeholder: false,
                 };
-                let arms = thin_vec::thin_vec![arm(pat, body), arm(wild, block_of(thin_vec::ThinVec::new(), span))];
+                // auto n takes everything: no `_ => {}` after it (rustc would call that one unreachable).
+                // auto n 은 모든 것을 받으니 뒤에 `_ => {}` 가 필요 없다.
+                let arms = if is_catch_all(&pat) {
+                    thin_vec::thin_vec![arm(pat, body)]
+                } else {
+                    thin_vec::thin_vec![arm(pat, body), arm(wild, block_of(thin_vec::ThinVec::new(), span))]
+                };
                 let test = made(ast::ExprKind::Match(Box::new(value), arms, ast::MatchKind::Prefix), span);
                 block_of(thin_vec::thin_vec![stmt_of(ast::StmtKind::Expr(Box::new(test)), span)], span)
             }
@@ -1289,7 +1521,11 @@ fn sink_into(then: &ast::Block, sink: &Sink, label: Option<&ast::Label>) -> ast:
     if let Some(last) = inner.stmts.last_mut() {
         if let ast::StmtKind::Expr(tail) = &last.kind {
             let value = tail.clone();
+            // return x as the last value leaves: nothing goes to the sink (no `y = return x`).
+            // 마지막 값이 return 처럼 떠나면 sink 로 갈 것이 없다.
+            let gone = leaves(&value) || matches!(&value.kind, ast::ExprKind::MacCall(mac) if diverges(mac));
             let kind = match sink {
+                _ if gone => Some(value.kind.clone()),
                 Sink::Return => Some(ast::ExprKind::Ret(Some(value))),
                 Sink::Assign(name) => Some(ast::ExprKind::Assign(Box::new(name_expr(name, span)), value, span)),
                 // yield value; : the value of the choose arm this stands in.
@@ -1301,7 +1537,13 @@ fn sink_into(then: &ast::Block, sink: &Sink, label: Option<&ast::Label>) -> ast:
             }
         }
     }
-    if let Some(found) = label {
+    let gone = inner.stmts.last().is_some_and(|last| match &last.kind {
+        ast::StmtKind::Expr(e) | ast::StmtKind::Semi(e) => leaves(e) || matches!(&e.kind, ast::ExprKind::MacCall(mac) if diverges(mac)),
+        _ => false,
+    });
+    if let Some(found) = label
+        && !gone
+    {
         inner.stmts.push(stmt_of(ast::StmtKind::Semi(Box::new(made(ast::ExprKind::Break(Some(found.clone()), None), span))), span));
     }
     return inner;
@@ -1318,7 +1560,26 @@ fn settle(stmts: &mut thin_vec::ThinVec<ast::Stmt>) {
 }
 
 fn has_slice(pat: &ast::Pat) -> bool {
-    return matches!(pat.kind, PatKind::Slice(..));
+    return match &pat.kind {
+        PatKind::Slice(..) => true,
+        PatKind::Or(alternatives) => alternatives.iter().any(|alternative| has_slice(alternative)),
+        PatKind::Paren(inner) => has_slice(inner),
+        // trait_segs @ [.., last]: a name for the whole slice, with a slice pattern inside.
+        PatKind::Ident(_, _, Some(sub)) => has_slice(sub),
+        // &[ch]: the slice behind a reference, its items taken by value.
+        PatKind::Ref(inner, ..) => has_slice(inner),
+        _ => false,
+    };
+}
+
+/// [a] | [b, c] with a slice in it, as its alternatives (or the pattern alone).
+/// 슬라이스가 든 | 패턴은 그 갈래들로, 아니면 패턴 하나로.
+fn alternatives_of(pat: &ast::Pat) -> Vec<ast::Pat> {
+    return match &pat.kind {
+        PatKind::Or(found) if has_slice(pat) => found.iter().cloned().collect(),
+        PatKind::Paren(inner) if has_slice(inner) => alternatives_of(inner),
+        _ => vec![pat.clone()],
+    };
 }
 
 fn is_rest(pat: &ast::Pat) -> bool {
@@ -1333,6 +1594,8 @@ fn is_catch_all(pat: &ast::Pat) -> bool {
     return match &pat.kind {
         PatKind::Wild => true,
         PatKind::Ident(_, ident, None) => is_binding_name(*ident),
+        // x0 @ xn: both names take everything.
+        PatKind::Ident(_, ident, Some(sub)) => is_binding_name(*ident) && is_catch_all(sub),
         _ => false,
     };
 }
@@ -1451,5 +1714,349 @@ impl<'a> State<'a> {
             Sink::Yield => self.word(format!("yield {name};")),
         }
     }
+}
+
+/// The words of CRust that a Rust name may be spelled like, where the name would read as the word:
+/// switch(x), choose(x), require x, with(…), goto x, void. Rust's own keywords get r# from rustc already.
+/// Rust 이름이 같은 글자를 가질 수 있는 CRust 낱말들. Rust 자신의 키워드는 rustc 가 이미 r# 을 붙인다.
+pub(crate) fn is_crs_keyword(ident: Ident) -> bool {
+    return matches!(ident.name.as_str(), "switch" | "choose" | "require" | "with" | "goto" | "void");
+}
+
+/// One part of a let chain, owned: a let with its pattern, or a plain condition.
+/// let 체인의 한 부분: 패턴이 있는 let, 또는 그냥 조건.
+#[derive(Clone)]
+enum Part {
+    Let(ast::Pat, ast::Expr),
+    Cond(ast::Expr),
+}
+
+impl<'a> State<'a> {
+    /// 'a: { … break 'a v; … } where a value is wanted: the block's last value and every break 'a v go to
+    /// the sink, and a break leaves the block with goto:
+    ///   auto x; { … x = v; goto a; … x = last; } a:
+    /// 값을 내는 라벨 블록. 마지막 값과 break 'a v 의 값은 sink 로 가고, break 는 goto 로 블록을 나간다.
+    pub(crate) fn print_value_label_block(&mut self, blk: &ast::Block, label: &ast::Label, sink: Sink) {
+        self.label_sinks.push((label.ident.name, sink.clone()));
+        let cb = self.cbox(0);
+        let ib = self.ibox(0);
+        self.sink = Some(sink);
+        self.print_block(blk, cb, ib);
+        self.label_sinks.pop();
+        self.word(" ");
+        self.word(label_name(label));
+        self.word(":");
+    }
+
+    /// break 'a v when 'a: { … } gives a value: the value goes where the block's value goes.
+    /// 값을 내는 라벨 블록으로 가는 break 'a v.
+    pub(crate) fn print_value_break(&mut self, label: &ast::Label, value: &ast::Expr) -> bool {
+        let Some((_, sink)) = self.label_sinks.iter().rev().find(|(name, _)| *name == label.ident.name).cloned() else {
+            return false;
+        };
+        match sink {
+            Sink::Assign(name) => {
+                self.word(format!("{name} = "));
+                self.print_expr(value, FixupContext::default());
+                self.word(format!("; goto {}", label_name(label)));
+            }
+            Sink::Return => {
+                self.word("return(");
+                self.print_expr(value, FixupContext::default());
+                self.word(")");
+            }
+            Sink::Yield => {
+                self.word_nbsp("yield");
+                self.print_expr(value, FixupContext::default());
+            }
+            Sink::Drop => {
+                self.print_expr(value, FixupContext::default());
+                self.word(format!("; goto {}", label_name(label)));
+            }
+        }
+        return true;
+    }
+}
+
+impl<'a> State<'a> {
+    /// loop { … break v; … } where a value is wanted: this language has no value loop, so each break v
+    /// puts v where the value goes and then breaks, as C would: { x = v; break; }
+    /// 값을 내는 loop 는 없다. break 값 은 값을 갈 곳에 넣고 끊는다(C 처럼).
+    pub(crate) fn print_value_loop(&mut self, e: &ast::Expr, sink: Sink) {
+        let mut plain = e.clone();
+        let label = match &plain.kind {
+            ast::ExprKind::Loop(_, label, _) => label.as_ref().map(|found| found.ident.name),
+            _ => None,
+        };
+        let mut breaks = ValueBreaks { label, depth: 0, sink };
+        if let ast::ExprKind::Loop(body, _, _) = &mut plain.kind {
+            rustc_ast::mut_visit::MutVisitor::visit_block(&mut breaks, body);
+        }
+        self.print_tail(&plain, Sink::Drop);
+    }
+}
+
+/// Turns the breaks that give the loop its value into a value set where it goes, then a plain break.
+/// loop 에 값을 주는 break 를 "값을 넣고 그냥 break" 로 바꾼다.
+struct ValueBreaks {
+    label: Option<rustc_span::Symbol>,
+    depth: usize,
+    sink: Sink,
+}
+
+impl rustc_ast::mut_visit::MutVisitor for ValueBreaks {
+    fn visit_expr(&mut self, e: &mut ast::Expr) {
+        match &e.kind {
+            ast::ExprKind::Loop(..) | ast::ExprKind::While(..) | ast::ExprKind::ForLoop(..) => {
+                self.depth += 1;
+                rustc_ast::mut_visit::walk_expr(self, e);
+                self.depth -= 1;
+                return;
+            }
+            ast::ExprKind::Closure(..) | ast::ExprKind::Gen(..) => return,
+            _ => {}
+        }
+        rustc_ast::mut_visit::walk_expr(self, e);
+        let span = e.span;
+        let ast::ExprKind::Break(target, Some(value)) = &e.kind else { return };
+        let mine = match target {
+            None => self.depth == 0,
+            Some(found) => Some(found.ident.name) == self.label,
+        };
+        if !mine {
+            return;
+        }
+        let value = value.clone();
+        let leave = made(ast::ExprKind::Break(target.clone(), None), span);
+        e.kind = match &self.sink {
+            Sink::Return => ast::ExprKind::Ret(Some(value)),
+            Sink::Yield => ast::ExprKind::Yield(ast::YieldKind::Prefix(Some(value))),
+            Sink::Assign(name) => {
+                let set = made(ast::ExprKind::Assign(Box::new(name_expr(name, span)), value, span), span);
+                ast::ExprKind::Block(block_of(thin_vec::thin_vec![stmt_of(ast::StmtKind::Semi(Box::new(set)), span), stmt_of(ast::StmtKind::Semi(Box::new(leave)), span)], span), None)
+            }
+            Sink::Drop => {
+                let value = *value;
+                ast::ExprKind::Block(block_of(thin_vec::thin_vec![stmt_of(ast::StmtKind::Semi(Box::new(value)), span), stmt_of(ast::StmtKind::Semi(Box::new(leave)), span)], span), None)
+            }
+        };
+    }
+}
+
+/// *value as the thing matched: (value, true), the items then being values; else (the thing, false).
+/// *값 을 시험하면 (값, true): 원소는 값으로 받는다. 아니면 (그것, false).
+fn behind_deref(scrutinee: &ast::Expr) -> (&ast::Expr, bool) {
+    return match &scrutinee.kind {
+        ast::ExprKind::Unary(ast::UnOp::Deref, inner) => (&**inner, true),
+        _ => (scrutinee, false),
+    };
+}
+
+fn deref_of(value: ast::Expr) -> ast::Expr {
+    let span = value.span;
+    return made(ast::ExprKind::Unary(ast::UnOp::Deref, Box::new(value)), span);
+}
+
+/// The new names a pattern makes (not None or a CONST).
+/// 패턴이 만드는 새 이름들(None 이나 상수는 빼고).
+fn binding_names(pat: &ast::Pat) -> Vec<rustc_span::Symbol> {
+    let mut names = Vec::new();
+    pat.walk(&mut |found| {
+        if let PatKind::Ident(_, ident, _) = &found.kind
+            && is_binding_name(*ident)
+        {
+            names.push(ident.name);
+        }
+        true
+    });
+    return names;
+}
+
+/// Does `e` use one of `names`? A macro call counts as yes: its tokens are not looked into.
+/// e 가 names 중 하나를 쓰는가? 매크로 호출은 안을 보지 않으니 쓴다고 본다.
+fn mentions(e: &ast::Expr, names: &[rustc_span::Symbol]) -> bool {
+    struct Mentions<'n> {
+        names: &'n [rustc_span::Symbol],
+        found: bool,
+    }
+    impl<'ast> Visitor<'ast> for Mentions<'_> {
+        fn visit_path(&mut self, path: &'ast ast::Path) {
+            if path.segments.len() == 1 && self.names.contains(&path.segments[0].ident.name) {
+                self.found = true;
+            }
+            rustc_ast::visit::walk_path(self, path);
+        }
+        fn visit_mac_call(&mut self, _mac: &'ast ast::MacCall) {
+            self.found = true;
+        }
+    }
+    let mut look = Mentions { names, found: false };
+    look.visit_expr(e);
+    return look.found;
+}
+
+/// The pattern with its new names left out: Ok(expr) → Ok(_), name @ Some(_) → Some(_).
+/// 새 이름을 뺀 패턴.
+fn without_names(pat: &ast::Pat) -> ast::Pat {
+    struct Strip;
+    impl rustc_ast::mut_visit::MutVisitor for Strip {
+        fn visit_pat(&mut self, found: &mut ast::Pat) {
+            rustc_ast::mut_visit::walk_pat(self, found);
+            if let PatKind::Ident(_, ident, sub) = &found.kind
+                && is_binding_name(*ident)
+            {
+                found.kind = match sub {
+                    Some(inner) => inner.kind.clone(),
+                    None => PatKind::Wild,
+                };
+            }
+        }
+    }
+    let mut plain = pat.clone();
+    rustc_ast::mut_visit::MutVisitor::visit_pat(&mut Strip, &mut plain);
+    return plain;
+}
+
+/// Does the if let or match `e` make a new name called `name` (one that would hide it inside)?
+/// if let 이나 match 가 name 과 같은 새 이름을 만드는가(안쪽에서 그것을 가린다)?
+fn shadows(e: &ast::Expr, name: &str) -> bool {
+    let named = |pat: &ast::Pat| binding_names(pat).iter().any(|found| found.as_str() == name);
+    return match &e.kind {
+        ast::ExprKind::If(cond, _, els) => {
+            let mut parts = Vec::new();
+            flatten_and(cond, &mut parts);
+            let here = parts.iter().any(|part| matches!(&part.kind, ast::ExprKind::Let(pat, ..) if named(pat)));
+            here || els.as_ref().is_some_and(|other| shadows(other, name))
+        }
+        ast::ExprKind::Match(_, arms, _) => arms.iter().any(|arm| named(&arm.pat)),
+        ast::ExprKind::Paren(inner) => shadows(inner, name),
+        _ => false,
+    };
+}
+
+/// The pattern for a look through a reference: every name plain (no ref or mut, which rustc does not
+/// allow there) and called name_ref, so it hides nothing the next test reads.
+/// 참조를 거쳐 보는 패턴. 이름은 모두 그냥(ref, mut 없이) 이름_ref 로 바꾼다. 다음 검사가 읽는 것을 가리지 않는다.
+fn seen_names(pat: &ast::Pat) -> ast::Pat {
+    struct Seen;
+    impl rustc_ast::mut_visit::MutVisitor for Seen {
+        fn visit_pat(&mut self, found: &mut ast::Pat) {
+            rustc_ast::mut_visit::walk_pat(self, found);
+            if let PatKind::Ident(mode, ident, _) = &mut found.kind
+                && is_binding_name(*ident)
+            {
+                *mode = BindingMode(ByRef::No, ast::Mutability::Not);
+                *ident = Ident::from_str_and_span(&format!("{}_ref", ident.name), ident.span);
+            }
+        }
+    }
+    let mut seen = pat.clone();
+    rustc_ast::mut_visit::MutVisitor::visit_pat(&mut Seen, &mut seen);
+    return seen;
+}
+
+/// Each of `names` in `e` becomes name_ref: bounds.as_slice() → bounds_ref.as_slice().
+/// e 안의 names 는 이름_ref 가 된다.
+fn read_through(e: &mut ast::Expr, names: &[rustc_span::Symbol]) {
+    struct Through<'n> {
+        names: &'n [rustc_span::Symbol],
+    }
+    impl rustc_ast::mut_visit::MutVisitor for Through<'_> {
+        fn visit_expr(&mut self, found: &mut ast::Expr) {
+            rustc_ast::mut_visit::walk_expr(self, found);
+            if let ast::ExprKind::Path(None, path) = &mut found.kind
+                && path.segments.len() == 1
+                && self.names.contains(&path.segments[0].ident.name)
+            {
+                let ident = &mut path.segments[0].ident;
+                *ident = Ident::from_str_and_span(&format!("{}_ref", ident.name), ident.span);
+            }
+        }
+    }
+    // a && let ExprKind::Struct(expr) = &expr.kind && expr.path …: after a let that makes the name
+    // again, the name is that new one and stays as it is.
+    // 이름을 다시 만드는 let 뒤에서는 그 이름이 새것이니 그대로 둔다.
+    fn chain(e: &mut ast::Expr, names: &mut Vec<rustc_span::Symbol>) {
+        match &mut e.kind {
+            ast::ExprKind::Binary(op, left, right) if op.node == ast::BinOpKind::And => {
+                chain(left, names);
+                chain(right, names);
+            }
+            ast::ExprKind::Let(pat, scrutinee, ..) => {
+                rustc_ast::mut_visit::MutVisitor::visit_expr(&mut Through { names }, scrutinee);
+                let made_again = binding_names(pat);
+                names.retain(|name| !made_again.contains(name));
+            }
+            _ => rustc_ast::mut_visit::MutVisitor::visit_expr(&mut Through { names }, e),
+        }
+    }
+    chain(e, &mut names.to_vec());
+}
+
+/// Does `e` use `names` only as the receiver of a method or the base of a field (or not at all)?
+/// Those read the same through a reference. A macro call counts as no: its tokens are not looked into.
+/// e 가 names 를 메서드를 받는 쪽이나 필드의 바탕으로만 쓰는가? 그런 쓰임은 참조를 거쳐도 같다.
+fn only_reads_through(e: &ast::Expr, names: &[rustc_span::Symbol]) -> bool {
+    struct Uses<'n> {
+        names: &'n [rustc_span::Symbol],
+        other: bool,
+    }
+    impl Uses<'_> {
+        fn named(&self, e: &ast::Expr) -> bool {
+            return matches!(&e.kind, ast::ExprKind::Path(None, path) if path.segments.len() == 1 && self.names.contains(&path.segments[0].ident.name));
+        }
+    }
+    impl<'ast> Visitor<'ast> for Uses<'_> {
+        fn visit_expr(&mut self, e: &'ast ast::Expr) {
+            match &e.kind {
+                ast::ExprKind::MethodCall(call) if self.named(&call.receiver) => {
+                    for arg in call.args.iter() {
+                        self.visit_expr(arg);
+                    }
+                }
+                ast::ExprKind::Field(base, _) if self.named(base) => {}
+                _ if self.named(e) => self.other = true,
+                _ => rustc_ast::visit::walk_expr(self, e),
+            }
+        }
+        fn visit_mac_call(&mut self, _mac: &'ast ast::MacCall) {
+            self.other = true;
+        }
+    }
+    let mut look = Uses { names, other: false };
+    look.visit_expr(e);
+    return !look.other;
+}
+
+/// The pattern with only `keep` of its names; the others become _ (or their inner shape: name @ Some(_)).
+/// keep 에 든 이름만 남긴 패턴. 나머지는 _ 가 된다.
+fn only_names(pat: &ast::Pat, keep: &[rustc_span::Symbol]) -> ast::Pat {
+    struct Keep<'k> {
+        keep: &'k [rustc_span::Symbol],
+    }
+    impl rustc_ast::mut_visit::MutVisitor for Keep<'_> {
+        fn visit_pat(&mut self, found: &mut ast::Pat) {
+            rustc_ast::mut_visit::walk_pat(self, found);
+            if let PatKind::Ident(_, ident, sub) = &found.kind
+                && is_binding_name(*ident)
+                && !self.keep.contains(&ident.name)
+            {
+                found.kind = match sub {
+                    Some(inner) => inner.kind.clone(),
+                    None => PatKind::Wild,
+                };
+            }
+        }
+    }
+    let mut kept = pat.clone();
+    rustc_ast::mut_visit::MutVisitor::visit_pat(&mut Keep { keep }, &mut kept);
+    return kept;
+}
+
+/// Does the block read `name`? A macro call counts as yes.
+/// 블록이 name 을 읽는가? 매크로 호출은 읽는다고 본다.
+fn block_mentions(block: &ast::Block, name: rustc_span::Symbol) -> bool {
+    let whole = made(ast::ExprKind::Block(Box::new(block.clone()), None), block.span);
+    return mentions(&whole, &[name]);
 }
 

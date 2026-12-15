@@ -864,7 +864,11 @@ impl<'a> State<'a> {
         self.word(open);
         self.commasep(Inconsistent, &decl.inputs, |s, param| s.print_param(param, is_closure));
         self.word(close);
-        self.print_fn_ret_ty(&decl.output)
+        // A closure takes no return type in this language: |a| -> bool { … } is written |a| { … }.
+        // 이 언어의 클로저는 반환 타입을 적지 않는다.
+        if !is_closure {
+            self.print_fn_ret_ty(&decl.output)
+        }
     }
 
     fn print_where_clause(&mut self, where_clause: &ast::WhereClause) {
