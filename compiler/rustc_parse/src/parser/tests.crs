@@ -169,7 +169,7 @@ void test_harness(&str file_text, Vec<SpanLabel> span_labels,
 
         ||
             {
-            return(for(auto (theme,
+            for(auto (theme,
                 expected_output) in [(OutputTheme::Ascii,
                             expected_output_ascii),
                         (OutputTheme::Unicode, expected_output_unicode)]) {
@@ -209,7 +209,7 @@ void test_harness(&str file_text, Vec<SpanLabel> span_labels,
                 println!("expected output:\n------\n{}------", expected_output);
                 println!("actual output:\n------\n{}------", actual_output);
                 assert!(expected_output == actual_output);
-            });
+            }
         });
 }
 
@@ -2435,7 +2435,7 @@ void span_of_self_arg_pat_idents_are_correct() {
                         "impl z { fn a (&'a self, &myarg: i32) {} }",
                         "impl z { fn a (self, &myarg: i32) {} }",
                         "impl z { fn a (self: Foo, &myarg: i32) {} }"];
-            return(for(auto src in srcs) {
+            for(auto src in srcs) {
                 auto spans = get_spans_of_pat_idents(src);
                 (auto lo, auto hi) = (spans[0].lo(), spans[0].hi());
                 assert!(
@@ -2444,7 +2444,7 @@ void span_of_self_arg_pat_idents_are_correct() {
                 &src[lo.to_usize()..hi.to_usize()],
                 src
             );
-            });
+            }
         });
 }
 

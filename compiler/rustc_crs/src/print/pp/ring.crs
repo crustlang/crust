@@ -1,0 +1,66 @@
+use std::collections::VecDeque;use std::ops::{Index, IndexMut};
+
+/// A view onto a finite range of an infinitely long sequence of T.
+///
+/// The Ts are indexed 0..infinity. A RingBuffer begins as a view of elements
+/// 0..0 (i.e. nothing). The user of the RingBuffer advances its left and right
+/// position independently, although only in the positive direction, and only
+/// with left <= right at all times.
+///
+/// Holding a RingBuffer whose view is elements left..right gives the ability to
+/// use Index and IndexMut to access elements i in the infinitely long queue for
+/// which left <= i < right.
+pub(super) struct RingBuffer<T> {
+    VecDeque<T> data;
+    // Abstract index of data[0] in the infinitely sized queue.
+    usize offset;
+}
+
+impl<T> RingBuffer<T> {
+    pub(super) Self new() {
+        return(RingBuffer { data = VecDeque::new(), offset = 0 });
+    }
+
+    pub(super) bool is_empty(&self) { return(self.data.is_empty()); }
+
+    pub(super) usize push(&mut self, T value) {
+        auto index = self.offset + self.data.len();
+        self.data.push_back(value);
+        return(index);
+    }
+
+    pub(super) void clear(&mut self) { self.data.clear(); }
+
+    pub(super) usize index_of_first(&self) { return(self.offset); }
+
+    pub(super) Option<&T> first(&self) { return(self.data.front()); }
+
+    pub(super) Option<&mut T> first_mut(&mut self) {
+        return(self.data.front_mut());
+    }
+
+    pub(super) Option<T> pop_first(&mut self) {
+        auto first = self.data.pop_front()?;
+        self.offset += 1;
+        return(Some(first));
+    }
+
+    pub(super) Option<&T> last(&self) { return(self.data.back()); }
+
+    pub(super) Option<&mut T> last_mut(&mut self) {
+        return(self.data.back_mut());
+    }
+}
+
+impl<T> Index<usize> for RingBuffer<T> {
+    typedef T Output;
+    &Self::Output index(&self, usize index) {
+        return(&self.data[index.checked_sub(self.offset).unwrap()]);
+    }
+}
+
+impl<T> IndexMut<usize> for RingBuffer<T> {
+    &mut Self::Output index_mut(&mut self, usize index) {
+        return(&mut self.data[index.checked_sub(self.offset).unwrap()]);
+    }
+}

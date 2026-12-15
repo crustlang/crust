@@ -1,0 +1,1074 @@
+use std::fmt::Write;
+use ast::{ForLoopKind, MatchKind};
+use rustc_ast::util::classify;
+use rustc_ast::util::literal::escape_byte_str_symbol;
+use rustc_ast::util::parser::{self, ExprPrecedence, Fixity};
+use rustc_ast::{
+    self as ast, BinOpKind, BlockCheckMode, FormatAlignment,
+    FormatArgPosition, FormatArgsPiece, FormatCount, FormatDebugHex,
+    FormatSign, FormatTrait, YieldKind, token,
+};
+
+use crate::print::pp::Breaks::Inconsistent;
+use crate::print::pprust::state::crs;
+use crate::print::pprust::state::fixup::FixupContext;
+use crate::print::pprust::state::{AnnNode, INDENT_UNIT, PrintState, State};
+
+impl<'a> State<'a> {
+    void print_else(&mut self, Option<&ast::Expr> els) {
+        require auto _else = els {
+        switch(&_else.kind) {
+            // Another `else if` block.
+            ast::ExprKind::If(auto i, auto then,
+            auto e) => {
+            auto cb = self.cbox(0);
+            auto ib = self.ibox(0);
+            self.word(" else if ");
+            self.print_expr_as_cond(i);
+            self.space();
+            self.print_block(then, cb, ib);
+            self.print_else(e.as_deref());
+        }
+            // Final `else` block.
+            ast::ExprKind::Block(auto b,
+            None) => {
+            auto cb = self.cbox(0);
+            auto ib = self.ibox(0);
+            self.word(" else ");
+            self.print_block(b, cb, ib);
+        }
+            // Constraints would be great here!
+            _ => { panic!("print_if saw if with weird alternative"); }
+        }
+    }
+    }
+
+    void print_if(&mut self, &ast::Expr test, &ast::Block blk,
+        Option<&ast::Expr> elseopt) {
+        auto cb = self.cbox(0);
+        auto ib = self.ibox(0);
+        self.word_nbsp("if");
+        self.print_expr_as_cond(test);
+        self.space();
+        self.print_block(blk, cb, ib);
+        self.print_else(elseopt);
+    }
+
+    void print_call_post(&mut self, &[Box<ast::Expr>] args) {
+        self.popen();
+        self.commasep_exprs(Inconsistent, args);
+        self.pclose();
+    }
+
+    /// Prints an expr using syntax that's acceptable in a condition position, such as the `cond` in
+    /// `if cond { ... }`.
+    void print_expr_as_cond(&mut self, &ast::Expr expr) {
+        self.print_expr_cond_paren(expr, Self::cond_needs_par(expr),
+            FixupContext::new_cond());
+    }
+
+    /// Does `expr` need parentheses when printed in a condition position?
+    ///
+    /// These cases need parens due to the parse error observed in #26461: `if return {}`
+    /// parses as the erroneous construct `if (return {})`, not `if (return) {}`.
+    bool cond_needs_par(&ast::Expr expr) {
+        return(choose(expr.kind) {
+                ast::ExprKind::Break(..) | ast::ExprKind::Closure(..) |
+                ast::ExprKind::Ret(..) | ast::ExprKind::Yeet(..) => true,
+                _ => parser::contains_exterior_struct_lit(expr),
+            });
+    }
+
+    /// Prints `expr` or `(expr)` when `needs_par` holds.
+    pub(super) void print_expr_cond_paren(&mut self, &ast::Expr expr,
+        bool needs_par, mut FixupContext fixup) {
+        if(needs_par) {
+        self.popen();
+
+        // If we are surrounding the whole cond in parentheses, such as:
+        //
+        //     if (return Struct {}) {}
+        //
+        // then there is no need for parenthesizing the individual struct
+        // expressions within. On the other hand if the whole cond is not
+        // parenthesized, then print_expr must parenthesize exterior struct
+        // literals.
+        //
+        //     if x == (Struct {}) {}
+        //
+        fixup = FixupContext::default();
+    }
+
+        self.print_expr(expr, fixup);
+
+        if(needs_par) { self.pclose(); }
+    }
+
+    void print_expr_vec(&mut self, &[Box<ast::Expr>] exprs) {
+        auto ib = self.ibox(INDENT_UNIT);
+        self.word("[");
+        self.commasep_exprs(Inconsistent, exprs);
+        self.word("]");
+        self.end(ib);
+    }
+
+    pub(super) void print_expr_anon_const(&mut self, &ast::AnonConst expr,
+        &[ast::Attribute] attrs) {
+        auto ib = self.ibox(INDENT_UNIT);
+        self.word("const");
+        self.nbsp();
+        switch(&expr.value.kind) {
+        ast::ExprKind::Block(auto block,
+        None) => {
+        auto cb = self.cbox(0);
+        auto ib = self.ibox(0);
+        self.print_block_with_attrs(block, attrs, cb, ib);
+    }
+        _ => { self.print_expr(&expr.value, FixupContext::default()); }
+        }
+        self.end(ib);
+    }
+
+    void print_expr_repeat(&mut self, &ast::Expr element,
+        &ast::AnonConst count) {
+        auto ib = self.ibox(INDENT_UNIT);
+        self.word("[");
+        self.print_expr(element, FixupContext::default());
+        self.word_space(";");
+        self.print_expr(&count.value, FixupContext::default());
+        self.word("]");
+        self.end(ib);
+    }
+
+    void print_expr_struct(&mut self, &Option<Box<ast::QSelf>> qself,
+        &ast::Path path, &[ast::ExprField] fields, &ast::StructRest rest) {
+        require auto qself = qself {
+        self.print_qpath(path, qself, true);
+    } else { self.print_path(path, true, 0); }
+        self.nbsp();
+        self.word("{");
+        auto has_rest = choose(rest) {
+                    ast::StructRest::Base(_) | ast::StructRest::Rest(_) => true,
+                    ast::StructRest::None |
+                    ast::StructRest::NoneWithError(_) => false,
+                };
+        if(fields.is_empty() && !has_rest) { self.word("}"); return; }
+        auto cb = self.cbox(0);
+        for(auto (idx, field) in fields.iter().enumerate()) {
+            auto is_first = idx == 0;
+            auto is_last = idx == fields.len() - 1;
+            self.maybe_print_comment(field.span.hi());
+            self.print_outer_attributes(&field.attrs);
+            if(is_first) { self.space_if_not_bol(); }
+            if(!field.is_shorthand) {
+            self.print_ident(field.ident);
+            self.word(" ");
+            self.word_nbsp("=");
+        }
+            self.print_fill(&field.expr);
+            if(!is_last ||
+                has_rest) {
+            self.word_space(",");
+        } else { self.trailing_comma_or_space(); }
+        }
+        if(has_rest) {
+        if(fields.is_empty()) { self.space(); }
+        self.word("..");
+        switch(rest) {
+        ast::StructRest::Base(auto expr) => {
+        self.print_expr(expr, FixupContext::default());
+    }
+        _ => {}
+        }
+        self.space();
+    }
+        self.offset(-INDENT_UNIT);
+        self.end(cb);
+        self.word("}");
+    }
+
+    void print_expr_tup(&mut self, &[Box<ast::Expr>] exprs) {
+        self.popen();
+        self.commasep_exprs(Inconsistent, exprs);
+        if(exprs.len() == 1) { self.word(","); }
+        self.pclose();
+    }
+
+    void print_expr_call(&mut self, &ast::Expr func, &[Box<ast::Expr>] args,
+        FixupContext fixup) {
+        // Independent of parenthesization related to precedence, we must
+        // parenthesize `func` if this is a statement context in which without
+        // parentheses, a statement boundary would occur inside `func` or
+        // immediately after `func`.
+        //
+        // Suppose `func` represents `match () { _ => f }`. We must produce:
+        //
+        //     (match () { _ => f })();
+        //
+        // instead of:
+        //
+        //     match () { _ => f } ();
+        //
+        // because the latter is valid syntax but with the incorrect meaning.
+        // It's a match-expression followed by tuple-expression, not a function
+        // call.
+        auto func_fixup = fixup.leftmost_subexpression_with_operator(true);
+
+        auto needs_paren = choose(func.kind) {
+                    // In order to call a named field, needs parens: `(self.fun)()`
+                    // But not for an unnamed field: `self.0()`
+                    ast::ExprKind::Field(_, auto name) => !name.is_numeric(),
+                    // Block-like expressions (block, match, if, loop, ...) never
+                    // parse as the callee of a call, regardless of context: the
+                    // closing brace ends the expression and `(args)` becomes a
+                    // separate tuple. Parenthesize them so the call survives a
+                    // pretty-print round trip.
+                    _ => {
+                    yield func_fixup.precedence(func) <
+                            ExprPrecedence::Unambiguous ||
+                        classify::expr_is_complete(func);
+                }
+                };
+
+        self.print_expr_cond_paren(func, needs_paren, func_fixup);
+        self.print_call_post(args);
+    }
+
+    void print_expr_method_call(&mut self, &ast::PathSegment segment,
+        &ast::Expr receiver, &[Box<ast::Expr>] base_args,
+        FixupContext fixup) {
+        // The fixup here is different than in `print_expr_call` because
+        // statement boundaries never occur in front of a `.` (or `?`) token.
+        //
+        // Needs parens:
+        //
+        //     (loop { break x; })();
+        //
+        // Does not need parens:
+        //
+        //     loop { break x; }.method();
+        //
+        auto needs_paren = receiver.precedence() <
+                ExprPrecedence::Unambiguous;
+        self.print_expr_cond_paren(receiver, needs_paren,
+            fixup.leftmost_subexpression_with_dot());
+
+        // If the receiver is an unsuffixed float literal like `0.`, insert
+        // a space so the `.` of the method call doesn't merge with the
+        // trailing dot: `0. .method()` instead of `0..method()`.
+        if(!needs_paren && expr_ends_with_dot(receiver)) { self.word(" "); }
+        self.word(".");
+        self.print_ident(segment.ident);
+        require auto args = &segment.args {
+        self.print_generic_args(args, true);
+    }
+        self.print_call_post(base_args);
+    }
+
+    void print_expr_binary(&mut self, ast::BinOpKind op, &ast::Expr lhs,
+        &ast::Expr rhs, FixupContext fixup) {
+        auto operator_can_begin_expr = choose(op) {
+                    BinOpKind::Sub |  // -x
+                    BinOpKind::Mul |  // *x
+                    BinOpKind::And |  // &&x
+                    BinOpKind::Or |  // || x
+                    BinOpKind::BitAnd |  // &x
+                    BinOpKind::BitOr |  // |x| x
+                    BinOpKind::Shl |  // <<T as Trait>::Type as Trait>::CONST
+                    BinOpKind::Lt =>  // <T as Trait>::CONST
+                    true,
+                    _ => false,
+                };
+
+        auto left_fixup = fixup.leftmost_subexpression_with_operator(operator_can_begin_expr);
+        auto binop_prec = op.precedence();
+        auto left_prec = left_fixup.precedence(lhs);
+        auto right_prec = fixup.precedence(rhs);
+
+        (mut auto left_needs_paren,
+            auto right_needs_paren) = choose(op.fixity()) {
+                    Fixity::Left => (left_prec < binop_prec,
+                        right_prec <= binop_prec),
+                    Fixity::Right => (left_prec <= binop_prec,
+                        right_prec < binop_prec),
+                    Fixity::None => (left_prec <= binop_prec,
+                        right_prec <= binop_prec),
+                };
+
+        switch((&lhs.kind, op)) {
+            // These cases need parens: `x as i32 < y` has the parser thinking that `i32 < y` is
+            // the beginning of a path type. It starts trying to parse `x as (i32 < y ...` instead
+            // of `(x as i32) < ...`. We need to convince it _not_ to do that.
+            (&ast::ExprKind::Cast { .. },
+            ast::BinOpKind::Lt |
+            ast::BinOpKind::Shl) => { left_needs_paren = true; }
+            // We are given `(let _ = a) OP b`.
+            //
+            // - When `OP <= LAnd` we should print `let _ = a OP b` to avoid redundant parens
+            //   as the parser will interpret this as `(let _ = a) OP b`.
+            //
+            // - Otherwise, e.g. when we have `(let a = b) < c` in AST,
+            //   parens are required since the parser would interpret `let a = b < c` as
+            //   `let a = (b < c)`. To achieve this, we force parens.
+            (&ast::ExprKind::Let { .. },
+            _) if !parser::needs_par_as_let_scrutinee(binop_prec) => {
+            left_needs_paren = true;
+        }
+            _ => {}
+        }
+
+        self.print_expr_cond_paren(lhs, left_needs_paren, left_fixup);
+        self.space();
+        self.word_space(op.as_str());
+        self.print_expr_cond_paren(rhs, right_needs_paren,
+            fixup.rightmost_subexpression());
+    }
+
+    void print_expr_unary(&mut self, ast::UnOp op, &ast::Expr expr,
+        FixupContext fixup) {
+        self.word(op.as_str());
+        self.print_expr_cond_paren(expr,
+            fixup.precedence(expr) < ExprPrecedence::Prefix,
+            fixup.rightmost_subexpression());
+    }
+
+    void print_expr_addr_of(&mut self, ast::BorrowKind kind,
+        ast::Mutability mutability, &ast::Expr expr, FixupContext fixup) {
+        self.word("&");
+        switch(kind) {
+            ast::BorrowKind::Ref => {
+                self.print_mutability(mutability, false);
+            }
+            ast::BorrowKind::Raw => {
+            self.word_nbsp("raw");
+            self.print_mutability(mutability, true);
+        }
+            ast::BorrowKind::Pin => {
+            self.word_nbsp("pin");
+            self.print_mutability(mutability, true);
+        }
+        }
+        self.print_expr_cond_paren(expr,
+            fixup.precedence(expr) < ExprPrecedence::Prefix,
+            fixup.rightmost_subexpression());
+    }
+
+    pub(super) void print_expr(&mut self, &ast::Expr expr,
+        FixupContext fixup) {
+        self.print_expr_outer_attr_style(expr, true, fixup);
+    }
+
+    pub(super) void print_expr_outer_attr_style(&mut self, &ast::Expr expr,
+        bool is_inline, mut FixupContext fixup) {
+        require auto name = self.hoisted_name(expr) {
+        self.word(name);
+        return;
+    }
+        self.maybe_print_comment(expr.span.lo());
+
+        auto attrs = &expr.attrs;
+        if(is_inline) {
+        self.print_outer_attributes_inline(attrs);
+    } else { self.print_outer_attributes(attrs); }
+
+        auto ib = self.ibox(INDENT_UNIT);
+
+        auto hoisted1;
+        {
+        // The Match subexpression in `match x {} - 1` must be parenthesized
+        // if it is the leftmost subexpression in a statement:
+        //
+        //     (match x {}) - 1;
+        //
+        // But not otherwise:
+        //
+        //     let _ = match x {} - 1;
+        //
+        // Same applies to a small set of other expression kinds which
+        // eagerly terminate a statement which opens with them.
+        hoisted1 = fixup.would_cause_statement_boundary(expr);
+    }
+        auto needs_par = hoisted1 ||
+                (
+                    // If a binary operation ends up with an attribute, such as
+                    // resulting from the following macro expansion, then parentheses
+                    // are required so that the attribute encompasses the right
+                    // subexpression and not just the left one.
+                    //
+                    //     #![feature(stmt_expr_attributes)]
+                    //
+                    //     macro_rules! add_attr {
+                    //         ($e:expr) => { #[attr] $e };
+                    //     }
+                    //
+                    //     let _ = add_attr!(1 + 1);
+                    //
+                    // We must pretty-print `#[attr] (1 + 1)` not `#[attr] 1 + 1`.
+                    !attrs.is_empty() &&
+                        matches!(
+                    expr.kind,
+                    ast::ExprKind::Binary(..)
+                        | ast::ExprKind::Cast(..)
+                        | ast::ExprKind::Assign(..)
+                        | ast::ExprKind::AssignOp(..)
+                        | ast::ExprKind::Range(..)
+                ));
+        if(needs_par) { self.popen(); fixup = FixupContext::default(); }
+
+        self.ann.pre(self, AnnNode::Expr(expr));
+
+        switch(&expr.kind) {
+            ast::ExprKind::Array(auto exprs) => {
+            self.print_expr_vec(exprs);
+        }
+            ast::ExprKind::ConstBlock(auto anon_const) => {
+            self.print_expr_anon_const(anon_const, attrs);
+        }
+            ast::ExprKind::Repeat(auto element,
+            auto count) => { self.print_expr_repeat(element, count); }
+            ast::ExprKind::Struct(auto se) => {
+            self.print_expr_struct(&se.qself, &se.path, &se.fields, &se.rest);
+        }
+            ast::ExprKind::Tup(auto exprs) => { self.print_expr_tup(exprs); }
+            ast::ExprKind::Call(auto func,
+            auto args) => { self.print_expr_call(func, args, fixup); }
+            ast::ExprKind::MethodCall(ast::MethodCall {
+            auto seg, auto receiver, auto args, ..
+            }) => { self.print_expr_method_call(seg, receiver, args, fixup); }
+            ast::ExprKind::Binary(auto op, auto lhs,
+            auto rhs) => { self.print_expr_binary(op.node, lhs, rhs, fixup); }
+            ast::ExprKind::Unary(auto op,
+            auto expr) => { self.print_expr_unary(*op, expr, fixup); }
+            ast::ExprKind::AddrOf(auto k, auto m,
+            auto expr) => { self.print_expr_addr_of(*k, *m, expr, fixup); }
+            ast::ExprKind::Lit(auto token_lit) => {
+            self.print_token_literal(*token_lit, expr.span);
+        }
+            ast::ExprKind::IncludedBytes(auto byte_sym) => {
+            auto lit = token::Lit::new(token::ByteStr,
+                    escape_byte_str_symbol(byte_sym.as_byte_str()), None);
+            self.print_token_literal(lit, expr.span);
+        }
+            ast::ExprKind::Cast(auto expr,
+            auto ty) => {
+            self.print_expr_cond_paren(expr,
+                expr.precedence() < ExprPrecedence::Cast,
+                fixup.leftmost_subexpression());
+            self.space();
+            self.word_space("as");
+            self.print_type(ty);
+        }
+            ast::ExprKind::Type(auto expr,
+            auto ty) => {
+            self.word("k#type_ascribe");
+            self.popen();
+            auto ib = self.ibox(0);
+            self.print_expr(expr, FixupContext::default());
+
+            self.word(",");
+            self.space_if_not_bol();
+            self.print_type(ty);
+
+            self.end(ib);
+            self.pclose();
+        }
+            ast::ExprKind::Let(auto pat, auto scrutinee, _,
+            _) => { self.print_let(pat, scrutinee, fixup); }
+            ast::ExprKind::If(..) => { self.print_value_if(expr); }
+            // A labelled loop is written with goto (see crs.rs).
+            // 라벨 붙은 loop 는 goto 로 쓴다.
+            ast::ExprKind::While(_, _, Some(auto label)) |
+            ast::ExprKind::Loop(_, Some(auto label),
+            _) => { self.print_labeled_loop(expr, label); }
+            ast::ExprKind::ForLoop(ast::ForLoop { label = Some(auto label), ..
+            }) => { self.print_labeled_loop(expr, label); }
+            ast::ExprKind::While(auto test, auto blk,
+            auto opt_label) => {
+            auto cb = self.cbox(0);
+            auto ib = self.ibox(0);
+            self.word("while(");
+            switch(&test.kind) {
+                // while(auto Some(item) = stack.pop())
+                ast::ExprKind::Let(auto pat, auto scrutinee,
+                ..) => {
+                self.word("auto ");
+                auto old = std::mem::replace(&mut self.marks, false);
+                self.print_pat(pat);
+                self.marks = old;
+                self.word(" = ");
+                self.print_expr(scrutinee, FixupContext::default());
+            }
+                _ => { self.print_expr(test, FixupContext::default()); }
+            }
+            self.word(") ");
+            self.sink = Some(crs::Sink::Drop);
+            self.print_block_with_attrs(blk, attrs, cb, ib);
+        }
+            ast::ExprKind::ForLoop(ast::ForLoop {
+            auto pat, auto iter, auto body, label = _, auto kind
+            }) => {
+            auto cb = self.cbox(0);
+            auto ib = self.ibox(0);
+            // for(auto n in list)
+            self.word("for");
+            if(kind == &ForLoopKind::ForAwait) { self.word(" await"); }
+            self.word("(auto ");
+            auto old = std::mem::replace(&mut self.marks, false);
+            self.print_pat(pat);
+            self.marks = old;
+            self.word(" in ");
+            self.print_expr(iter, FixupContext::default());
+            self.word(") ");
+            self.sink = Some(crs::Sink::Drop);
+            self.print_block_with_attrs(body, attrs, cb, ib);
+        }
+            ast::ExprKind::Loop(auto blk, auto opt_label,
+            _) => {
+            auto cb = self.cbox(0);
+            auto ib = self.ibox(0);
+            self.word_nbsp("loop");
+            self.sink = Some(crs::Sink::Drop);
+            self.print_block_with_attrs(blk, attrs, cb, ib);
+        }
+            ast::ExprKind::Match(auto scrutinee, auto arms,
+            MatchKind::Prefix) => { self.print_choose(scrutinee, arms); }
+            ast::ExprKind::Match(auto expr, auto arms,
+            auto match_kind) => {
+            auto cb = self.cbox(0);
+            auto ib = self.ibox(0);
+
+            switch(match_kind) {
+                MatchKind::Prefix => {
+                self.word_nbsp("match");
+                self.print_expr_as_cond(expr);
+                self.space();
+            }
+                MatchKind::Postfix => {
+                self.print_expr_cond_paren(expr,
+                    expr.precedence() < ExprPrecedence::Unambiguous,
+                    fixup.leftmost_subexpression_with_dot());
+                self.word_nbsp(".match");
+            }
+            }
+
+            self.bopen(ib);
+            self.print_inner_attributes_no_trailing_hardbreak(attrs);
+            for(auto arm in arms) { self.print_arm(arm); }
+            auto empty = attrs.is_empty() && arms.is_empty();
+            self.bclose(expr.span, empty, cb);
+        }
+            ast::ExprKind::Closure(ast::Closure {
+            auto binder,
+            auto capture_clause,
+            auto constness,
+            auto coroutine_marker,
+            auto movability,
+            auto fn_decl,
+            auto body,
+            fn_decl_span = _,
+            fn_arg_span = _
+            }) => {
+            self.print_closure_binder(binder);
+            self.print_constness(*constness);
+            self.print_movability(*movability);
+            coroutine_marker.map(|coroutine_marker|
+                    self.print_coroutine_marker(coroutine_marker));
+            self.print_capture_clause(*capture_clause);
+
+            self.print_fn_params_and_ret(fn_decl, true);
+            self.space();
+            self.print_closure_body(body);
+        }
+            ast::ExprKind::Block(auto blk,
+            auto opt_label) => {
+            require auto label = opt_label {
+            // A labelled block: its label stands after it, where goto lands: { … } done:
+            // 라벨 붙은 블록. 라벨은 goto 가 도착하는 자리, 블록 뒤에 선다.
+            auto cb = self.cbox(0);
+            auto ib = self.ibox(0);
+            self.sink = Some(crs::Sink::Drop);
+            self.print_block_with_attrs(blk, attrs, cb, ib);
+            self.word(" ");
+            self.word(crs::label_name(label));
+            self.word(":");
+        } else { self.print_value_block(expr, blk); }
+        }
+            ast::ExprKind::Gen(auto capture_clause, auto blk, auto kind,
+            auto _decl_span) => {
+            self.word_nbsp(kind.as_str());
+            self.print_capture_clause(*capture_clause);
+            // cbox/ibox in analogy to the `ExprKind::Block` arm above
+            auto cb = self.cbox(0);
+            auto ib = self.ibox(0);
+            self.sink = Some(crs::Sink::Return);
+            self.print_block_with_attrs(blk, attrs, cb, ib);
+        }
+            ast::ExprKind::Await(auto expr,
+            _) => {
+            self.print_expr_cond_paren(expr,
+                expr.precedence() < ExprPrecedence::Unambiguous,
+                fixup.leftmost_subexpression_with_dot());
+            self.word(".await");
+        }
+            ast::ExprKind::Move(auto expr,
+            _) => {
+            self.word("move(");
+            self.print_expr(expr, FixupContext::default());
+            self.word(")");
+        }
+            ast::ExprKind::Use(auto expr,
+            _) => {
+            self.print_expr_cond_paren(expr,
+                expr.precedence() < ExprPrecedence::Unambiguous, fixup);
+            self.word(".use");
+        }
+            ast::ExprKind::Assign(auto lhs, auto rhs,
+            _) => {
+            self.print_expr_cond_paren(lhs,
+                // Ranges are allowed on the right-hand side of assignment,
+                // but not the left. `(a..b) = c` needs parentheses.
+                lhs.precedence() <= ExprPrecedence::Range,
+                fixup.leftmost_subexpression());
+            self.space();
+            self.word_space("=");
+            self.print_expr_cond_paren(rhs,
+                fixup.precedence(rhs) < ExprPrecedence::Assign,
+                fixup.rightmost_subexpression());
+        }
+            ast::ExprKind::AssignOp(auto op, auto lhs,
+            auto rhs) => {
+            self.print_expr_cond_paren(lhs,
+                lhs.precedence() <= ExprPrecedence::Range,
+                fixup.leftmost_subexpression());
+            self.space();
+            self.word_space(op.node.as_str());
+            self.print_expr_cond_paren(rhs,
+                fixup.precedence(rhs) < ExprPrecedence::Assign,
+                fixup.rightmost_subexpression());
+        }
+            ast::ExprKind::Field(auto expr,
+            auto ident) => {
+            auto needs_paren = expr.precedence() <
+                    ExprPrecedence::Unambiguous;
+            self.print_expr_cond_paren(expr, needs_paren,
+                fixup.leftmost_subexpression_with_dot());
+            if(!needs_paren && expr_ends_with_dot(expr)) { self.word(" "); }
+            self.word(".");
+            self.print_ident(*ident);
+        }
+            ast::ExprKind::Index(auto expr, auto index,
+            _) => {
+            auto expr_fixup = fixup.leftmost_subexpression_with_operator(true);
+            self.print_expr_cond_paren(expr,
+                expr_fixup.precedence(expr) < ExprPrecedence::Unambiguous ||
+                    classify::expr_is_complete(expr), expr_fixup);
+            self.word("[");
+            self.print_expr(index, FixupContext::default());
+            self.word("]");
+        }
+            ast::ExprKind::Range(auto start, auto end,
+            auto limits) => {
+            // Special case for `Range`. `AssocOp` claims that `Range` has higher precedence
+            // than `Assign`, but `x .. x = x` gives a parse error instead of `x .. (x = x)`.
+            // Here we use a fake precedence value so that any child with lower precedence than
+            // a "normal" binop gets parenthesized. (`LOr` is the lowest-precedence binop.)
+            auto fake_prec = ExprPrecedence::LOr;
+            require auto e = start {
+            auto start_fixup = fixup.leftmost_subexpression_with_operator(true);
+            auto needs_paren = start_fixup.precedence(e) < fake_prec;
+            self.print_expr_cond_paren(e, needs_paren, start_fixup);
+            // If the start expression is a float literal ending with
+            // `.`, we need a space before `..` or `..=` so that the
+            // dots don't merge. E.g. `0. ..45.` must not become
+            // `0...45.`.
+            if(!needs_paren && expr_ends_with_dot(e)) { self.word(" "); }
+        }
+            switch(limits) {
+                ast::RangeLimits::HalfOpen => { self.word(".."); }
+                ast::RangeLimits::Closed => { self.word("..="); }
+            }
+            require auto e = end {
+            self.print_expr_cond_paren(e, fixup.precedence(e) < fake_prec,
+                fixup.rightmost_subexpression());
+        }
+        }
+            ast::ExprKind::Underscore => { self.word("_"); }
+            ast::ExprKind::Path(None,
+            auto path) => { self.print_path(path, true, 0); }
+            ast::ExprKind::Path(Some(auto qself),
+            auto path) => { self.print_qpath(path, qself, true); }
+            // break 'outer and continue 'outer: goto to where the label stands (see print_labeled_loop).
+            // break 'outer 와 continue 'outer 는 라벨이 선 곳으로 가는 goto 다.
+            ast::ExprKind::Break(Some(auto label),
+            Some(auto value)) if self.print_value_break(label, value) => {}
+            ast::ExprKind::Break(Some(auto label),
+            None) => {
+            self.word_nbsp("goto");
+            self.word(crs::label_name(label));
+        }
+            ast::ExprKind::Continue(Some(auto label)) => {
+            self.word_nbsp("goto");
+            self.word(format!("{}_next", crs::label_name(label)));
+        }
+            ast::ExprKind::Break(auto opt_label,
+            auto opt_expr) => {
+            self.word("break");
+            require auto label = opt_label {
+            self.space();
+            self.print_ident(label.ident);
+        }
+            require auto expr = opt_expr {
+            self.space();
+            self.print_expr_cond_paren(expr,
+                // Parenthesize `break 'inner: loop { break 'inner 1 } + 1`
+                //                     ^---------------------------------^
+                opt_label.is_none() && classify::leading_labeled_expr(expr),
+                fixup.rightmost_subexpression());
+        }
+        }
+            ast::ExprKind::Continue(auto opt_label) => {
+            self.word("continue");
+            require auto label = opt_label {
+            self.space();
+            self.print_ident(label.ident);
+        }
+        }
+            ast::ExprKind::Ret(auto result) => {
+            self.word("return");
+            require auto expr = result {
+            self.word("(");
+            self.print_expr(expr, FixupContext::default());
+            self.word(")");
+        }
+        }
+            ast::ExprKind::Yeet(auto result) => {
+            self.word("do");
+            self.word(" ");
+            self.word("yeet");
+            require auto expr = result {
+            self.word(" ");
+            self.print_expr(expr, fixup.rightmost_subexpression());
+        }
+        }
+            ast::ExprKind::Become(auto result) => {
+            self.word("become");
+            self.word(" ");
+            self.print_expr(result, fixup.rightmost_subexpression());
+        }
+            ast::ExprKind::InlineAsm(auto a) => {
+            // FIXME: Print `k#asm` once macro `asm` uses `internal_syntax`.
+            self.word(format!("{}!", a.asm_macro.macro_name()));
+            self.print_inline_asm(a);
+        }
+            ast::ExprKind::FormatArgs(auto fmt) => {
+            // FIXME: Print `k#format_args` once macro `format_args` uses `internal_syntax`.
+            self.word("format_args!");
+            self.popen();
+            auto ib = self.ibox(0);
+            self.word(reconstruct_format_args_template_string(&fmt.template));
+            for(auto arg in fmt.arguments.all_args()) {
+                self.word_space(",");
+                self.print_expr(&arg.expr, FixupContext::default());
+            }
+            self.end(ib);
+            self.pclose();
+        }
+            ast::ExprKind::OffsetOf(auto container,
+            auto fields) => {
+            self.word("k#offset_of");
+            self.popen();
+            auto ib = self.ibox(0);
+            self.print_type(container);
+            self.word(",");
+            self.space();
+
+            switch(fields.split_first()) {
+            Some((&auto first,
+            auto rest)) => {
+            self.print_ident(first);
+
+            for(auto &field in rest) {
+                self.word(".");
+                self.print_ident(field);
+            }
+        }
+            _ => {}
+            }
+            self.end(ib);
+            self.pclose();
+        }
+            ast::ExprKind::RawHandle(auto expr) => {
+            self.word("raw_handle!");
+            self.popen();
+            auto ib = self.ibox(0);
+            self.print_expr(expr, FixupContext::default());
+            self.end(ib);
+            self.pclose();
+        }
+            ast::ExprKind::MacCall(auto m) => { self.print_mac(m); }
+            ast::ExprKind::Paren(auto e) => {
+            self.popen();
+            self.print_expr(e, FixupContext::default());
+            self.pclose();
+        }
+            ast::ExprKind::Yield(YieldKind::Prefix(auto e)) => {
+            self.word("yield");
+
+            require auto expr = e {
+            self.space();
+            self.print_expr(expr, fixup.rightmost_subexpression());
+        }
+        }
+            ast::ExprKind::Yield(YieldKind::Postfix(auto e)) => {
+            self.print_expr_cond_paren(e,
+                e.precedence() < ExprPrecedence::Unambiguous,
+                fixup.leftmost_subexpression_with_dot());
+            self.word(".yield");
+        }
+            ast::ExprKind::Try(auto e) => {
+            self.print_expr_cond_paren(e,
+                e.precedence() < ExprPrecedence::Unambiguous,
+                fixup.leftmost_subexpression_with_dot());
+            self.word("?");
+        }
+            ast::ExprKind::TryBlock(auto blk,
+            auto opt_ty) => {
+            auto cb = self.cbox(0);
+            auto ib = self.ibox(0);
+            self.word_nbsp("try");
+            require auto ty = opt_ty {
+            self.word_nbsp("bikeshed");
+            self.print_type(ty);
+            self.space();
+        }
+            self.print_block_with_attrs(blk, attrs, cb, ib);
+        }
+            ast::ExprKind::UnsafeBinderCast(auto kind, auto expr,
+            auto ty) => {
+            switch(kind) {
+                ast::UnsafeBinderCastKind::Wrap => {
+                    self.word("k#wrap_binder");
+                }
+                ast::UnsafeBinderCastKind::Unwrap => {
+                    self.word("k#unwrap_binder");
+                }
+            }
+            self.popen();
+            auto ib = self.ibox(0);
+            self.print_expr(expr, FixupContext::default());
+
+            require auto ty = ty {
+            self.word(",");
+            self.space();
+            self.print_type(ty);
+        }
+
+            self.end(ib);
+            self.pclose();
+        }
+            ast::ExprKind::Rescope(auto kind, auto label,
+            auto expr) => {
+            auto keyword_str = choose(kind) {
+                        ast::RescopeKind::Scope => "k#rescope_scope",
+                        ast::RescopeKind::Extend => "k#rescope_extend",
+                    };
+            self.word(keyword_str);
+            self.popen();
+            auto ib = self.ibox(0);
+
+            self.print_ident(label.ident);
+            self.nbsp();
+            self.word("=>");
+            self.space();
+            self.print_expr(expr, FixupContext::default());
+
+            self.end(ib);
+            self.pclose();
+        }
+            ast::ExprKind::Err(_) => {
+            self.popen();
+            self.word("/*ERROR*/");
+            self.pclose();
+        }
+            ast::ExprKind::Dummy => {
+            self.popen();
+            self.word("/*DUMMY*/");
+            self.pclose();
+        }
+            ast::ExprKind::Gca(auto expr) => {
+            self.word("k#gca");
+            self.popen();
+            self.print_expr(expr, FixupContext::default());
+            self.pclose();
+        }
+        }
+
+        self.ann.post(self, AnnNode::Expr(expr));
+
+        if(needs_par) { self.pclose(); }
+
+        self.end(ib);
+    }
+
+    void print_arm(&mut self, &ast::Arm arm) {
+        // Note, I have no idea why this check is necessary, but here it is.
+        if(arm.attrs.is_empty()) { self.space(); }
+        auto cb = self.cbox(INDENT_UNIT);
+        auto ib = self.ibox(0);
+        self.maybe_print_comment(arm.pat.span.lo());
+        self.print_outer_attributes(&arm.attrs);
+        self.print_pat(&arm.pat);
+        self.space();
+        require auto guard = &arm.guard {
+        self.word_space("if");
+        self.print_expr(&guard.cond, FixupContext::default());
+        self.space();
+    }
+
+        require auto body = &arm.body {
+        self.word_space("=>");
+
+        switch(&body.kind) {
+            ast::ExprKind::Block(auto blk,
+            auto opt_label) => {
+            require auto label = opt_label {
+            self.print_ident(label.ident);
+            self.word_space(":");
+        }
+
+            self.print_block_unclosed_indent(blk, ib);
+
+            // If it is a user-provided unsafe block, print a comma after it.
+            if(blk.rules is BlockCheckMode::Unsafe(ast::UserProvided)) {
+            self.word(",");
+        }
+        }
+            _ => {
+            self.end(ib);
+            self.print_expr(body, FixupContext::new_match_arm());
+            self.word(",");
+        }
+        }
+    } else { self.end(ib); self.word(","); }
+        self.end(cb);
+    }
+
+    void print_closure_binder(&mut self, &ast::ClosureBinder binder) {
+        switch(binder) {
+            ast::ClosureBinder::NotPresent => {}
+            ast::ClosureBinder::For {
+            auto generic_params,
+            ..
+            } => { self.print_formal_generic_params(generic_params); }
+        }
+    }
+
+    void print_movability(&mut self, ast::Movability movability) {
+        switch(movability) {
+            ast::Movability::Static => { self.word_space("static"); }
+            ast::Movability::Movable => {}
+        }
+    }
+
+    void print_capture_clause(&mut self, ast::CaptureBy capture_clause) {
+        switch(capture_clause) {
+            ast::CaptureBy::Value {
+            ..
+            } => { self.word_space("move"); }
+            ast::CaptureBy::Use {
+            ..
+            } => { self.word_space("use"); }
+            ast::CaptureBy::Ref => {}
+        }
+    }
+}
+
+String reconstruct_format_args_template_string(&[FormatArgsPiece] pieces) {
+    mut auto template = "\"".to_string();
+    for(auto piece in pieces) {
+        switch(piece) {
+            FormatArgsPiece::Literal(auto s) => {
+            for(auto c in s.as_str().chars()) {
+                template.extend(c.escape_debug());
+                if(c is '{' | '}') { template.push(c); }
+            }
+        }
+            FormatArgsPiece::Placeholder(auto p) => {
+            template.push('{');
+            auto (Ok(n) | Err(n)) = p.argument.index;
+            write!(template, "{n}").unwrap();
+            if(p.format_options != Default::default() ||
+                p.format_trait !=
+                    FormatTrait::Display) { template.push(':'); }
+            require auto fill = p.format_options.fill { template.push(fill); }
+            switch(p.format_options.alignment) {
+                Some(FormatAlignment::Left) => { template.push('<'); }
+                Some(FormatAlignment::Right) => { template.push('>'); }
+                Some(FormatAlignment::Center) => { template.push('^'); }
+                None => {}
+            }
+            switch(p.format_options.sign) {
+                Some(FormatSign::Plus) => { template.push('+'); }
+                Some(FormatSign::Minus) => { template.push('-'); }
+                None => {}
+            }
+            if(p.format_options.alternate) { template.push('#'); }
+            if(p.format_options.zero_pad) { template.push('0'); }
+            require auto width = &p.format_options.width {
+            switch(width) {
+                FormatCount::Literal(auto n) => {
+                    write!(template, "{n}").unwrap();
+                }
+                FormatCount::Argument(FormatArgPosition {
+                index = Ok(auto n) | Err(auto n), ..
+                }) => { write!(template, "{n}$").unwrap(); }
+            }
+        }
+            require auto precision = &p.format_options.precision {
+            template.push('.');
+            switch(precision) {
+                FormatCount::Literal(auto n) => {
+                    write!(template, "{n}").unwrap();
+                }
+                FormatCount::Argument(FormatArgPosition {
+                index = Ok(auto n) | Err(auto n), ..
+                }) => { write!(template, "{n}$").unwrap(); }
+            }
+        }
+            switch(p.format_options.debug_hex) {
+                Some(FormatDebugHex::Lower) => { template.push('x'); }
+                Some(FormatDebugHex::Upper) => { template.push('X'); }
+                None => {}
+            }
+            template.push_str(choose(p.format_trait) {
+                        FormatTrait::Display => "",
+                        FormatTrait::Debug => "?",
+                        FormatTrait::LowerExp => "e",
+                        FormatTrait::UpperExp => "E",
+                        FormatTrait::Octal => "o",
+                        FormatTrait::Pointer => "p",
+                        FormatTrait::Binary => "b",
+                        FormatTrait::LowerHex => "x",
+                        FormatTrait::UpperHex => "X",
+                    });
+            template.push('}');
+        }
+        }
+    }
+    template.push('"');
+    return(template);
+}
+
+/// Returns `true` if the printed representation of this expression ends with
+/// a `.` character — specifically, an unsuffixed float literal like `0.` or
+/// `45.`. This is used to insert whitespace before range operators (`..`,
+/// `..=`) so that the dots don't merge (e.g. `0. ..45.` instead of `0...45.`).
+bool expr_ends_with_dot(&ast::Expr expr) {
+    switch(&expr.kind) {
+        ast::ExprKind::Lit(auto token_lit) => {
+        return(token_lit.kind == token::Float && token_lit.suffix.is_none() &&
+            token_lit.symbol.as_str().ends_with('.'));
+    }
+        _ => { return(false); }
+    }
+}

@@ -1,0 +1,112 @@
+pub mod state;
+use std::borrow::Cow;
+
+use rustc_ast as ast;
+use rustc_ast::token::{Token, TokenKind};
+use rustc_ast::tokenstream::{TokenStream, TokenTree};
+pub use state::{
+    AnnNode, Comments, PpAnn, PrintState, State, print_crate,
+    print_crate_as_interface,
+};
+
+/// Print the token kind precisely, without converting `$crate` into its respective crate name.
+pub Cow<'static, str> token_kind_to_string(&TokenKind tok) {
+    return(State::new().token_kind_to_string(tok));
+}
+
+/// Print the token precisely, without converting `$crate` into its respective crate name.
+pub Cow<'static, str> token_to_string(&Token token) {
+    return(State::new().token_to_string(token));
+}
+
+pub String ty_to_string(&ast::Ty ty) {
+    return(State::new().ty_to_string(ty));
+}
+
+pub String bounds_to_string(&[ast::GenericBound] bounds) {
+    return(State::new().bounds_to_string(bounds));
+}
+
+pub String where_bound_predicate_to_string(&ast::WhereBoundPredicate where_bound_predicate) {
+    return(State::new().where_bound_predicate_to_string(where_bound_predicate));
+}
+
+/// # Panics
+///
+/// Panics if `pat.kind` is `PatKind::Missing`.
+pub String pat_to_string(&ast::Pat pat) {
+    return(State::new().pat_to_string(pat));
+}
+
+pub String expr_to_string(&ast::Expr e) {
+    return(State::new().expr_to_string(e));
+}
+
+pub String tt_to_string(&TokenTree tt) {
+    return(State::new().tt_to_string(tt));
+}
+
+pub String tts_to_string(&TokenStream tokens) {
+    return(State::new().tts_to_string(tokens));
+}
+
+pub String item_to_string(&ast::Item i) {
+    return(State::new().item_to_string(i));
+}
+
+pub String assoc_item_to_string(&ast::AssocItem i) {
+    return(State::new().assoc_item_to_string(i));
+}
+
+pub String foreign_item_to_string(&ast::ForeignItem i) {
+    return(State::new().foreign_item_to_string(i));
+}
+
+pub String stmt_to_string(&ast::Stmt s) {
+    return(State::new().stmt_to_string(s));
+}
+
+pub String path_to_string(&ast::Path p) {
+    return(State::new().path_to_string(p));
+}
+
+pub String path_segment_to_string(&ast::PathSegment p) {
+    return(State::new().path_segment_to_string(p));
+}
+
+pub String vis_to_string(&ast::Visibility v) {
+    return(State::new().vis_to_string(v));
+}
+
+pub String impl_restriction_to_string(&ast::ImplRestriction r) {
+    return(State::new().impl_restriction_to_string(r));
+}
+
+pub String mut_restriction_to_string(&ast::MutRestriction r) {
+    return(State::new().mut_restriction_to_string(r));
+}
+
+pub String meta_list_item_to_string(&ast::MetaItemInner li) {
+    return(State::new().meta_list_item_to_string(li));
+}
+
+pub String attribute_to_string(&ast::Attribute attr) {
+    return(State::new().attribute_to_string(attr));
+}
+
+pub String to_string(impl FnOnce(&mut State<'_>) f) {
+    return(State::to_string(f));
+}
+
+/// Pretty prints a crate from its AST representation.
+///
+/// As the source text is not available, regular (non-doc) comments are not preserved.
+/// Doc-comments can survive since they are represented in the AST.
+/// To pretty-print a crate including its comments, use [`print_crate`] instead.
+pub String crate_to_string_for_macros(&ast::Crate krate) {
+    return(State::to_string(|s|
+            {
+            s.print_inner_attributes(&krate.attrs);
+            for(auto item in &krate.items) { s.print_item(item); }
+        }));
+}

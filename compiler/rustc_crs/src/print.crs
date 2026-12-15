@@ -16,13 +16,8 @@ struct NoAnn;
 
 impl pprust::PpAnn for NoAnn {}
 
-pub fn print_crate(
-    sm: &SourceMap,
-    krate: &ast::Crate,
-    filename: FileName,
-    input: String,
-    edition: Edition,
-    g: &AttrIdGenerator,
-) -> String {
-    return pprust::print_crate(sm, krate, filename, input, &NoAnn, false, edition, g);
+pub String print_crate(&SourceMap sm, &ast::Crate krate, FileName filename,
+    String input, Edition edition, &AttrIdGenerator g) {
+    return(pprust::print_crate(sm, krate, filename, input, &NoAnn, false,
+            edition, g));
 }

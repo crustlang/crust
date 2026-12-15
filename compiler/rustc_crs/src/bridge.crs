@@ -3938,6 +3938,8 @@ impl<'a, T> CrsRequire<&'a T> for &'a ::core::option::Option<T> { fn crs_require
 impl<'a, T, E> CrsRequire<&'a T> for &'a ::core::result::Result<T, E> { fn crs_require(self) -> ::core::option::Option<&'a T> { return self.as_ref().ok(); } }
 impl<'a, T> CrsRequire<&'a mut T> for &'a mut ::core::option::Option<T> { fn crs_require(self) -> ::core::option::Option<&'a mut T> { return self.as_mut(); } }
 impl<'a, T, E> CrsRequire<&'a mut T> for &'a mut ::core::result::Result<T, E> { fn crs_require(self) -> ::core::option::Option<&'a mut T> { return self.as_mut().ok(); } }
+impl<'a, 'b, T> CrsRequire<&'a T> for &'a &'b ::core::option::Option<T> { fn crs_require(self) -> ::core::option::Option<&'a T> { return (*self).as_ref(); } }
+impl<'a, 'b, T, E> CrsRequire<&'a T> for &'a &'b ::core::result::Result<T, E> { fn crs_require(self) -> ::core::option::Option<&'a T> { return (*self).as_ref().ok(); } }
 ";
 
 // An argument of a macro call that is made into rustc's tree and bound to a hidden name.
