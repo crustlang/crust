@@ -12,6 +12,7 @@ rustc's own lexer and parser, `compiler/rustc_lexer` and `compiler/rustc_parse`,
 | `build.sh` | builds the stage 1 compiler, the standard library and rustdoc (log in `build/crust-logs/`) |
 | `check.sh` | type-checks `rustc_crs` only (quick) |
 | `promote.sh` | runs the language tests with the new build and, when all pass, copies it into the toolchain folder named at its top |
+| `tools/diag-lang` | puts rustc's error messages into Korean, Traditional Chinese and Japanese with the OpenAI API (a crust program; the tables are `compiler/rustc_errors/lang/*.json`, and `CRUST_LANG=ko\|zh\|ja\|en` or the system language picks one) |
 | `sync.sh` | copies the parser's `.crs` files from a working copy of the parser (the folder given) into `compiler/rustc_crs/src` |
 | `patches/` | the changes to rustc itself, as scripts that can be run again on a new rustc checkout |
 | `tests/` | the language tests: `bash crust/tests/run.sh` |

@@ -1,0 +1,50 @@
+// crust: rustc's messages in the reader's language. The tables in lang/ (ko.json, zh.json, ja.json) map each
+// English Fluent template to its translation; crust/tools/diag-lang makes them with the OpenAI API. zh is
+// Traditional Chinese. The language is CRUST_LANG (ko, zh, ja or en) when it is set, else the system's
+// (LC_ALL, LC_MESSAGES, LANG). A message the table does not have stays in English.
+// crust: rustc 메시지를 읽는 사람의 언어로 보여 준다. lang/ 의 표가 영어 틀을 번역으로 바꾼다(zh 는 번체).
+// 언어는 CRUST_LANG(ko, zh, ja, en), 없으면 시스템 언어. 표에 없는 메시지는 영어 그대로다.
+use rustc_data_structures::fx::FxHashMap;
+use std::sync::OnceLock;
+
+const &str KO = include_str!("../lang/ko.json");
+const &str ZH = include_str!("../lang/zh.json");
+const &str JA = include_str!("../lang/ja.json");
+
+// Filled in the first time it is asked for, then kept: like a C static with a "done" flag.
+// 처음 찾을 때 한 번 채우고 그대로 둔다. C 의 static 과 "채웠음" 표시를 합친 것과 같다.
+static OnceLock<FxHashMap<String, String>> TABLE = OnceLock::new();
+
+// The translation of an English template, or None when there is none or the reader wants English.
+// 영어 틀의 번역. 없거나 영어를 원하면 None.
+pub(crate) Option<&'static str> translated(&str message) {
+    &'static FxHashMap<String, String> table = TABLE.get_or_init(load);
+
+    return(table.get(message).map(|found| found.as_str()));
+}
+
+// The table of the reader's language; empty for English or a language without a table. A table that does
+// not read gives English too, never a crash.
+// 읽는 사람 언어의 표. 영어거나 표가 없는 언어면 빈 표. 표를 못 읽어도 영어로 가고, 멈추지는 않는다.
+FxHashMap<String, String> load() {
+    &str text = choose(language().as_deref()) {
+        Some("ko") => KO,
+        Some("zh") => ZH,
+        Some("ja") => JA,
+        _ => "{}",
+    };
+
+    return(serde_json::from_str(text).unwrap_or_default());
+}
+
+// The first two letters of CRUST_LANG, or of the system's language when it is not set.
+// CRUST_LANG 의 앞 두 글자, 없으면 시스템 언어의 앞 두 글자.
+Option<String> language() {
+    auto read = |&str name| std::env::var(name).ok().filter(|value| !value.is_empty());
+    Option<String> found = read("CRUST_LANG")
+        .or_else(|| read("LC_ALL"))
+        .or_else(|| read("LC_MESSAGES"))
+        .or_else(|| read("LANG"));
+
+    return(found.map(|value| value.chars().take(2).collect()));
+}

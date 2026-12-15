@@ -75,6 +75,9 @@ mod dedup_hash;
 mod diagnostic;
 mod diagnostic_impls;
 pub mod emitter;
+// crust: the translation tables of the messages (ko, zh, ja).
+// crust: 메시지 번역 표(한, 중, 일).
+mod crust_lang;
 pub mod formatting;
 pub mod json;
 mod lock;

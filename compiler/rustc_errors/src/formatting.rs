@@ -37,25 +37,43 @@ pub fn format_diag_message<'a>(message: &'a DiagMessage, args: &DiagArgMap) -> C
 }
 
 fn format_fluent_str(message: &str, args: &DiagArgMap) -> Cow<'static, str> {
+    // crust: the reader's language first (crust_lang.rs). A translation that does not format falls back to
+    // the English message, so a bad line in a table never stops the compiler.
+    // crust: 읽는 사람의 언어 먼저. 번역이 틀을 깨뜨리면 영어로 돌아가서, 표가 틀려도 컴파일러는 멈추지 않는다.
+    if let Some(found) = crate::crust_lang::translated(message)
+        && let Ok(done) = try_format_fluent_str(found, args)
+    {
+        return Cow::Owned(done);
+    }
+    match try_format_fluent_str(message, args) {
+        Ok(done) => Cow::Owned(done),
+        Err(errs) => panic!("Fluent errors while formatting message: {errs}"),
+    }
+}
+
+// The formatting itself; Err when the template does not parse or a value is missing.
+// 실제로 틀을 채우는 곳. 틀을 못 읽거나 값이 빠지면 Err.
+fn try_format_fluent_str(message: &str, args: &DiagArgMap) -> Result<String, String> {
     trace!(?message, ?args);
     const GENERATED_MSG_ID: &str = "generated_msg";
-    let resource = FluentResource::try_new(format!("{GENERATED_MSG_ID} = {message}\n")).unwrap();
+    let resource = FluentResource::try_new(format!("{GENERATED_MSG_ID} = {message}\n"))
+        .map_err(|(_, errs)| format!("{errs:?}"))?;
     let mut bundle = fluent_bundle::FluentBundle::new(vec![langid!("en-US")]);
     bundle.set_use_isolating(false);
-    bundle.add_resource(resource).unwrap();
+    bundle.add_resource(resource).map_err(|errs| format!("{errs:?}"))?;
     register_functions(&mut bundle);
-    let message = bundle.get_message(GENERATED_MSG_ID).unwrap();
-    let value = message.value().unwrap();
+    let message = bundle.get_message(GENERATED_MSG_ID).ok_or("no message")?;
+    let value = message.value().ok_or("no value")?;
     let args = to_fluent_args(args.iter());
 
     let mut errs = vec![];
     let formatted = bundle.format_pattern(value, Some(&args), &mut errs).to_string();
     debug!(?formatted, ?errs);
     if errs.is_empty() {
-        Cow::Owned(formatted)
-    } else {
-        panic!("Fluent errors while formatting message: {errs:?}");
+        return Ok(formatted);
     }
+
+    return Err(format!("{errs:?}"));
 }
 
 pub trait DiagMessageAddArg {

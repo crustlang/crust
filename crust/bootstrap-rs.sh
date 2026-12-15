@@ -41,6 +41,17 @@ for pair in "rustc_parse:${PARSE_RS_COMMIT}" "rustc_lexer:${LEXER_RS_COMMIT}"; d
     done
 done
 
+# 2b. single .crs files inside .rs crates (rustc_errors/src/crust_lang.crs, …): written out as Rust one by one
+MIXED="$(find compiler -name '*.crs' -not -path 'compiler/rustc_crs/*' -not -path 'compiler/rustc_parse/*' -not -path 'compiler/rustc_lexer/*')"
+for f in ${MIXED}; do
+    # Alone, the file names crates it cannot see: the converter prints it whole, then exits with 1. So the
+    # written file is what counts, not the exit code.
+    env -u LD_LIBRARY_PATH "${TOOL}" -Zunpretty=normal --edition 2024 "${f}" > "${f%.crs}.rs" 2>> "${CONV}/mixed.err"
+    [ -s "${f%.crs}.rs" ] || { echo "conversion failed: ${f}"; exit 1; }
+    mkdir -p "${CONV}/moved/$(dirname "${f}")"
+    mv "${f}" "${CONV}/moved/${f}"
+done
+
 # 3. official Rust as stage 0, then the tests with what it built
 printf 'profile = "compiler"\nchange-id = "ignore"\n' > bootstrap.toml
 ./x build --stage 1 library > "${CONV}/build.log" 2>&1 || { echo "build failed"; grep -E '^error' -A8 "${CONV}/build.log" | head -30; exit 1; }
@@ -54,6 +65,10 @@ P="${CONV}/pack/crust-bootstrap-rs"
 mkdir -p "${P}/compiler/rustc_crs/src"
 for m in ${MODS}; do cp "compiler/rustc_crs/src/${m}.rs" "${P}/compiler/rustc_crs/src/"; done
 cp -r compiler/rustc_parse compiler/rustc_lexer "${P}/compiler/"
+for f in ${MIXED}; do
+    mkdir -p "${P}/$(dirname "${f}")"
+    cp "${f%.crs}.rs" "${P}/${f%.crs}.rs"
+done
 sed "s/crust main b56e350c1ea/crust main ${COMMIT}/; s/passes crust's 89 language tests/passes crust's language tests/" \
     "${HERE}/bootstrap-rs-README.md" > "${P}/README.md"
 cd "${CONV}/pack" && tar -czf "crust-bootstrap-rs-${COMMIT}.tar.gz" crust-bootstrap-rs \
