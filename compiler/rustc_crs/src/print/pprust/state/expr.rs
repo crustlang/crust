@@ -519,11 +519,15 @@ impl<'a> State<'a> {
                 self.print_let(pat, scrutinee, fixup);
             }
             ast::ExprKind::If(..) => self.print_value_if(expr),
+            // A labelled loop is written with goto (see crs.rs).
+            // 라벨 붙은 loop 는 goto 로 쓴다.
+            ast::ExprKind::While(_, _, Some(label)) | ast::ExprKind::Loop(_, Some(label), _) => {
+                self.print_labeled_loop(expr, label);
+            }
+            ast::ExprKind::ForLoop(ast::ForLoop { label: Some(label), .. }) => {
+                self.print_labeled_loop(expr, label);
+            }
             ast::ExprKind::While(test, blk, opt_label) => {
-                if let Some(label) = opt_label {
-                    self.print_ident(label.ident);
-                    self.word_space(":");
-                }
                 let cb = self.cbox(0);
                 let ib = self.ibox(0);
                 self.word("while(");
@@ -543,11 +547,7 @@ impl<'a> State<'a> {
                 self.sink = Some(crs::Sink::Drop);
                 self.print_block_with_attrs(blk, attrs, cb, ib);
             }
-            ast::ExprKind::ForLoop(ast::ForLoop { pat, iter, body, label, kind }) => {
-                if let Some(label) = label {
-                    self.print_ident(label.ident);
-                    self.word_space(":");
-                }
+            ast::ExprKind::ForLoop(ast::ForLoop { pat, iter, body, label: _, kind }) => {
                 let cb = self.cbox(0);
                 let ib = self.ibox(0);
                 // for(auto n in list)
@@ -568,10 +568,6 @@ impl<'a> State<'a> {
             ast::ExprKind::Loop(blk, opt_label, _) => {
                 let cb = self.cbox(0);
                 let ib = self.ibox(0);
-                if let Some(label) = opt_label {
-                    self.print_ident(label.ident);
-                    self.word_space(":");
-                }
                 self.word_nbsp("loop");
                 self.sink = Some(crs::Sink::Drop);
                 self.print_block_with_attrs(blk, attrs, cb, ib);
@@ -631,17 +627,17 @@ impl<'a> State<'a> {
             }
             ast::ExprKind::Block(blk, opt_label) => {
                 if let Some(label) = opt_label {
-                    self.print_ident(label.ident);
-                    self.word_space(":");
-                }
-                if opt_label.is_none() {
-                    self.print_value_block(expr, blk);
-                } else {
-                    // containing cbox, will be closed by print-block at }
+                    // A labelled block: its label stands after it, where goto lands: { … } done:
+                    // 라벨 붙은 블록. 라벨은 goto 가 도착하는 자리, 블록 뒤에 선다.
                     let cb = self.cbox(0);
-                    // head-box, will be closed by print-block after {
                     let ib = self.ibox(0);
+                    self.sink = Some(crs::Sink::Drop);
                     self.print_block_with_attrs(blk, attrs, cb, ib);
+                    self.word(" ");
+                    self.word(crs::label_name(label));
+                    self.word(":");
+                } else {
+                    self.print_value_block(expr, blk);
                 }
             }
             ast::ExprKind::Gen(capture_clause, blk, kind, _decl_span) => {
@@ -762,6 +758,16 @@ impl<'a> State<'a> {
             ast::ExprKind::Underscore => self.word("_"),
             ast::ExprKind::Path(None, path) => self.print_path(path, true, 0),
             ast::ExprKind::Path(Some(qself), path) => self.print_qpath(path, qself, true),
+            // break 'outer and continue 'outer: goto to where the label stands (see print_labeled_loop).
+            // break 'outer 와 continue 'outer 는 라벨이 선 곳으로 가는 goto 다.
+            ast::ExprKind::Break(Some(label), None) => {
+                self.word_nbsp("goto");
+                self.word(crs::label_name(label));
+            }
+            ast::ExprKind::Continue(Some(label)) => {
+                self.word_nbsp("goto");
+                self.word(format!("{}_next", crs::label_name(label)));
+            }
             ast::ExprKind::Break(opt_label, opt_expr) => {
                 self.word("break");
                 if let Some(label) = opt_label {

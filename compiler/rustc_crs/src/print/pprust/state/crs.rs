@@ -346,6 +346,14 @@ impl<'a> State<'a> {
                 self.sink = Some(sink);
                 self.print_block(blk, cb, ib);
             }
+            // A labelled loop as a statement: written with goto here, so it gets no extra indent.
+            // 문장 자리의 라벨 붙은 loop. 여기서 goto 로 써서 들여쓰기가 한 단계 더 들어가지 않는다.
+            While(_, _, Some(label)) | Loop(_, Some(label), _) if sink == Sink::Drop => {
+                self.print_labeled_loop(e, label)
+            }
+            ForLoop(ast::ForLoop { label: Some(label), .. }) if sink == Sink::Drop => {
+                self.print_labeled_loop(e, label)
+            }
             While(..) | ForLoop(..) | Loop(..) | Block(_, Some(_)) if sink == Sink::Drop => {
                 self.print_expr(e, FixupContext::default())
             }
@@ -775,3 +783,80 @@ fn is_statement_like(e: &ast::Expr) -> bool {
         ast::ExprKind::While(..) | ast::ExprKind::ForLoop(..) | ast::ExprKind::Loop(..)
     );
 }
+
+/// A label as this language writes it: 'outer becomes outer.
+/// 이 언어가 쓰는 라벨: 'outer 는 outer 가 된다.
+pub(crate) fn label_name(label: &ast::Label) -> String {
+    return label.ident.as_str().trim_start_matches('\'').to_string();
+}
+
+/// Whether a loop's body leaves it with break 'label and starts it again with continue 'label.
+/// 몸통이 break 'label 로 빠져나가는지, continue 'label 로 다시 도는지.
+fn label_uses(e: &ast::Expr, label: &ast::Label) -> (bool, bool) {
+    struct Uses {
+        name: rustc_span::Symbol,
+        breaks: bool,
+        continues: bool,
+    }
+    impl<'ast> Visitor<'ast> for Uses {
+        fn visit_expr(&mut self, e: &'ast ast::Expr) {
+            match &e.kind {
+                ast::ExprKind::Break(Some(found), _) if found.ident.name == self.name => self.breaks = true,
+                ast::ExprKind::Continue(Some(found)) if found.ident.name == self.name => self.continues = true,
+                _ => {}
+            }
+            visit::walk_expr(self, e);
+        }
+    }
+    let mut uses = Uses { name: label.ident.name, breaks: false, continues: false };
+    uses.visit_expr(e);
+    return (uses.breaks, uses.continues);
+}
+
+/// A block whose one statement is `e`, with a label when one is given.
+/// e 하나만 든 블록. 라벨이 주어지면 붙인다.
+fn block_around(e: ast::Expr, label: Option<ast::Label>) -> ast::Expr {
+    let span = e.span;
+    let stmt = ast::Stmt { id: ast::DUMMY_NODE_ID, kind: ast::StmtKind::Expr(Box::new(e)), span };
+    let block = ast::Block { stmts: thin_vec::thin_vec![stmt], id: ast::DUMMY_NODE_ID, rules: BlockCheckMode::Default, span };
+    return ast::Expr { id: ast::DUMMY_NODE_ID, kind: ast::ExprKind::Block(Box::new(block), label), span, attrs: ast::AttrVec::new(), tokens: None };
+}
+
+/// The body of a loop put inside a block labelled name_next: continue 'name jumps to its end.
+/// loop 몸통을 name_next 라벨이 붙은 블록에 넣는다. continue 'name 은 그 끝으로 간다.
+fn body_in_block(body: &ast::Block, label: &ast::Label) -> Box<ast::Block> {
+    let next = ast::Label { ident: Ident::new(rustc_span::Symbol::intern(&format!("{}_next", label.ident.as_str())), label.ident.span) };
+    let inner = ast::Expr { id: ast::DUMMY_NODE_ID, kind: ast::ExprKind::Block(Box::new(body.clone()), Some(next)), span: body.span, attrs: ast::AttrVec::new(), tokens: None };
+    let ast::ExprKind::Block(block, _) = block_around(inner, None).kind else { unreachable!() };
+    return block;
+}
+
+impl<'a> State<'a> {
+    /// A labelled loop, 'outer: loop { … }, written with goto, the one way this language leaves a block:
+    ///   break 'outer      → the loop goes inside { … } outer:      and the break is goto outer;
+    ///   continue 'outer   → the body goes inside { … } outer_next: and the continue is goto outer_next;
+    /// 라벨 붙은 loop 를 goto 로 쓴다. break 'outer 는 loop 를 감싼 블록을, continue 'outer 는 몸통을 감싼
+    /// 블록을 빠져나간다.
+    pub(crate) fn print_labeled_loop(&mut self, e: &ast::Expr, label: &ast::Label) {
+        let (breaks, continues) = label_uses(e, label);
+        let mut plain = e.clone();
+        match &mut plain.kind {
+            ast::ExprKind::While(_, body, found) | ast::ExprKind::Loop(body, found, _) => {
+                *found = None;
+                if continues {
+                    *body = body_in_block(body, label);
+                }
+            }
+            ast::ExprKind::ForLoop(found) => {
+                found.label = None;
+                if continues {
+                    found.body = body_in_block(&found.body, label);
+                }
+            }
+            _ => {}
+        }
+        let whole = if breaks { block_around(plain, Some(label.clone())) } else { plain };
+        self.print_expr(&whole, FixupContext::default());
+    }
+}
+
