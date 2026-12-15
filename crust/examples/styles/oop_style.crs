@@ -1,0 +1,85 @@
+// expect: name x|symbol =|number 1|symbol +|number 22|symbol *|symbol (|name y|symbol -|number 3|symbol )
+// The same lexer in object style: the lexer keeps its state to itself and works through its methods (impl), it
+// is an Iterator that hands out one token each time it is asked, and a token shows itself (Display). The
+// caller never sees the index; for(…) asks for tokens until there are none.
+// 같은 렉서를 객체 스타일로. 렉서는 상태를 안에 감추고 메서드(impl)로 일한다. 물을 때마다 토큰 하나를 내주는
+// Iterator 이고, 토큰은 자기를 스스로 찍는다(Display). 부르는 쪽은 인덱스를 모른다.
+use std::fmt;
+
+const &str SOURCE = "x = 1 + 22 * (y - 3)";
+
+variant Token {
+    Name(String),
+    Number(u32),
+    Symbol(char),
+}
+
+impl fmt::Display for Token {
+    fmt::Result fmt(&self, &mut fmt::Formatter f) {
+        fmt::Result found = choose(self) {
+            Token::Name(auto text) => write!(f, "name {text}"),
+            Token::Number(auto value) => write!(f, "number {value}"),
+            Token::Symbol(auto c) => write!(f, "symbol {c}"),
+        };
+
+        return(found);
+    }
+}
+
+struct Lexer {
+    Vec<char> chars;
+    usize at;
+}
+
+impl Lexer {
+    Lexer new(&str source) {
+        return(Lexer { chars = source.chars().collect(), at = 0 });
+    }
+
+    // The character where the lexer stands, if there is one.
+    // 렉서가 선 곳의 글자. 있으면.
+    Option<char> current(&self) {
+        return(self.chars.get(self.at).copied());
+    }
+
+    // Takes the run of characters that pass the test.
+    // 시험을 통과하는 글자들을 이어서 가져간다.
+    String run<Fn(char) -> bool T>(&mut self, T test) {
+        mut String found = String::new();
+
+        while(self.current().is_some_and(|char c| test(c))) {
+            found.push(self.chars[self.at]);
+            self.at++;
+        }
+
+        return(found);
+    }
+}
+
+// Each next() hands out one token; None at the end stops the for.
+// next() 를 부를 때마다 토큰 하나를 내준다. 끝에서 None 을 주면 for 가 멈춘다.
+impl Iterator for Lexer {
+    typedef Token Item;
+
+    Option<Token> next(&mut self) {
+        self.run(|char c| c.is_whitespace());
+
+        Option<Token> found = choose(self.current()) {
+            None => None,
+            Some(auto c) if c.is_ascii_digit() => Some(Token::Number(self.run(|char d| d.is_ascii_digit()).parse().unwrap_or(0))),
+            Some(auto c) if c.is_alphabetic() => Some(Token::Name(self.run(|char d| d.is_alphanumeric()))),
+            Some(auto c) => {
+                self.at++;
+                yield Some(Token::Symbol(c));
+            }
+        };
+
+        return(found);
+    }
+}
+
+void main() {
+    for(Token token in Lexer::new(SOURCE)) {
+        println!("{token}");
+    }
+}

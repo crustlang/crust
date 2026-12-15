@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs the language tests with a rustc that reads .crs files and prints one line per file.
-#   features/NN_name.crs  (and ../examples/*.crs) first line "// expect: a|b|c": compiled, run, and its output lines compared
+#   features/NN_name.crs  (and ../examples/*.crs, ../examples/styles/*.crs) first line "// expect: a|b|c": compiled, run, and its output lines compared
 #   errors/eNN_name.crs   first line "// error: word": the compiler must stop, its first error naming the word;
 #                         a second line "// fix: text" asks for that text in the fix it suggests
 # The rustc is $RUSTC, or the fork's latest build when it is not set:
@@ -31,7 +31,7 @@ mkdir -p "${OUT}"
 LIB="${OUT}/macros/release/libxen_macros.so"
 
 # The single-file examples run the same way, so they keep working.
-for file in "${HERE}"/features/*.crs "${HERE}"/../examples/*.crs; do
+for file in "${HERE}"/features/*.crs "${HERE}"/../examples/*.crs "${HERE}"/../examples/styles/*.crs; do
     name="$(basename "${file}" .crs)"
     want="$(head -1 "${file}" | sed 's#^// expect: ##')"
     if ! "${RUSTC}" --edition 2024 -A warnings --extern "xen_macros=${LIB}" "${file}" -o "${OUT}/${name}" > "${OUT}/${name}.log" 2>&1; then

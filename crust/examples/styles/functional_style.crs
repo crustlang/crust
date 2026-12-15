@@ -1,0 +1,60 @@
+// expect: name x|symbol =|number 1|symbol +|number 22|symbol *|symbol (|name y|symbol -|number 3|symbol )
+// The same lexer in functional style: no mut and no loop. lex() looks at the first character, makes a token,
+// and calls itself on the rest; functions are handed to functions (the test a run must pass, the way to make
+// its token); choose picks a value, and an iterator chain prints the result.
+// 같은 렉서를 함수형으로. mut 도 루프도 없다. lex() 는 첫 글자를 보고 토큰을 만든 뒤 나머지로 자기를 다시
+// 부른다. 함수를 함수에 넘기고(이어지는 글자의 시험, 토큰을 만드는 법), choose 로 값을 고르고, 반복자 사슬로
+// 찍는다.
+
+const &str SOURCE = "x = 1 + 22 * (y - 3)";
+
+variant Token {
+    Name(String),
+    Number(u32),
+    Symbol(char),
+}
+
+void main() {
+    Vec<char> chars = SOURCE.chars().collect();
+
+    lex(&chars).iter().map(describe).for_each(|String line| println!("{line}"));
+}
+
+// The tokens of the characters: the first one decides, the rest is cut the same way.
+// 글자들의 토큰. 첫 글자가 정하고, 나머지는 같은 식으로 자른다.
+Vec<Token> lex(&[char] rest) {
+    Vec<Token> found = choose(rest.first()) {
+        None => Vec::new(),
+        Some(auto c) if c.is_whitespace() => lex(&rest[1..]),
+        Some(auto c) if c.is_ascii_digit() => taken(rest, |char d| d.is_ascii_digit(), |&str text| Token::Number(text.parse().unwrap_or(0))),
+        Some(auto c) if c.is_alphabetic() => taken(rest, |char d| d.is_alphanumeric(), |&str text| Token::Name(text.to_string())),
+        Some(auto c) => ahead(Token::Symbol(*c), lex(&rest[1..])),
+    };
+
+    return(found);
+}
+
+// The run of characters that pass the test becomes one token, made by `make`.
+// 시험을 통과하는 글자들이 이어진 만큼이 토큰 하나가 된다. 만드는 건 make 다.
+Vec<Token> taken<Fn(char) -> bool T, Fn(&str) -> Token M>(&[char] rest, T test, M make) {
+    usize length = rest.iter().take_while(|c| test(**c)).count();
+    String text = rest[..length].iter().collect();
+
+    return(ahead(make(&text), lex(&rest[length..])));
+}
+
+// A token put in front of the ones after it.
+// 토큰 하나를 뒤의 토큰들 앞에 붙인다.
+Vec<Token> ahead(Token first, Vec<Token> after) {
+    return(std::iter::once(first).chain(after).collect());
+}
+
+String describe(&Token token) {
+    String found = choose(token) {
+        Token::Name(auto text) => format!("name {text}"),
+        Token::Number(auto value) => format!("number {value}"),
+        Token::Symbol(auto c) => format!("symbol {c}"),
+    };
+
+    return(found);
+}

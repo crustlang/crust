@@ -1,0 +1,83 @@
+// expect: name x|symbol =|number 1|symbol +|number 22|symbol *|symbol (|name y|symbol -|number 3|symbol )
+// One small lexer, written three ways (c_style, oop_style, functional_style); all three print the same.
+// This one is C style: a plain state struct handed to plain functions as their first argument, a while loop
+// over an index, and if-else on the character. crust does not ask for any style; pick what reads best.
+// 같은 작은 렉서를 세 가지로 짠다. 셋 다 같은 것을 찍는다. 이건 C 스타일: 상태 구조체를 함수의 첫 인자로
+// 넘기고, 인덱스로 while 을 돌고, 글자를 if-else 로 가른다. crust 는 스타일을 강요하지 않는다.
+
+const &str SOURCE = "x = 1 + 22 * (y - 3)";
+
+struct Lexer {
+    Vec<char> chars;
+    usize at;
+}
+
+variant Token {
+    Name(String),
+    Number(u32),
+    Symbol(char),
+}
+
+void main() {
+    mut Lexer lexer = Lexer { chars = SOURCE.chars().collect(), at = 0 };
+    mut Vec<Token> tokens = Vec::new();
+
+    while(lexer.at < lexer.chars.len()) {
+        char c = lexer.chars[lexer.at];
+
+        if(c.is_whitespace()) {
+            lexer.at++;
+        } else if(c.is_ascii_digit()) {
+            tokens.push(Token::Number(number(&mut lexer)));
+        } else if(c.is_alphabetic()) {
+            tokens.push(Token::Name(name(&mut lexer)));
+        } else {
+            tokens.push(Token::Symbol(c));
+            lexer.at++;
+        }
+    }
+
+    for(&Token token in &tokens) {
+        show(token);
+    }
+}
+
+// Reads the digits from where the lexer stands, and moves it on past them.
+// 렉서가 선 곳부터 숫자를 읽고, 그 뒤로 옮겨 놓는다.
+u32 number(&mut Lexer lexer) {
+    mut u32 value = 0;
+
+    while(lexer.at < lexer.chars.len() && lexer.chars[lexer.at].is_ascii_digit()) {
+        value = value * 10 + lexer.chars[lexer.at].to_digit(10).unwrap_or(0);
+        lexer.at++;
+    }
+
+    return(value);
+}
+
+// Reads a name: letters and digits.
+// 이름을 읽는다: 글자와 숫자.
+String name(&mut Lexer lexer) {
+    mut String found = String::new();
+
+    while(lexer.at < lexer.chars.len() && lexer.chars[lexer.at].is_alphanumeric()) {
+        found.push(lexer.chars[lexer.at]);
+        lexer.at++;
+    }
+
+    return(found);
+}
+
+void show(&Token token) {
+    switch(token) {
+        Token::Name(auto text) => {
+            println!("name {text}");
+        }
+        Token::Number(auto value) => {
+            println!("number {value}");
+        }
+        Token::Symbol(auto c) => {
+            println!("symbol {c}");
+        }
+    }
+}
