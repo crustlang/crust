@@ -1453,6 +1453,21 @@ impl<'a> Bridge<'a> {
         return(Box::new(ast::Pat { id = DUMMY_NODE_ID, kind, span }));
     }
 
+    // The pattern of a let: one with | in it goes in ( ), as Rust asks there (let (Ok(n) | Err(n)) = v;).
+    // rustc reads it the same either way, but the Rust written out from it (-Zunpretty=normal) needs them.
+    // let 의 패턴. | 가 든 패턴은 Rust 가 요구하는 대로 ( ) 로 감싼다. 뜻은 같지만 Rust 로 찍을 때 필요하다.
+    Box<ast::Pat> let_pat(&self, Box<ast::Pat> pat) {
+        mut Box<ast::Pat> found = pat;
+
+        if(found.kind is PatKind::Or(_)) {
+            Span span = found.span;
+
+            found = Box::new(ast::Pat { id = DUMMY_NODE_ID, kind = PatKind::Paren(found), span });
+        }
+
+        return(found);
+    }
+
     // A program: its functions, use and mod. A statement out here has no place to run.
     ast::Crate program(&self, &[NodeId] statements) {
         mut ThinVec<Box<ast::Item>> items = ThinVec::new();
@@ -2981,7 +2996,7 @@ impl<'a> Bridge<'a> {
                     Node::Unpack {
                     auto pattern, auto value
                     } => {
-                    auto pat = self.pat(*pattern);
+                    auto pat = self.let_pat(self.pat(*pattern));
                     auto ty = self.pattern_type(*pattern);
                     auto init = self.expr(*value);
                     auto span = pat.span.to(init.span);
