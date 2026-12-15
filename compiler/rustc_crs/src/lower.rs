@@ -809,7 +809,8 @@ impl<'a> Lower<'a> {
                 PathSegment::from_ident(Ident::new(Symbol::intern(OPEN), span)),
             ]),
         };
-        let call = self.made(ExprKind::Call(self.made(ExprKind::Path(None, callee), span), ThinVec::from([value])), span);
+        let taken = self.made(ExprKind::Path(None, ast::Path::from_ident(Ident::new(Symbol::intern(VALUE), span))), span);
+        let call = self.made(ExprKind::Call(self.made(ExprKind::Path(None, callee), span), ThinVec::from([taken])), span);
         let last = match ty {
             Some(found) => {
                 let held = Ident::new(Symbol::intern(FOUND), span);
@@ -832,7 +833,24 @@ impl<'a> Lower<'a> {
         stmts.push(ast::Stmt { id: DUMMY_NODE_ID, kind: StmtKind::Expr(last), span });
         let block = Box::new(ast::Block { stmts, id: DUMMY_NODE_ID, rules: BlockCheckMode::Default, span });
 
-        return self.made(ExprKind::Block(block, None), span);
+        // The value goes into a match first, not into the block: then what it borrows for a while (a
+        // borrow_mut() guard) lives on to the end of the if, as in Rust's if let. In the last line of a block
+        // it would be dropped at the end of the block (Rust 2024).
+        // 값은 블록이 아니라 match 에 먼저 넣는다. 그래야 잠깐 빌린 것(borrow_mut() 가드)이 Rust 의 if let
+        // 처럼 if 가 끝날 때까지 산다. 블록의 마지막 줄에 두면 블록이 끝날 때 버려진다(Rust 2024).
+        let inner = self.made(ExprKind::Block(block, None), span);
+        let named = Ident::new(Symbol::intern(VALUE), span);
+        let arm = ast::Arm {
+            attrs: AttrVec::new(),
+            pat: Box::new(ast::Pat { id: DUMMY_NODE_ID, kind: PatKind::Ident(BindingMode::NONE, named, None), span }),
+            guard: None,
+            body: Some(inner),
+            span,
+            id: DUMMY_NODE_ID,
+            is_placeholder: false,
+        };
+
+        return self.made(ExprKind::Match(value, ThinVec::from([arm]), MatchKind::Prefix), span);
     }
 
     // The trait and its impls that opened() puts in front of the value, read once by rustc's parser.
@@ -2705,6 +2723,7 @@ impl<'a> Lower<'a> {
 // and the method that open what is required. (Constants, as rustc wants for a fixed text it interns.)
 const HELD: &str = "__crs_held";
 const FOUND: &str = "__crs_found";
+const VALUE: &str = "__crs_value";
 const OPENER: &str = "CrsRequire";
 const OPEN: &str = "crs_require";
 

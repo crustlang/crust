@@ -1,0 +1,20 @@
+// expect: [(1, 1)]|3
+// require keeps what its value borrows for a while (a borrow_mut() guard) until its block ends, as Rust's if let
+// does; it used to be dropped first, and rustc stopped with "temporary value dropped while borrowed".
+// require 는 값이 잠깐 빌린 것(borrow_mut() 가드)을 블록이 끝날 때까지 둔다. Rust 의 if let 과 같다.
+use std::cell::RefCell;
+
+void main() {
+    RefCell<Vec<(u32, u32)>> loops = RefCell::new(vec![(1, 0)]);
+
+    require auto top = loops.borrow_mut().last_mut() {
+        top.1 += 1;
+    }
+    println!("{:?}", loops.borrow());
+
+    RefCell<Option<u32>> held = RefCell::new(Some(3));
+
+    require auto n = held.borrow().as_ref() {
+        println!("{n}");
+    }
+}
