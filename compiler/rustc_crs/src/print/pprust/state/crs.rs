@@ -348,15 +348,20 @@ impl<'a> State<'a> {
             }
             // A labelled loop as a statement: written with goto here, so it gets no extra indent.
             // 문장 자리의 라벨 붙은 loop. 여기서 goto 로 써서 들여쓰기가 한 단계 더 들어가지 않는다.
-            While(_, _, Some(label)) | Loop(_, Some(label), _) if sink == Sink::Drop => {
-                self.print_labeled_loop(e, label)
-            }
-            ForLoop(ast::ForLoop { label: Some(label), .. }) if sink == Sink::Drop => {
+            // while and for never give a value; a loop gives one only through break value.
+            // while 와 for 는 값을 내지 않는다. loop 는 break 값 으로만 값을 낸다.
+            While(_, _, Some(label)) => self.print_labeled_loop(e, label),
+            ForLoop(ast::ForLoop { label: Some(label), .. }) => self.print_labeled_loop(e, label),
+            Loop(blk, Some(label), _) if sink == Sink::Drop || !breaks_with_value(blk, Some(label)) => {
                 self.print_labeled_loop(e, label)
             }
             While(..) | ForLoop(..) | Loop(..) | Block(_, Some(_)) if sink == Sink::Drop => {
                 self.print_expr(e, FixupContext::default())
             }
+            // A loop that leaves only by return (or never) gives no value: it stays a statement, not
+            // return(loop { … }).
+            // return 으로만 빠져나가는(또는 끝나지 않는) loop 는 값을 내지 않는다. 문장으로 둔다.
+            Loop(blk, None, _) if !breaks_with_value(blk, None) => self.print_expr(e, FixupContext::default()),
             // panic!(…) at the end: it never gives a value, so it is a statement, not return(panic!(…)).
             MacCall(mac) if sink != Sink::Drop && diverges(mac) => {
                 self.print_expr(e, FixupContext::default());
@@ -725,6 +730,13 @@ impl<'a> State<'a> {
                 self.print_sink_block(blk, Sink::Return)
             }
             ast::ExprKind::Block(_, None) => self.print_braced_tail(body, Sink::Return),
+            // |r| r.len += 1: an assignment is a statement here, so it goes in braces with its ;.
+            // 대입은 여기서 문장이라 ; 와 함께 중괄호에 넣는다.
+            ast::ExprKind::Assign(..) | ast::ExprKind::AssignOp(..) => {
+                self.word("{ ");
+                self.print_expr(body, FixupContext::default());
+                self.word("; }");
+            }
             _ if !found.is_empty() || needs_sink(body) => self.print_braced_tail(body, Sink::Return),
             _ => self.print_expr(body, FixupContext::default()),
         }
@@ -858,5 +870,43 @@ impl<'a> State<'a> {
         let whole = if breaks { block_around(plain, Some(label.clone())) } else { plain };
         self.print_expr(&whole, FixupContext::default());
     }
+}
+
+/// Whether a loop's body gives the loop a value with break value: its own plain breaks (not those of loops
+/// inside it), and breaks to its label from anywhere inside. Closures and async blocks are walls.
+/// loop 몸통이 break 값 으로 값을 내는가: 제 높이의 break, 그리고 안 어디서든 제 라벨로 가는 break.
+/// 클로저와 async 블록은 벽이다.
+fn breaks_with_value(body: &ast::Block, label: Option<&ast::Label>) -> bool {
+    struct Found {
+        label: Option<rustc_span::Symbol>,
+        depth: usize,
+        found: bool,
+    }
+    impl<'ast> Visitor<'ast> for Found {
+        fn visit_expr(&mut self, e: &'ast ast::Expr) {
+            match &e.kind {
+                ast::ExprKind::Break(target, Some(_)) => {
+                    let mine = match target {
+                        None => self.depth == 0,
+                        Some(found) => Some(found.ident.name) == self.label,
+                    };
+                    if mine {
+                        self.found = true;
+                    }
+                    visit::walk_expr(self, e);
+                }
+                ast::ExprKind::Loop(..) | ast::ExprKind::While(..) | ast::ExprKind::ForLoop(..) => {
+                    self.depth += 1;
+                    visit::walk_expr(self, e);
+                    self.depth -= 1;
+                }
+                ast::ExprKind::Closure(..) | ast::ExprKind::Gen(..) => {}
+                _ => visit::walk_expr(self, e),
+            }
+        }
+    }
+    let mut found = Found { label: label.map(|found| found.ident.name), depth: 0, found: false };
+    found.visit_block(body);
+    return found.found;
 }
 

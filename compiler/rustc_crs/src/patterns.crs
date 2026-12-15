@@ -72,6 +72,8 @@ pub NodeId single(&mut Parser parser) {
 
     if(isBinding(parser)) {
         found = binding(parser);
+    } else if(parser.bare && (textAt(parser) in ["mut", "ref"])) {
+        found = bareBinding(parser);
     } else if(isAt(parser, "_")) {
         Token token = parser.tokens[parser.at];
 
@@ -96,8 +98,11 @@ pub NodeId single(&mut Parser parser) {
         found = add(parser, Node::PatternRest { token });
     } else if(isAt(parser, "(")) {
         Vec<NodeId> items = patternList(parser, ")");
+        bool trailing = textOf(parser, parser.tokens[parser.at - 2]) == ",";
 
-        found = add(parser, Node::PatternTuple { path = None, items });
+        // (shape) only groups, as in Rust: &(mut n). A tuple of one is written (shape,).
+        // (모양) 은 Rust 처럼 묶기만 한다. 원소 하나짜리 튜플은 (모양,) 으로 쓴다.
+        found = (items.len() == 1 && trailing == false) => items[0] else add(parser, Node::PatternTuple { path = None, items });
     } else if(isKindAt(parser, Kind::Identifier)) {
         found = pathShape(parser);
     } else {
@@ -105,6 +110,33 @@ pub NodeId single(&mut Parser parser) {
     }
 
     return(found);
+}
+
+// [ref] [mut] name [@ shape] after a whole auto, where a plain name is a new one: auto (mut a, b),
+// while(auto Some(&(mut n)) = …).
+// 통째로 붙은 auto 뒤에서 표시 없는 이름 앞의 ref 와 mut.
+NodeId bareBinding(&mut Parser parser) {
+    bool byRef = isAt(parser, "ref");
+    mut Option<NodeId> shape = None;
+
+    if(byRef) {
+        parser.at++;
+    }
+
+    bool mutable = isAt(parser, "mut");
+
+    if(mutable) {
+        parser.at++;
+    }
+
+    Token name = expectName(parser);
+
+    if(isAt(parser, "@")) {
+        parser.at++;
+        shape = Some(single(parser));
+    }
+
+    return(add(parser, Node::PatternBinding { byRef, mutable, declared = None, name, shape }));
 }
 
 // [ref] [mut] (Type | auto) name [@ shape]. isBinding() has looked ahead, so the name is there.

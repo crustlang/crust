@@ -1,0 +1,22 @@
+// expect: 11|12|13|3 7
+// After a whole auto, mut and ref may stand in front of a plain name; (shape) only groups, and a tuple of
+// one is (shape,), as in types.
+// 통째 auto 뒤의 표시 없는 이름 앞에 mut 과 ref 가 올 수 있다. (모양) 은 묶기만 하고, 원소 하나짜리 튜플은 (모양,).
+void main() {
+    Vec<u32> list = vec![1, 2, 3];
+    mut usize read = 0;
+
+    while(auto Some(&(mut n)) = list.get(read)) {
+        n += 10;
+        read += 1;
+        println!("{n}");
+    }
+
+    auto (mut a, b) = (1, 2);
+
+    a += b;
+
+    auto (one,) = (7,);
+
+    println!("{a} {one}");
+}

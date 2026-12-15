@@ -106,7 +106,7 @@ path = "src/main.crs"
 
 - `crust/cli`: `Crust`, which runs a file as a script (`Crust hello.crs`), makes a `.crs` crate (`Crust new`),
   passes `build`, `run`, `test` and `check` on to cargo, and converts files both ways:
-  `Crust convert a.rs b.crs` writes `a.crs` and `b.rs` next to them. Seven crates from crates.io (itoa, ryu,
+  `Crust convert a.rs b.crs` writes `a.crs` and `b.rs` next to them. Eight crates from crates.io (itoa, ryu, dissimilar,
   smallvec, either and others) pass their own tests after the trip to `.crs`.
   Build it with `cargo +crust build --release` in `crust/cli`. It calls the `cargo` and `rustc` it finds, so
   put `crust-toolchain/bin` first on your PATH (or `rustup default crust`) before using it.
