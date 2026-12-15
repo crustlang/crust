@@ -2948,6 +2948,36 @@ impl<'a> Bridge<'a> {
     }
 
     // A node with any ( ) round it taken off: (x) as a condition is just x to rustc.
+    // The test of an if or a while. A value is pattern there goes to rustc as let pattern = value, which is
+    // what Rust's if let is: what the value borrows for a while lives on to the end of the block, as it does
+    // when the same code is written in Rust. Elsewhere is stays a plain true or false (matches!), which
+    // drops it at once. In a chain of && (Rust 2024) each link is looked at the same way.
+    // if 와 while 의 조건. 거기서 value is pattern 은 let pattern = value 로 넘긴다. Rust 의 if let 과
+    // 같아서, 값이 잠깐 빌린 것이 블록 끝까지 산다. 다른 자리의 is 는 그대로 참/거짓(matches!)이다.
+    Box<ast::Expr> condition(&self, NodeId id) {
+        NodeId inner = self.unwrapped(id);
+        bool chains = self.psess.edition.at_least_rust_2024();
+        Box<ast::Expr> found = choose(&self.state.nodes[inner]) {
+            Node::Is { auto value, auto pattern } => {
+                auto value = self.expr(self.unwrapped(*value));
+                auto pat = self.pat(*pattern);
+                auto span = value.span.to(pat.span);
+
+                yield self.made(ExprKind::Let(pat, value, span, Recovered::No), span);
+            }
+            Node::Binary { auto operator, auto left, auto right } if chains && self.text(*operator) == "&&" => {
+                auto left = self.condition(*left);
+                auto right = self.condition(*right);
+                auto span = left.span.to(right.span);
+
+                yield self.made(ExprKind::Binary(respan(self.span(*operator), BinOpKind::And), left, right), span);
+            }
+            _ => self.expr(inner),
+        };
+
+        return(found);
+    }
+
     NodeId unwrapped(&self, NodeId id) {
         return(choose(&self.state.nodes[id]) {
                     Node::Group {
@@ -3324,7 +3354,7 @@ impl<'a> Bridge<'a> {
                     Node::If {
                     auto condition, auto then, auto otherwise
                     } => {
-                    auto test = self.expr(self.unwrapped(*condition));
+                    auto test = self.condition(*condition);
                     auto then = self.block(*then);
                     auto span = test.span.to(then.span);
                     auto otherwise = otherwise.map(|found|
@@ -3343,7 +3373,7 @@ impl<'a> Bridge<'a> {
                     Node::While {
                     auto condition, auto body
                     } => {
-                    auto test = self.expr(self.unwrapped(*condition));
+                    auto test = self.condition(*condition);
                     (auto body, auto label) = self.looped(|| self.block(*body));
                     auto span = test.span.to(body.span);
                     yield self.made(ExprKind::While(test, body, label), span);

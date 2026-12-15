@@ -165,11 +165,9 @@ pub(crate) void hoistable<'e>(&'e ast::Expr e, bool top,
         Struct(auto se) if !top &&
             matches!(se.rest, ast::StructRest::Base(_)) => { out.push(e); }
         Struct(auto se) => {
-        for(auto field in se.fields.iter()) {
-            if(!matches!(field.expr.kind, Repeat(..))) {
-            hoistable(&field.expr, false, out);
-        }
-        }
+        Vec<&'e ast::Expr> fields = se.fields.iter().filter(|field| !matches!(field.expr.kind, Repeat(..))).map(|field| &*field.expr).collect();
+
+        ordered(fields, out);
     }
         Block(_, Some(_)) if !top => { out.push(e); }
         Loop(auto body, auto label,
@@ -177,8 +175,65 @@ pub(crate) void hoistable<'e>(&'e ast::Expr e, bool top,
             breaks_with_value(body, label.as_ref()) => { out.push(e); }
         Closure(..) | Gen(..) | Loop(..) | While(..) | ForLoop(..) |
         Block(_, Some(_)) | MacCall(..) | ConstBlock(..) | Let(..) => {}
+        // Worked out left to right: the order has to stay.
+        // 왼쪽부터 계산되는 자리: 순서가 그대로 남아야 한다.
+        Array(auto items) | Tup(auto items) => {
+            ordered(items.iter().map(|item| &**item).collect(), out);
+        }
+        Call(auto callee, auto args) => {
+            hoistable(callee, false, out);
+            ordered(args.iter().map(|arg| &**arg).collect(), out);
+        }
+        MethodCall(auto call) => {
+            hoistable(&call.receiver, false, out);
+            ordered(call.args.iter().map(|arg| &**arg).collect(), out);
+        }
+        Binary(_, auto left, auto right) => {
+            ordered(vec![&**left, &**right], out);
+        }
         _ => { visit::walk_expr(&mut Hoist { out }, e); }
     }
+}
+
+// Values worked out left to right ([a, b, c], f(a, b), a + b). When one of them has something taken out to be
+// worked out first, the ones before it that do something are taken out too, in their order: in
+// [D(10), D(11), { D(12); break; }] the 10 and the 11 must still come before the 12. What only reads (a name, a
+// literal, a field) stays in place. A method's receiver is never taken out: it would be moved.
+// 왼쪽부터 계산되는 값들. 그중 하나에서 무언가를 먼저 꺼내 계산해야 하면, 그 앞의 일을 하는 값들도 순서대로
+// 같이 꺼낸다. [D(10), D(11), { D(12); break; }] 에서 10 과 11 은 여전히 12 보다 먼저다. 읽기만 하는 것은 둔다.
+void ordered<'e>(Vec<&'e ast::Expr> values, &mut Vec<&'e ast::Expr> out) {
+    mut Vec<Vec<&'e ast::Expr>> each = Vec::new();
+
+    for(&'e ast::Expr value in values.iter()) {
+        mut Vec<&'e ast::Expr> one = Vec::new();
+
+        hoistable(value, false, &mut one);
+        each.push(one);
+    }
+
+    Option<usize> last = each.iter().rposition(|one| !one.is_empty());
+
+    for(auto (at, one) in each.into_iter().enumerate()) {
+        bool taken = one.iter().any(|found| std::ptr::eq(*found, values[at]));
+
+        out.extend(one);
+        if(!taken && last.is_some_and(|end| at < end) && !only_reads(values[at])) {
+            out.push(values[at]);
+        }
+    }
+}
+
+// Reading it does nothing: a name, a literal, a field of one, a reference to one.
+// 읽어도 아무 일도 안 일어나는 것: 이름, 리터럴, 그 필드, 그것의 참조.
+bool only_reads(&ast::Expr e) {
+    use ast::ExprKind::*;
+    bool found = choose(&e.kind) {
+        Path(..) | Lit(..) => true,
+        Field(auto base, _) | Paren(auto base) | AddrOf(_, _, auto base) | Cast(auto base, _) => only_reads(base),
+        _ => false,
+    };
+
+    return(found);
 }
 
 struct Hoist<'o, 'e> {
@@ -1846,6 +1901,12 @@ ast::Block sink_into(&ast::Block then, &Sink sink,
     inner.stmts.push(stmt_of(ast::StmtKind::Semi(Box::new(made(ast::ExprKind::Break(Some(found.clone()),
                             None), span))), span));
 }
+    // A matched body with no value at its end ({} or one ending in ;) must still leave when the value goes
+    // out by return: else the arms after it would run too.
+    // 끝에 값이 없는 몸통({} 나 ; 로 끝나는 것)도 return 으로 보내는 자리면 떠나야 한다. 아니면 뒤 갈래까지 돈다.
+    None if !gone && *sink == Sink::Return => {
+        inner.stmts.push(stmt_of(ast::StmtKind::Semi(Box::new(made(ast::ExprKind::Ret(None), span))), span));
+    }
     _ => {}
     }
     return(inner);
