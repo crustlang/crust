@@ -11,6 +11,7 @@ WORK="${HOME}/tmp/crust/brs2"
 CONV="${HOME}/tmp/crust/brs2-conv"
 MODS="generics items lexer parser patterns token tree types"
 PARSE_RS_COMMIT="12d62d53bc3"
+LEXER_RS_COMMIT="1f2bdafed15"
 
 [ -e "${WORK}" ] && { echo "${WORK} is there already"; exit 1; }
 mkdir -p "${CONV}/moved" "${CONV}/pack"
@@ -29,12 +30,15 @@ env -u LD_LIBRARY_PATH "${TOOL}" -Zunpretty=normal --edition 2024 "${CONV}/inlin
 for m in ${MODS}; do mv "${m}.crs" "${CONV}/moved/"; done
 python3 "${HERE}/bootstrap-rs-split.py" "${CONV}/inline.rs" . || exit 1
 
-# 2. rustc_parse: rustc's own .rs from before it became .crs
+# 2. rustc_parse and rustc_lexer: rustc's own .rs from before each became .crs
 cd "${WORK}" || exit 1
-git checkout -q "${PARSE_RS_COMMIT}" -- compiler/rustc_parse
-find compiler/rustc_parse/src -name '*.crs' | while read -r f; do
-    mkdir -p "${CONV}/moved/$(dirname "${f}")"
-    mv "${f}" "${CONV}/moved/${f}"
+for pair in "rustc_parse:${PARSE_RS_COMMIT}" "rustc_lexer:${LEXER_RS_COMMIT}"; do
+    crate="${pair%%:*}"
+    git checkout -q "${pair##*:}" -- "compiler/${crate}"
+    find "compiler/${crate}/src" -name '*.crs' | while read -r f; do
+        mkdir -p "${CONV}/moved/$(dirname "${f}")"
+        mv "${f}" "${CONV}/moved/${f}"
+    done
 done
 
 # 3. official Rust as stage 0, then the tests with what it built
@@ -49,7 +53,7 @@ grep -vE '^ok' "${CONV}/tests.txt" | head -5
 P="${CONV}/pack/crust-bootstrap-rs"
 mkdir -p "${P}/compiler/rustc_crs/src"
 for m in ${MODS}; do cp "compiler/rustc_crs/src/${m}.rs" "${P}/compiler/rustc_crs/src/"; done
-cp -r compiler/rustc_parse "${P}/compiler/"
+cp -r compiler/rustc_parse compiler/rustc_lexer "${P}/compiler/"
 sed "s/crust main b56e350c1ea/crust main ${COMMIT}/; s/passes crust's 89 language tests/passes crust's language tests/" \
     "${HERE}/bootstrap-rs-README.md" > "${P}/README.md"
 cd "${CONV}/pack" && tar -czf "crust-bootstrap-rs-${COMMIT}.tar.gz" crust-bootstrap-rs \
