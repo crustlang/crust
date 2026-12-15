@@ -271,7 +271,7 @@ NodeId pathShape(&mut Parser parser) {
         // _unused is a name too, as a small first letter is.
         // _unused 도 소문자로 시작하는 이름처럼 이름이다.
         char lead = text.chars().next().unwrap_or('A');
-        bool small = long == false && (text in ["true", "false"]) == false && ((lead in ['a'..='z']) || lead == '_');
+        bool small = long == false && text ~in ["true", "false"] && ((lead in ['a'..='z']) || lead == '_');
 
         if(small && parser.bare) {
             found = add(parser, Node::PatternBinding { byRef = false, mutable = false, declared = None, name = first, shape = None });

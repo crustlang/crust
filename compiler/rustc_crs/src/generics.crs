@@ -150,7 +150,7 @@ pub Vec<NodeId> whereClause(&mut Parser parser) {
 
         parser.at++;
 
-        while(more && parser.at < parser.tokens.len() && (textAt(parser) in ["{", ";"]) == false) {
+        while(more && parser.at < parser.tokens.len() && textAt(parser) ~in ["{", ";"]) {
             usize before = parser.at;
 
             found.push(wherePredicate(parser));

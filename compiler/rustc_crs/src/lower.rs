@@ -1881,7 +1881,7 @@ impl<'a> Lower<'a> {
             Node::Array { items } | Node::Tuple { items } => items.iter().all(|item| self.is_plain(*item)),
             Node::Prefix { operand, .. } | Node::Borrow { operand, .. } => self.is_plain(*operand),
             Node::Await { value, .. } | Node::Try { value, .. } => self.is_plain(*value),
-            Node::Binary { operator, left, right } => self.text(*operator) != "in" && self.is_plain(*left) && self.is_plain(*right),
+            Node::Binary { operator, left, right } => !matches!(self.text(*operator), "in" | "~in") && self.is_plain(*left) && self.is_plain(*right),
             Node::Call { callee, arguments } => self.is_plain(*callee) && arguments.iter().all(|item| self.is_plain(*item)),
             Node::Index { object, index } => self.is_plain(*object) && self.is_plain(*index),
             Node::Field { object, .. } | Node::Path { object, .. } | Node::Generic { object, .. } => self.is_plain(*object),
@@ -2505,6 +2505,13 @@ impl<'a> Lower<'a> {
 
         if sign == "in" {
             return self.membership(operator, left, right);
+        }
+        // x ~in [a, b]: in turned over, !(x == a || x == b).
+        // x ~in [a, b] 는 in 을 뒤집은 것이다.
+        if sign == "~in" {
+            let test = self.membership(operator, left, right);
+            let span = test.span;
+            return self.made(ExprKind::Unary(UnOp::Not, test), span);
         }
 
         let before = self.expr(left);

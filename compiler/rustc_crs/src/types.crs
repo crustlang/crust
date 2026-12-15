@@ -196,7 +196,7 @@ bool isAutoAfterRef(&Parser parser, Look look) {
 // 적은 패턴이다: (i32 a, i32 b).
 pub bool isTypeFirst(&Parser parser) {
     return(choose(skipType(parser, Look { at = parser.at, half = false })) {
-        Some(auto after) => (textIn(parser, after) in [",", ")"]) == false,
+        Some(auto after) => textIn(parser, after) ~in [",", ")"],
         None => false,
     });
 }

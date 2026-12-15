@@ -89,7 +89,7 @@ pub const u8 ABOVE_COMPARISON = 6;
 // its right instead of an expression.
 // 이항 연산자 테이블. 약하게 묶이는 것부터 세게 묶이는 것까지. in은 단어지만 다른 것들과 같은
 // 연산자다: 멤버십 연산자. as 가 가장 세게 묶이고, 그 오른쪽에는 식 대신 타입이 온다.
-const Infix INFIX[34] = [
+const Infix INFIX[35] = [
     { text = "=", power = 1 },   { text = "+=", power = 1 },  { text = "-=", power = 1 },
     { text = "*=", power = 1 },  { text = "/=", power = 1 },  { text = "%=", power = 1 },
     { text = "^=", power = 1 },  { text = "&=", power = 1 },  { text = "|=", power = 1 },
@@ -99,7 +99,7 @@ const Infix INFIX[34] = [
     { text = "&&", power = 4 },
     { text = "==", power = 5 },  { text = "!=", power = 5 },  { text = "<", power = 5 },
     { text = ">", power = 5 },   { text = "<=", power = 5 },  { text = ">=", power = 5 },
-    { text = "in", power = 5 },  { text = "is", power = 5 },
+    { text = "in", power = 5 },  { text = "~in", power = 5 }, { text = "is", power = 5 },
     { text = "|", power = 6 },
     { text = "^", power = 7 },
     { text = "&", power = 8 },
@@ -1771,7 +1771,9 @@ pub NodeId expression(&mut Parser parser, u8 floor) {
             }
 
             left = add(parser, Node::Is { value = left, pattern = shape });
-        } else if(textOf(parser, operator) == "in") {
+        } else if(textOf(parser, operator) in ["in", "~in"]) {
+            // ~in is in turned over: x ~in [a, b] is true when x is none of them.
+            // ~in 은 in 을 뒤집은 것이다. x ~in [a, b] 는 x 가 그 어느 것도 아닐 때 참이다.
             // The right side of in stops at a comparison, && and || (b in xs == false is
             // (b in xs) == false), but takes a range in: code in 0xAC00..=0xD7A3.
             // in 의 오른쪽은 비교, &&, || 에서 끊기지만 범위는 품는다.

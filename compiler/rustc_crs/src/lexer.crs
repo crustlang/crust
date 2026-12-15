@@ -28,8 +28,10 @@ struct Cursor {
 // before << and < (the longest match wins). One that is not here is one byte long.
 // 두 바이트 이상인 연산자와 구두점. 긴 것이 먼저 온다. 그래야 << 나 < 보다 <<= 를 먼저 찾는다(최장 일치).
 // 여기에 없는 것은 한 바이트짜리다.
-const &[u8] PUNCTUATION[26] = [
-    b"<<=", b">>=", b"...", b"..=",
+// ~in is here too: the operator "not in" (x ~in [a, b]). Rust has no use for ~, so it cannot mean anything else.
+// ~in 도 여기 있다. "안에 없다" 연산자다. Rust 는 ~ 를 쓰지 않으니 다른 뜻이 될 수 없다.
+const &[u8] PUNCTUATION[27] = [
+    b"<<=", b">>=", b"...", b"..=", b"~in",
     b"==", b"!=", b"<=", b">=", b"&&", b"||",
     b"+=", b"-=", b"*=", b"/=", b"%=", b"^=", b"&=", b"|=",
     b"<<", b">>", b"++", b"--",
@@ -82,7 +84,7 @@ bool isNotNewline(u8 byte) {
 // Any byte but the closing quote and the line feed: the rest of an escape sequence in a character literal.
 // 닫는 작은따옴표와 줄바꿈이 아닌 모든 바이트. 문자 리터럴 안에서 이스케이프 시퀀스의 나머지를 읽는 데 쓴다.
 bool isNotQuoteEnd(u8 byte) {
-    return((byte in [b'\'', b'\n']) == false);
+    return(byte ~in [b'\'', b'\n']);
 }
 
 // A UTF-8 continuation byte: 10xxxxxx, which is 0x80 to 0xBF. A character of several bytes has
