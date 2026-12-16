@@ -25,7 +25,7 @@ std::io::Result<void> main() {
 
     sorted.sort_by((auto a, auto b) -> b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
 
-    for(auto (word, n) in sorted.iter().take(3)) {
+    for((auto word, auto n) in sorted.iter().take(3)) {
         println!("{word} {n}");
     }
 

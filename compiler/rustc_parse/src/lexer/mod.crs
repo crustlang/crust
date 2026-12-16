@@ -1050,7 +1050,7 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
     TokenKind cook_doc_comment(&self, BytePos content_start, &str content,
         CommentKind comment_kind, DocStyle doc_style) {
         if(content.contains('\r')) {
-        for(auto (idx,
+        for((auto idx,
             _) in content.char_indices().filter((&(_, auto c)) -> c == '\r')) {
             auto span = self.mk_sp(content_start + BytePos(idx as u32),
                     content_start + BytePos(idx as u32 + 1));
@@ -1181,7 +1181,7 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
         } else if(matches!(base, Base::Binary | Base::Octal)) {
             auto base = base as u32;
             auto s = self.str_from_to(start + BytePos(2), end);
-            for(auto (idx, c) in s.char_indices()) {
+            for((auto idx, auto c) in s.char_indices()) {
                 auto span = self.mk_sp(start + BytePos::from_usize(2 + idx),
                         start + BytePos::from_usize(2 + idx + c.len_utf8()));
                 if(c != '_' &&
@@ -1320,7 +1320,7 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
         mut auto nested_block_comment_open_idxs = vec![];
         mut auto last_nested_block_comment_idxs = None;
         mut auto content_chars = self.str_from(start).char_indices().peekable();
-        while(auto Some((idx, current_char)) = content_chars.next()) {
+        while(Some((auto idx, auto current_char)) = content_chars.next()) {
             switch(content_chars.peek()) {
                 Some((_,
                 '*')) if current_char ==

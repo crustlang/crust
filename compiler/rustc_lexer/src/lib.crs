@@ -790,7 +790,7 @@ impl<'a> Cursor<'a> {
         // a less fortunate recovery if all else fails which finds any dashes preceded by whitespace
         // on a standalone line. Might be wrong.
         mut auto base_index = 0;
-        while(auto Some(closing) = rest.find("---")) {
+        while(Some(auto closing) = rest.find("---")) {
             auto preceding_chars_start = rest[..closing].rfind("\n").map_or(0,
                     (auto i) -> i + 1);
             if(rest[preceding_chars_start..closing].chars().all(is_horizontal_whitespace)) {
@@ -847,7 +847,7 @@ impl<'a> Cursor<'a> {
                 };
 
         mut auto depth = 1usize;
-        while(auto Some(c) = self.bump()) {
+        while(Some(auto c) = self.bump()) {
             switch(c) {
                 '/' if self.first() == '*' => { self.bump(); depth += 1; }
                 '*' if self.first() ==
@@ -1105,7 +1105,7 @@ impl<'a> Cursor<'a> {
     /// if string is terminated.
     bool double_quoted_string(&mut self) {
         debug_assert!(self.prev() == '"');
-        while(auto Some(c) = self.bump()) {
+        while(Some(auto c) = self.bump()) {
             switch(c) {
                 '"' => { return(true); }
                 '\\' if self.first() == '\\' ||

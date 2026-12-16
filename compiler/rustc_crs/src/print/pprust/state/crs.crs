@@ -213,7 +213,7 @@ void ordered<'e>(Vec<&'e ast::Expr> values, &mut Vec<&'e ast::Expr> out) {
 
     Option<usize> last = each.iter().rposition((auto one) -> !one.is_empty());
 
-    for(auto (at, one) in each.into_iter().enumerate()) {
+    for((auto at, auto one) in each.into_iter().enumerate()) {
         bool taken = one.iter().any((auto found) -> std::ptr::eq(*found, values[at]));
 
         out.extend(one);
@@ -260,7 +260,7 @@ impl<'a> State<'a> {
         impl FnOnce(&mut Self) name) {
         mut Vec<&ast::AnonConst> sizes = Vec::new();
         mut auto inner = ty;
-        while(auto Some(ast::Ty { kind = ast::TyKind::Array(element, size), ..
+        while(Some(ast::Ty { kind = ast::TyKind::Array(auto element, auto size), ..
             }) = inner) {
             sizes.push(size);
             inner = Some(element);
@@ -291,7 +291,7 @@ impl<'a> State<'a> {
         }
         self.word(text);
         // The comments inside went out with the text: skip over them.
-        while(auto Some(found) = self.comments.as_ref().and_then((auto c) ->
+        while(Some(auto found) = self.comments.as_ref().and_then((auto c) ->
                     c.peek())) {
             if(found.pos >= span.hi()) { break; }
             self.comments.as_mut().unwrap().next();
@@ -341,7 +341,7 @@ impl<'a> State<'a> {
         }
             ast::ExprKind::Array(auto list) => {
             self.word("[");
-            for(auto (at, item) in list.iter().enumerate()) {
+            for((auto at, auto item) in list.iter().enumerate()) {
                 if(at > 0) { self.word_space(","); }
                 self.print_fill(item);
             }
@@ -609,7 +609,7 @@ impl<'a> State<'a> {
                 self.marks = old;
                 if(!rest.is_empty()) {
                 self.word(" if ");
-                for(auto (at, part) in rest.iter().enumerate()) {
+                for((auto at, auto part) in rest.iter().enumerate()) {
                     if(at > 0) { self.word(" && "); }
                     self.print_expr(part, FixupContext::default());
                 }
@@ -878,7 +878,7 @@ impl<'a> State<'a> {
                             pats.len() => Some(list),
                         _ => None,
                     };
-            for(auto (at, pat) in pats.iter().enumerate()) {
+            for((auto at, auto pat) in pats.iter().enumerate()) {
                 (auto m, auto ident) = choose(&pat.kind) { PatKind::Ident(BindingMode(_,
                     auto m), auto ident, _) => (m, ident), _ => { continue; } };
                 if(at > 0) { self.space_if_not_bol(); }
@@ -895,7 +895,7 @@ impl<'a> State<'a> {
                         _ => None,
                     };
             self.popen();
-            for(auto (at, pat) in pats.iter().enumerate()) {
+            for((auto at, auto pat) in pats.iter().enumerate()) {
                 if(at > 0) { self.word_space(","); }
                 switch((&pat.kind, types)) {
                     (PatKind::Ident(BindingMode(ByRef::No, auto m), auto ident,
@@ -914,9 +914,10 @@ impl<'a> State<'a> {
             self.pclose();
             self.print_let_value(value);
         }
+            // (auto a, auto b) = pair;  Point { auto x, auto y } = p;  every name carries its own mark.
+            // 이름마다 제 표시를 단다.
             _ => {
-            self.word("auto ");
-            auto old = std::mem::replace(&mut self.marks, false);
+            auto old = std::mem::replace(&mut self.marks, true);
             self.print_pat(&loc.pat);
             self.marks = old;
             self.print_let_value(value);
@@ -1387,7 +1388,7 @@ impl<'a> State<'a> {
         auto value = (by_value => deref_of(value) else value);
         mut thin_vec::ThinVec<ast::Stmt> stmts = thin_vec::ThinVec::new();
         mut auto caught = false;
-        for(auto (at, arm) in arms.iter().enumerate()) {
+        for((auto at, auto arm) in arms.iter().enumerate()) {
             require auto body = &arm.body else { continue; }
             auto block = choose(&body.kind) {
                         ast::ExprKind::Block(auto blk, None) => (**blk).clone(),

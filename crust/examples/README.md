@@ -36,10 +36,10 @@ lexer (`compiler/rustc_lexer`, written over into crust) is object oriented.
 ## The parser, step by step · 파서, 단계별로
 
 CRust's own parser, kept as it stood at the end of each step. Every step is a crate that builds with today's
-compiler and prints what it read from its `sample.txt`: `cd parser/step04 && cargo +crust run`. Step 34 is the
+compiler and prints what it read from its `sample.txt`: `cd parser/step04 && cargo +crust run`. Step 35 is the
 parser inside the compiler (`compiler/rustc_crs`), less its bridge to rustc.
 CRust 의 파서를 단계마다 끝난 모습 그대로 남겼습니다. 단계마다 지금 컴파일러로 빌드되는 크레이트이고, 제
-`sample.txt`를 읽은 결과를 찍습니다. 34단계가 컴파일러 안(`compiler/rustc_crs`)에 들어 있는 파서입니다.
+`sample.txt`를 읽은 결과를 찍습니다. 35단계가 컴파일러 안(`compiler/rustc_crs`)에 들어 있는 파서입니다.
 
 | step | added | 더한 것 |
 |---|---|---|
@@ -77,3 +77,4 @@ CRust 의 파서를 단계마다 끝난 모습 그대로 남겼습니다. 단계
 | 32 | closures as (params) -> body, every parameter marked ((auto x) -> x + 1), the type it gives back in front (i32 (i32 a) -> { … }); Rust's \|x\| is an error with a fix that can be applied as it is | 클로저는 (매개변수) -> 몸통, 매개변수마다 표시, 돌려주는 타입은 앞에; Rust 의 \|x\| 는 그대로 적용할 수 있는 고침과 함께 오류 |
 | 33 | corners of Rust that crates use, found by bringing itertools and rayon over: ::std::… type paths, functions giving back impl Fn(…) -> T, a variant with a where, attributes on arms, const { value } | 크레이트들이 쓰는 Rust 의 구석들: ::std::… 타입 경로, impl Fn(…) -> T 를 돌려주는 함수, where 붙은 variant, 갈래 앞 속성, const { 값 } |
 | 34 | slice patterns as Rust writes them, every new name marked ([auto first, .., auto last]); the converter keeps them instead of opening them into length tests and indexes | 슬라이스 패턴을 Rust 처럼, 새 이름마다 표시를 붙여서; 변환기는 길이 검사와 인덱스로 풀지 않고 그대로 옮긴다 |
+| 35 | every name carries its own mark: one auto over a whole pattern is an error, (auto a, auto b) = pair;, while(Some(auto item) = …); a statement may start with a pattern | 이름마다 제 표시: 앞의 auto 하나로 패턴을 덮는 꼴은 오류, 문장이 패턴으로 시작할 수 있다 |

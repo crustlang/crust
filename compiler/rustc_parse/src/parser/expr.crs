@@ -167,7 +167,7 @@ impl<'a> Parser<'a> {
     }
 
         self.expected_token_types.insert(TokenType::Operator);
-        while(auto Some(op) = self.check_assoc_op()) {
+        while(Some(auto op) = self.check_assoc_op()) {
             auto lhs_span = self.interpolated_or_expr_span(&lhs);
             auto restrictions = (op.node.is_assign_like() => self.restrictions
                         & Restrictions::NO_STRUCT_LITERAL else self.restrictions);

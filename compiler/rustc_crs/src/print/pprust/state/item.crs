@@ -26,8 +26,8 @@ impl<'a> State<'a> {
     }
 
     pub(crate) void print_foreign_item(&mut self, &ast::ForeignItem item) {
-        auto ast::Item {
-            id, span, ref auto attrs, ref auto kind, ref auto vis, tokens = _
+        ast::Item {
+            auto id, auto span, ref auto attrs, ref auto kind, ref auto vis, tokens = _
             } = *item;
         self.ann.pre(self, AnnNode::SubItem(id));
         self.hardbreak_if_not_bol();
@@ -329,8 +329,8 @@ impl<'a> State<'a> {
                 };
 
             require auto of_trait = of_trait {
-            auto ast::TraitImplHeader {
-                defaultness, safety, polarity, ref auto trait_ref
+            ast::TraitImplHeader {
+                auto defaultness, auto safety, auto polarity, ref auto trait_ref
                 } = *of_trait;
             self.print_defaultness(defaultness);
             self.print_constness(*constness);
@@ -603,8 +603,8 @@ impl<'a> State<'a> {
     }
 
     pub(crate) void print_assoc_item(&mut self, &ast::AssocItem item) {
-        auto ast::Item {
-            id, span, ref auto attrs, ref auto kind, ref auto vis, tokens = _
+        ast::Item {
+            auto id, auto span, ref auto attrs, ref auto kind, ref auto vis, tokens = _
             } = *item;
         self.ann.pre(self, AnnNode::SubItem(id));
         self.hardbreak_if_not_bol();
@@ -672,7 +672,7 @@ impl<'a> State<'a> {
             DelegationKind::List(auto suffixes) => {
             self.word("::");
             self.word("{");
-            for(auto (i, (ident, rename)) in suffixes.iter().enumerate()) {
+            for((auto i, (auto ident, auto rename)) in suffixes.iter().enumerate()) {
                 self.print_ident(*ident);
                 require auto rename = rename {
                 self.nbsp();
@@ -698,15 +698,15 @@ impl<'a> State<'a> {
 
     void print_fn_full(&mut self, &ast::Visibility vis,
         &[ast::Attribute] attrs, &ast::Fn func) {
-        auto ast::Fn {
-            defaultness,
-            ident,
-            generics,
-            sig,
-            contract,
-            body,
-            define_opaque,
-            eii_impl } = func;
+        ast::Fn {
+            auto defaultness,
+            auto ident,
+            auto generics,
+            auto sig,
+            auto contract,
+            auto body,
+            auto define_opaque,
+            auto eii_impl } = func;
 
         self.print_define_opaques(define_opaque.as_deref());
 
@@ -756,7 +756,7 @@ impl<'a> State<'a> {
         Option<&[(ast::NodeId, ast::Path)]> define_opaque) {
         require auto define_opaque = define_opaque {
         self.word("#[define_opaque(");
-        for(auto (i, (_, path)) in define_opaque.iter().enumerate()) {
+        for((auto i, (_, auto path)) in define_opaque.iter().enumerate()) {
             if(i != 0) { self.word_space(","); }
 
             self.print_path(path, false, 0);
@@ -813,14 +813,14 @@ impl<'a> State<'a> {
     }
 
     void print_where_clause(&mut self, &ast::WhereClause where_clause) {
-        auto ast::WhereClause { has_where_token, ref auto predicates, span = _
+        ast::WhereClause { auto has_where_token, ref auto predicates, span = _
             } = *where_clause;
         if(predicates.is_empty() && !has_where_token) { return; }
 
         self.space();
         self.word_space("where");
 
-        for(auto (i, predicate) in predicates.iter().enumerate()) {
+        for((auto i, auto predicate) in predicates.iter().enumerate()) {
             if(i != 0) { self.word_space(","); }
 
             self.print_where_predicate(predicate);
@@ -829,8 +829,8 @@ impl<'a> State<'a> {
 
     pub void print_where_predicate(&mut self,
         &ast::WherePredicate predicate) {
-        auto ast::WherePredicate {
-            attrs, kind, id = _, span = _, is_placeholder = _ } = predicate;
+        ast::WherePredicate {
+            auto attrs, auto kind, id = _, span = _, is_placeholder = _ } = predicate;
         self.print_outer_attributes(attrs);
         switch(kind) {
             ast::WherePredicateKind::BoundPredicate(auto where_bound_predicate) => {
@@ -911,7 +911,7 @@ impl<'a> State<'a> {
                 self.word("{");
                 self.zerobreak();
                 auto ib = self.ibox(0);
-                for(auto (idx, use_tree) in items.iter().enumerate()) {
+                for((auto idx, auto use_tree) in items.iter().enumerate()) {
                     auto is_last = idx == items.len() - 1;
                     self.print_use_tree(&use_tree.inner);
                     if(!is_last) {

@@ -7,7 +7,7 @@ void main() {
     u32 writer = 2;
     Conn conn = Conn { reader, writer, buf = {0} };
     Point p = { x = 3, y = 4 };
-    auto Point { x = a, y = b } = p;
+    Point { x = auto a, y = auto b } = p;
 
     println!("{} {} {}", conn.reader, conn.writer, conn.buf[3]);
     println!("{a} {b}");

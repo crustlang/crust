@@ -783,11 +783,19 @@ void tailValue(&mut Parser parser, usize first) {
 NodeId unpackOr(&mut Parser parser) {
     NodeId found;
 
-    if(isDeclaration(parser)) {
+    if(hasBindingAt(parser)) {
+        // mut auto x @ B { auto b, .. } = value;  a name for the whole value, with a shape after @ .
+        // 값 전체에 붙인 이름과 @ 뒤의 모양.
+        found = tryUnpack(parser).unwrap_or_else(() -> expression(parser, ASSIGNMENT));
+    } else if(isDeclaration(parser)) {
         found = declaration(parser);
     } else if(isAt(parser, "auto")) {
         found = unpack(parser);
-    } else if(isAt(parser, "(") || isAt(parser, "[")) {
+    } else if(isAt(parser, "(") || isAt(parser, "[") || isAt(parser, "ref") || isAt(parser, "&") || (isKindAt(parser, Kind::Identifier) && (nextText(parser) in ["(", "{", "::"]))) {
+        // (auto a, auto b) = pair;  [auto first, ..] = list;  Point { auto x, auto y } = p;  Wrapper(auto inner) = w;
+        // ref auto fields = *list;  &auto n = r;
+        // tried as a pattern first; with no = after it, it is an expression after all.
+        // 먼저 패턴으로 읽어 본다. 뒤에 = 가 없으면 식이다.
         found = tryUnpack(parser).unwrap_or_else(() -> expression(parser, ASSIGNMENT));
     } else {
         found = expression(parser, ASSIGNMENT);
@@ -973,11 +981,28 @@ NodeId whileStatement(&mut Parser parser) {
 
     parser.at++;
 
-    if(nextText(parser) == "auto") {
+    // while(Some(auto item) = stack.pop()): a pattern, an = and a value go round for as long as the value has
+    // that shape. An = standing alone in the parentheses tells it from a plain test.
+    // 패턴, =, 값: 값이 그 모양인 동안 돈다. 괄호 안에 홀로 선 = 가 그냥 조건과 가른다.
+    if(nextText(parser) != "auto" && hasLoneEqual(parser, parser.at)) {
+        parser.at++;
+
+        NodeId shape = pattern(parser);
+
+        expect(parser, "=");
+
+        NodeId value = expression(parser, ABOVE_ASSIGNMENT);
+
+        expect(parser, ")");
+
+        NodeId inside = braced(parser);
+
+        found = add(parser, Node::WhileMatches { pattern = shape, value, body = inside });
+    } else if(nextText(parser) == "auto") {
         parser.at++;
 
         if(isDeclaration(parser)) {
-            explain(parser, words("while 의 조건(while condition)에 이름 하나만 쓸 수는 없습니다. 이름 하나는 늘 맞아서 조건이 못 됩니다", "a while condition cannot be a single name: a lone name always matches"), words("패턴을 씁니다: while (auto Some(x) = 값)", "use a pattern: while (auto Some(x) = value)"));
+            explain(parser, words("while 의 조건(while condition)에 이름 하나만 쓸 수는 없습니다. 이름 하나는 늘 맞아서 조건이 못 됩니다", "a while condition cannot be a single name: a lone name always matches"), words("패턴을 씁니다: while (Some(auto x) = 값)", "use a pattern: while (Some(auto x) = value)"));
         }
 
         NodeId shape = headPattern(parser);
@@ -996,6 +1021,49 @@ NodeId whileStatement(&mut Parser parser) {
         NodeId inside = braced(parser);
 
         found = add(parser, Node::While { condition = test, body = inside });
+    }
+
+    return(found);
+}
+
+// Looks ahead over a statement: does an @ come before its first = (or ;)? Then it starts with a name bound to a
+// whole value with a shape after it.
+// 문장을 미리 본다: 첫 = (나 ;) 앞에 @ 가 있는가? 그러면 값 전체에 붙는 이름과 그 뒤의 모양으로 시작한다.
+bool hasBindingAt(&Parser parser) {
+    mut usize at = parser.at;
+    mut bool found = false;
+    mut bool more = true;
+
+    while(more && at < parser.tokens.len()) {
+        &str text = textOf(parser, parser.tokens[at]);
+
+        found = text == "@";
+        more = found == false && (text ~in ["=", ";", "{", "}"]);
+        at++;
+    }
+
+    return(found);
+}
+
+// Looks ahead, at a ( : is there an = of its own level before the ) that closes it?
+// 미리 본다: ( 를 닫는 ) 앞에 제 높이의 = 가 있는가?
+bool hasLoneEqual(&Parser parser, usize start) {
+    mut usize at = start + 1;
+    mut usize depth = 1;
+    mut bool found = false;
+
+    while(depth > 0 && found == false && at < parser.tokens.len()) {
+        &str text = textOf(parser, parser.tokens[at]);
+
+        if(text in ["(", "[", "{"]) {
+            depth++;
+        } else if(text in [")", "]", "}"]) {
+            depth--;
+        } else if(text == "=" && depth == 1) {
+            found = true;
+        }
+
+        at++;
     }
 
     return(found);
@@ -2399,13 +2467,15 @@ String barParam(&Parser parser, usize start, usize end) {
 // such as i32, nor a path).
 // | | 클로저의 매개변수(start..end) 가운데 at 의 토큰이 매개변수가 만드는 표시 없는 이름인가? 앞에 타입이 없고
 // 뒤에 패턴의 끝이 오는 소문자 이름(그래서 i32 같은 타입도, 경로도 아니다).
-bool isBareName(&Parser parser, usize at, usize start, usize end) {
+pub bool isBareName(&Parser parser, usize at, usize start, usize end) {
     Token token = parser.tokens[at];
     &str text = textOf(parser, token);
     char lead = text.chars().next().unwrap_or('A');
     bool small = (lead in ['a'..='z']) || (lead == '_' && text.len() > 1);
     bool word = text in ["auto", "mut", "ref", "true", "false", "self"];
-    bool before = at == start || (textOf(parser, parser.tokens[at - 1]) in [",", "(", "&", "&&", "[", "{", "mut"]);
+    // After = too: Point { x = a } takes x into a new name a.
+    // = 뒤도: Point { x = a } 는 x 를 새 이름 a 에 받는다.
+    bool before = at == start || (textOf(parser, parser.tokens[at - 1]) in [",", "(", "&", "&&", "[", "{", "mut", "="]);
     bool after = at + 1 >= end || (textOf(parser, parser.tokens[at + 1]) in [",", ")", "]", "}", "@"]);
 
     return(token.kind == Kind::Identifier && small && word == false && before && after);

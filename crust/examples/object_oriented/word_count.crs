@@ -47,7 +47,7 @@ std::io::Result<void> main() {
 
     count.add(&text);
 
-    for(auto (word, n) in count.top(3)) {
+    for((auto word, auto n) in count.top(3)) {
         println!("{word} {n}");
     }
 

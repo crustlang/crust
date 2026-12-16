@@ -48,7 +48,7 @@ Result<void, crate::Failure> sources(&Path folder, &mut Vec<PathBuf> files) {
 // 파일 하나의 메시지를 골라 모음에 넣는다.
 void messages(&str text, &mut BTreeSet<String> found) {
     for(&str mark in MARKS) {
-        for(auto (at, _) in text.match_indices(mark)) {
+        for((auto at, _) in text.match_indices(mark)) {
             if(starts_word(text, at)) {
                 switch(string_at(text, at + mark.len())) {
                     Some(String message) => {

@@ -3,7 +3,7 @@ void main() {
     mut Vec<u32> stack = vec![1, 2, 3];
     mut Vec<String> seen = Vec::new();
 
-    while(auto Some(item) = stack.pop()) {
+    while(Some(auto item) = stack.pop()) {
         seen.push(item.to_string());
     }
 

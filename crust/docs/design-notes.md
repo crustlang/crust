@@ -221,7 +221,7 @@ use std::collections::HashMap;                      // std, core, alloc 은 받�
 | `let a = 1;`, `let a: u32 = 1;`, `let mut a` | `auto a = 1;`, `u32 a = 1;`, `mut u32 a` |
 | `let (a, b) = …;`, `let Point { x, y } = …;` | `(u32 a, u32 b) = …;`(6.1.1), `auto Point { x, y } = …;` |
 | `let Some(a) = v else { … };`, `if let` | `require`(11장), `switch` |
-| `while let Some(a) = v.pop() { … }` | `while (auto Some(a) = v.pop()) { … }` |
+| `while let Some(a) = v.pop() { … }` | `while (Some(auto a) = v.pop()) { … }` |
 | `match` | `switch`(일), `choose`(값) |
 | `if on { }`, `while on { }`, `for a in list { }` | `if (on) { }`, `while (on) { }`, `for (auto a in list) { }` |
 | `Point { x: 1 }` (값과 패턴) | `Point { x = 1 }` |
@@ -481,7 +481,7 @@ for ((usize i, &Mob mob) in mobs.iter().enumerate()) {    // for에서도 같은
 - 조각 하나는 `[mut] Type name`, `[mut] auto name`, `_` 중 하나다. 겹친 튜플도 된다: `(u8 x, (u8 y, auto z)) = …;`.
 - 조각이 하나라도 `Type name`이나 `auto name` 꼴이 아니면 선언으로 보지 않는다. 그래서 Rust의
   `(a, b) = (b, a);`(이미 있는 변수에 넣기)와 `(u8, u8) pair = (1, 2);`(타입이 튜플인 선언)는 그대로다.
-- 통째로 맡기는 `auto (a, b) = …;`도 그대로 된다.
+- 이름마다 표시를 단다: `(auto a, auto b) = …;`. 앞의 `auto` 하나로 전부를 덮는 `auto (a, b) = …;`는 2026-12-16부터 오류다(10.3.2).
 - `for`에서는 머리에서 튜플을 풀고, 타입 있는 이름을 본문 맨 앞에서 타입을 붙여 다시 받는다(10.1).
 
 ### 6.2 상수와 static [구현, static은 2026-12-10]
@@ -969,7 +969,7 @@ for (line in fed.lines) {
 
 **괄호 없는 `for`도 에러다** [구현, 2026-12-12]: `for x in list { … }`, `for (a, b) in pairs { … }`처럼 Rust 꼴로 쓰면
 변수가 표시 없이 생긴다. "for는 머리를 ( )로 싸고 변수를 선언합니다" 에러가 난다.
-`for (auto x in list)`, `for (&Mob mob in mobs.iter())`, 튜플은 `for (auto (a, b) in pairs)`나
+`for (auto x in list)`, `for (&Mob mob in mobs.iter())`, 튜플은 `for ((auto a, auto b) in pairs)`나
 `for ((usize i, auto item) in list.iter().enumerate())`로 쓴다.
 `impl Trait for Type`과 `for<'a>`는 다른 것이라 그대로다(그 뒤에는 `{ }` 전에 `in`이 오지 않는다).
 
@@ -984,7 +984,7 @@ for (mob in mobs.iter()) { ... }           // 에러 (2026-12-12): 이름이 표
 - Rust의 `for`에는 타입을 적는 자리가 문법에 없다(`for x: T in list`는 에러). 그래서 매크로가 본문 맨 앞에서
   타입을 붙여 다시 받는다: `for mob in mobs.iter() { let mob: &Mob = mob; ... }`. 실행 비용은 없다.
 - 적은 타입은 장식이 아니다. 틀리면 그 자리에 Rust가 "expected `String`, found `u8`"을 낸다.
-- `mut`도 된다: `for (mut usize n in 0..3) { n += 10; }`. `auto` 뒤에는 패턴도 온다: `for (auto (a, b) in pairs)`.
+- `mut`도 된다: `for (mut usize n in 0..3) { n += 10; }`. 패턴도 온다. 이름마다 표시를 단다: `for ((auto a, auto b) in pairs)`.
 - 튜플을 풀 때는 6.1.1의 꼴을 그대로 쓴다: `for ((usize i, &Mob mob) in mobs.iter().enumerate()) { ... }`.
 
 `if`, `while`, `for`, `loop`, `match` 문장의 블록 뒤에 `;`를 붙이면 에러다(2026-12-10): "블록 뒤의 ;는 필요 없습니다".
@@ -1213,7 +1213,7 @@ if (!(one is Tree::Leaf(_) | Tree::Nothing)) { … }  // !로 뒤집는다
   | 이 모양인가 (묻기) | `값 is 패턴` |
   | Option, Result에서 꺼내기 | `require T x = 값 { … }` / `else { … }` |
   | 갈래를 꺼내서 일하기 | `switch (값) { 갈래(타입 x) => { … } _ => {} }` (10.3.2) |
-  | 꺼내지는 동안 돌기 | `while (auto Some(x) = 값) { … }` (10.1.6) |
+  | 꺼내지는 동안 돌기 | `while (Some(auto x) = 값) { … }` (10.1.6) |
   | 갈래 하나를 꺼내고, 아니면 나가기 | `T x = choose (값) { 갈래(x) => x, _ => { return …; } };` |
 
 - 정한 과정(2026-12-12): 처음에는 `if`와 `while`의 조건 안에서 `is`가 꺼내기까지 하게 만들었다(Rust의 `if let`, C#의
@@ -1237,7 +1237,7 @@ if (!(one is Tree::Leaf(_) | Tree::Nothing)) { … }  // !로 뒤집는다
 ```c
 if (line == 0 && tree is TokenTree::Group(_)) { … } // if: 조건만. 참/거짓을 묻고 이름이 안 생긴다
 
-while (auto Some(item) = stack.pop()) {             // while: 조건 대신 선언 하나. 맞는 동안 돈다
+while (Some(auto item) = stack.pop()) {             // while: 조건 대신 패턴 = 값. 맞는 동안 돈다
     process(item);
 }
 
@@ -1421,8 +1421,12 @@ choose State next = self.state {
 - 같은 날 같은 규칙으로 막은 자리:
   - `require … catch(e)`: `catch(ParseIntError e)`나 `catch(auto e)`로 쓴다. 타입을 적으면 블록 맨 앞에서 검사된다.
   - `for (line in lines)`: `for (auto line in lines)`나 `for (&str line in lines)`로 쓴다(10.1).
-- 선언 전체에 `auto`가 붙은 꼴은 그대로다. `auto (reader, writer) = socket.into_split();`,
-  `while (auto Some(item) = stack.pop())`. 맨 앞의 `auto`가 그 선언에서 생기는 이름 전부의 표시다.
+- 이름마다 제 표시를 단다(2026-12-16): `(auto reader, auto writer) = socket.into_split();`,
+  `while (Some(auto item) = stack.pop())`, `for ((auto i, auto n) in list.iter().enumerate())`,
+  `Point { x = auto a, y = auto b } = p;`. 12-12에는 맨 앞의 `auto` 하나가 그 선언의 이름 전부를 덮는 꼴
+  (`auto (reader, writer) = …`)을 받았으나, 클로저 `(auto x) ->`와 슬라이스 `[auto a, ..]`가 이름마다 표시를 달게
+  되면서 규칙을 하나로 맞췄다. 그 꼴은 이제 오류이고, 이름마다 `auto`를 붙인 고친 모양을 그대로 적용할 수 있다.
+  `while`은 괄호 안 맨 바깥에 `=`가 하나 있으면 패턴으로 받는 while이다.
 - 표시 없이 이름이 생기는 자리는 이제 없다. 마지막이던 클로저의 `|x|`는 2026-12-16 에 `(auto x) -> …`로 바뀌었다(7.3).
 
 ### 10.3.0 match (옛 꼴) [2026-12-12부터 에러]

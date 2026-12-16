@@ -42,7 +42,7 @@ pub(crate) TokenStream widened(&ParseSess psess, &str _name, TokenStream stream)
 Vec<TokenTree> walk(&ParseSess psess, Vec<TokenTree> trees) {
     mut Vec<TokenTree> out = Vec::new();
 
-    for(auto (at, tree) in trees.iter().enumerate()) {
+    for((auto at, auto tree) in trees.iter().enumerate()) {
         Option<String> caller = formatter_before(&trees, at);
         TokenTree found = choose(tree) {
             TokenTree::Delimited(auto span, auto spacing, auto delim, auto inner) =>
@@ -135,7 +135,7 @@ void widen_at(&ParseSess psess, &mut Vec<TokenTree> trees, usize at) {
             if(trees.last().is_some_and((auto tree) -> is_comma(tree)) == false) {
                 trees.push(TokenTree::token_alone(TokenKind::Comma, span));
             }
-            for(auto (n, wide) in pair.1.iter().enumerate()) {
+            for((auto n, auto wide) in pair.1.iter().enumerate()) {
                 if(n > 0) {
                     trees.push(TokenTree::token_alone(TokenKind::Comma, span));
                 }

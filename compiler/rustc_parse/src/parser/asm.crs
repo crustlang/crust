@@ -331,7 +331,7 @@ PResult<'a,
             (exp!(Raw), ast::InlineAsmOptions::RAW)];
 
         {
-            for(auto (exp, options) in OPTIONS) {
+            for((auto exp, auto options) in OPTIONS) {
                 // Gives a more accurate list of expected next tokens.
                 auto kw_matched = (asm_macro.is_supported_option(options) => p.eat_keyword(exp) else p.eat_keyword_noexpect(exp.kw));
                 if(kw_matched) {

@@ -169,8 +169,8 @@ void test_harness(&str file_text, Vec<SpanLabel> span_labels,
 
         () ->
             {
-            for(auto (theme,
-                expected_output) in [(OutputTheme::Ascii,
+            for((auto theme,
+                auto expected_output) in [(OutputTheme::Ascii,
                             expected_output_ascii),
                         (OutputTheme::Unicode, expected_output_unicode)]) {
                 (auto dcx, auto source_map,
@@ -188,7 +188,7 @@ void test_harness(&str file_text, Vec<SpanLabel> span_labels,
                     println!("text: {:?}", source_map.span_to_snippet(span));
                 }
                 mut auto err = dcx.handle().struct_span_err(msp, "foo");
-                for(auto (position, note) in &notes) {
+                for((auto position, auto note) in &notes) {
                     switch(position) {
                     Some((auto start,
                     auto end)) => {

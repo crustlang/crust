@@ -818,7 +818,7 @@ impl<'a> Parser<'a> {
                                         return(Ok(TyKind::FieldOf(container, Some(variant),
                                                     field)));
                                     }
-                                        auto ref auto fields = *slice4;
+                                        auto fields = &*slice4;
                                         return(Err(this.dcx().struct_span_err(fields.iter().map((auto f) ->
                                                                 f.span).collect::<Vec<_>>(),
                                                     "`field_of` only supports a single field or a variant with a field")));
@@ -904,7 +904,7 @@ impl<'a> Parser<'a> {
                 kind = rustc_ast::VisibilityKind::Inherited,
             };
         auto span_start = self.token.span;
-        auto ast::FnHeader { ext, safety, ..
+        ast::FnHeader { auto ext, auto safety, ..
             } = self.parse_fn_front_matter(&inherited_vis, Case::Sensitive,
                     FrontMatterParsingMode::FunctionPtrType)?;
         if(self.may_recover() &&
@@ -1191,7 +1191,7 @@ impl<'a> Parser<'a> {
     /// Emits an error if any trait bound modifiers were present.
     ErrorGuaranteed error_lt_bound_with_modifiers(&self,
         TraitBoundModifiers modifiers, Option<Span> binder_span) {
-        auto TraitBoundModifiers { constness, asyncness, polarity
+        TraitBoundModifiers { auto constness, auto asyncness, auto polarity
             } = modifiers;
 
         switch(constness) {

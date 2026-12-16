@@ -1599,7 +1599,7 @@ impl<'a> Parser<'a> {
         auto hoisted13;
             {
             mut auto tmp = Vec::new();
-            while(auto Some(prefix_) = prefix) {
+            while(Some(auto prefix_) = prefix) {
                 tmp.push(prefix_.elements);
                 prefix = prefix_.prev;
             }
@@ -3069,8 +3069,8 @@ impl<'a> Parser<'a> {
     PResult<'a,
         TestBinderBoundTypeConstraint> parse_test_binder_bound_type_constraint(&mut self) {
         auto lo = self.token.span;
-        auto ast::WhereBoundPredicate {
-            bound_generic_params, bounded_ty, bounds
+        ast::WhereBoundPredicate {
+            auto bound_generic_params, auto bounded_ty, auto bounds
             } = self.parse_ty_where_predicate_kind()?;
         mut auto rhs = None;
         for(auto bound in bounds) {
@@ -3112,7 +3112,7 @@ impl<'a> Parser<'a> {
         // FIXME: This will make us not emit the help even for declarative
         // macros within the same crate (that we can fix), which is sad.
         if(!span.from_expansion()) {
-        auto DelimSpan { open, close } = args.dspan;
+        DelimSpan { auto open, auto close } = args.dspan;
         // Check if this looks like `macro_rules!(name) { ... }`
         // a common mistake when trying to define a macro.
         switch(path) {

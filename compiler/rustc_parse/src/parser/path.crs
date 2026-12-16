@@ -746,7 +746,7 @@ impl<'a> Parser<'a> {
         ThinVec<AngleBracketedArg>> parse_angle_args(&mut self,
         Option<&Generics> ty_generics) {
         mut auto args = ThinVec::new();
-        while(auto Some(arg) = self.parse_angle_arg(ty_generics)?) {
+        while(Some(auto arg) = self.parse_angle_arg(ty_generics)?) {
             args.push(arg);
             if(!self.eat(exp!(Comma))) {
             if(self.check_noexpect(&TokenKind::Semi) &&

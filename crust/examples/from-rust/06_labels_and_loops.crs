@@ -7,8 +7,8 @@
 Option<(usize, usize)> find(&[[u32; 3]; 3] grid, u32 wanted) {
     auto found;
         {
-        for(auto (row, line) in grid.iter().enumerate()) {
-            for(auto (col, value) in line.iter().enumerate()) {
+        for((auto row, auto line) in grid.iter().enumerate()) {
+            for((auto col, auto value) in line.iter().enumerate()) {
                 if(*value ==
                     wanted) { found = Some((row, col)); goto search; }
             }

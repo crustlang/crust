@@ -49,7 +49,7 @@ impl Parser {
     Expr expression(&mut self) {
         mut Expr left = self.term();
 
-        while(auto Some(operator) = self.operator(&['+', '-'])) {
+        while(Some(auto operator) = self.operator(&['+', '-'])) {
             left = Expr::Binary(Box::new(left), operator, Box::new(self.term()));
         }
 
@@ -61,7 +61,7 @@ impl Parser {
     Expr term(&mut self) {
         mut Expr left = self.factor();
 
-        while(auto Some(operator) = self.operator(&['*', '/'])) {
+        while(Some(auto operator) = self.operator(&['*', '/'])) {
             left = Expr::Binary(Box::new(left), operator, Box::new(self.factor()));
         }
 

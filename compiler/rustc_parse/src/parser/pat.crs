@@ -1260,7 +1260,7 @@ impl<'a> Parser<'a> {
         mut auto pat_snippets = Vec::with_capacity(fields.len());
         mut auto ty_snippets = Vec::with_capacity(fields.len());
         mut auto tys = tys.iter().peekable();
-        for(auto (index, pat) in fields.iter().enumerate()) {
+        for((auto index, auto pat) in fields.iter().enumerate()) {
             auto ty_snippet = choose(tys.next_if(((auto i, ..)) -> *i == index)) {
                         Some((_, _, auto ty)) => self.span_to_snippet(ty.span),
                         None => Ok("_".to_string()),

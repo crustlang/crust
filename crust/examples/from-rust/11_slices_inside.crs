@@ -20,7 +20,7 @@ u32 only(Option<&[u32]> found) {
 void main() {
     println!("{} / {}", describe(true, &["a", "b"]), describe(false, &["a", "b"]));
     println!("{} {}", only(Some(&[7])), only(Some(&[1, 2])));
-    auto [low, .., high] = [3, 5, 9];
+    [auto low, .., auto high] = [3, 5, 9];
     Vec<u32> sums = [1, 2,
                             3].array_windows::<2>().map((&[auto a, auto b]) ->
                     a + b).collect();

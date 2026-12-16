@@ -191,7 +191,7 @@ variant Made {
 //   anything else        let v = 0; println!("{:?}", v);
 ast::Crate framed(&ParseSess psess, Vec<Made> made) {
     mut auto text = String::from("#![allow(unused, non_snake_case, unused_labels)]\nfn main() {\n");
-    for(auto (n, statement) in made.iter().enumerate()) {
+    for((auto n, auto statement) in made.iter().enumerate()) {
         auto slot = choose(statement) {
                     Made::Declared(_) => String::from("let _ = 0;"),
                     Made::Done(_) => String::from("0;"),
@@ -392,7 +392,7 @@ impl<'a> Bridge<'a> {
                     _ => (body, None),
                 };
         mut auto block = self.block(inner);
-        for(auto (at, found) in lets.into_iter().enumerate()) {
+        for((auto at, auto found) in lets.into_iter().enumerate()) {
             block.stmts.insert(at, found);
         }
         auto span = block.span;
@@ -417,7 +417,7 @@ impl<'a> Bridge<'a> {
         self.labels.borrow_mut().pop();
         auto used = self.label_used.borrow_mut().pop().unwrap_or(true);
         label.span = block.span.shrink_to_lo();
-        for(auto (at, found) in lets.into_iter().enumerate()) {
+        for((auto at, auto found) in lets.into_iter().enumerate()) {
             block.stmts.insert(at, found);
         }
         auto span = block.span;
@@ -774,7 +774,7 @@ impl<'a> Bridge<'a> {
                         {
                         auto item = self.item(*found).unwrap_or_else(() ->
                                     self.psess.dcx().fatal("this cannot stand in an extern block"));
-                        auto ast::Item { attrs, id, span, vis, kind, tokens
+                        ast::Item { auto attrs, auto id, auto span, auto vis, auto kind, auto tokens
                             } = *item;
                         auto kind = choose(kind) {
                                     ItemKind::Fn(auto found) => ast::ForeignItemKind::Fn(found),
@@ -815,7 +815,7 @@ impl<'a> Bridge<'a> {
     Box<ast::AssocItem> assoc_item(&self, NodeId id) {
         auto item = self.item(id).unwrap_or_else(() ->
                     self.psess.dcx().fatal("this cannot stand in an impl"));
-        auto ast::Item { attrs, id, span, vis, kind, tokens } = *item;
+        ast::Item { auto attrs, auto id, auto span, auto vis, auto kind, auto tokens } = *item;
         auto kind = choose(kind) {
                     ItemKind::Fn(auto found) => ast::AssocItemKind::Fn(found),
                     ItemKind::Const(auto found) => ast::AssocItemKind::Const(found),
@@ -1044,7 +1044,7 @@ impl<'a> Bridge<'a> {
     Box<ast::Expr> if_present(&self, &[(NodeId, NodeId)] pairs, NodeId run,
         Option<NodeId> otherwise) {
         mut Option<Box<ast::Expr>> test = None;
-        for(auto (pattern, value) in pairs.iter()) {
+        for((auto pattern, auto value) in pairs.iter()) {
             auto pat = self.some_pat(self.pat(*pattern), "option", "Option",
                     "Some");
             auto span = pat.span;
@@ -1080,7 +1080,7 @@ impl<'a> Bridge<'a> {
     Box<ast::Expr> match_ok(&self, &[(NodeId, NodeId)] pairs, NodeId run,
         NodeId caught, NodeId otherwise) {
         mut Option<Box<ast::Expr>> inner = None;
-        for(auto (pattern, value) in pairs.iter().rev()) {
+        for((auto pattern, auto value) in pairs.iter().rev()) {
             mut Vec<ast::Stmt> lets = Vec::new();
             self.typed_bindings(*pattern, &mut lets);
             mut auto block = choose(inner) {
@@ -1094,7 +1094,7 @@ impl<'a> Bridge<'a> {
                                         }]));
                     }
                     };
-            for(auto (at, found) in lets.into_iter().enumerate()) {
+            for((auto at, auto found) in lets.into_iter().enumerate()) {
                 block.stmts.insert(at, found);
             }
             auto pat = self.some_pat(self.pat(*pattern), "result", "Result",
@@ -1397,7 +1397,7 @@ impl<'a> Bridge<'a> {
         mut Vec<ast::Stmt> lets = Vec::new();
         self.typed_bindings(pattern, &mut lets);
         mut auto block = self.block(body);
-        for(auto (at, found) in lets.into_iter().enumerate()) {
+        for((auto at, auto found) in lets.into_iter().enumerate()) {
             block.stmts.insert(at, found);
         }
 
@@ -2775,7 +2775,7 @@ impl<'a> Bridge<'a> {
         auto binds = values.iter().any((auto value) ->
                     self.is_plain(*value) == false);
 
-        for(auto (index, argument) in arguments.iter().enumerate()) {
+        for((auto index, auto argument) in arguments.iter().enumerate()) {
             (auto first, auto last, auto value) = choose(&self.state.nodes[*argument]) { Node::MacroArgument {
                 auto first, auto last, auto value
                 } => (first, last, value), _ => { continue; } };

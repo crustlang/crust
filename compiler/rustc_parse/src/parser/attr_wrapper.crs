@@ -197,7 +197,7 @@ impl<'a> Parser<'a> {
         // outer call ends up with the same AST node without any additional
         // wrapping layer.
         mut auto seen_indices = FxHashSet::default();
-        for(auto (i, attr) in ret.attrs().iter().enumerate()) {
+        for((auto i, auto attr) in ret.attrs().iter().enumerate()) {
             auto is_unseen = self.capture_state.seen_attrs.insert(attr.id);
             if(!is_unseen) { seen_indices.insert(i); }
         }

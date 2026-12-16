@@ -119,7 +119,7 @@ void main() {
     mut Vec<u32> stack = vec![1, 2, 3];
     mut u32 total = 0;
 
-    while(auto Some(n) = stack.pop()) {
+    while(Some(auto n) = stack.pop()) {
         total += n;
     }
 

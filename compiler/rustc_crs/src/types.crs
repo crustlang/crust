@@ -458,7 +458,9 @@ Option<Look> skipReference(&Parser parser, Look start) {
         look = past(look);
     }
 
-    return(skipPlainType(parser, look));
+    // &auto x is a reference taken apart into a new name, never a type: auto names no type.
+    // &auto x 는 참조를 풀어 새 이름에 받는 것이지 타입이 아니다. auto 는 타입 이름이 아니다.
+    return((textIn(parser, look) == "auto") => None else skipPlainType(parser, look));
 }
 
 // `Type, Type, …` up to `close`, and past it: the inside of ( ) and of < >.

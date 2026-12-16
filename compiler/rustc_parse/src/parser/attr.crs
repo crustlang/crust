@@ -463,7 +463,7 @@ impl<'a> Parser<'a> {
         switch(self.token.kind) {
             token::Ident(..) => {
             auto before = self.token.span.shrink_to_lo();
-            while(auto token::Ident(..) = self.token.kind) { self.bump(); }
+            while(token::Ident(..) = self.token.kind) { self.bump(); }
             err.quote_ident_sugg =
                 Some(diagnostics::InvalidMetaItemQuoteIdentSugg {
                         before,

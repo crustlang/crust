@@ -410,7 +410,7 @@ impl Printer {
     }
 
     void check_stack(&mut self, mut usize depth) {
-        while(auto Some(&index) = self.scan_stack.back()) {
+        while(Some(&auto index) = self.scan_stack.back()) {
             auto entry = &mut self.buf[index];
             switch(entry.token) {
                 Token::Begin(_) => {

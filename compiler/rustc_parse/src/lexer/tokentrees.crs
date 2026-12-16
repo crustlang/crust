@@ -129,8 +129,8 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
             Some(&(_, auto sp)) => { unclosed_delimiter = Some(sp); }
             _ => {}
             }
-            for(auto (delimiter,
-                delimiter_span) in &self.diag_info.open_delimiters) {
+            for((auto delimiter,
+                auto delimiter_span) in &self.diag_info.open_delimiters) {
                 if(same_indentation_level(sm, self.token.span,
                         *delimiter_span) &&
                     delimiter ==
@@ -218,7 +218,7 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
 
         auto len = usize::min(UNCLOSED_DELIMITER_SHOW_LIMIT,
                 self.diag_info.open_delimiters.len());
-        for(auto &(_, span) in &self.diag_info.open_delimiters[..len]) {
+        for(&(_, auto span) in &self.diag_info.open_delimiters[..len]) {
             err.span_label(span, "unclosed delimiter");
             self.diag_info.unmatched_delims.push(UnmatchedDelim {
                     found_delim = None,

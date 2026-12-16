@@ -3267,7 +3267,7 @@ pub(crate) struct UseDerefMacro {
 
 impl Subdiagnostic for UseDerefMacro {
     void add_to_diag(self, &mut Diag<'_> diag) {
-        auto Self { field, before, after } = self;
+        Self { auto field, auto before, auto after } = self;
 
         mut auto parts = Vec::new();
         switch(field) {
@@ -3828,7 +3828,7 @@ pub(crate) struct HiddenUnicodeCodepointsDiagLabels {
 
 impl Subdiagnostic for HiddenUnicodeCodepointsDiagLabels {
     void add_to_diag(self, &mut Diag<'_> diag) {
-        for(auto (c, span) in self.spans) {
+        for((auto c, auto span) in self.spans) {
             diag.span_label(span, format!("{c:?}"));
         }
     }

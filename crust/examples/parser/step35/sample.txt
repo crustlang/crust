@@ -1,0 +1,7 @@
+void main() {
+    (auto reader, auto writer) = socket.into_split();
+    while(Some(auto item) = stack.pop()) { go(item); }
+    for((auto i, auto n) in list.iter().enumerate()) { }
+    Point { x = auto a, y = auto b } = p;
+    auto (a, b) = pair;
+}

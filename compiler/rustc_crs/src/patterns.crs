@@ -12,17 +12,19 @@
 // mark is something that is there already (None, LIMIT), held up against the value.
 // 패턴에서도 이름은 다른 곳처럼 타입이나 auto 가 표시한 자리에서만 생긴다. 표시 없는 이름은 이미 있는
 // 것(None, LIMIT)이고, 값과 견준다.
-use crate::parser::{add, current, expect, expectName, isAt, isKindAt, nextText, report, reportFix, sourceOf, textAt, textOf, words, Parser};
+use crate::parser::{add, current, expect, expectName, isAt, isBareName, isKindAt, nextText, report, reportFix, sourceOf, textAt, textOf, words, Parser};
 use crate::token::{Kind, Token};
 use crate::tree::{Node, NodeId};
 use crate::types::{isBinding, typeNode};
 
-// [auto] pattern: in the head of a for or a while, and in a declaration. An auto in front makes every
-// plain name in the pattern a new one: auto (a, b), auto Some(item).
-// for 와 while 의 머리, 그리고 선언에서의 패턴. 앞의 auto 는 패턴 안의 표시 없는 이름을 전부 새 이름으로
-// 만든다.
+// The pattern in the head of a for or a while, and in a declaration. Every name in it carries its own mark:
+// (auto a, auto b), Some(auto item). One auto in front for all of them, auto (a, b), is an error: the fix puts
+// an auto on each plain name. The pattern is read on all the same.
+// for 와 while 의 머리, 그리고 선언에서의 패턴. 안의 이름마다 제 표시가 붙는다. 앞의 auto 하나로 전부를 덮는
+// auto (a, b) 는 에러이고, 고친 모양은 표시 없는 이름마다 auto 를 붙인다. 패턴은 그래도 끝까지 읽는다.
 pub NodeId headPattern(&mut Parser parser) {
     bool whole = isAt(parser, "auto") && isBinding(parser) == false;
+    usize first = parser.at;
 
     if(whole) {
         parser.at++;
@@ -32,6 +34,34 @@ pub NodeId headPattern(&mut Parser parser) {
     NodeId found = pattern(parser);
 
     parser.bare = false;
+
+    if(whole) {
+        usize last = parser.at - 1;
+
+        reportFix(parser, first, last, words("auto 하나로 여러 이름을 만들지 않습니다. 이름마다 제 표시를 붙입니다", "one auto does not make several names: each name carries its own mark"), words("(auto a, auto b), Some(auto item) 처럼 씁니다", "write (auto a, auto b), Some(auto item)"), Some(eachMarked(parser, first + 1, last + 1)));
+    }
+
+    return(found);
+}
+
+// Tokens start..end as written, with auto in front of each plain name they make.
+// start..end 토큰을 쓴 그대로, 표시 없는 이름마다 앞에 auto 를 붙여서.
+String eachMarked(&Parser parser, usize start, usize end) {
+    mut String found = String::new();
+
+    for(usize at in start..end) {
+        Token token = parser.tokens[at];
+
+        if(at > start) {
+            found.push_str(&parser.source[parser.tokens[at - 1].end..token.start]);
+        }
+
+        if(isBareName(parser, at, start, end)) {
+            found.push_str("auto ");
+        }
+
+        found.push_str(textOf(parser, token));
+    }
 
     return(found);
 }

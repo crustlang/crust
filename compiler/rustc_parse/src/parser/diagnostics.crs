@@ -2189,7 +2189,7 @@ impl<'a> Parser<'a> {
                                         mut auto inner = inner_pat;
                                         mut auto span_vec = vec![pat.span];
 
-                                        while(auto PatKind::Ref(ref auto inner_type, _,
+                                        while(PatKind::Ref(ref auto inner_type, _,
                                             _) = inner.kind) {
                                             inner = inner_type;
                                             span_vec.push(inner.span.shrink_to_lo());
@@ -2912,7 +2912,7 @@ impl<'a> Parser<'a> {
         (auto qself, auto path) = choose(&ty.kind) { TyKind::Path(auto qself,
             auto path) => (qself, path), _ => { return(Ok(())); } };
         auto qself_position = qself.as_ref().map((auto qself) -> qself.position);
-        for(auto (i, segments) in path.segments.windows(2).enumerate()) {
+        for((auto i, auto segments) in path.segments.windows(2).enumerate()) {
             if(qself_position.is_some_and((auto pos) -> i < pos)) { continue; }
             if(segments.len() ==
                 2) {
