@@ -47,7 +47,7 @@ void main() {
     };
     println!("first odd {odd}");
 
-    Pair pair = unsafe { yield Pair { a = 10, b = 20 }; };
+    Pair pair = unsafe { yield Pair { a = *start * 5, b = *start.add(1) * 5 }; };
     println!("{} {}", pair.a, pair.b);
 
     mut i32 count = 0;

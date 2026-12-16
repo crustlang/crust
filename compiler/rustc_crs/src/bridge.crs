@@ -405,7 +405,7 @@ impl<'a> Bridge<'a> {
     // Without a yield it stays a plain unsafe block: unsafe { free(p); }.
     // 안의 yield 가 값을 내면 unsafe 블록이 라벨 블록을 품고, yield 는 그 블록을 빠져나간다.
     // yield 가 없으면 그냥 unsafe 블록이다.
-    Box<ast::Expr> unsafe_block(&self, NodeId body) {
+    Box<ast::Expr> unsafe_block(&self, Token keyword, NodeId body) {
         auto number = self.made_labels.get();
         self.made_labels.set(number + 1);
         mut auto label = Ident::new(Symbol::intern(&format!("'crs_yield_{number}")),
@@ -428,8 +428,12 @@ impl<'a> Bridge<'a> {
             block = self.wrapped(stmts);
         }
         block.rules = BlockCheckMode::Unsafe(ast::UnsafeSource::UserProvided);
+        // The block starts at the word unsafe, so a warning about it points there.
+        // 블록은 unsafe 라는 단어에서 시작한다. 그래야 경고가 그곳을 가리킨다.
+        block.span = self.span(keyword).to(span);
+        auto whole = block.span;
 
-        return(self.made(ExprKind::Block(block, None), span));
+        return(self.made(ExprKind::Block(block, None), whole));
     }
 
     // A choose arm: a value, or a block whose yield breaks out of it with the value.
@@ -3767,9 +3771,8 @@ impl<'a> Bridge<'a> {
                             ast::CoroutineKind::Async, span), span);
                 }
                     Node::Unsafe {
-                    auto block,
-                    ..
-                    } => { yield self.unsafe_block(*block); }
+                    auto keyword, auto block
+                    } => { yield self.unsafe_block(*keyword, *block); }
                     // { … } done:  →  'done: { … }
                     Node::Labeled {
                     auto block, auto label
