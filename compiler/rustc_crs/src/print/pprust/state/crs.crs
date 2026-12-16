@@ -73,6 +73,23 @@ pub(crate) bool is_simple_if(&ast::Expr e) {
     return(!has_let(cond) && single_value(then) && otherwise);
 }
 
+/// An if with an else that can stay a value: no condition in its chain takes anything out (no let).
+/// rustc fits the branches to each other (CoerceMany), so it must stay one if, not a name given a value in each
+/// branch: there the first value would fix the type (Box<[_; 0]> before Box<[Chunk]>).
+/// 값으로 남길 수 있는 if. rustc 는 갈래들을 서로 맞추니(CoerceMany) 갈래마다 대입하는 꼴로 풀면 안 된다.
+pub(crate) bool value_if(&ast::Expr e) {
+    bool found = choose(&e.kind) {
+                ast::ExprKind::If(auto cond, _, Some(auto els)) => !has_let(cond) && choose(&els.kind) {
+                    ast::ExprKind::If(..) => value_if(els),
+                    _ => true,
+                },
+                ast::ExprKind::Paren(auto inner) => value_if(inner),
+                _ => false,
+            };
+
+    return(found);
+}
+
 /// The value of a block that holds nothing else, if it has one.
 /// 다른 것 없이 값 하나만 든 블록의 값.
 pub(crate) Option<&ast::Expr> lone_value(&ast::Block b) {
@@ -161,7 +178,7 @@ pub(crate) void hoistable<'e>(&'e ast::Expr e, bool top,
         Assign(auto lhs, auto rhs,
         _) if top && needs_sink(rhs) => { hoistable(lhs, false, out); }
         Block(_, None) | Repeat(..) => { out.push(e); }
-        If(..) if !is_simple_if(e) => { out.push(e); }
+        If(..) if !is_simple_if(e) && !value_if(e) => { out.push(e); }
         If(auto cond, ..) => { hoistable(cond, false, out); }
         Match(_, auto arms,
         _) if !top && needs_arm_chain(arms) => { out.push(e); }
@@ -742,6 +759,7 @@ impl<'a> State<'a> {
         self.pclose();
         return;
     }
+        if(!value_if(e)) {
         self.word("choose(");
         self.print_expr(cond, FixupContext::default());
         self.word(") { true => ");
@@ -751,6 +769,44 @@ impl<'a> State<'a> {
             Some(auto els) => { self.print_braced_tail(els, Sink::Yield); }
             None => { self.word("{}"); }
         }
+        self.word(" }");
+        return;
+    }
+        // Still rustc's If: a branch with statements is a value block, choose(()) { _ => { …; yield v; } }.
+        // 여전히 rustc 의 If 다. 문장이 있는 갈래는 값 블록이 된다.
+        self.popen();
+        // A short condition is set down as one word, so the long block after it cannot break it up. A condition
+        // with something worked out before the statement keeps the main printer: only that one knows the names.
+        // 짧은 조건은 한 덩어리로 쓴다. 뒤의 긴 블록이 조건을 쪼개지 못하게. 먼저 계산한 것이 든 조건은 원래대로 쓴다.
+        mut Vec<&ast::Expr> inner = Vec::new();
+        hoistable(cond, false, &mut inner);
+        String line = Self::to_string((auto s) -> s.print_expr(cond, FixupContext::default()));
+        if(inner.is_empty() && !line.contains('\n') && line.len() <= 60) {
+            self.word(line);
+        } else { self.print_expr(cond, FixupContext::default()); }
+        self.word(" => ");
+        self.print_branch_value(then);
+        self.word(" else ");
+        auto els = els.as_deref().unwrap();
+        switch(&els.kind) {
+            ast::ExprKind::Block(auto b,
+            None) => { self.print_branch_value(b); }
+            _ => { self.print_expr(els, FixupContext::default()); }
+        }
+        self.pclose();
+    }
+
+    /// One branch of a value if: its lone value as it is, or a value block.
+    /// 값인 if 의 갈래 하나: 값 하나면 그대로, 아니면 값 블록.
+    void print_branch_value(&mut self, &ast::Block b) {
+        require auto value = lone_value(b) {
+        if(!needs_sink(value)) {
+        self.print_expr(value, FixupContext::default());
+        return;
+    }
+    }
+        self.word("choose(()) { _ => ");
+        self.print_sink_block(b, Sink::Yield);
         self.word(" }");
     }
 
@@ -836,7 +892,7 @@ impl<'a> State<'a> {
             // let ptr = unsafe { …ptr… }: the old ptr is used inside, so the value is worked out
             // in a name of its own first, and the new ptr is made from it.
             require auto v = value {
-            if(needs_sink(v) && !is_unsafe_block(v) &&
+            if(needs_sink(v) && !is_unsafe_block(v) && !value_if(v) &&
                 self.mentions(v,
                     ident.name.as_str())) {
             self.hoist_count += 1;
@@ -873,6 +929,11 @@ impl<'a> State<'a> {
                 Some(auto v) if is_unsafe_block(v) => {
                 self.word(" = ");
                 self.print_unsafe_value(v);
+                self.word(";");
+            }
+                Some(auto v) if value_if(v) => {
+                self.word(" = ");
+                self.print_value_if(v);
                 self.word(";");
             }
                 Some(auto v) if needs_sink(v) => {

@@ -1,0 +1,28 @@
+// 값을 내는 if · An if that gives a value
+// 갈래에 문장이 있어도 if 는 c => a else b 로 남고, 문장이 있는 갈래는 값 블록이 됩니다. 그래서 rustc 가 두 갈래의 타입을 서로 맞춰 주고(빈 Box 와 Box<[u32]>), 조건에서 빌린 것은 갈래에 들어가기 전에 놓입니다.
+// Even with statements in a branch, the if stays c => a else b, and that branch becomes a value block. So rustc still fits the two branches together (an empty Box and a Box<[u32]>), and what the condition borrows is let go before a branch starts.
+
+use std::cell::RefCell;
+
+Box<[u32]> chunks(usize n) {
+    auto chunks = (n == 0 => Box::new([]) else choose(()) {
+        _ => {
+            mut auto all = Vec::init(7u32, n).into_boxed_slice();
+            all[0] = 1;
+            yield all;
+        }
+    });
+    return(chunks);
+}
+
+void main() {
+    println!("{:?} {:?}", chunks(0), chunks(3));
+    auto seen = RefCell::new(Vec::from([1]));
+    auto added = (seen.borrow().contains(&2) => 0 else choose(()) {
+        _ => {
+            seen.borrow_mut().push(2);
+            yield seen.borrow().len();
+        }
+    });
+    println!("{added} {:?}", seen.borrow());
+}
