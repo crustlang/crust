@@ -1,0 +1,105 @@
+// expect: sold 3 apple|sold 5 cola|bought 4 pear|not enough pear (6 left)|apple 7 x 500 = 3500|pear 6 x 900 = 5400|cola 0 x 1200 = 0|total 8900|low: cola
+// A small shop's stock, written three ways (inventory.crs in procedural/, object_oriented/ and functional/); all
+// three print the same. Four things happen (sell, sell, buy, sell), then the stock is shown with its worth and
+// what runs low. This one is procedural: a plain struct in a Vec, and functions that are handed the Vec.
+// 작은 가게의 재고를 세 가지로 짠다(procedural/, object_oriented/, functional/ 의 inventory.crs). 팔고, 팔고,
+// 사고, 파는 네 가지 일이 있고, 끝에 재고와 그 값, 모자라는 것을 보인다. 이건 절차형: Vec 에 든 그냥 구조체와,
+// 그 Vec 을 받는 함수들.
+
+// Below this many, an item runs low.
+// 이보다 적으면 모자란다.
+const u32 LOW = 3;
+
+variant Event {
+    Sell(&'static str, u32),
+    Buy(&'static str, u32),
+}
+
+const Event EVENTS[4] = [Event::Sell("apple", 3), Event::Sell("cola", 5), Event::Buy("pear", 4), Event::Sell("pear", 9)];
+
+struct Item {
+    &'static str name;
+    u32 count;
+    u32 price;
+}
+
+void main() {
+    mut Vec<Item> items = vec![
+        Item { name = "apple", count = 10, price = 500 },
+        Item { name = "pear", count = 2, price = 900 },
+        Item { name = "cola", count = 5, price = 1200 },
+    ];
+
+    for(&Event event in EVENTS.iter()) {
+        switch(event) {
+            Event::Sell(auto name, auto amount) => { sell(&mut items, name, *amount); }
+            Event::Buy(auto name, auto amount) => { buy(&mut items, name, *amount); }
+        }
+    }
+
+    report(&items);
+}
+
+// Where the item of that name stands; the stock is small, so a plain search will do.
+// 그 이름의 물건이 있는 자리. 재고가 작으니 그냥 찾아도 된다.
+Option<usize> find(&[Item] items, &str name) {
+    mut Option<usize> found = None;
+    mut usize i = 0;
+
+    while(i < items.len() && found.is_none()) {
+        if(items[i].name == name) {
+            found = Some(i);
+        }
+
+        i++;
+    }
+
+    return(found);
+}
+
+void sell(&mut [Item] items, &str name, u32 amount) {
+    switch(find(items, name)) {
+        Some(usize i) => {
+            if(items[i].count >= amount) {
+                items[i].count -= amount;
+                println!("sold {amount} {name}");
+            } else {
+                println!("not enough {name} ({} left)", items[i].count);
+            }
+        }
+        None => { println!("no {name}"); }
+    }
+}
+
+void buy(&mut [Item] items, &str name, u32 amount) {
+    switch(find(items, name)) {
+        Some(usize i) => {
+            items[i].count += amount;
+            println!("bought {amount} {name}");
+        }
+        None => { println!("no {name}"); }
+    }
+}
+
+void report(&[Item] items) {
+    mut u32 total = 0;
+    mut String low = String::new();
+
+    for(&Item item in items) {
+        u32 worth = item.count * item.price;
+
+        println!("{item.name} {item.count} x {item.price} = {worth}");
+        total += worth;
+
+        if(item.count < LOW) {
+            if(low.is_empty() == false) {
+                low.push_str(", ");
+            }
+
+            low.push_str(item.name);
+        }
+    }
+
+    println!("total {total}");
+    println!("low: {low}");
+}

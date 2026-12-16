@@ -1,0 +1,34 @@
+// expect: 1 2 3 5 8 9|apple banana cherry date
+// The same sorting in functional style: quicksort with no mut and no loop. A list is either empty, or a first
+// item (the pivot) and the rest; the rest splits into what is smaller and what is not, each part is sorted the
+// same way, and the parts are put back together around the pivot. Nothing is changed in place.
+// 같은 정렬을 함수형으로: mut 도 루프도 없는 퀵정렬. 목록은 비었거나, 첫 원소(기준)와 나머지다. 나머지를
+// 작은 것과 아닌 것으로 나누고, 두 부분을 같은 식으로 정렬한 뒤 기준을 사이에 두고 다시 잇는다. 제자리에서
+// 바뀌는 것은 없다.
+use std::fmt::Display;
+
+const i32 NUMBERS[6] = [5, 3, 8, 1, 9, 2];
+const &str WORDS[4] = ["cherry", "apple", "date", "banana"];
+
+void main() {
+    println!("{}", joined(&sorted(&NUMBERS)));
+    println!("{}", joined(&sorted(&WORDS)));
+}
+
+Vec<T> sorted<PartialOrd + Clone T>(&[T] items) {
+    Vec<T> found = choose(items) {
+        [] => Vec::new(),
+        [auto pivot, auto rest @ ..] => {
+            Vec<T> smaller = rest.iter().filter((&&T item) -> *item < pivot).cloned().collect();
+            Vec<T> larger = rest.iter().filter((&&T item) -> *item >= pivot).cloned().collect();
+
+            yield sorted(&smaller).into_iter().chain(std::iter::once(pivot.clone())).chain(sorted(&larger)).collect();
+        }
+    };
+
+    return(found);
+}
+
+String joined<Display T>(&[T] items) {
+    return(items.iter().map((&T item) -> item.to_string()).collect::<Vec<String>>().join(" "));
+}

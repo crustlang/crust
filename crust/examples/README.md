@@ -24,7 +24,9 @@ crust 는 스타일을 강요하지 않습니다. 일 하나를 `procedural/`, `
 |---|---|---|---|
 | `lexer.crs`: `x = 1 + 22 * (y - 3)` into tokens · 렉서 | a struct handed to functions, a while over an index | methods, the lexer is an `Iterator`, a token shows itself (`Display`) | no `mut`, no loop; recursion, functions handed to functions |
 | `calculator.crs`: `2 * (3 + 4) * 5 = 70` · 계산기 | two stacks, numbers and operators, as old C books do | a `Parser` object builds a tree, the tree works itself out (`eval`) | no `mut`, no loop; precedence climbing joins every level from one table, and an operator turns into the function that does it |
-| `word_count.crs`: the most common words of a text (give it a file, or it counts its own) · 낱말 세기 | a `HashMap` filled in a for loop, then sorted | to come | to come |
+| `word_count.crs`: the most common words of a text (give it a file, or it counts its own) · 낱말 세기 | a `HashMap` filled in a for loop, then sorted | a `WordCount` object takes text in (`add`) and knows its top words (`top`) | no loop; the words are folded into counts, and a `BTreeSet` keeps them in order as they go in |
+| `sorting.crs`: numbers and words, one function for both · 정렬 | insertion sort in place, as in a C book | a `SortedList` puts each item where it belongs; built with `collect()`, shown with `Display` | quicksort with a slice pattern, `[auto pivot, auto rest @ ..]`; nothing changes in place |
+| `inventory.crs`: a shop's stock, four sales and buys, then what it is worth and what runs low · 재고 | a struct in a `Vec`, and functions handed the `Vec` | an `Item` knows its worth and shows itself; an `Inventory` handles each event and reports | the stock is never changed: each event is folded into a new stock and one more line of the log |
 
 The compiler holds the first two for real: the crust parser (`compiler/rustc_crs`) is procedural, and rustc's own
 lexer (`compiler/rustc_lexer`, written over into crust) is object oriented.

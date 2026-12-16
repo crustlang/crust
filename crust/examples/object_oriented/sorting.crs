@@ -1,0 +1,60 @@
+// expect: 1 2 3 5 8 9|apple banana cherry date
+// The same sorting in object style: a SortedList keeps its items in order by itself. Each item that comes in
+// is put where it belongs (add), so the list is never out of order and never sorted afterwards. It can be
+// built with collect() (FromIterator) and shows itself as its items (Display).
+// 같은 정렬을 객체 스타일로. SortedList 가 스스로 순서를 지킨다. 들어오는 원소를 제자리에 넣어서(add) 목록이
+// 흐트러지는 일도, 나중에 정렬하는 일도 없다. collect() 로 만들 수 있고(FromIterator), 원소들로 자기를 보인다(Display).
+use std::fmt;
+
+const i32 NUMBERS[6] = [5, 3, 8, 1, 9, 2];
+const &str WORDS[4] = ["cherry", "apple", "date", "banana"];
+
+struct SortedList<T> {
+    Vec<T> items;
+}
+
+impl<PartialOrd T> SortedList<T> {
+    SortedList<T> new() {
+        return(SortedList { items = Vec::new() });
+    }
+
+    // Puts the item right after every item that is not bigger than it.
+    // 원소를 그보다 크지 않은 원소들 바로 뒤에 넣는다.
+    void add(&mut self, T item) {
+        usize at = self.items.partition_point((&T other) -> *other <= item);
+
+        self.items.insert(at, item);
+    }
+}
+
+// A list can be built from anything that hands out items: collect() fills it with add().
+// 원소를 내주는 것이면 무엇으로든 만들 수 있다. collect() 가 add() 로 채운다.
+impl<PartialOrd T> FromIterator<T> for SortedList<T> {
+    Self from_iter<IntoIterator<Item = T> I>(I source) {
+        mut SortedList<T> list = SortedList::new();
+
+        for(T item in source) {
+            list.add(item);
+        }
+
+        return(list);
+    }
+}
+
+// It shows itself as its items, with spaces between.
+// 원소들을 빈칸으로 띄워 자기를 보인다.
+impl<fmt::Display T> fmt::Display for SortedList<T> {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        String line = self.items.iter().map((&T item) -> item.to_string()).collect::<Vec<String>>().join(" ");
+
+        return(write!(f, "{line}"));
+    }
+}
+
+void main() {
+    SortedList<i32> numbers = NUMBERS.into_iter().collect();
+    SortedList<&str> words = WORDS.into_iter().collect();
+
+    println!("{numbers}");
+    println!("{words}");
+}

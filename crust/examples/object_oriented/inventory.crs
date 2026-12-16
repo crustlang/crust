@@ -1,0 +1,109 @@
+// expect: sold 3 apple|sold 5 cola|bought 4 pear|not enough pear (6 left)|apple 7 x 500 = 3500|pear 6 x 900 = 5400|cola 0 x 1200 = 0|total 8900|low: cola
+// The same shop in object style: an Item knows its own worth (worth), whether it runs low (is_low) and how to
+// show itself (Display); an Inventory takes each event (handle) and reports on itself (report). main only
+// hands the events over.
+// 같은 가게를 객체 스타일로. Item 은 제 값(worth), 모자라는지(is_low), 자기를 보이는 법(Display)을 안다.
+// Inventory 는 일을 하나씩 받아(handle) 처리하고 제 상태를 알린다(report). main 은 일을 넘겨주기만 한다.
+use std::fmt;
+
+// Below this many, an item runs low.
+// 이보다 적으면 모자란다.
+const u32 LOW = 3;
+
+variant Event {
+    Sell(&'static str, u32),
+    Buy(&'static str, u32),
+}
+
+const Event EVENTS[4] = [Event::Sell("apple", 3), Event::Sell("cola", 5), Event::Buy("pear", 4), Event::Sell("pear", 9)];
+
+struct Item {
+    &'static str name;
+    u32 count;
+    u32 price;
+}
+
+impl Item {
+    u32 worth(&self) {
+        return(self.count * self.price);
+    }
+
+    bool is_low(&self) {
+        return(self.count < LOW);
+    }
+}
+
+impl fmt::Display for Item {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "{} {} x {} = {}", self.name, self.count, self.price, self.worth()));
+    }
+}
+
+struct Inventory {
+    Vec<Item> items;
+}
+
+impl Inventory {
+    Inventory new(Vec<Item> items) {
+        return(Inventory { items });
+    }
+
+    void handle(&mut self, &Event event) {
+        switch(event) {
+            Event::Sell(auto name, auto amount) => { self.sell(name, *amount); }
+            Event::Buy(auto name, auto amount) => { self.buy(name, *amount); }
+        }
+    }
+
+    void sell(&mut self, &str name, u32 amount) {
+        switch(self.item(name)) {
+            Some(&mut Item item) if item.count >= amount => {
+                item.count -= amount;
+                println!("sold {amount} {name}");
+            }
+            Some(&mut Item item) => { println!("not enough {name} ({} left)", item.count); }
+            None => { println!("no {name}"); }
+        }
+    }
+
+    void buy(&mut self, &str name, u32 amount) {
+        switch(self.item(name)) {
+            Some(&mut Item item) => {
+                item.count += amount;
+                println!("bought {amount} {name}");
+            }
+            None => { println!("no {name}"); }
+        }
+    }
+
+    void report(&self) {
+        String low = self.items.iter().filter((&&Item item) -> item.is_low()).map((&Item item) -> item.name).collect::<Vec<&str>>().join(", ");
+
+        for(&Item item in self.items.iter()) {
+            println!("{item}");
+        }
+
+        println!("total {}", self.items.iter().map((&Item item) -> item.worth()).sum::<u32>());
+        println!("low: {low}");
+    }
+
+    // The item of that name, to be changed in place.
+    // 그 이름의 물건. 그 자리에서 바꿀 수 있게.
+    Option<&mut Item> item(&mut self, &str name) {
+        return(self.items.iter_mut().find((&&mut Item item) -> item.name == name));
+    }
+}
+
+void main() {
+    mut Inventory shop = Inventory::new(vec![
+        Item { name = "apple", count = 10, price = 500 },
+        Item { name = "pear", count = 2, price = 900 },
+        Item { name = "cola", count = 5, price = 1200 },
+    ]);
+
+    for(&Event event in EVENTS.iter()) {
+        shop.handle(event);
+    }
+
+    shop.report();
+}

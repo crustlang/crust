@@ -1,0 +1,73 @@
+// expect: sold 3 apple|sold 5 cola|bought 4 pear|not enough pear (6 left)|apple 7 x 500 = 3500|pear 6 x 900 = 5400|cola 0 x 1200 = 0|total 8900|low: cola
+// The same shop in functional style: no mut and no loop. The stock is never changed: each event is folded into
+// a new stock and one more line of the log, and the report is a list of lines made from the last stock.
+// 같은 가게를 함수형으로. mut 도 루프도 없다. 재고는 바뀌지 않는다. 일 하나하나를 접어(fold) 새 재고와 한 줄
+// 늘어난 기록을 만들고, 보고는 마지막 재고에서 만든 줄들이다.
+
+// Below this many, an item runs low.
+// 이보다 적으면 모자란다.
+const u32 LOW = 3;
+
+variant Event {
+    Sell(&'static str, u32),
+    Buy(&'static str, u32),
+}
+
+const Event EVENTS[4] = [Event::Sell("apple", 3), Event::Sell("cola", 5), Event::Buy("pear", 4), Event::Sell("pear", 9)];
+
+struct Item {
+    &'static str name;
+    u32 count;
+    u32 price;
+}
+
+void main() {
+    Vec<Item> start = vec![
+        Item { name = "apple", count = 10, price = 500 },
+        Item { name = "pear", count = 2, price = 900 },
+        Item { name = "cola", count = 5, price = 1200 },
+    ];
+    (Vec<Item> items, Vec<String> log) = EVENTS.iter().fold((start, Vec::new()), ((Vec<Item> items, Vec<String> log), &Event event) -> applied(items, log, event));
+
+    log.iter().chain(report(&items).iter()).for_each((&String line) -> println!("{line}"));
+}
+
+// One event on the stock: a new stock, and the log with one more line.
+// 재고에 일어난 일 하나: 새 재고, 그리고 한 줄 늘어난 기록.
+(Vec<Item>, Vec<String>) applied(Vec<Item> items, Vec<String> log, &Event event) {
+    &str name = choose(event) {
+        Event::Sell(auto name, _) | Event::Buy(auto name, _) => *name,
+    };
+    Option<&Item> found = items.iter().find((&&Item item) -> item.name == name);
+    // How many are left afterwards; None when a sale asks for more than there is.
+    // 그 뒤에 남는 수. 있는 것보다 많이 팔려고 하면 None.
+    Option<u32> after = found.and_then((&Item item) -> choose(event) {
+        Event::Sell(_, auto amount) => item.count.checked_sub(*amount),
+        Event::Buy(_, auto amount) => Some(item.count + *amount),
+    });
+    String line = choose((event, found, after)) {
+        (_, None, _) => format!("no {name}"),
+        (Event::Sell(_, auto amount), _, Some(_)) => format!("sold {amount} {name}"),
+        (Event::Sell(..), Some(auto item), None) => format!("not enough {name} ({} left)", item.count),
+        (Event::Buy(_, auto amount), _, _) => format!("bought {amount} {name}"),
+    };
+    Vec<Item> next = items.iter().map((&Item item) -> Item {
+        name = item.name,
+        count = ((item.name == name) => after.unwrap_or(item.count) else item.count),
+        price = item.price,
+    }).collect();
+
+    return((next, log.into_iter().chain(std::iter::once(line)).collect()));
+}
+
+// The stock line by line, then its total worth and what runs low.
+// 재고를 한 줄씩, 그다음 전체 값과 모자라는 것.
+Vec<String> report(&[Item] items) {
+    u32 total = items.iter().map((&Item item) -> item.count * item.price).sum();
+    String low = items.iter().filter((&&Item item) -> item.count < LOW).map((&Item item) -> item.name).collect::<Vec<&str>>().join(", ");
+
+    return(items.iter()
+        .map((&Item item) -> format!("{} {} x {} = {}", item.name, item.count, item.price, item.count * item.price))
+        .chain([format!("total {total}"), format!("low: {low}")])
+        .collect());
+}
