@@ -3340,6 +3340,12 @@ impl<'a> Bridge<'a> {
                             Some(auto found) => StmtKind::Item(found),
                             None => StmtKind::Semi(self.expr(id)),
                         },
+                    // Type in [A, B, C]; : the type has just these kinds (checked when compiled).
+                    // 타입 in [A, B, C]; : 그 타입의 갈래는 이게 전부다(컴파일할 때 검사).
+                    Node::Binary {
+                    auto operator, auto left, auto right
+                    } if self.text(*operator) == "in" &&
+                        matches!(&self.state.nodes[*right], Node::Array { .. }) => StmtKind::Let(self.all_kinds(*left, *right)),
                     _ => StmtKind::Semi(self.expr(id)),
                 };
         auto span = choose(&kind) {
@@ -4348,6 +4354,48 @@ impl<'a> Bridge<'a> {
                 };
 
         return(self.made(kind, span));
+    }
+
+    // Type in [A, B, C]; as a statement  →  let (A | B | C): Type;  a let with no value whose pattern must take
+    // every value of the type: rustc says so when one is missing (a kind added to the type later).
+    // 문장인 타입 in [A, B, C];  →  let (A | B | C): Type;  패턴이 그 타입의 모든 값을 받아야 하는 값 없는 let.
+    Box<ast::Local> all_kinds(&self, NodeId left, NodeId right) {
+        auto items = choose(&self.state.nodes[right]) {
+                    Node::Array { auto items } => items.clone(),
+                    _ => Vec::new(),
+                };
+        mut ThinVec<ast::Pat> each = ThinVec::new();
+        for(auto item in items.iter()) {
+            mut auto segments = ThinVec::new();
+            auto span = self.path(*item, &mut segments);
+            each.push(ast::Pat {
+                        id = DUMMY_NODE_ID,
+                        kind = PatKind::Path(None, ast::Path { span, segments }),
+                        span,
+                    });
+        }
+        mut auto named = ThinVec::new();
+        auto at = self.path(left, &mut named);
+        auto ty = Box::new(ast::Ty {
+                    id = DUMMY_NODE_ID,
+                    kind = TyKind::Path(None, ast::Path { span = at, segments = named }),
+                    span = at,
+                });
+        auto end = each.last().map((auto found) -> found.span).unwrap_or(at);
+        auto span = at.to(end);
+        auto pat = Box::new(ast::Pat { id = DUMMY_NODE_ID, kind = PatKind::Or(each), span });
+
+        return(Box::new(ast::Local {
+                    id = DUMMY_NODE_ID,
+                    super_ = None,
+                    pat,
+                    ty = Some(ty),
+                    kind = LocalKind::Decl,
+                    span,
+                    colon_sp = None,
+                    attrs = AttrVec::new(),
+                    tokens = None,
+                }));
     }
 
     // x in [a, b..=c]  →  (x == a || (b <= x && x <= c));   x in list  →  list.contains(&x)

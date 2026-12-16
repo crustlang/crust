@@ -1,0 +1,19 @@
+// expect: kinds 3
+// Type in [A, B, C]; as a statement: the type has just these kinds, checked when the program is compiled. If a kind
+// is added to the type later, this line stops the build, so the list beside it gets the new kind too. rustc gets
+// Rust's own form of it, a let with no value: let (A | B | C): Kind;
+// 문장으로 쓴 타입 in [A, B, C]; : 그 타입의 갈래는 이게 전부다(컴파일할 때 검사). 갈래가 늘면 여기서 빌드가 멈춘다.
+
+enum Kind { A, B, C }
+
+usize counted() {
+    Kind in [Kind::A, Kind::B, Kind::C];
+    Kind all[3] = [Kind::A, Kind::B, Kind::C];
+    return(all.len());
+}
+
+void main() {
+    println!("kinds {}", counted());
+    bool picked = Kind::B in [Kind::A, Kind::B];
+    if(!picked) { println!("never"); }
+}

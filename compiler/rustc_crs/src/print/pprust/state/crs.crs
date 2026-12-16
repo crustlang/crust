@@ -893,6 +893,7 @@ impl<'a> State<'a> {
     /// `let` becomes a declaration: `Type name = value;`, `auto name = value;`, `auto Pattern = value;`.
     /// let 은 선언이 된다.
     pub(crate) void print_crs_let(&mut self, &ast::Local loc) {
+        if(self.print_all_kinds(loc)) { return; }
         auto init = loc.kind.init_else_opt();
         switch(init) {
         // In a const the pattern stays a match: require goes through a trait that const code cannot call yet.
@@ -1097,6 +1098,57 @@ impl<'a> State<'a> {
         self.print_pat(&loc.pat);
         self.marks = old;
         self.word(format!(" = {temp};"));
+    }
+
+    /// let (A | B | C): Type; (no value, no name): a check that the type has just these kinds. Written
+    /// Type in [A, B, C]; . With no type written, the type is the path the kinds stand in: PathKind::A gives PathKind.
+    /// Hands back false when the let is not one of these.
+    /// 값도 이름도 없는 let (A | B | C): Type; 은 그 타입의 갈래가 이게 전부라는 검사다. Type in [A, B, C]; 로 쓴다.
+    bool print_all_kinds(&mut self, &ast::Local loc) {
+        if(loc.kind.init_else_opt().is_some() || !pattern_names(&loc.pat).is_empty()) { return(false); }
+        mut auto pat = &*loc.pat;
+        while(true) {
+            switch(&pat.kind) {
+                ast::PatKind::Paren(auto inner) => { pat = &**inner; }
+                _ => { break; }
+            }
+        }
+        mut Vec<&ast::Pat> kinds = Vec::new();
+        switch(&pat.kind) {
+            ast::PatKind::Or(auto list) => { for(auto one in list.iter()) { kinds.push(one); } }
+            _ => { kinds.push(pat); }
+        }
+        // Each kind is a name of its own (I8) or a path (PathKind::Inductive); nothing else is such a check.
+        // 갈래마다 이름(I8)이거나 경로(PathKind::Inductive)다.
+        mut Option<&ast::Path> first = None;
+        for(auto kind in kinds.iter()) {
+            switch(&kind.kind) {
+                ast::PatKind::Ident(ast::BindingMode(ast::ByRef::No, ast::Mutability::Not), _, None) => {}
+                ast::PatKind::Path(None, auto path) => { if(first.is_none()) { first = Some(path); } }
+                _ => { return(false); }
+            }
+        }
+        if(loc.ty.is_none() && first.is_none_or((auto path) -> path.segments.len() < 2)) { return(false); }
+        switch(loc.ty.as_deref()) {
+            Some(auto ty) => { self.print_type(ty); }
+            None => {
+                auto path = first.unwrap();
+                for((auto at, auto segment) in path.segments[..path.segments.len() - 1].iter().enumerate()) {
+                    if(at > 0) { self.word("::"); }
+                    self.print_ident(segment.ident);
+                }
+            }
+        }
+        self.word(" in [");
+        auto old = std::mem::replace(&mut self.marks, false);
+        for((auto at, auto kind) in kinds.iter().enumerate()) {
+            if(at > 0) { self.word_space(","); }
+            self.print_pat(kind);
+        }
+        self.marks = old;
+        self.word("];");
+
+        return(true);
     }
 
     /// Does the source of this value hold the name as a word of its own (in macro calls too)?
