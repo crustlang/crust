@@ -76,7 +76,7 @@ pub const u8 ABOVE_RANGE = 3;
 // its right instead of an expression.
 // 이항 연산자 테이블. 약하게 묶이는 것부터 세게 묶이는 것까지. in은 단어지만 다른 것들과 같은
 // 연산자다: 멤버십 연산자. as 가 가장 세게 묶이고, 그 오른쪽에는 식 대신 타입이 온다.
-const Infix INFIX[34] = {
+const Infix INFIX[34] = [
     { text = "=", power = 1 },   { text = "+=", power = 1 },  { text = "-=", power = 1 },
     { text = "*=", power = 1 },  { text = "/=", power = 1 },  { text = "%=", power = 1 },
     { text = "^=", power = 1 },  { text = "&=", power = 1 },  { text = "|=", power = 1 },
@@ -94,7 +94,7 @@ const Infix INFIX[34] = {
     { text = "+", power = 10 },  { text = "-", power = 10 },
     { text = "*", power = 11 },  { text = "/", power = 11 },  { text = "%", power = 11 },
     { text = "as", power = 12 },
-};
+];
 
 // ---- small helpers ----------------------------------------------------------------------------
 

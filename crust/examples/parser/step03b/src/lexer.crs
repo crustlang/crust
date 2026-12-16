@@ -28,13 +28,13 @@ struct Cursor {
 // before << and < (the longest match wins). One that is not here is one byte long.
 // 두 바이트 이상인 연산자와 구두점. 긴 것이 먼저 온다. 그래야 << 나 < 보다 <<= 를 먼저 찾는다(최장 일치).
 // 여기에 없는 것은 한 바이트짜리다.
-const &[u8] PUNCTUATION[26] = {
+const &[u8] PUNCTUATION[26] = [
     b"<<=", b">>=", b"...", b"..=",
     b"==", b"!=", b"<=", b">=", b"&&", b"||",
     b"+=", b"-=", b"*=", b"/=", b"%=", b"^=", b"&=", b"|=",
     b"<<", b">>", b"++", b"--",
     b"->", b"=>", b"::", b"..",
-};
+];
 
 // ---- byte sets --------------------------------------------------------------------------------
 // Each function says which bytes it lets in. The bytes are written out as a set: `byte in [ … ]`.

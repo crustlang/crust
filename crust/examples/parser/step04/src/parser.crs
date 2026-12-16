@@ -45,7 +45,7 @@ const u8 ABOVE_ASSIGNMENT = 2;
 // operator like the others: the membership operator.
 // 이항 연산자 테이블. 약하게 묶이는 것부터 세게 묶이는 것까지. in은 단어지만 다른 것들과 같은
 // 연산자다: 멤버십 연산자.
-const Infix INFIX[32] = {
+const Infix INFIX[32] = [
     { text = "=", power = 1 },   { text = "+=", power = 1 },  { text = "-=", power = 1 },
     { text = "*=", power = 1 },  { text = "/=", power = 1 },  { text = "%=", power = 1 },
     { text = "^=", power = 1 },  { text = "&=", power = 1 },  { text = "|=", power = 1 },
@@ -62,7 +62,7 @@ const Infix INFIX[32] = {
     { text = "<<", power = 9 },  { text = ">>", power = 9 },
     { text = "+", power = 10 },  { text = "-", power = 10 },
     { text = "*", power = 11 },  { text = "/", power = 11 },  { text = "%", power = 11 },
-};
+];
 
 // ---- small helpers ----------------------------------------------------------------------------
 

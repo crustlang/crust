@@ -19,10 +19,10 @@ use crate::tree::{Node, NodeId};
 
 // Words that are never the name of a type. Without this, `return x;` would read as a declaration of x.
 // 타입의 이름이 될 수 없는 단어들. 이게 없으면 return x; 가 x 의 선언으로 읽힌다.
-const &str KEYWORDS[15] = {
+const &str KEYWORDS[15] = [
     "return", "break", "continue", "if", "else", "while", "for", "in", "switch",
     "choose", "require", "loop", "yield", "as", "is",
-};
+];
 
 // ---- looking ahead ----------------------------------------------------------------------------
 
