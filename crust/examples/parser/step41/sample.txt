@@ -1,0 +1,7 @@
+void main() {
+    with (Some(auto x) = a, x > 0, Some(auto y) = b(x)) { use(y); } else { other(); }
+    with (Ok(auto f) = open(p)) { read(f); } catch(auto e) { say(e); }
+    with (auto lock = m.lock()) { lock.push(1); }
+    with (Some(auto p) = t.get(1)) { } else with (Some(auto q) = t.get(2)) { } else { }
+    with (auto n = 1) { } else { }
+}

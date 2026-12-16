@@ -98,7 +98,7 @@ CRust's own parser, kept as it stood at the end of each step. Every step is a cr
 compiler and prints what it read from its `sample.txt`: `cd parser/step04 && cargo +crust run`. Step 37 is the
 parser inside the compiler (`compiler/rustc_crs`), less its bridge to rustc.
 CRust 의 파서를 단계마다 끝난 모습 그대로 남겼습니다. 단계마다 지금 컴파일러로 빌드되는 크레이트이고, 제
-`sample.txt`를 읽은 결과를 찍습니다. 40단계가 컴파일러 안(`compiler/rustc_crs`)에 들어 있는 파서입니다.
+`sample.txt`를 읽은 결과를 찍습니다. 41단계가 컴파일러 안(`compiler/rustc_crs`)에 들어 있는 파서입니다.
 
 | step | added | 더한 것 |
 |---|---|---|
@@ -142,3 +142,4 @@ CRust 의 파서를 단계마다 끝난 모습 그대로 남겼습니다. 단계
 | 38 | Rust forms for C work: c"text", &raw const v, &raw mut v; Type _ in a pattern names nothing, for(usize _ in 0..3) | C 와 일할 때의 Rust 형태(c"text", &raw const v); 패턴 안의 Type _ 는 이름을 만들지 않는다 |
 | 39 | an assignment alone as a closure body is an error whose fix wraps it in a block, (&u64 n) -> { *total *= *n; } (the bridge lets unsafe { yield v; } give a value) | 클로저 몸통에 대입만 쓰면 오류, 블록으로 감싸게 한다(unsafe 블록은 yield 로 값을 낸다) |
 | 40 | with that may not be there: with (Some(auto x) = v, x > 0) { … } else { … }, catch(E e) for a Result; Rust's if let, so what the test made is let go before else | 잡히지 않을 수 있는 with: else 와 catch. Rust 의 if let 이라 검사의 임시값은 else 전에 놓인다 |
+| 41 | a branch of cond => a else b may be a block that gives its value with yield: n == 0 => Box::new([]) else { …; yield all; }; it is rustc's If with block branches | => … else 의 갈래는 yield 로 값을 내는 블록이어도 된다. rustc 의 If 와 블록 갈래 그대로 |

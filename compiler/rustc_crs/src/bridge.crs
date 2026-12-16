@@ -410,7 +410,8 @@ impl<'a> Bridge<'a> {
         self.label_used.borrow_mut().push(false);
         mut auto block = self.inside_label(() -> self.block(body));
         self.labels.borrow_mut().pop();
-        auto used = self.label_used.borrow_mut().pop().unwrap_or(true);
+        auto used = self.label_used.borrow_mut().pop().unwrap_or(true) &&
+                still_breaks(&mut block, label);
         auto span = block.span;
         if(used) {
             label.span = span.shrink_to_lo();
@@ -447,7 +448,8 @@ impl<'a> Bridge<'a> {
         self.label_used.borrow_mut().push(false);
         mut auto block = self.inside_label(() -> self.block(body));
         self.labels.borrow_mut().pop();
-        auto used = self.label_used.borrow_mut().pop().unwrap_or(true);
+        auto used = self.label_used.borrow_mut().pop().unwrap_or(true) &&
+                still_breaks(&mut block, label);
         label.span = block.span.shrink_to_lo();
         for((auto at, auto found) in lets.into_iter().enumerate()) {
             block.stmts.insert(at, found);
@@ -3224,6 +3226,30 @@ impl<'a> Bridge<'a> {
                 }));
     }
 
+    // A branch of cond => a else b as the block rustc's If takes: a block of the source as it is (its yield at
+    // the end is its tail value), or a value as a block of one.
+    // cond => a else b 의 갈래를 rustc 의 If 가 받는 블록으로. 원래 블록이면 그대로(끝의 yield 는 꼬리 값), 값이면
+    // 그 값 하나의 블록.
+    Box<ast::Block> branch(&self, NodeId id) {
+        if(!(&self.state.nodes[id] is Node::Block { .. })) {
+            return(self.valued(id));
+        }
+        auto arm = self.chosen_arm(id, Vec::new());
+        auto block = choose(arm.kind) {
+                    ExprKind::Block(auto block, None) => block,
+                    _ => {
+                    auto span = arm.span;
+                    yield self.wrapped(ThinVec::from([ast::Stmt {
+                                        id = DUMMY_NODE_ID,
+                                        kind = StmtKind::Expr(arm),
+                                        span,
+                                    }]));
+                }
+                };
+
+        return(block);
+    }
+
     // A block whose value is one expression: the arms of cond => a else b.
     Box<ast::Block> valued(&self, NodeId id) {
         auto value = self.expr(self.unwrapped(id));
@@ -3840,11 +3866,18 @@ impl<'a> Bridge<'a> {
                     auto condition, auto chosen, auto otherwise
                     } => {
                     auto test = self.expr(self.unwrapped(*condition));
-                    auto chosen = self.valued(*chosen);
+                    auto chosen = self.branch(*chosen);
                     auto otherwise = choose(&self.state.nodes[*otherwise]) {
                                 Node::Choice {
                                 ..
                                 } => self.expr(*otherwise),
+                                Node::Block {
+                                ..
+                                } => {
+                                auto block = self.branch(*otherwise);
+                                auto span = block.span;
+                                yield self.made(ExprKind::Block(block, None), span);
+                            }
                                 _ => {
                                 auto block = self.valued(*otherwise);
                                 auto span = block.span;
@@ -4327,6 +4360,50 @@ impl<'a> Bridge<'a> {
 const &str HELD = "__crs_held";
 const &str FOUND = "__crs_found";
 const &str VALUE = "__crs_value";
+
+// A yield as the last statement of its own block becomes the block's tail value, as Rust writes it: { …; v }.
+// Says whether some other yield still breaks out to the label (one inside an if, a loop …).
+// 자기 블록의 마지막 문장인 yield 는 그 블록의 꼬리 값이 된다(Rust 가 쓰는 그대로). 다른 yield 가 아직 라벨로
+// 빠져나가는지를 돌려준다.
+bool still_breaks(&mut ast::Block block, Ident label) {
+    switch(block.stmts.last().map((auto s) -> &s.kind)) {
+        Some(StmtKind::Semi(auto e)) | Some(StmtKind::Expr(auto e)) if
+            matches!(&e.kind, ExprKind::Break(Some(l), Some(_)) if l.ident.name == label.name) => {
+            auto last = block.stmts.pop().unwrap();
+            auto value = choose(last.kind) {
+                        StmtKind::Semi(auto e) | StmtKind::Expr(auto e) => choose(e.kind) {
+                                ExprKind::Break(_, Some(auto value)) => value,
+                                _ => { unreachable!(); }
+                            },
+                        _ => { unreachable!(); }
+                    };
+            auto span = value.span;
+            block.stmts.push(ast::Stmt { id = DUMMY_NODE_ID, kind = StmtKind::Expr(value), span });
+        }
+        _ => {}
+    }
+    mut auto found = BreaksTo { label = label.name, found = false };
+    rustc_ast::visit::walk_block(&mut found, &*block);
+
+    return(found.found);
+}
+
+// Looks for a break out to one label.
+// 라벨 하나로 빠져나가는 break 를 찾는다.
+struct BreaksTo {
+    Symbol label;
+    bool found;
+}
+
+impl<'a> rustc_ast::visit::Visitor<'a> for BreaksTo {
+    void visit_expr(&mut self, &'a ast::Expr e) {
+        switch(&e.kind) {
+            ExprKind::Break(Some(auto l), _) if l.ident.name == self.label => { self.found = true; }
+            _ => {}
+        }
+        rustc_ast::visit::walk_expr(self, e);
+    }
+}
 
 // What an enum (names only) gets, so that it is compared and copied like an int (8.4).
 const &str ENUM_DERIVES[4] = ["PartialEq", "Eq", "Clone", "Copy"];

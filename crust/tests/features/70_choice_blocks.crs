@@ -1,0 +1,41 @@
+// expect: 0 0|3 [1, 7, 7]|big 30|small|2 [1, 2]|9
+// A branch of cond => a else b may be a block that gives its value with yield. It is rustc's If with block
+// branches: the two branches are fitted together, and what the condition borrows is let go before a branch.
+// cond => a else b 의 갈래는 yield 로 값을 내는 블록이어도 된다. rustc 의 If 와 같아서 두 갈래의 타입이 서로 맞춰지고,
+// 조건이 빌린 것은 갈래에 들어가기 전에 놓인다.
+use std::cell::RefCell;
+
+Box<[u32]> chunks(usize n) {
+    Box<[u32]> made = n == 0 => Box::new([]) else {
+        mut auto all = Vec::init(7u32, n).into_boxed_slice();
+        all[0] = 1;
+        yield all;
+    };
+    return(made);
+}
+
+String sized(i32 n) {
+    String said = n > 10 => {
+        if(n > 20) { yield format!("big {n}"); }
+        yield String::from("medium");
+    } else n > 0 => String::from("small") else {
+        yield String::from("none");
+    };
+    return(said);
+}
+
+void main() {
+    Box<[u32]> none = chunks(0);
+    println!("{} {}", none.len(), chunks(0).len());
+    println!("{} {:?}", chunks(3).len(), chunks(3));
+    println!("{}", sized(30));
+    println!("{}", sized(5));
+    auto seen = RefCell::new(Vec::from([1]));
+    usize added = seen.borrow().contains(&2) => 0 else {
+        seen.borrow_mut().push(2);
+        yield seen.borrow().len();
+    };
+    println!("{added} {:?}", seen.borrow());
+    usize nine = unsafe { yield 9; };
+    println!("{nine}");
+}

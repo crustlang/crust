@@ -1014,7 +1014,9 @@ unsafe {
   빠져나간다.
 - 전에는 값을 꺼낼 길이 없어 `unsafe { return(…); }`만 하는 작은 함수로 감쌌다. 변환기도 `auto n; unsafe { n = …; }`로
   썼는데, 이제 `auto n = unsafe { yield …; };`로 쓴다. `choose` 갈래에서는 `5 => unsafe { …; yield v; },`다.
-- 다리는 `unsafe { 'crs_yield_0: { …; break 'crs_yield_0 값; } }`로 바꾼다. `yield`가 없으면 라벨을 달지 않는다.
+- 다리는 블록 끝의 `yield 값;` 을 Rust 블록의 꼬리 값으로 넘긴다: `unsafe { …; 값 }` (2026-12-17, `choose` 의 블록 갈래와
+  `=> … else` 의 블록 갈래도 같다). 끝이 아닌 곳에 `yield` 가 있을 때만 라벨 블록을 만들어 그리로 빠져나간다:
+  `unsafe { 'crs_yield_0: { …; break 'crs_yield_0 값; … } }`. 전에는 늘 라벨과 `break` 였다.
 
 ## 9. 참조 [미정]
 
@@ -1308,12 +1310,25 @@ return a > b => a else b;
 - `match` 갈래의 값으로 쓰면 `=>`가 둘이 된다. 괄호 없이도 되지만(`else` 바로 앞의 `=>`가 고르기 것이다)
   읽기 좋게 괄호로 싼다: `true => (n > 5 => 2 else 3),`.
 - 값 안에 맨 바깥 쉼표가 있으면(`HashMap::<K, V>::new()`) 거기서 끊긴다. 그런 값은 괄호로 싼다.
-- 갈래에 문장이 있는 Rust 의 값 `if` 도 변환기는 이 모양으로 쓴다(2026-12-17). 문장이 있는 갈래는 값 블록이 된다:
-  `auto chunks = (n == 0 => Box::new([]) else choose(()) { _ => { …; yield all; } });`. 다리가 이것을 rustc 의 `If` 로
-  그대로 내리니 rustc 의 규칙을 그대로 받는다. 두 갈래의 타입은 서로 맞춰지고(rustc 의 `CoerceMany`: 빈 `Box<[_; 0]>`
+- **갈래는 블록이어도 된다** [구현, 2026-12-17, 파서 41단계]. 블록은 `choose` 의 블록 갈래처럼 `yield` 로 값을 낸다:
+
+  ```c
+  Box<[u32]> chunks = n == 0 => Box::new([]) else {
+      mut auto all = Vec::init(7u32, n).into_boxed_slice();
+      all[0] = 1;
+      yield all;
+  };
+  ```
+
+  rustc 의 `if` 는 원래 갈래가 블록이라, 다리는 이것을 `If` 의 블록으로 그대로 넘긴다. 블록 끝의 `yield v;` 는 Rust 블록의
+  꼬리 값 `v` 가 된다. 끝이 아닌 곳의 `yield`(안쪽 if 안 등)만 라벨 블록에서 `break` 로 빠져나간다.
+- 갈래에 문장이 있는 Rust 의 값 `if` 도 변환기는 이 모양으로 쓴다(2026-12-17). 빠져나가는 갈래(`return`, `break`)도
+  블록에 넣는다: `false => 1 else { return; }`. 다리가 이것을 rustc 의 `If` 로 그대로 내리니 rustc 의 규칙을 그대로 받는다. 두 갈래의 타입은 서로 맞춰지고(rustc 의 `CoerceMany`: 빈 `Box<[_; 0]>`
   와 `Box<[u32]>`), 조건에서 빌린 것은 갈래에 들어가기 전에 놓인다(`IfThenRescope`). 전에는 `auto x;` 를 먼저 두고
   갈래마다 대입했는데, 첫 대입이 타입을 굳혀 컴파일러를 통째로 .crs 로 바꾼 실험에서 `bit_set` 이 빌드되지 않았다.
   `choose(조건) { true => … false => … }` 도 쓰지 않는다. `match` 라서 조건의 빌림이 갈래 안까지 산다. 예: from-rust/13.
+  잠깐 `choose(()) { _ => { …; yield v; } }` 로 썼다가 형님 말씀("흉내낼 단계는 아니잔아 그냥 네이티브로 넘겨버려")대로
+  블록을 바로 받게 했다.
 - 고른 과정(2026-12-11): 먼저 C의 `(조건) ? a : b`를 만들어 봤다. Rust에 이미 값 뒤의 `?`(`read()?`)가 있어서
   조건을 꼭 괄호로 싸야 했고, 앞에 연산자가 붙으면 에러, 겹치면 에러 같은 예외가 줄줄이 붙어서 뺐다.
   `if &str tail = (조건) { } else { }`(선언이 붙은 if), `a when 조건 else b`도 후보였다.

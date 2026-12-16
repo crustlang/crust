@@ -5,12 +5,10 @@
 use std::cell::RefCell;
 
 Box<[u32]> chunks(usize n) {
-    auto chunks = (n == 0 => Box::new([]) else choose(()) {
-        _ => {
-            mut auto all = Vec::init(7u32, n).into_boxed_slice();
-            all[0] = 1;
-            yield all;
-        }
+    auto chunks = (n == 0 => Box::new([]) else {
+        mut auto all = Vec::init(7u32, n).into_boxed_slice();
+        all[0] = 1;
+        yield all;
     });
     return(chunks);
 }
@@ -18,11 +16,9 @@ Box<[u32]> chunks(usize n) {
 void main() {
     println!("{:?} {:?}", chunks(0), chunks(3));
     auto seen = RefCell::new(Vec::from([1]));
-    auto added = (seen.borrow().contains(&2) => 0 else choose(()) {
-        _ => {
-            seen.borrow_mut().push(2);
-            yield seen.borrow().len();
-        }
+    auto added = (seen.borrow().contains(&2) => 0 else {
+        seen.borrow_mut().push(2);
+        yield seen.borrow().len();
     });
     println!("{added} {:?}", seen.borrow());
 }

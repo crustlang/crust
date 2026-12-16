@@ -2041,18 +2041,25 @@ pub NodeId expression(&mut Parser parser, u8 floor) {
 }
 
 // condition => chosen else otherwise: the parser is at the => . Another choice may follow the else:
-// a => x else b => y else z.
-// 파서는 => 에 서 있다. else 뒤에 또 하나의 선택이 이어질 수 있다.
+// a => x else b => y else z. A branch may be a block that gives its value with yield:
+// n == 0 => Box::new([]) else { …; yield all; }
+// 파서는 => 에 서 있다. else 뒤에 또 하나의 선택이 이어질 수 있다. 갈래는 yield 로 값을 내는 블록이어도 된다.
 NodeId choice(&mut Parser parser, NodeId condition) {
     parser.at++;
 
-    NodeId chosen = expression(parser, ABOVE_ASSIGNMENT);
+    NodeId chosen = branch(parser);
 
     expect(parser, "else");
 
-    NodeId otherwise = expression(parser, ABOVE_ASSIGNMENT);
+    NodeId otherwise = branch(parser);
 
     return(add(parser, Node::Choice { condition, chosen, otherwise }));
+}
+
+// One branch of a choice: a block, or a value.
+// 선택의 갈래 하나: 블록이거나 값.
+NodeId branch(&mut Parser parser) {
+    return(isAt(parser, "{") => block(parser) else expression(parser, ABOVE_ASSIGNMENT));
 }
 
 // A prefix operator takes the whole of what follows it at its own level: - - x, !list[0].done.

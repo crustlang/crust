@@ -747,13 +747,11 @@ impl<'a> State<'a> {
         self.popen();
         self.print_expr(cond, FixupContext::default());
         self.word(" => ");
-        self.print_expr(lone_value(then).unwrap(), FixupContext::default());
+        self.print_branch_value(then);
         self.word(" else ");
         switch(&els.kind) {
             ast::ExprKind::Block(auto b,
-            None) => {
-            self.print_expr(lone_value(b).unwrap(), FixupContext::default());
-        }
+            None) => { self.print_branch_value(b); }
             _ => { self.print_expr(els, FixupContext::default()); }
         }
         self.pclose();
@@ -772,8 +770,8 @@ impl<'a> State<'a> {
         self.word(" }");
         return;
     }
-        // Still rustc's If: a branch with statements is a value block, choose(()) { _ => { …; yield v; } }.
-        // 여전히 rustc 의 If 다. 문장이 있는 갈래는 값 블록이 된다.
+        // Still rustc's If: a branch with statements is a block that gives its value with yield: { …; yield v; }.
+        // 여전히 rustc 의 If 다. 문장이 있는 갈래는 yield 로 값을 내는 블록이 된다.
         self.popen();
         // A short condition is set down as one word, so the long block after it cannot break it up. A condition
         // with something worked out before the statement keeps the main printer: only that one knows the names.
@@ -796,18 +794,17 @@ impl<'a> State<'a> {
         self.pclose();
     }
 
-    /// One branch of a value if: its lone value as it is, or a value block.
-    /// 값인 if 의 갈래 하나: 값 하나면 그대로, 아니면 값 블록.
+    /// One branch of a value if: its lone value as it is, or a block. A value that leaves (return, break) is a
+    /// statement here, so it goes in a block too: else { return; }
+    /// 값인 if 의 갈래 하나: 값 하나면 그대로, 아니면 블록. 빠져나가는 것(return, break)은 문장이라 블록에 넣는다.
     void print_branch_value(&mut self, &ast::Block b) {
         require auto value = lone_value(b) {
-        if(!needs_sink(value)) {
+        if(!needs_sink(value) && !leaves(value)) {
         self.print_expr(value, FixupContext::default());
         return;
     }
     }
-        self.word("choose(()) { _ => ");
         self.print_sink_block(b, Sink::Yield);
-        self.word(" }");
     }
 
     /// A value block where nothing can be hoisted: `(x)`, or `choose(()) { _ => { …; yield x; } }`.
