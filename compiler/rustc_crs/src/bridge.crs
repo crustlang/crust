@@ -487,7 +487,6 @@ impl<'a> Bridge<'a> {
         self.labels.borrow_mut().pop();
         auto used = self.label_used.borrow_mut().pop().unwrap_or(true) &&
                 still_breaks(&mut block, label);
-        if(!used) { ends_in_value(&mut block); }
         label.span = block.span.shrink_to_lo();
         for((auto at, auto found) in lets.into_iter().enumerate()) {
             block.stmts.insert(at, found);

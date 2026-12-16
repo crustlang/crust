@@ -1637,7 +1637,11 @@ impl<'a> State<'a> {
                                 _ => None,
                             }).collect();
 
+        // What each statement works out first is forgotten before the next one (see hoisted).
+        // 문장마다 먼저 계산한 것은 다음 문장 전에 잊는다.
+        auto known = self.hoisted.len();
         for((auto i, auto st) in blk.stmts.iter().enumerate()) {
+            self.hoisted.truncate(known);
             switch(&st.kind) {
                 ast::StmtKind::Let(auto loc) => {
                 require auto init = loc.kind.init() {
@@ -1689,6 +1693,7 @@ impl<'a> State<'a> {
                 _ => { self.print_stmt(st); }
             }
         }
+        self.hoisted.truncate(known);
 
         auto no_space = !has_attrs && blk.stmts.is_empty();
         self.bclose_maybe_open(blk.span, no_space, cb);

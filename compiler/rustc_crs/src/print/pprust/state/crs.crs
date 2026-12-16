@@ -481,9 +481,11 @@ impl<'a> State<'a> {
         auto cb = self.cbox(INDENT_UNIT);
         auto ib = self.ibox(0);
         self.bopen(ib);
+        auto known = self.hoisted.len();
         self.print_hoists(e, true);
         self.space_if_not_bol();
         self.print_tail(e, sink);
+        self.hoisted.truncate(known);
         self.bclose(e.span, false, cb);
     }
 
@@ -1448,7 +1450,10 @@ impl<'a> State<'a> {
             1) {
         self.word(format!(" => {}, _ => ", given[0]));
     } else { self.word(format!(" => ({}), _ => ", given.join(", "))); }
-        self.print_sink_block(els, Sink::Drop);
+        // An else that ends in a value ({ outline(|| …) }) gives it with yield: rustc gets it as the tail.
+        // 값으로 끝나는 else 는 그 값을 yield 로 낸다. rustc 에는 꼬리로 간다.
+        auto tail = matches!(els.stmts.last().map(|s| &s.kind), Some(ast::StmtKind::Expr(_)));
+        self.print_sink_block(els, (tail => Sink::Yield else Sink::Drop));
         self.word(" };");
     }
 

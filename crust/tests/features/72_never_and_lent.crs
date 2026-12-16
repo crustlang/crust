@@ -10,12 +10,9 @@ R outline<F, R>(F f) where FnOnce() -> R F {
 }
 
 (u32, u32) found(Option<(u32, u32)> pair) {
-    (u32 a, u32 b) = choose(pair) {
-        Some((auto a, auto b)) => (a, b),
-        _ => {
-            outline(() -> { panic!("missing"); });
-        }
-    };
+    require (u32 a, u32 b) = pair else {
+        outline(() -> { panic!("missing"); });
+    }
     return((a, b));
 }
 
