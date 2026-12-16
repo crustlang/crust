@@ -563,8 +563,8 @@ impl<'a> State<'a> {
             self.print_arm_chain(scrutinee, arms, sink);
         }
             Match(auto scrutinee, auto arms,
-            _) if !needs_arm_chain(arms) && (sink == Sink::Drop || sink == Sink::Yield ||
-                !arms_simple(arms)) => {
+            _) if sink == Sink::Drop || sink == Sink::Yield ||
+                !arms_simple(arms) => {
             self.print_switch(scrutinee, arms, sink);
         }
             // A yield inside an unsafe block hands the value out of that block, so the block's value
