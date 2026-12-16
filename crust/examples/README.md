@@ -22,7 +22,7 @@ crust 는 스타일을 강요하지 않습니다. `styles/` 의 일은 저마다
 | task | C style | object style | functional style |
 |---|---|---|---|
 | a lexer: `x = 1 + 22 * (y - 3)` into tokens · 렉서 | `lexer_c_style.crs`: a struct handed to functions, a while over an index | `lexer_oop_style.crs`: methods, the lexer is an `Iterator`, a token shows itself (`Display`) | `lexer_functional_style.crs`: no `mut`, no loop; recursion, functions handed to functions |
-| a calculator: `2 * (3 + 4) * 5 = 70` · 계산기 | `calc_c_style.crs`: two stacks, numbers and operators, as old C books do | `calc_oop_style.crs`: a `Parser` object builds a tree, the tree works itself out (`eval`) | `calc_functional_style.crs`: no `mut`, no loop; one function reads both levels, handed the operators and the reader below, and an operator turns into the function that does it |
+| a calculator: `2 * (3 + 4) * 5 = 70` · 계산기 | `calc_c_style.crs`: two stacks, numbers and operators, as old C books do | `calc_oop_style.crs`: a `Parser` object builds a tree, the tree works itself out (`eval`) | `calc_functional_style.crs`: no `mut`, no loop; precedence climbing joins every level from one table, and an operator turns into the function that does it |
 
 The compiler holds the first two for real: the crust parser (`compiler/rustc_crs`) is C style, and rustc's own lexer
 (`compiler/rustc_lexer`, written over into crust) is object style.
@@ -31,10 +31,10 @@ The compiler holds the first two for real: the crust parser (`compiler/rustc_crs
 ## The parser, step by step · 파서, 단계별로
 
 CRust's own parser, kept as it stood at the end of each step. Every step is a crate that builds with today's
-compiler and prints what it read from its `sample.txt`: `cd parser/step04 && cargo +crust run`. Step 32 is the
+compiler and prints what it read from its `sample.txt`: `cd parser/step04 && cargo +crust run`. Step 33 is the
 parser inside the compiler (`compiler/rustc_crs`), less its bridge to rustc.
 CRust 의 파서를 단계마다 끝난 모습 그대로 남겼습니다. 단계마다 지금 컴파일러로 빌드되는 크레이트이고, 제
-`sample.txt`를 읽은 결과를 찍습니다. 32단계가 컴파일러 안(`compiler/rustc_crs`)에 들어 있는 파서입니다.
+`sample.txt`를 읽은 결과를 찍습니다. 33단계가 컴파일러 안(`compiler/rustc_crs`)에 들어 있는 파서입니다.
 
 | step | added | 더한 것 |
 |---|---|---|
@@ -70,3 +70,4 @@ CRust 의 파서를 단계마다 끝난 모습 그대로 남겼습니다. 단계
 | 30 | a negative impl (impl !Clone for T {}); enough for the printer inside the compiler | 부정 impl; 컴파일러 안의 프린터가 넘어온다 |
 | 31 | forms that follow Rust: typedef with generic parameters, ?Sized, Item: Bound, <T as Trait>::name as a value, named and qualified function pointer types, trait aliases, macro_rules! in a function; most of rustc reads back | Rust 를 따르는 형태들: 제네릭 typedef, ?Sized, Item: Bound, 값 자리의 <T as Trait>::name, 이름·한정자 붙은 함수 포인터 타입, 트레이트 별칭, 함수 안 macro_rules!; rustc 대부분이 다시 읽힌다 |
 | 32 | closures as (params) -> body, every parameter marked ((auto x) -> x + 1), the type it gives back in front (i32 (i32 a) -> { … }); Rust's \|x\| is an error with a fix that can be applied as it is | 클로저는 (매개변수) -> 몸통, 매개변수마다 표시, 돌려주는 타입은 앞에; Rust 의 \|x\| 는 그대로 적용할 수 있는 고침과 함께 오류 |
+| 33 | corners of Rust that crates use, found by bringing itertools and rayon over: ::std::… type paths, functions giving back impl Fn(…) -> T, a variant with a where, attributes on arms, const { value } | 크레이트들이 쓰는 Rust 의 구석들: ::std::… 타입 경로, impl Fn(…) -> T 를 돌려주는 함수, where 붙은 variant, 갈래 앞 속성, const { 값 } |

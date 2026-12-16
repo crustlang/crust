@@ -3,3 +3,4 @@
 /cli/target/
 /examples/echo/target/
 /examples/parser/*/target/
+/tools/*/target/

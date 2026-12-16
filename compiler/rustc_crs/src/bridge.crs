@@ -350,9 +350,9 @@ impl<'a> Bridge<'a> {
     }
 
     ast::Arm arm(&self, NodeId id, bool valued) {
-        (auto pattern, auto guard, auto body) = choose(&self.state.nodes[id]) { Node::Arm {
-            auto pattern, auto guard, auto body
-            } => (pattern, guard, body), _ => {
+        (auto attributes, auto pattern, auto guard, auto body) = choose(&self.state.nodes[id]) { Node::Arm {
+            auto attributes, auto pattern, auto guard, auto body
+            } => (attributes, pattern, guard, body), _ => {
             self.psess.dcx().fatal("this is not an arm");
         } };
         auto pat = self.pat(*pattern);
@@ -372,7 +372,7 @@ impl<'a> Bridge<'a> {
                     lets) else self.work_arm(*body, lets));
 
         return(ast::Arm {
-                attrs = AttrVec::new(),
+                attrs = attributes.iter().map((auto mark) -> self.attribute(*mark)).collect(),
                 pat,
                 guard,
                 body = Some(body),
@@ -1964,11 +1964,12 @@ impl<'a> Bridge<'a> {
     // The path of a named type, with its generic arguments: Vec<u8>, IntoIterator<Item = u32>, Fn(u32) -> u32.
     ast::Path type_path(&self, NodeId id) {
         return(choose(&self.state.nodes[id]) {
+                    // ::std::slice::Iter: a leading :: is rustc's root of all crates.
                     Node::TypePath {
                     auto names, auto arguments
                     } => {
                     mut ThinVec<PathSegment> segments = names.iter().map((auto name) ->
-                                    PathSegment::from_ident(self.ident(*name))).collect();
+                                    (self.text(*name) == "::") => PathSegment::path_root(self.span(*name)) else PathSegment::from_ident(self.ident(*name))).collect();
                     auto first = names.first().map((auto name) ->
                                     self.span(*name)).unwrap_or(Span::with_root_ctxt(self.base,
                                 self.base));
@@ -2128,7 +2129,7 @@ impl<'a> Bridge<'a> {
                             self.generics(generics, wheres, ident.span), data));
                 }
                     Node::Enumeration {
-                    auto public, auto name, auto generics, auto cases,
+                    auto public, auto name, auto generics, auto cases, auto wheres,
                     ..
                     } => {
                     auto ident = self.ident(*name);
@@ -2136,7 +2137,7 @@ impl<'a> Bridge<'a> {
                                     self.case(*found)).collect();
                     yield (public, ident,
                         ItemKind::Enum(ident,
-                            self.generics(generics, &[], ident.span),
+                            self.generics(generics, wheres, ident.span),
                             EnumDef { variants }));
                 }
                     // typedef Type Name<…> [where …];  →  type Name<…> = Type [where …];
@@ -3416,6 +3417,14 @@ impl<'a> Bridge<'a> {
                     Node::Leaf {
                     auto token
                     } => self.leaf(*token),
+                    // const { value }
+                    Node::ConstBlock {
+                    auto keyword, auto value
+                    } => {
+                    auto value = self.expr(*value);
+                    auto span = self.span(*keyword).to(value.span);
+                    yield self.made(ExprKind::ConstBlock(AnonConst { id = DUMMY_NODE_ID, value }), span);
+                }
                     // <T as Default>::default, <*mut u8>::cast::<u16>
                     Node::TypeQualified {
                     ..

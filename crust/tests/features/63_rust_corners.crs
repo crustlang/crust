@@ -1,0 +1,40 @@
+// expect: 3|small|big|7|2
+// Corners of Rust that crates use, read as Rust writes them: a path type from the root (::std::…), a
+// function that gives back impl Fn(…) -> T, a variant with a where, an attribute on an arm, const { value }.
+// 크레이트들이 쓰는 Rust 의 구석들. Rust 처럼 쓴다: 뿌리에서 시작하는 타입 경로(::std::…), impl Fn(…) -> T 를
+// 돌려주는 함수, where 가 붙은 variant, 갈래 앞의 속성, const { 값 }.
+typedef ::std::vec::Vec<u8> Bytes;
+
+impl Fn(i32) -> i32 adder(i32 step) {
+    return(move (i32 x) -> x + step);
+}
+
+variant Either<A, B> where Clone A, Clone B {
+    Left(A),
+    Right(B),
+}
+
+&'static str size(u8 n) {
+    &str found = choose(n) {
+        0..=9 => "small",
+        #[allow(unreachable_patterns)]
+        0 => "zero",
+        _ => "big",
+    };
+
+    return(found);
+}
+
+void main() {
+    Bytes bytes = vec![1, 2, 3];
+    println!("{}", bytes.len());
+    println!("{}", size(4));
+    println!("{}", size(40));
+    println!("{}", adder(5)(2));
+
+    Either<u8, u8> picked = Either::Right(const { 1 + 1 });
+    switch(picked) {
+        Either::Left(_) => {}
+        Either::Right(auto n) => { println!("{n}"); }
+    }
+}

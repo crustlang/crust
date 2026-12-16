@@ -1,0 +1,22 @@
+typedef ::std::vec::Vec<u8> Bytes;
+
+impl Fn(i32) -> i32 adder(i32 step) {
+    return(move (i32 x) -> x + step);
+}
+
+variant Either<A, B> where Clone A, Clone B {
+    Left(A),
+    Right(B),
+}
+
+&'static str size(u8 n) {
+    &str found = choose(n) {
+        #[allow(unreachable_patterns)]
+        0..=9 => "small",
+        _ => "big",
+    };
+
+    return(found);
+}
+
+usize twice = const { 2 * 2 };

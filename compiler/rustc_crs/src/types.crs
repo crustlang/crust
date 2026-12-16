@@ -546,22 +546,34 @@ Option<Look> skipPath(&Parser parser, Look start) {
 
     // _ alone is a type too: the compiler works it out, *const _ ptr = …;
     // _ 하나도 타입이다. 컴파일러가 알아낸다.
+    // ::std::slice::Iter: a path from the root of all crates.
+    // 모든 크레이트의 뿌리에서 시작하는 경로.
+    Look first = (textIn(parser, start) == "::") => past(start) else start;
+
     if(textIn(parser, start) == "_") {
         end = Some(past(start));
-    } else if(isNameIn(parser, start)) {
-        mut Look look = past(start);
+    } else if(isNameIn(parser, first)) {
+        mut Look look = past(first);
 
         while(textIn(parser, look) == "::" && isNameIn(parser, past(look))) {
             look = past(past(look));
         }
 
-        // Either<<&L as …>::Item, …>: the first half of << opens the arguments, the second half a type.
-        // << 의 앞쪽 반은 인자를, 뒤쪽 반은 타입을 연다.
-        end = choose(textIn(parser, look)) {
-            "<" => skipItems(parser, past(look), ">"),
-            "<<" if look.half == false => skipItems(parser, Look { at = look.at, half = true }, ">"),
-            _ => Some(look),
-        };
+        // Fn(&T) -> bool: what can be called, with its arguments in ( ) and what it gives back after -> .
+        // 부를 수 있는 것. 인자는 ( ) 안에, 돌려주는 것은 -> 뒤에.
+        bool callable = textOf(parser, parser.tokens[look.at - 1]) in ["Fn", "FnMut", "FnOnce"];
+
+        if(callable && textIn(parser, look) == "(") {
+            end = skipItems(parser, past(look), ")").and_then((auto after) -> (textIn(parser, after) == "->") => skipType(parser, past(after)) else Some(after));
+        } else {
+            // Either<<&L as …>::Item, …>: the first half of << opens the arguments, the second half a type.
+            // << 의 앞쪽 반은 인자를, 뒤쪽 반은 타입을 연다.
+            end = choose(textIn(parser, look)) {
+                "<" => skipItems(parser, past(look), ">"),
+                "<<" if look.half == false => skipItems(parser, Look { at = look.at, half = true }, ">"),
+                _ => Some(look),
+            };
+        }
     }
 
     return(end);
@@ -814,6 +826,14 @@ NodeId pathType(&mut Parser parser) {
     mut Vec<Token> names = Vec::new();
     mut Vec<NodeId> arguments = Vec::new();
 
+    // ::std::slice::Iter: the :: of the root stands first among the names, and the bridge makes it rustc's
+    // root of all crates.
+    // 뿌리의 :: 가 이름들 맨 앞에 서고, 다리가 그것을 rustc 의 모든 크레이트의 뿌리로 만든다.
+    if(isAt(parser, "::")) {
+        names.push(parser.tokens[parser.at]);
+        parser.at++;
+    }
+
     name(parser, &mut names);
 
     while(names.is_empty() == false && isAt(parser, "::")) {
@@ -821,7 +841,7 @@ NodeId pathType(&mut Parser parser) {
         name(parser, &mut names);
     }
 
-    if(names.is_empty() == false && (isAt(parser, "<<") || (isAt(parser, "<") && isQualifiedAhead(parser) == false))) {
+    if(names.is_empty() == false && (isAt(parser, "<<") || isAt(parser, "<")) && isQualifiedAhead(parser) == false) {
         arguments = typeList(parser, ">");
     }
 
@@ -853,7 +873,9 @@ NodeId pathType(&mut Parser parser) {
 // 한정 타입이다. 제네릭 인자에는 자기 as 가 올 수 없다.
 bool isQualifiedAhead(&Parser parser) {
     mut usize at = parser.at + 1;
-    mut usize depth = 1;
+    // At a << both halves open: PartialOrd <<I as A>::Item as B>::Item has its own as once the inner one has closed.
+    // << 에서는 두 반이 다 연다. 안쪽이 닫힌 뒤에 제 as 가 온다.
+    mut usize depth = (textAt(parser) == "<<") => 2 else 1;
     mut bool found = false;
 
     while(depth > 0 && found == false && at < parser.tokens.len()) {

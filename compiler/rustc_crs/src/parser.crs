@@ -603,6 +603,23 @@ NodeId asyncBlock(&mut Parser parser) {
 
 // unsafe { … }: the parser is at the unsafe.
 // 파서는 unsafe 에 서 있다.
+// const { value }: the parser is at the const. Inside the braces stands one value, as Rust writes it.
+// 파서는 const 에 서 있다. 중괄호 안에는 값 하나가 선다(Rust 처럼).
+NodeId constBlock(&mut Parser parser) {
+    Token keyword = parser.tokens[parser.at];
+    bool outer = parser.noStruct;
+
+    parser.at += 2;
+    parser.noStruct = false;
+
+    NodeId value = expression(parser, ABOVE_ASSIGNMENT);
+
+    parser.noStruct = outer;
+    expect(parser, "}");
+
+    return(add(parser, Node::ConstBlock { keyword, value }));
+}
+
 NodeId unsafeBlock(&mut Parser parser) {
     Token keyword = parser.tokens[parser.at];
 
@@ -1123,6 +1140,9 @@ Vec<NodeId> armsIn(&mut Parser parser, bool valued) {
 // a block.
 // switch 갈래의 몸통은 블록이고, choose 갈래의 몸통은 값이나 블록이다.
 NodeId arm(&mut Parser parser, bool valued) {
+    // #[allow(unreachable_patterns)] in front of an arm stays with it.
+    // 갈래 앞의 속성은 그 갈래에 붙는다.
+    Vec<NodeId> attributes = attributes(parser);
     NodeId shape = pattern(parser);
     mut Option<NodeId> guard = None;
 
@@ -1158,7 +1178,7 @@ NodeId arm(&mut Parser parser, bool valued) {
     }
     NodeId labeled = labelAfter(parser, body);
 
-    return(add(parser, Node::Arm { pattern = shape, guard, body = labeled }));
+    return(add(parser, Node::Arm { attributes, pattern = shape, guard, body = labeled }));
 }
 
 // The statements of a block whose braces rustc has already taken: what rustc hands over when it meets
@@ -2183,6 +2203,7 @@ NodeId operand(&mut Parser parser, Token token) {
         Kind::Identifier if text == "move" && (nextText(parser) in ["|", "||"]) => barClosure(parser),
         Kind::Identifier if text == "move" => closure(parser),
         Kind::Identifier if text == "unsafe" && nextText(parser) == "{" => unsafeBlock(parser),
+        Kind::Identifier if text == "const" && nextText(parser) == "{" => constBlock(parser),
         Kind::Identifier if text == "async" && (nextText(parser) in ["{", "move"]) => asyncBlock(parser),
         Kind::Identifier if text == "switch" && nextText(parser) == "(" => switchAsValue(parser),
         Kind::Identifier if text == "match" => refusedMatch(parser, true),

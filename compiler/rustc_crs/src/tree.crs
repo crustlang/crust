@@ -110,7 +110,7 @@ pub variant Node {
     // enum 과 variant 를 한 노드로.
     // plain is set for enum (names only, compared and copied like an int), not for variant.
     // plain 은 enum(이름만, int 처럼 비교되고 복사된다)일 때 켜지고 variant 에서는 꺼진다.
-    Enumeration { Option<Token> public; bool plain; Token name; Vec<NodeId> generics; Vec<NodeId> cases; },
+    Enumeration { Option<Token> public; bool plain; Token name; Vec<NodeId> generics; Vec<NodeId> cases; Vec<NodeId> wheres; },
     // One case: Name, Name = value, Name(Type, …), Name { Type field; … }.
     // 케이스 하나.
     Case { Token name; Vec<NodeId> fields; Vec<NodeId> types; Option<NodeId> value; },
@@ -313,9 +313,12 @@ pub variant Node {
     // choose(value) { pattern => value, … }: picks a value by cases.
     // 경우에 따라 값을 고른다.
     Choose { NodeId value; Vec<NodeId> arms; },
-    // One arm: pattern [if guard] => body.
-    // 갈래 하나.
-    Arm { NodeId pattern; Option<NodeId> guard; NodeId body; },
+    // One arm: [#[…]] pattern [if guard] => body.
+    // 갈래 하나. 앞에 속성이 붙을 수 있다.
+    Arm { Vec<NodeId> attributes; NodeId pattern; Option<NodeId> guard; NodeId body; },
+    // const { value }: a value worked out while compiling, where any value goes, as Rust writes it.
+    // 컴파일할 때 계산하는 값(Rust 처럼 쓴다). 값이 서는 곳 어디든 된다.
+    ConstBlock { Token keyword; NodeId value; },
     // value is pattern: does the value have this shape? It only asks; it takes nothing out.
     // 값이 이 모양인가? 묻기만 하고 아무것도 꺼내지 않는다.
     Is { NodeId value; NodeId pattern; },

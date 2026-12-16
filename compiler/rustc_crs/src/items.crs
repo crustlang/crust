@@ -216,6 +216,8 @@ pub NodeId enumeration(&mut Parser parser) {
 
     Token name = expectName(parser);
     Vec<NodeId> generics = genericParams(parser);
+    // variant Diff<I, J> where Iterator I, Iterator J { … }
+    Vec<NodeId> wheres = whereClause(parser);
 
     expect(parser, "{");
 
@@ -236,7 +238,7 @@ pub NodeId enumeration(&mut Parser parser) {
 
     expect(parser, "}");
 
-    return(add(parser, Node::Enumeration { public, plain, name, generics, cases }));
+    return(add(parser, Node::Enumeration { public, plain, name, generics, cases, wheres }));
 }
 
 // One case: Name, Name = value, Name(Type, …), or Name { Type field; … }.

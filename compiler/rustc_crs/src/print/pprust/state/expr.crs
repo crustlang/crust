@@ -118,6 +118,19 @@ impl<'a> State<'a> {
         self.word("const");
         self.nbsp();
         switch(&expr.value.kind) {
+        // const { N - 1 }: a block that is one value is written as that value in braces.
+        // 값 하나뿐인 블록은 그 값을 중괄호에 넣어 쓴다.
+        ast::ExprKind::Block(auto block,
+        None) if block.stmts.len() == 1 && matches!(block.stmts[0].kind, ast::StmtKind::Expr(_)) => {
+        switch(&block.stmts[0].kind) {
+            ast::StmtKind::Expr(auto value) => {
+                self.word("{ ");
+                self.print_expr(value, FixupContext::default());
+                self.word(" }");
+            }
+            _ => {}
+        }
+    }
         ast::ExprKind::Block(auto block,
         None) => {
         auto cb = self.cbox(0);
@@ -215,9 +228,10 @@ impl<'a> State<'a> {
         auto func_fixup = fixup.leftmost_subexpression_with_operator(true);
 
         auto needs_paren = choose(func.kind) {
-                    // In order to call a named field, needs parens: `(self.fun)()`
-                    // But not for an unnamed field: `self.0()`
-                    ast::ExprKind::Field(_, auto name) => !name.is_numeric(),
+                    // A field that holds a function is called in parens, named or not: `(self.fun)()`, `(self.0)(v)`.
+                    // rustc reads `self.0(v)` as a method named 0.
+                    // 필드에 든 함수는 이름이 있든 없든 괄호로 싸서 부른다.
+                    ast::ExprKind::Field(..) => true,
                     // Block-like expressions (block, match, if, loop, ...) never
                     // parse as the callee of a call, regardless of context: the
                     // closing brace ends the expression and `(args)` becomes a

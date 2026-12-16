@@ -1,11 +1,11 @@
 // expect: 1 + 2 * 3 = 7|(1 + 2) * 3 = 9|10 / 4 - 1 = 1|2 * (3 + 4) * 5 = 70
-// The same calculator in functional style: no mut and no loop, and functions handed around as values.
-// Every reader takes the characters and where to start, and gives back a value and where it stopped (Parsed).
-// One function, chained(), reads both levels of the grammar: it is handed the operators of its level and
-// the reader of the level below. An operator turns into the function that does it.
-// 같은 계산기를 함수형으로. mut 도 루프도 없고, 함수를 값으로 주고받는다. 읽는 함수마다 글자들과 시작할 자리를
-// 받아, 값과 멈춘 자리(Parsed)를 돌려준다. chained() 하나가 문법의 두 층을 다 읽는다: 제 층의 연산자들과 아래
-// 층을 읽는 함수를 받는다. 연산자는 그 일을 하는 함수로 바뀐다.
+// The same calculator in functional style: no mut and no loop. Every reader takes the characters and where to
+// start, and gives back a value and where it stopped (Parsed). The levels of the grammar come from a table of
+// precedence (precedence climbing), so one function joins them all, and an operator turns into the function
+// that does it.
+// 같은 계산기를 함수형으로. mut 도 루프도 없다. 읽는 함수마다 글자들과 시작할 자리를 받아, 값과 멈춘 자리
+// (Parsed)를 돌려준다. 문법의 층은 우선순위 테이블에서 나와서(precedence climbing) 함수 하나가 다 잇고,
+// 연산자는 그 일을 하는 함수로 바뀐다.
 
 const &str SAMPLES[4] = ["1 + 2 * 3", "(1 + 2) * 3", "10 / 4 - 1", "2 * (3 + 4) * 5"];
 
@@ -13,49 +13,35 @@ const &str SAMPLES[4] = ["1 + 2 * 3", "(1 + 2) * 3", "10 / 4 - 1", "2 * (3 + 4) 
 // 값과 그 바로 뒤의 자리.
 typedef (i64, usize) Parsed;
 
-// What reads one level: the characters and where to start in, a value and where it stopped out.
-// 한 층을 읽는 것: 글자들과 시작할 자리를 받아, 값과 멈춘 자리를 낸다.
-typedef Parsed fn(&[char], usize) Reader;
-
 void main() {
-    SAMPLES.iter()
-        .map((auto text) -> format!("{text} = {}", calculate(text)))
-        .for_each((String line) -> println!("{line}"));
+    SAMPLES.iter().for_each((auto text) -> println!("{text} = {}", calculate(text)));
 }
 
 i64 calculate(&str text) {
     Vec<char> chars = text.chars().collect();
 
-    return(expression(&chars, 0).0);
+    return(expression(&chars, 0, 1).0);
 }
 
-// The two levels: terms joined by + and -, factors joined by * and /.
-// 두 층: + 와 - 로 이은 항들, * 와 / 로 이은 인수들.
-Parsed expression(&[char] chars, usize at) {
-    return(chained(chars, at, ['+', '-'], term));
+// An expression whose operators all bind at least as tight as `min`.
+// 연산자가 전부 min 이상으로 묶이는 식.
+Parsed expression(&[char] chars, usize at, u8 min) {
+    return(join(chars, factor(chars, at), min));
 }
 
-Parsed term(&[char] chars, usize at) {
-    return(chained(chars, at, ['*', '/'], factor));
-}
-
-// One level: what `next` reads, joined left to right by the operators of this level.
-// 한 층: next 가 읽은 것들을 이 층의 연산자로 왼쪽부터 잇는다.
-Parsed chained(&[char] chars, usize at, [char; 2] operators, Reader next) {
-    return(joined(chars, next(chars, at), operators, next));
-}
-
-// While an operator of this level follows, the next piece is read and joined in.
-// 이 층의 연산자가 이어지는 동안 다음 조각을 읽어 붙인다.
-Parsed joined(&[char] chars, Parsed sofar, [char; 2] operators, Reader next) {
-    usize at = skip(chars, sofar.1);
+// While an operator that binds tight enough follows, its right side is read and joined in. The right side
+// takes only what binds tighter still, so 10 - 4 - 1 is (10 - 4) - 1.
+// 충분히 세게 묶이는 연산자가 이어지는 동안 그 오른쪽을 읽어 붙인다. 오른쪽은 더 세게 묶이는 것만 가져가서
+// 10 - 4 - 1 은 (10 - 4) - 1 이다.
+Parsed join(&[char] chars, Parsed left, u8 min) {
+    usize at = skip(chars, left.1);
     Parsed found = choose(chars.get(at)) {
-        Some(auto operator) if operators.contains(operator) => {
-            Parsed right = next(chars, at + 1);
+        Some(auto op) if precedence(*op) >= min => {
+            Parsed right = expression(chars, at + 1, precedence(*op) + 1);
 
-            yield joined(chars, (operation(*operator)(sofar.0, right.0), right.1), operators, next);
+            yield join(chars, (operation(*op)(left.0, right.0), right.1), min);
         }
-        _ => sofar,
+        _ => left,
     };
 
     return(found);
@@ -67,7 +53,7 @@ Parsed factor(&[char] chars, usize at) {
     usize start = skip(chars, at);
     Parsed found = choose(chars.get(start)) {
         Some('(') => {
-            Parsed inner = expression(chars, start + 1);
+            Parsed inner = expression(chars, start + 1, 1);
 
             yield (inner.0, skip(chars, inner.1) + 1);
         }
@@ -88,10 +74,22 @@ usize skip(&[char] chars, usize at) {
     return(at + chars[at..].iter().take_while((auto c) -> c.is_whitespace()).count());
 }
 
+// How tight an operator binds; 0 for anything else, which ends an expression.
+// 연산자가 묶는 세기. 다른 것은 0 이라 식이 거기서 끝난다.
+u8 precedence(char op) {
+    u8 found = choose(op) {
+        '+' | '-' => 1,
+        '*' | '/' => 2,
+        _ => 0,
+    };
+
+    return(found);
+}
+
 // The function an operator stands for.
 // 연산자가 뜻하는 함수.
-i64 fn(i64, i64) operation(char operator) {
-    i64 fn(i64, i64) found = choose(operator) {
+i64 fn(i64, i64) operation(char op) {
+    i64 fn(i64, i64) found = choose(op) {
         '+' => (i64 a, i64 b) -> a + b,
         '-' => (i64 a, i64 b) -> a - b,
         '*' => (i64 a, i64 b) -> a * b,
