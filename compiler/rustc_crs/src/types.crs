@@ -1021,8 +1021,8 @@ pub Vec<NodeId> typeList(&mut Parser parser, &str close) {
             Vec<NodeId> bounds = boundList(parser);
 
             items.push(add(parser, Node::TypeBound { name, bounds }));
-        } else if(close == ">" && (isAt(parser, "{") || isAt(parser, "-") || isKindAt(parser, Kind::Number))) {
-            // A constant among generic arguments: ::<{ N - 16 }>, ::<4>. Without braces it stops
+        } else if(close == ">" && (isAt(parser, "{") || isAt(parser, "-") || isKindAt(parser, Kind::Number) || textAt(parser) in ["true", "false"])) {
+            // A constant among generic arguments: ::<{ N - 16 }>, ::<4>, SplitProducer<'p, P, V, true>. Without braces it stops
             // before a comparison, so the closing > stays a closing one.
             // 제네릭 인자 자리의 상수. 중괄호가 없으면 비교 앞에서 멈춰서 닫는 > 는 그대로 닫는다.
             bool braced = isAt(parser, "{");

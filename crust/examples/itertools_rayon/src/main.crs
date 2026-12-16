@@ -1,0 +1,78 @@
+// itertools and rayon from crust: two crates people reach for when they write chains. rayon hands the work of a
+// chain out to every core (par_iter in place of iter); itertools adds the chain links std leaves out (chunk_by,
+// tuple_windows, cartesian_product, minmax, unique, counts, join). Run it with: cargo +crust run --release
+// itertools 와 rayon 을 crust 에서. 사슬을 쓸 때 많이 찾는 두 크레이트다. rayon 은 사슬의 일을 모든 코어에
+// 나눠 준다(iter 대신 par_iter). itertools 는 std 에 없는 사슬 고리를 더한다.
+use std::time::Instant;
+
+use itertools::{Itertools, MinMaxResult};
+use rayon::prelude::*;
+
+const &str TEXT = "the cat saw the dog and the cat ran after the bird in the old tree";
+
+void main() {
+    println!("-- rayon, on {} threads", rayon::current_num_threads());
+    with_rayon();
+    println!("-- itertools");
+    with_itertools();
+    println!("-- both: word lengths worked out in parallel, then counted");
+    with_both();
+}
+
+void with_rayon() {
+    // The same sum, worked out on one core and on all of them.
+    // 같은 합을 코어 하나로, 그리고 모든 코어로.
+    Vec<u64> numbers = (1..=1_000_000).collect();
+    u64 serial = numbers.iter().map((&u64 n) -> n * n % 7).sum();
+    u64 parallel = numbers.par_iter().map((&u64 n) -> n * n % 7).sum();
+
+    println!("sum of n * n % 7 up to a million: {serial} (one core), {parallel} (all)");
+
+    // Counting primes: the parallel count gives the same number, sooner.
+    // 소수 세기: 병렬로 세도 같은 수가 더 빨리 나온다.
+    Instant start = Instant::now();
+    usize one = (2..2_000_000u32).filter((&u32 n) -> is_prime(*n)).count();
+    u128 one_ms = start.elapsed().as_millis();
+    Instant again = Instant::now();
+    usize all = (2..2_000_000u32).into_par_iter().filter((&u32 n) -> is_prime(*n)).count();
+    u128 all_ms = again.elapsed().as_millis();
+
+    println!("primes below two million: {one} in {one_ms} ms on one core, {all} in {all_ms} ms on all");
+
+    mut Vec<i32> shuffled = (0..20).map((i32 n) -> n * 7 % 20).collect();
+
+    shuffled.par_sort();
+    println!("par_sort: {}", shuffled.iter().join(" "));
+}
+
+void with_itertools() {
+    // Runs of the same letter, side by side.
+    // 같은 글자가 이어진 묶음들.
+    auto runs = "aaabccddddde".chars().chunk_by((&char c) -> *c);
+
+    println!("runs: {}", (&runs).into_iter().map(((char c, auto group)) -> format!("{c}{}", group.count())).join(","));
+
+    // How far apart each square is from the next.
+    // 제곱수끼리 얼마나 떨어져 있는지.
+    println!("gaps: {}", [1, 4, 9, 16, 25].iter().tuple_windows::<(_, _)>().map(((&i32 a, &i32 b)) -> b - a).join(" "));
+    println!("pairs: {}", (1..=2).cartesian_product(['a', 'b']).map(((i32 n, char c)) -> format!("{n}{c}")).join(" "));
+
+    switch([3, 9, 1, 7].iter().minmax()) {
+        MinMaxResult::MinMax(auto low, auto high) => { println!("min {low}, max {high}"); }
+        _ => {}
+    }
+
+    println!("words: {}", TEXT.split(' ').unique().sorted().join(","));
+}
+
+void with_both() {
+    Vec<&str> words = TEXT.split(' ').collect();
+    Vec<usize> lengths = words.par_iter().map((&&str word) -> word.chars().count()).collect();
+    String table = lengths.into_iter().counts().into_iter().sorted().map(((usize length, usize n)) -> format!("{length} letters: {n}")).join(", ");
+
+    println!("{table}");
+}
+
+bool is_prime(u32 n) {
+    return(n >= 2 && (2..).take_while((&u32 d) -> d * d <= n).all((u32 d) -> n % d != 0));
+}

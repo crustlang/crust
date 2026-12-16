@@ -1,0 +1,16 @@
+[package]
+name = "itertools-rayon"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+itertools = "0.16"
+rayon = "1.12"
+
+# The source is a .crs file, read by the CRust compiler (cargo +crust run).
+[[bin]]
+name = "itertools-rayon"
+path = "src/main.crs"
+
+# A crate of its own, not a part of rustc's workspace.
+[workspace]

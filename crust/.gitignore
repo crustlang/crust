@@ -2,5 +2,6 @@
 /macros/target/
 /cli/target/
 /examples/echo/target/
+/examples/itertools_rayon/target/
 /examples/parser/*/target/
 /tools/*/target/

@@ -2320,6 +2320,12 @@ impl<'a> State<'a> {
                     self.nbsp();
                     self.print_ident(*ident);
                 }
+                    // |&_: &i32| : a typed parameter that makes no name is Type _ , &i32 _ .
+                    // 이름을 만들지 않는 타입 붙은 매개변수는 Type _ 다.
+                    _ if crs::pattern_names(&input.pat).is_empty() && !matches!(input.pat.kind, PatKind::Wild) => {
+                    self.print_type(&input.ty);
+                    self.word(" _");
+                }
                     _ => {
                     self.print_type(&input.ty);
                     self.nbsp();

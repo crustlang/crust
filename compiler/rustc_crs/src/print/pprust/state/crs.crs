@@ -438,6 +438,17 @@ impl<'a> State<'a> {
         _ => {}
         }
         switch(&e.kind) {
+            // A value that takes its type from where it goes (collect, sum, into …), dropped where nothing is
+            // wanted: in Rust the place said (), so the declaration says it: void _done1 = v.collect();
+            // 가는 곳에서 타입을 얻는 값(collect, sum, into …)을 버리는 자리: Rust 에서는 그 자리가 () 라고
+            // 알려 줬으니, 선언이 그것을 말한다.
+            MethodCall(auto call) if sink == Sink::Drop && call.seg.args.is_none() &&
+                matches!(call.seg.ident.as_str(), "collect" | "sum" | "product" | "into" | "try_into" | "parse") => {
+                auto name = self.new_name("_done");
+                self.word(format!("void {name} = "));
+                self.print_expr(e, FixupContext::default());
+                self.word(";");
+            }
             Paren(auto inner) if needs_sink(inner) => {
                 self.print_tail(inner, sink);
             }
@@ -1230,7 +1241,7 @@ ast::Stmt stmt_of(ast::StmtKind kind, rustc_span::Span span) {
 
 /// The names a pattern makes, in order, each with whether it is mut.
 /// 패턴이 만드는 이름들. 차례대로, mut 인지와 함께.
-Vec<(bool, Ident)> pattern_names(&ast::Pat pat) {
+pub(crate) Vec<(bool, Ident)> pattern_names(&ast::Pat pat) {
     mut auto names = Vec::new();
     pat.walk(&mut (auto p) ->
                 {
@@ -1788,8 +1799,17 @@ impl<'a> State<'a> {
             return;
         } };
         auto name = self.new_name("updated");
+        // The copy of a value that is there already (self, a name, *self) takes auto: its type, generics and all,
+        // is that value's. A value made here (Default::default()) needs the type written to know what to make.
+        // 이미 있는 값(self, 이름, *self)의 사본은 auto 로 받는다. 타입은 제네릭까지 그 값의 것이다. 여기서
+        // 만드는 값(Default::default())은 무엇을 만들지 알려면 타입을 적어야 한다.
+        auto there = matches!(base.kind, ast::ExprKind::Path(..) | ast::ExprKind::Field(..) | ast::ExprKind::Unary(ast::UnOp::Deref, _));
         self.word("mut ");
-        self.print_path(&se.path, false, 0);
+        if(there) {
+            self.word("auto");
+        } else {
+            self.print_path(&se.path, false, 0);
+        }
         self.word(format!(" {name} = "));
         self.print_expr(base, FixupContext::default());
         self.word(";");
