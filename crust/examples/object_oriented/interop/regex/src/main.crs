@@ -1,7 +1,7 @@
 // Regular expressions in object style, with the regex crate: an Entry knows how to read itself out of a
 // ledger line (parse) and how to show its date, and a Ledger holds the entries and answers questions about
 // them. The pattern is built once, the first time it is needed (LazyLock), and shared after that.
-// Run it with: cargo +crust run --bin object_oriented
+// Run it with: cargo +crust run (in this folder)
 // 정규식을 객체 스타일로, regex 크레이트로. Entry 는 장부 한 줄에서 자기를 읽어 내는 법(parse)과 제 날짜를
 // 보이는 법을 알고, Ledger 는 항목들을 갖고 그에 대한 물음에 답한다. 패턴은 처음 필요할 때 한 번 만들고
 // (LazyLock), 그 뒤로는 함께 쓴다.

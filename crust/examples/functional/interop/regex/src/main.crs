@@ -2,7 +2,7 @@
 // pass over the text: replace_all turns every date around in one go ($3.$2.$1 names the groups), and
 // captures_iter hands out the matches to be filtered and folded. The pattern sits in a $re$ … $re$ string,
 // so its backslashes and its $ stay as they are.
-// Run it with: cargo +crust run --bin functional
+// Run it with: cargo +crust run (in this folder)
 // 정규식을 함수형으로, regex 크레이트로. mut 도 루프도 없다. 답마다 글을 한 번씩 훑는다: replace_all 이 날짜를
 // 한꺼번에 뒤집고($3.$2.$1 이 그룹을 가리킨다), captures_iter 가 찾은 것들을 내주면 걸러 내고 접는다. 패턴은
 // $re$ … $re$ 문자열 안에 있어서 역슬래시와 $ 를 그대로 쓴다.

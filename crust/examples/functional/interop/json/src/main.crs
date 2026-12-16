@@ -1,7 +1,7 @@
 // JSON in functional style, with serde: no mut, no loop. The JSON is read into structs, every line of the
 // report is a map over the items, and the summary is one json! value built from folds and filters, then
 // written back out as JSON. Nothing is changed once it is made.
-// Run it with: cargo +crust run --bin functional
+// Run it with: cargo +crust run (in this folder)
 // JSON 을 함수형으로, serde 로. mut 도 루프도 없다. JSON 을 구조체로 읽고, 보고의 줄마다 물건들 위의 map 이며,
 // 요약은 fold 와 filter 로 만든 json! 값 하나를 다시 JSON 으로 써 낸 것이다. 한번 만든 것은 바뀌지 않는다.
 use serde::Deserialize;

@@ -2,7 +2,7 @@
 // values), and the program walks it by hand with loops, as one would in C with a JSON library. The summary
 // is put together the same way, a Map filled in field by field, and written back out as JSON. The JSON text
 // sits in a $json$ … $json$ string, where nothing needs escaping (as with PostgreSQL's dollar quotes).
-// Run it with: cargo +crust run --bin procedural
+// Run it with: cargo +crust run (in this folder)
 // JSON 을 절차형으로, serde_json 으로. 글을 Value(맵, 목록, 값으로 된 나무)로 읽고, C 에서 JSON 라이브러리를
 // 쓰듯 루프로 직접 훑는다. 요약도 같은 식으로, Map 에 필드를 하나씩 채워 넣고 다시 JSON 으로 써 낸다.
 // JSON 글은 $json$ … $json$ 문자열 안에 있어서 아무것도 이스케이프하지 않는다(PostgreSQL 의 달러 인용과 같다).

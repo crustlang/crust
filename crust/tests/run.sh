@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs the language tests with a rustc that reads .crs files and prints one line per file.
-#   features/NN_name.crs  (and ../examples/*.crs, ../examples/{procedural,object_oriented,functional}/*.crs) first line "// expect: a|b|c": compiled, run, and its output lines compared
+#   features/NN_name.crs  (and ../examples/*.crs, ../examples/{procedural,object_oriented,functional}/<theme>/*.crs) first line "// expect: a|b|c": compiled, run, and its output lines compared
 #   errors/eNN_name.crs   first line "// error: word": the compiler must stop, its first error naming the word;
 #                         a second line "// fix: text" asks for that text in the fix it suggests
 #   fmt/NN_name.crs       crustfmt must lay it out as NN_name.expected.crs; the hand-written files must already be laid out
@@ -32,14 +32,12 @@ mkdir -p "${OUT}"
 LIB="${OUT}/macros/release/libxen_macros.so"
 
 # The single-file examples run the same way, so they keep working.
-for file in "${HERE}"/features/*.crs "${HERE}"/../examples/*.crs "${HERE}"/../examples/procedural/*.crs "${HERE}"/../examples/object_oriented/*.crs "${HERE}"/../examples/functional/*.crs; do
+for file in "${HERE}"/features/*.crs "${HERE}"/../examples/*.crs "${HERE}"/../examples/{procedural,object_oriented,functional}/*/*.crs; do
     name="$(basename "${file}" .crs)"
-    # The style examples share their file names: the folder goes in front, procedural-calculator.
-    # 스타일 예제는 파일 이름이 같아서 폴더를 앞에 붙인다.
-    folder="$(basename "$(dirname "${file}")")"
-    case "${folder}" in
-        procedural|object_oriented|functional) name="${folder}-${name}" ;;
-    esac
+    # The style examples share their file names: the style goes in front, procedural-calculator.
+    # 스타일 예제는 파일 이름이 같아서 스타일을 앞에 붙인다.
+    style="$(echo "${file}" | sed -n 's#.*/examples/\(procedural\|object_oriented\|functional\)/.*#\1#p')"
+    [ -n "${style}" ] && name="${style}-${name}"
     want="$(head -1 "${file}" | sed 's#^// expect: ##')"
     if ! "${RUSTC}" --edition 2024 -A warnings --extern "xen_macros=${LIB}" "${file}" -o "${OUT}/${name}" > "${OUT}/${name}.log" 2>&1; then
         first="$(grep -m1 -E '^error' -A2 "${OUT}/${name}.log" | tr '\n' ' ' | tr -s ' ' | cut -c1-150)"
@@ -112,7 +110,7 @@ for file in "${HERE}"/fmt/*.crs; do
     fi
 done
 untidy=0
-for file in "${HERE}"/features/*.crs "${HERE}"/../examples/*.crs "${HERE}"/../examples/{procedural,object_oriented,functional}/*.crs; do
+for file in "${HERE}"/features/*.crs "${HERE}"/../examples/*.crs "${HERE}"/../examples/{procedural,object_oriented,functional}/*/*.crs; do
     if ! "${RUSTC}" -Zunpretty=crs --edition 2024 "${file}" 2> /dev/null | cmp -s - "${file}"; then
         echo "DIFF fmt: ${file#"${HERE}"/} is not laid out as crustfmt lays it"
         untidy=1

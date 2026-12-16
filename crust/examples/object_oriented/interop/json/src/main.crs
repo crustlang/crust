@@ -1,7 +1,7 @@
 // JSON in object style, with serde: the JSON is read straight into structs (#[derive(Deserialize)]), and
 // the structs know their jobs: an Item knows its worth and whether it is out, a Stock reports on itself and
 // sums itself up into a Summary, which is written back out as JSON (#[derive(Serialize)]).
-// Run it with: cargo +crust run --bin object_oriented
+// Run it with: cargo +crust run (in this folder)
 // JSON 을 객체 스타일로, serde 로. JSON 을 곧바로 구조체로 읽고(#[derive(Deserialize)]), 구조체가 제 일을 안다.
 // Item 은 제 값과 떨어졌는지를 알고, Stock 은 제 상태를 알리고 Summary 로 스스로 요약한다. Summary 는 다시
 // JSON 으로 써 낸다(#[derive(Serialize)]).

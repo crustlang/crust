@@ -1,0 +1,15 @@
+[package]
+name = "crust-regex"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+regex = "1"
+
+# The source is a .crs file, read by the CRust compiler (cargo +crust run).
+[[bin]]
+name = "crust-regex"
+path = "src/main.crs"
+
+# A crate of its own, not a part of rustc's workspace.
+[workspace]

@@ -2,7 +2,7 @@
 // into its pieces (captures), and a for loop over the lines adds things up as it goes. The pattern sits in
 // a $re$ … $re$ string, so its backslashes stay as they are (\d, not \\d); a named tag lets the pattern
 // end in its own $.
-// Run it with: cargo +crust run --bin procedural
+// Run it with: cargo +crust run (in this folder)
 // 정규식을 절차형으로, regex 크레이트로. 패턴 하나가 장부 한 줄을 조각(captures)으로 나누고, 줄을 도는 for 루프가
 // 가면서 더한다. 패턴은 $re$ … $re$ 문자열 안에 있어서 역슬래시를 그대로 쓴다(\\d 가 아니라 \d). 이름 붙은
 // 태그라서 패턴이 제 $ 로 끝나도 된다.
