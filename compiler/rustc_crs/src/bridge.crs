@@ -400,6 +400,38 @@ impl<'a> Bridge<'a> {
         return(self.made(ExprKind::Block(block, label), span));
     }
 
+    // unsafe { … }: when a yield inside hands a value out, the block holds a labelled block, and the yield
+    // breaks out of that one: unsafe { 'crs_yield_0: { …; break 'crs_yield_0 value; } }.
+    // Without a yield it stays a plain unsafe block: unsafe { free(p); }.
+    // 안의 yield 가 값을 내면 unsafe 블록이 라벨 블록을 품고, yield 는 그 블록을 빠져나간다.
+    // yield 가 없으면 그냥 unsafe 블록이다.
+    Box<ast::Expr> unsafe_block(&self, NodeId body) {
+        auto number = self.made_labels.get();
+        self.made_labels.set(number + 1);
+        mut auto label = Ident::new(Symbol::intern(&format!("'crs_yield_{number}")),
+                Span::with_root_ctxt(self.base, self.base));
+        self.labels.borrow_mut().push(label);
+        self.label_used.borrow_mut().push(false);
+        mut auto block = self.inside_label(() -> self.block(body));
+        self.labels.borrow_mut().pop();
+        auto used = self.label_used.borrow_mut().pop().unwrap_or(true);
+        auto span = block.span;
+        if(used) {
+            label.span = span.shrink_to_lo();
+            auto inner = self.made(ExprKind::Block(block, Some(ast::Label { ident = label })), span);
+            mut ThinVec<ast::Stmt> stmts = ThinVec::new();
+            stmts.push(ast::Stmt {
+                    id = DUMMY_NODE_ID,
+                    kind = StmtKind::Expr(inner),
+                    span,
+                });
+            block = self.wrapped(stmts);
+        }
+        block.rules = BlockCheckMode::Unsafe(ast::UnsafeSource::UserProvided);
+
+        return(self.made(ExprKind::Block(block, None), span));
+    }
+
     // A choose arm: a value, or a block whose yield breaks out of it with the value.
     Box<ast::Expr> chosen_arm(&self, NodeId body, Vec<ast::Stmt> lets) {
         if(&self.state.nodes[body] is Node::Block {
@@ -3660,8 +3692,8 @@ impl<'a> Bridge<'a> {
                             }
                                 auto label = label.unwrap_or_else(() ->
                                             self.psess.dcx().span_fatal(span,
-                                                say("yield 는 choose 의 블록 갈래 안에서만 씁니다",
-                                                    "yield is used only inside a block arm of choose")));
+                                                say("yield 는 choose 의 블록 갈래나 unsafe 블록 안에서만 씁니다",
+                                                    "yield is used only inside a block arm of choose or an unsafe block")));
                                 yield ExprKind::Break(Some(ast::Label { ident = label }),
                                     value.map((auto found) -> self.expr(self.unwrapped(found))));
                             }
@@ -3737,13 +3769,7 @@ impl<'a> Bridge<'a> {
                     Node::Unsafe {
                     auto block,
                     ..
-                    } => {
-                    mut auto block = self.block(*block);
-                    block.rules =
-                        BlockCheckMode::Unsafe(ast::UnsafeSource::UserProvided);
-                    auto span = block.span;
-                    yield self.made(ExprKind::Block(block, None), span);
-                }
+                    } => { yield self.unsafe_block(*block); }
                     // { … } done:  →  'done: { … }
                     Node::Labeled {
                     auto block, auto label

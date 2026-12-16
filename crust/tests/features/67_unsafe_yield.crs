@@ -1,0 +1,59 @@
+// expect: 5|8|first odd 3|10 20|done
+// An unsafe block hands a value out with yield, as a block arm of choose does: usize n = unsafe { yield …; };
+// A yield belongs to the nearest unsafe block or choose arm around it. An unsafe block with no yield gives
+// nothing, as before: unsafe { free(p); }
+// unsafe 블록은 choose 의 블록 갈래처럼 yield 로 값을 낸다. yield 는 자기를 둘러싼 가장 가까운 unsafe 블록이나
+// choose 갈래의 것이다. yield 가 없는 unsafe 블록은 전처럼 값이 없다.
+use std::ffi::{c_char, CStr};
+
+unsafe extern "C" {
+    usize strlen(*const c_char text);
+}
+
+struct Pair {
+    i32 a;
+    i32 b;
+}
+
+void main() {
+    &CStr text = c"hello";
+    usize n = unsafe {
+        yield strlen(text.as_ptr());
+    };
+    println!("{n}");
+
+    // Inside a choose arm: the unsafe block's yield gives k, the arm's own yield gives the arm's value.
+    // choose 갈래 안: unsafe 블록의 yield 는 k 를, 갈래의 yield 는 갈래의 값을 낸다.
+    usize doubled = choose(n) {
+        5 => {
+            usize k = unsafe { yield strlen(c"four".as_ptr()); };
+            yield k * 2;
+        }
+        _ => 0,
+    };
+    println!("{doubled}");
+
+    // A yield from inside a loop leaves the unsafe block, loop and all.
+    // 루프 안의 yield 는 루프째 unsafe 블록을 빠져나간다.
+    [i32; 4] numbers = [2, 4, 3, 5];
+    *const i32 start = numbers.as_ptr();
+    i32 odd = unsafe {
+        for(usize i in 0..numbers.len()) {
+            if(*start.add(i) % 2 == 1) {
+                yield *start.add(i);
+            }
+        }
+        yield -1;
+    };
+    println!("first odd {odd}");
+
+    Pair pair = unsafe { yield Pair { a = 10, b = 20 }; };
+    println!("{} {}", pair.a, pair.b);
+
+    mut i32 count = 0;
+    *mut i32 place = &raw mut count;
+    unsafe {
+        *place += 1;
+    }
+    println!("{}", (count == 1) => "done" else "lost");
+}

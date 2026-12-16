@@ -58,19 +58,15 @@ char c_toupper(u8 b) {
 }
 
 // Where key sits in a sorted array, if it is there: bsearch gives a pointer or null, and the distance
-// from the start of the array is the place.
-// 정렬된 배열에서 key 가 있는 자리. bsearch 는 포인터나 null 을 주고, 배열 처음부터의 거리가 자리다.
-Option<usize> c_find(&[i32] sorted, i32 key) {
-    *mut c_void found = c_bsearch(key, sorted);
-    return((!found.is_null()).then(() -> (found as usize - sorted.as_ptr() as usize) / size_of::<i32>()));
-}
-
+// from the start of the array is the place. The unsafe block hands bsearch's answer out with yield.
 // &raw const key points at key without making a reference first.
-// &raw const key 는 참조를 먼저 만들지 않고 key 를 가리킨다.
-*mut c_void c_bsearch(i32 key, &[i32] sorted) {
-    unsafe {
-        return(bsearch(&raw const key as *const c_void, sorted.as_ptr() as *const c_void, sorted.len(), size_of::<i32>(), by_value));
-    }
+// 정렬된 배열에서 key 가 있는 자리. bsearch 는 포인터나 null 을 주고, 배열 처음부터의 거리가 자리다.
+// unsafe 블록은 bsearch 의 답을 yield 로 내놓는다. &raw const key 는 참조를 먼저 만들지 않고 key 를 가리킨다.
+Option<usize> c_find(&[i32] sorted, i32 key) {
+    *mut c_void found = unsafe {
+        yield bsearch(&raw const key as *const c_void, sorted.as_ptr() as *const c_void, sorted.len(), size_of::<i32>(), by_value);
+    };
+    return((!found.is_null()).then(() -> (found as usize - sorted.as_ptr() as usize) / size_of::<i32>()));
 }
 
 extern "C" c_int by_value(*const c_void a, *const c_void b) {

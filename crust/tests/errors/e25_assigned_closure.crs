@@ -1,0 +1,7 @@
+// error: 대입
+// fix: { *total *= *n; }
+void main() {
+    mut u64 product = 1;
+    &mut u64 total = &mut product;
+    [2u64, 3].iter().for_each((&u64 n) -> *total *= *n);
+}

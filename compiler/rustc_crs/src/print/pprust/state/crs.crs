@@ -31,6 +31,16 @@ pub(crate) variant Sink {
 
 /// Does this value need statements around it (a block, or an if that can't be `c => a else b`)?
 /// 이 값을 쓰려면 문장이 필요한가.
+/// unsafe { … } as a value: it hands the value out with yield, auto n = unsafe { yield …; };
+/// 값인 unsafe 블록. 값은 yield 로 낸다.
+pub(crate) bool is_unsafe_block(&ast::Expr e) {
+    return(choose(&e.kind) {
+                ast::ExprKind::Block(auto blk, None) => blk.rules is ast::BlockCheckMode::Unsafe(ast::UnsafeSource::UserProvided),
+                ast::ExprKind::Paren(auto inner) => is_unsafe_block(inner),
+                _ => false,
+            });
+}
+
 pub(crate) bool needs_sink(&ast::Expr e) {
     return(choose(&e.kind) {
                 ast::ExprKind::Block(_, None) => true,
@@ -347,6 +357,21 @@ impl<'a> State<'a> {
         }
     }
 
+    /// unsafe { …; yield v; }: the block, its value handed out by a yield inside.
+    /// 블록 안의 yield 가 값을 내는 unsafe 블록.
+    pub(crate) void print_unsafe_value(&mut self, &ast::Expr e) {
+        switch(&e.kind) {
+            ast::ExprKind::Paren(auto inner) => { self.print_unsafe_value(inner); }
+            ast::ExprKind::Block(auto blk, None) => {
+            auto cb = self.cbox(0);
+            auto ib = self.ibox(0);
+            self.sink = Some(Sink::Yield);
+            self.print_block(blk, cb, ib);
+        }
+            _ => { self.print_expr(e, FixupContext::default()); }
+        }
+    }
+
     pub(crate) Option<String> hoisted_name(&self, &ast::Expr e) {
         auto key = e as *const ast::Expr;
 
@@ -372,6 +397,11 @@ impl<'a> State<'a> {
                 self.word("] = {");
                 self.print_fill(element);
                 self.word("};");
+            }
+                _ if is_unsafe_block(e) => {
+                self.word(format!("auto {name} = "));
+                self.print_unsafe_value(e);
+                self.word(";");
             }
                 _ => {
                 self.word(format!("auto {name};"));
@@ -462,6 +492,15 @@ impl<'a> State<'a> {
             _) if sink == Sink::Drop || sink == Sink::Yield ||
                 !arms_simple(arms) => {
             self.print_switch(scrutinee, arms, sink);
+        }
+            // A yield inside an unsafe block hands the value out of that block, so the block's value
+            // needs a yield of its own to go on: yield unsafe { …; yield v; };
+            // unsafe 블록 안의 yield 는 그 블록의 값을 내니, 블록의 값을 넘기려면 yield 가 하나 더 있어야 한다.
+            Block(auto blk,
+            None) if sink == Sink::Yield && is_unsafe_block(e) => {
+            self.word_nbsp("yield");
+            self.print_unsafe_value(e);
+            self.word(";");
         }
             Block(auto blk,
             None) => {
@@ -683,6 +722,12 @@ impl<'a> State<'a> {
                 self.print_expr(body, FixupContext::new_match_arm());
                 self.word(",");
             }
+                // An unsafe block is a value arm of its own: 5 => unsafe { …; yield v; },
+                // unsafe 블록은 그 자체로 값 갈래다.
+                Some(auto body) if is_unsafe_block(body) => {
+                self.print_unsafe_value(body);
+                self.word(",");
+            }
                 Some(auto body) => {
                     self.print_braced_tail(body, Sink::Yield);
                 }
@@ -819,7 +864,7 @@ impl<'a> State<'a> {
             // let ptr = unsafe { …ptr… }: the old ptr is used inside, so the value is worked out
             // in a name of its own first, and the new ptr is made from it.
             require auto v = value {
-            if(needs_sink(v) &&
+            if(needs_sink(v) && !is_unsafe_block(v) &&
                 self.mentions(v,
                     ident.name.as_str())) {
             self.hoist_count += 1;
@@ -853,6 +898,11 @@ impl<'a> State<'a> {
                     matches!(loc.ty.as_deref().map(|t| &t.kind), Some(ast::TyKind::Array(..)));
             switch(value) {
                 None => { self.word(";"); }
+                Some(auto v) if is_unsafe_block(v) => {
+                self.word(" = ");
+                self.print_unsafe_value(v);
+                self.word(";");
+            }
                 Some(auto v) if needs_sink(v) => {
                 self.word(";");
                 self.space_if_not_bol();

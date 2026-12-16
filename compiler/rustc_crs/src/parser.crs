@@ -2523,14 +2523,42 @@ pub bool isBareName(&Parser parser, usize at, usize start, usize end) {
 // 클로저의 몸통: 값, 또는 블록. 클로저 블록 끝의 값은 choose 갈래 안이라도 return 으로 낸다.
 NodeId closureBody(&mut Parser parser) {
     usize arms = parser.arms;
+    usize first = parser.at;
 
     parser.arms = 0;
 
-    NodeId body = isAt(parser, "{") => block(parser) else expression(parser, ABOVE_ASSIGNMENT);
+    // An assignment is read in too, so that it can be pointed out with a fix.
+    // 대입도 읽어 들인다. 그래야 고친 모양과 함께 짚어 줄 수 있다.
+    NodeId body = isAt(parser, "{") => block(parser) else expression(parser, ASSIGNMENT);
 
     parser.arms = arms;
 
+    if(isAssignment(parser, body)) {
+        assignedBody(parser, first);
+    }
+
     return(body);
+}
+
+// Is this node an assignment: total = n, *total *= n?
+// 이 노드가 대입인가?
+bool isAssignment(&Parser parser, NodeId id) {
+    bool assigning = choose(&parser.nodes[id]) {
+        Node::Binary { auto operator, .. } => INFIX.iter().any((&Infix infix) -> infix.power == 1 && infix.text == textOf(parser, *operator)),
+        _ => false,
+    };
+
+    return(assigning);
+}
+
+// (&u64 n) -> *total *= *n : an assignment gives no value, so it cannot stand where the value goes. The fix
+// wraps it in a block: (&u64 n) -> { *total *= *n; }
+// 대입은 값을 내지 않으니 값 자리에 설 수 없다. 고친 모양은 블록으로 감싼다.
+void assignedBody(&mut Parser parser, usize first) {
+    usize last = parser.at - 1;
+    String fix = format!("{{ {}; }}", sourceOf(parser, first, last));
+
+    reportFix(parser, first, last, words("클로저 몸통에 대입만 쓸 수는 없습니다", "an assignment alone cannot be a closure's body"), words("대입은 블록으로 감쌉니다", "wrap the assignment in a block"), Some(fix));
 }
 
 // [move] |params| body, the Rust form: an error. It is read on all the same, and the fix writes its head

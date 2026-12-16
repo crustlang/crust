@@ -59,7 +59,7 @@ CRust's own parser, kept as it stood at the end of each step. Every step is a cr
 compiler and prints what it read from its `sample.txt`: `cd parser/step04 && cargo +crust run`. Step 37 is the
 parser inside the compiler (`compiler/rustc_crs`), less its bridge to rustc.
 CRust 의 파서를 단계마다 끝난 모습 그대로 남겼습니다. 단계마다 지금 컴파일러로 빌드되는 크레이트이고, 제
-`sample.txt`를 읽은 결과를 찍습니다. 38단계가 컴파일러 안(`compiler/rustc_crs`)에 들어 있는 파서입니다.
+`sample.txt`를 읽은 결과를 찍습니다. 39단계가 컴파일러 안(`compiler/rustc_crs`)에 들어 있는 파서입니다.
 
 | step | added | 더한 것 |
 |---|---|---|
@@ -101,3 +101,4 @@ CRust 의 파서를 단계마다 끝난 모습 그대로 남겼습니다. 단계
 | 36 | struct update with three dots, Split { pred = p, ...*self }, as Rust's ..base means it; a type with no name, Vec<i32> _ = v.collect(); with these rayon comes over whole | 점 셋의 구조체 업데이트, 이름 없이 타입만 주는 선언; rayon 이 통째로 넘어온다 |
 | 37 | () in front of a function is an error, void main() { } (() stays fine elsewhere, Result<(), E>) | 함수 앞의 () 는 오류, void 로 쓴다 |
 | 38 | Rust forms for C work: c"text", &raw const v, &raw mut v; Type _ in a pattern names nothing, for(usize _ in 0..3) | C 와 일할 때의 Rust 형태(c"text", &raw const v); 패턴 안의 Type _ 는 이름을 만들지 않는다 |
+| 39 | an assignment alone as a closure body is an error whose fix wraps it in a block, (&u64 n) -> { *total *= *n; } (the bridge lets unsafe { yield v; } give a value) | 클로저 몸통에 대입만 쓰면 오류, 블록으로 감싸게 한다(unsafe 블록은 yield 로 값을 낸다) |

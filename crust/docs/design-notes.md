@@ -743,6 +743,9 @@ Result<i32, Error> (String raw) -> {    // 돌려주는 타입은 함수처럼 �
 - Rust 형태 `|a: i32| -> i32 { … }`는 오류다. 고친 모양(`i32 (i32 a) -> { … }`)을 같이 보여 주고, 그대로 적용해도
   된다(rustc 의 machine-applicable 고침). 2026-12-16 에 기존 `.crs` 1,184 곳을 이 고침으로 옮겼다.
 - 식 하나짜리 몸통(`(auto x) -> x + 1`)은 그 값이 결과다. 블록을 쓰면 `return`으로 돌려준다.
+- 대입 하나만 몸통으로 쓸 수는 없다(2026-12-16, 파서 39단계): `(&u64 n) -> *total *= *n`은 오류이고, 고친 모양
+  `(&u64 n) -> { *total *= *n; }`을 보여 준다. `->` 뒤는 값 자리인데 대입은 값을 내지 않는다. 블록으로 쓰면 "일을
+  한다"는 뜻이 분명하다.
 - 바깥 변수를 붙잡을 일이 없으면 클로저 대신 이름 붙인 함수를 넘긴다(`consumeWhile(bytes, cursor, isDigit)`).
 
 ---
@@ -942,6 +945,25 @@ extern "C" {
 - Rust와 똑같이 쓴다. C에 넘길 문자열과 포인터라 C를 아는 사람에게 낯설 것이 없다.
 - `raw`는 Rust처럼 `const`나 `mut` 바로 앞에서만 낱말이다. `&raw`만 있으면 `raw`라는 값을 빌린다.
 - 전에는 매크로 인자 안에서만 읽혔다. 예제를 세 벌로 쓰다가 빠진 것이 드러나 넣었다(파서 38단계).
+
+### 8.6.2 unsafe 블록의 값 [구현, 2026-12-16]
+
+```c
+usize n = unsafe {
+    yield strlen(p);                    // let n = unsafe { strlen(p) };
+};
+
+unsafe {
+    free(p);                            // yield 가 없으면 값 없는 블록이다
+}
+```
+
+- `unsafe` 블록은 `choose`의 블록 갈래처럼 `yield`로 값을 낸다. 꼬리식은 여기서도 쓰지 않는다.
+- `yield`는 자기를 둘러싼 가장 가까운 `unsafe` 블록이나 `choose` 갈래의 것이다. 루프 안에서 `yield`해도 루프째
+  빠져나간다.
+- 전에는 값을 꺼낼 길이 없어 `unsafe { return(…); }`만 하는 작은 함수로 감쌌다. 변환기도 `auto n; unsafe { n = …; }`로
+  썼는데, 이제 `auto n = unsafe { yield …; };`로 쓴다. `choose` 갈래에서는 `5 => unsafe { …; yield v; },`다.
+- 다리는 `unsafe { 'crs_yield_0: { …; break 'crs_yield_0 값; } }`로 바꾼다. `yield`가 없으면 라벨을 달지 않는다.
 
 ## 9. 참조 [미정]
 
