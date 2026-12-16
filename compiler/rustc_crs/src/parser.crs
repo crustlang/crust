@@ -847,23 +847,30 @@ Option<NodeId> tryUnpack(&mut Parser parser) {
     return(found);
 }
 
-// with(declaration, …) { … }: the parser is at the with. The names live in the block only, and what
-// they hold is dropped at its } (a lock is let go there).
-// 파서는 with 에 서 있다. 이름은 블록 안에서만 살고, 담은 값은 그 } 에서 정리된다(잠금이 거기서 풀린다).
+// with(…, …) { … }: the parser is at the with. What stands in the ( ) is taken in order, and the names live
+// in the block only; what they hold is dropped at its } (a lock is let go there). Each one is
+//   a declaration       Type name = value, auto name = value         always there
+//   pattern = value     Some(auto x) = map.get(&key)                 there when the value has that shape
+//   a condition         x > 0                                         there when it holds
+// With only declarations it is a plain block. With a pattern or a condition the block runs only when all of
+// it is there, and else { … } runs when not (or catch(E e) { … } takes the error of the one pattern's Result).
+// 파서는 with 에 서 있다. ( ) 안의 것을 차례로 잡고, 이름은 블록 안에서만 산다. 담은 값은 그 } 에서 정리된다.
+// 선언만 있으면 그냥 블록이다. 패턴이나 조건이 있으면 다 잡혔을 때만 블록을 돌고, 아니면 else 를 돈다
+// (catch(E e) 는 패턴 하나가 담은 Result 의 에러를 받는다).
 NodeId withStatement(&mut Parser parser) {
-    mut Vec<NodeId> declarations = Vec::new();
+    mut Vec<NodeId> items = Vec::new();
     mut bool more = true;
+    mut bool plain = true;
+    usize start = parser.at;
 
     parser.at++;
     expect(parser, "(");
 
     while(more && parser.at < parser.tokens.len() && isAt(parser, ")") == false) {
-        if(isDeclaration(parser)) {
-            declarations.push(declaration(parser));
-        } else {
-            explain(parser, words("with 의 ( ) 안(with declarations)에는 선언이 옵니다", "only declarations can go inside with ( )"), words("`타입 이름 = 값`이나 `auto 이름 = 값`으로 씁니다", "write `Type name = value` or `auto name = value`"));
-            parser.at++;
-        }
+        NodeId item = withItem(parser);
+
+        plain = plain && (parser.nodes[item] is Node::Declaration { .. });
+        items.push(item);
 
         if(isAt(parser, ",")) {
             parser.at++;
@@ -875,12 +882,94 @@ NodeId withStatement(&mut Parser parser) {
     expect(parser, ")");
 
     if(isAt(parser, "{") == false) {
-        explain(parser, words("with (선언) 뒤에는 { } 블록이 옵니다", "a { } block must follow with (…)"), words("if, switch, while 은 그 블록 안에 씁니다", "put if, switch and while inside that block"));
+        explain(parser, words("with (…) 뒤에는 { } 블록이 옵니다", "a { } block must follow with (…)"), words("if, switch, while 은 그 블록 안에 씁니다", "put if, switch and while inside that block"));
     }
 
     NodeId body = braced(parser);
+    mut Option<NodeId> otherwise = None;
+    mut Option<NodeId> error = None;
 
-    return(add(parser, Node::Scoped { declarations, body }));
+    if(isAt(parser, "else")) {
+        parser.at++;
+        otherwise = Some(choose(textAt(parser)) {
+            "if" => ifStatement(parser),
+            "with" => withStatement(parser),
+            _ => braced(parser),
+        });
+    } else if(isAt(parser, "catch")) {
+        parser.at++;
+        error = Some(caught(parser));
+        otherwise = Some(braced(parser));
+    }
+
+    return(withFound(parser, start, items, body, otherwise, error, plain));
+}
+
+// The with as a node, after its checks: else or catch only when something may be missing, catch only for one
+// pattern alone.
+// 검사를 거친 with 노드. else 와 catch 는 빠질 수 있는 것이 있을 때만, catch 는 패턴 하나만 있을 때만.
+NodeId withFound(&mut Parser parser, usize start, Vec<NodeId> items, NodeId body, Option<NodeId> otherwise, Option<NodeId> error, bool plain) {
+    bool oneTake = items.len() == 1 && (parser.nodes[items[0]] is Node::Take { .. });
+
+    if(plain && otherwise.is_some()) {
+        reportFix(parser, start, start, words("선언만 있는 with 에는 else 나 catch 가 올 수 없습니다. 선언은 늘 잡힙니다", "else and catch need something that may be missing: a with of declarations alone always runs"), words("꺼낼 패턴(`Some(auto x) = 값`)이나 조건을 넣습니다", "take a pattern (`Some(auto x) = value`) or a condition"), None);
+    }
+
+    if(error.is_some() && oneTake == false) {
+        reportFix(parser, start, start, words("catch(E e) 는 패턴 하나만 꺼내는 with 에 씁니다: with (Ok(auto x) = 값) { … } catch(auto e) { … }", "catch(E e) goes with a with that takes one pattern alone: with (Ok(auto x) = value) { … } catch(auto e) { … }"), words("여럿을 잡을 때는 else 를 씁니다", "with more than one, use else"), None);
+    }
+
+    return(plain && otherwise.is_none() => add(parser, Node::Scoped { declarations = items, body }) else add(parser, Node::WithIf { items, body, otherwise, error }));
+}
+
+// One of what a with takes: a declaration, pattern = value, or a condition. They are told apart by their shape:
+// a declaration starts with a type and a name, a pattern has an = of its own, a condition has neither.
+// with 가 잡는 것 하나. 모양으로 가른다: 선언은 타입과 이름으로 시작하고, 패턴에는 홀로 선 = 가 있고, 조건은 둘 다 없다.
+NodeId withItem(&mut Parser parser) {
+    NodeId found;
+
+    if(isDeclaration(parser)) {
+        found = declaration(parser);
+    } else if(loneEqualBefore(parser, parser.at)) {
+        NodeId shape = pattern(parser);
+
+        expect(parser, "=");
+
+        NodeId value = expression(parser, ABOVE_ASSIGNMENT);
+
+        found = add(parser, Node::Take { pattern = shape, value });
+    } else {
+        found = expression(parser, ABOVE_ASSIGNMENT);
+    }
+
+    return(found);
+}
+
+// Does an = stand on its own between here and the , or ) that ends this part of the parentheses?
+// 여기부터 이 몫을 끝내는 , 나 ) 사이에 홀로 선 = 가 있는가?
+bool loneEqualBefore(&Parser parser, usize start) {
+    mut usize at = start;
+    mut usize depth = 0;
+    mut bool ended = false;
+    mut bool found = false;
+
+    while(ended == false && found == false && at < parser.tokens.len()) {
+        &str text = textOf(parser, parser.tokens[at]);
+
+        if(depth == 0 && (text in [",", ")"])) {
+            ended = true;
+        } else if(text in ["(", "[", "{"]) {
+            depth++;
+        } else if(text in [")", "]", "}"]) {
+            depth--;
+        } else if(text == "=" && depth == 0) {
+            found = true;
+        }
+
+        at++;
+    }
+
+    return(found);
 }
 
 // { statements }: the parser is at the { .
@@ -964,7 +1053,11 @@ NodeId ifStatement(&mut Parser parser) {
 
     if(isAt(parser, "else")) {
         parser.at++;
-        otherwise = Some(isAt(parser, "if") => ifStatement(parser) else braced(parser));
+        otherwise = Some(choose(textAt(parser)) {
+            "if" => ifStatement(parser),
+            "with" => withStatement(parser),
+            _ => braced(parser),
+        });
     }
 
     NodeId found = add(parser, Node::If { condition = test, then, otherwise });

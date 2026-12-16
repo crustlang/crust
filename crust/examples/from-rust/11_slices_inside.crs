@@ -26,14 +26,9 @@ void main() {
 
     mut auto stack = vec![1, 2, 3];
     loop {
-        if(stack.len() > 1) {
-            switch(stack.pop()) {
-                Some(auto top) => {
-                    println!("took {top}");
-                    continue;
-                }
-                _ => {}
-            }
+        with (stack.len() > 1, Some(auto top) = stack.pop()) {
+            println!("took {top}");
+            continue;
         }
         break;
     }

@@ -322,7 +322,7 @@ impl<'a> Bridge<'a> {
                     Node::Declaration { .. } | Node::Unpack { ..
                     } => Made::Declared(self.local(id)),
                     Node::Postfix { .. } | Node::Switch { .. } | Node::Scoped {
-                    .. } | Node::WhileMatches { .. } | Node::Verbatim { .. } |
+                    .. } | Node::WithIf { .. } | Node::WhileMatches { .. } | Node::Verbatim { .. } |
                     Node::Labeled { .. } | Node::Loop { .. } | Node::MacroCall {
                     .. } | Node::Block { .. } | Node::If { .. } | Node::While {
                     .. } | Node::For { .. } | Node::Jump { ..
@@ -1075,6 +1075,168 @@ impl<'a> Bridge<'a> {
                 span,
                 id = DUMMY_NODE_ID,
                 is_placeholder = false,
+            });
+    }
+
+    // with (…) { … } else { … }: every item a test of one if, joined by &&, in their order. The types written in
+    // the patterns and declarations are checked as the block begins.
+    // with 의 항목마다 if 의 검사 하나, && 로 차례대로 잇는다. 적은 타입은 블록 첫머리에서 검사한다.
+    Box<ast::Expr> with_if(&self, &[NodeId] items, NodeId body, Option<NodeId> otherwise,
+        Option<NodeId> error) {
+        require auto caught = error {
+            return(self.with_caught(items, body, caught, otherwise));
+        }
+        mut Option<Box<ast::Expr>> test = None;
+        mut Vec<ast::Stmt> lets = Vec::new();
+        for(auto item in items.iter()) {
+            auto one = self.with_test(*item, &mut lets);
+            test =
+                Some(choose(test) {
+                            None => one,
+                            Some(auto before) => {
+                            auto joined = before.span.to(one.span);
+                            yield self.made(ExprKind::Binary(respan(one.span,
+                                        BinOpKind::And), before, one), joined);
+                        }
+                        });
+        }
+        auto test = test.unwrap_or_else(() ->
+                    self.psess.dcx().fatal("with has nothing to take"));
+        // A name the conditions alone use is still used: let _ = &name; after its typed let, so no warning.
+        // 조건에서만 쓴 이름도 쓴 것이다. 타입 검사 let 뒤에 let _ = &이름; 을 둬서 경고가 나지 않게 한다.
+        Vec<ast::Stmt> checks = lets.iter().filter_map((auto found) -> self.touched(found)).collect();
+        lets.extend(checks);
+        mut auto block = self.block(body);
+        for((auto at, auto found) in lets.into_iter().enumerate()) {
+            block.stmts.insert(at, found);
+        }
+        auto span = test.span.to(block.span);
+        auto otherwise = otherwise.map((auto found) -> self.else_expr(found));
+
+        return(self.made(ExprKind::If(test, block, otherwise), span));
+    }
+
+    // One item of a with as a test: pattern = value is let pattern = value, a declaration is let name = value
+    // (it always holds), a condition is itself.
+    // with 의 항목 하나를 검사로: 패턴 = 값 은 let, 선언도 let(늘 맞는다), 조건은 그대로.
+    Box<ast::Expr> with_test(&self, NodeId item, &mut Vec<ast::Stmt> lets) {
+        return(choose(&self.state.nodes[item]) {
+                    Node::Take {
+                    auto pattern, auto value
+                    } => {
+                    self.typed_bindings(*pattern, lets);
+                    auto pat = self.pat(*pattern);
+                    auto value = self.expr(*value);
+                    auto span = pat.span.to(value.span);
+                    yield self.made(ExprKind::Let(pat, value, span, Recovered::No), span);
+                }
+                    Node::Declaration {
+                    auto mutable, auto declared, auto name, auto value
+                    } => {
+                    require auto found = declared {
+                        lets.push(self.retyped(*name, *mutable, *found));
+                    }
+                    auto pat = self.binding(*name, *mutable && declared.is_none());
+                    auto value = value.map((auto given) -> self.expr(given)).unwrap_or_else(() ->
+                                self.psess.dcx().span_fatal(self.span(*name), "a declaration in with needs a value"));
+                    auto span = pat.span.to(value.span);
+                    yield self.made(ExprKind::Let(pat, value, span, Recovered::No), span);
+                }
+                    _ => self.condition(item),
+                });
+    }
+
+    // with (Ok(auto x) = v) { … } catch(E e) { … }: a match of the one pattern and the error.
+    // 패턴 하나와 에러로 가르는 match.
+    Box<ast::Expr> with_caught(&self, &[NodeId] items, NodeId body, NodeId caught,
+        Option<NodeId> otherwise) {
+        (auto pattern, auto value) = choose(items.first().map((auto found) -> &self.state.nodes[*found])) {
+                    Some(Node::Take { auto pattern, auto value }) => (*pattern, *value),
+                    _ => { self.psess.dcx().fatal("catch goes with one pattern alone"); }
+                };
+        mut Vec<ast::Stmt> lets = Vec::new();
+        self.typed_bindings(pattern, &mut lets);
+        mut auto block = self.block(body);
+        for((auto at, auto found) in lets.into_iter().enumerate()) {
+            block.stmts.insert(at, found);
+        }
+        auto pat = self.pat(pattern);
+        auto span = pat.span;
+        auto taken = ast::Arm {
+                attrs = AttrVec::new(),
+                pat,
+                guard = None,
+                body = Some(self.made(ExprKind::Block(block, None), span)),
+                span,
+                id = DUMMY_NODE_ID,
+                is_placeholder = false,
+            };
+        auto failed = self.err_arm(caught, otherwise.unwrap_or_else(() ->
+                        self.psess.dcx().fatal("catch has no block")));
+
+        return(self.made(ExprKind::Match(self.expr(value), ThinVec::from([taken, failed]),
+                    MatchKind::Prefix), span));
+    }
+
+    // What follows else: another if or with as it is, or a block.
+    // else 뒤: 또 하나의 if 나 with 는 그대로, 아니면 블록.
+    Box<ast::Expr> else_expr(&self, NodeId found) {
+        return(choose(&self.state.nodes[found]) {
+                    Node::If { .. } | Node::WithIf { .. } => self.expr(found),
+                    _ => {
+                    auto block = self.block(found);
+                    auto span = block.span;
+                    yield self.made(ExprKind::Block(block, None), span);
+                }
+                });
+    }
+
+    // let _ = &name; for a let name … ; statement: the name counts as used.
+    // let 이름 … ; 에 대한 let _ = &이름; 이름을 쓴 것으로 친다.
+    Option<ast::Stmt> touched(&self, &ast::Stmt found) {
+        auto ident = choose(&found.kind) {
+                    StmtKind::Let(auto local) => choose(&local.pat.kind) {
+                            PatKind::Ident(_, auto ident, None) => *ident,
+                            _ => { return(None); }
+                        },
+                    _ => { return(None); }
+                };
+        auto name = self.made(ExprKind::Path(None, ast::Path::from_ident(ident)), ident.span);
+        auto borrowed = self.made(ExprKind::AddrOf(BorrowKind::Ref, Mutability::Not, name), ident.span);
+        auto local = Box::new(ast::Local {
+                    id = DUMMY_NODE_ID,
+                    super_ = None,
+                    pat = Box::new(ast::Pat { id = DUMMY_NODE_ID, kind = PatKind::Wild, span = ident.span }),
+                    ty = None,
+                    kind = LocalKind::Init(borrowed),
+                    span = ident.span,
+                    colon_sp = None,
+                    attrs = AttrVec::new(),
+                    tokens = None,
+                });
+        return(Some(ast::Stmt { id = DUMMY_NODE_ID, kind = StmtKind::Let(local), span = ident.span }));
+    }
+
+    // let name: T = name; as the block begins: the type a name was given, checked.
+    // 블록 첫머리의 let 이름: T = 이름; 이름에 적은 타입을 검사한다.
+    ast::Stmt retyped(&self, Token name, bool mutable, NodeId found) {
+        auto ident = self.ident(name);
+        auto again = self.made(ExprKind::Path(None, ast::Path::from_ident(ident)), ident.span);
+        auto local = Box::new(ast::Local {
+                    id = DUMMY_NODE_ID,
+                    super_ = None,
+                    pat = self.binding(name, mutable),
+                    ty = Some(self.ty(found)),
+                    kind = LocalKind::Init(again),
+                    span = ident.span,
+                    colon_sp = None,
+                    attrs = AttrVec::new(),
+                    tokens = None,
+                });
+        return(ast::Stmt {
+                id = DUMMY_NODE_ID,
+                kind = StmtKind::Let(local),
+                span = ident.span,
             });
     }
 
@@ -3019,7 +3181,7 @@ impl<'a> Bridge<'a> {
                     Node::Declaration { .. } | Node::Unpack { ..
                     } => StmtKind::Let(self.local(id)),
                     Node::Block { .. } | Node::If { .. } | Node::While { .. } |
-                    Node::For { .. } | Node::Scoped { .. } |
+                    Node::For { .. } | Node::Scoped { .. } | Node::WithIf { .. } |
                     Node::WhileMatches { .. } => StmtKind::Expr(self.expr(id)),
                     Node::Switch {
                     ..
@@ -3646,6 +3808,13 @@ impl<'a> Bridge<'a> {
                                 self.block_with_types(*body, *pattern));
                     yield self.made(ExprKind::While(test, body, label), span);
                 }
+                    // with (Some(auto x) = v, x > 0) { … } else { … }  →  if let Some(x) = v && x > 0 { … } else { … }
+                    // Rust's own if, so what the test made for itself is let go before else (Rust 2024).
+                    // with (Ok(auto f) = v) { … } catch(auto e) { … }  →  match v { Ok(f) => { … } Err(e) => { … } }
+                    // Rust 의 if 그대로라, 검사에 쓰인 임시값은 else 전에 놓인다(Rust 2024).
+                    Node::WithIf {
+                    auto items, auto body, auto otherwise, auto error
+                    } => { yield self.with_if(items, *body, *otherwise, *error); }
                     // with(…) { … } and if(declaration; condition): a block, its lets first, and then the body.
                     Node::Scoped {
                     auto declarations, auto body

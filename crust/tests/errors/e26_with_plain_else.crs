@@ -1,0 +1,4 @@
+// error: 선언만
+void main() {
+    with (auto n = 1) { println!("{n}"); } else { println!("never"); }
+}

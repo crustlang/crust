@@ -189,6 +189,18 @@ pub variant Node {
     // with(declaration, …) { … }, and if(declaration; condition): names that live in `body` only.
     // body 안에서만 사는 이름들.
     Scoped { Vec<NodeId> declarations; NodeId body; },
+    // with (…) { … } else { … }  or  … catch(E e) { … }: takes what it can, in order, and runs the block only when
+    // all of it is there. Each of items is a declaration, a Take (pattern = value, which must match) or a
+    // condition (which must hold). otherwise runs when one is not there; error is the catch(E e) that takes the
+    // error of the one Take's Result. It is Rust's if let … && … (or a match, with catch), so what the test
+    // made for itself is let go before else, as in Rust 2024.
+    // 할 수 있는 것을 차례로 잡고, 다 잡혔을 때만 블록을 돈다. 하나라도 안 되면 otherwise 를 돈다. catch(E e) 는
+    // Take 하나가 담은 Result 의 에러를 받는다. Rust 의 if let … && … (catch 면 match) 이라, 검사에 쓰인 임시값은
+    // Rust 2024 처럼 else 전에 놓인다.
+    WithIf { Vec<NodeId> items; NodeId body; Option<NodeId> otherwise; Option<NodeId> error; },
+    // pattern = value, one of what a with takes: the value must have that shape for the block to run.
+    // with 가 잡는 것 하나: 값이 그 모양이어야 블록이 돈다.
+    Take { NodeId pattern; NodeId value; },
     // pattern = value; : the value taken apart into new names. (usize at, &str text) = pair;
     // 값을 풀어서 새 이름들에 담는다.
     Unpack { NodeId pattern; NodeId value; },

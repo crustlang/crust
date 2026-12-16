@@ -1,0 +1,68 @@
+// expect: seen 1|added 2|7 and 8|no 9|small 3|read 42|error: invalid digit found in string|second 2|third
+// with takes what it can, in order, and runs its block only when all of it is there: a declaration (always
+// there), pattern = value (there when the value has that shape), a condition (there when it holds). else runs
+// when something is not; catch(E e) takes the error of the one pattern's Result. It is Rust's if let … && …,
+// so what the test made for itself, such as a RefCell borrow, is let go before else (Rust 2024).
+// with 는 할 수 있는 것을 차례로 잡고, 다 잡혔을 때만 블록을 돈다. 하나라도 없으면 else 를 돈다. catch(E e) 는
+// 패턴 하나가 담은 Result 의 에러를 받는다. Rust 의 if let … && … 이라, 검사에 쓴 임시값(RefCell 빌림 같은 것)은
+// Rust 2024 처럼 else 전에 놓인다.
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+// Seen once already: say so; otherwise add it. The borrow() of the test is let go before else borrows mutably.
+// 이미 봤으면 말하고, 아니면 더한다. 검사의 borrow() 는 else 가 borrow_mut() 하기 전에 놓인다.
+void note(&RefCell<HashMap<u32, u32>> seen, u32 key) {
+    with (Some(auto count) = seen.borrow().get(&key), *count > 0) {
+        println!("seen {key}");
+    } else {
+        seen.borrow_mut().insert(key, 1);
+        println!("added {key}");
+    }
+}
+
+Option<u32> half(u32 n) {
+    return((n % 2 == 0) => Some(n / 2) else None);
+}
+
+void main() {
+    RefCell<HashMap<u32, u32>> seen = RefCell::new(HashMap::new());
+    seen.borrow_mut().insert(1, 1);
+    note(&seen, 1);
+    note(&seen, 2);
+
+    // In order: half(x) is asked only when x > 4 held.
+    // 차례대로: x > 4 일 때만 half(x) 를 부른다.
+    for(u32 x in [14, 9]) {
+        with (Some(u32 big) = Some(x), big > 4, Some(auto h) = half(big)) {
+            println!("{h} and {}", h + 1);
+        } else {
+            println!("no {x}");
+        }
+    }
+
+    with (u32 n = 3, n < 5) {
+        println!("small {n}");
+    }
+
+    for(&str text in ["42", "4x"]) {
+        with (Ok(u32 n) = text.parse::<u32>()) {
+            println!("read {n}");
+        } catch(auto e) {
+            println!("error: {e}");
+        }
+    }
+
+    Vec<u32> list = Vec::from([1, 2]);
+    with (Some(auto first) = list.get(5)) {
+        println!("first {first}");
+    } else with (Some(auto second) = list.get(1)) {
+        println!("second {second}");
+    } else {
+        println!("none");
+    }
+    with (Some(auto third) = list.get(2)) {
+        println!("got {third}");
+    } else {
+        println!("third");
+    }
+}

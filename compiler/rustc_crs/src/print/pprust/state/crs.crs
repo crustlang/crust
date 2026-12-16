@@ -584,22 +584,11 @@ impl<'a> State<'a> {
         &ast::Block then, Option<&ast::Expr> els, Sink sink) {
         mut auto parts = Vec::new();
         flatten_and(cond, &mut parts);
-        auto lets = parts.iter().filter((auto part) ->
-                        matches!(part.kind, ast::ExprKind::Let(..))).count();
-        auto tangled = lets > 1 ||
-                    (lets == 1 &&
-                            !matches!(parts[0].kind, ast::ExprKind::Let(..)));
-        if(tangled) { self.print_let_chain(&parts, then, els, sink); return; }
-        (auto lets, auto rest) = split_lets(cond);
-        switch(lets.as_slice()) {
-            auto slice1 => {
-            if(slice1.len() ==
-                1) {
-            switch(&slice1[0]) {
-                (auto pat,
-                auto scrutinee) => {
-                if(rest.is_empty() &&
-                    !pattern_binds(pat)) {
+        bool lets = parts.iter().any((auto part) -> matches!(part.kind, ast::ExprKind::Let(..)));
+        // if let P = x that only tests, taking nothing out: if(x is P).
+        // 꺼내는 것 없이 묻기만 하는 if let 은 if(x is P).
+        switch(&cond.kind) {
+            ast::ExprKind::Let(auto pat, auto scrutinee, ..) if !pattern_binds(pat) => {
                 self.word("if(");
                 self.print_expr(scrutinee, FixupContext::default());
                 self.word(" is ");
@@ -611,60 +600,40 @@ impl<'a> State<'a> {
                 self.print_else_crs(els, sink);
                 return;
             }
-                if(rest.is_empty()) {
-                switch(require_binding(pat)) {
-                    Some((auto mutable,
-                    auto name)) => {
-                    self.word("require ");
-                    if(mutable) { self.word_nbsp("mut"); }
-                    self.word("auto ");
-                    self.print_ident(name);
-                    self.word(" = ");
-                    self.print_expr(scrutinee, FixupContext::default());
-                    self.word(" ");
-                    self.print_sink_block(then, sink.clone());
-                    require auto els = els {
-                    self.word(" else ");
-                    self.print_braced_tail(els, sink);
-                }
-                    return;
-                }
-                    _ => {}
-                }
-            }
-                self.word("switch(");
-                self.print_expr(scrutinee, FixupContext::default());
-                self.word(") {");
-                self.space();
-                auto old = std::mem::replace(&mut self.marks, true);
-                self.print_pat(pat);
-                self.marks = old;
-                if(!rest.is_empty()) {
-                self.word(" if ");
-                for((auto at, auto part) in rest.iter().enumerate()) {
-                    if(at > 0) { self.word(" && "); }
-                    self.print_expr(part, FixupContext::default());
-                }
-            }
-                self.word(" => ");
-                self.print_sink_block(then, sink.clone());
-                self.space();
-                self.word("_ => ");
-                switch(els) {
-                    Some(auto els) => { self.print_braced_tail(els, sink); }
-                    None => { self.word("{}"); }
-                }
-                self.space();
-                self.word("}");
-                return;
-            }
-                _ => {}
-            }
+            _ => {}
         }
-        }
+        // Every other if let, a chain or not, is a with: it goes back to Rust's if let, so it keeps its meaning to
+        // the letter (what the test made is let go before else, as in Rust 2024).
+        // 다른 if let 은 체인이든 아니든 with 로 쓴다. Rust 의 if let 으로 돌아가니 뜻이 그대로다.
+        if(lets) {
+            self.print_with(&parts, then, els, sink);
+            return;
         }
         self.word("if(");
         self.print_expr(cond, FixupContext::default());
+        self.word(") ");
+        self.print_sink_block(then, sink.clone());
+        self.print_else_crs(els, sink);
+    }
+
+    /// if let as with: with (P = x, cond, Q = y) { … } else { … }, the lets and the conditions in their order.
+    /// if let 을 with 로: let 과 조건을 차례대로, 쉼표로 이어서.
+    void print_with(&mut self, &[&ast::Expr] parts, &ast::Block then, Option<&ast::Expr> els,
+        Sink sink) {
+        self.word("with (");
+        for((auto at, auto part) in parts.iter().enumerate()) {
+            if(at > 0) { self.word(", "); }
+            switch(&part.kind) {
+                ast::ExprKind::Let(auto pat, auto scrutinee, ..) => {
+                    auto old = std::mem::replace(&mut self.marks, true);
+                    self.print_pat(pat);
+                    self.marks = old;
+                    self.word(" = ");
+                    self.print_expr(scrutinee, FixupContext::default());
+                }
+                _ => { self.print_expr(part, FixupContext::default()); }
+            }
+        }
         self.word(") ");
         self.print_sink_block(then, sink.clone());
         self.print_else_crs(els, sink);
@@ -675,7 +644,7 @@ impl<'a> State<'a> {
         self.word(" else ");
         switch(&els.kind) {
             ast::ExprKind::If(auto cond, auto then,
-            auto more) if !has_let(cond) => {
+            auto more) => {
             self.print_if_stmt(cond, then, more.as_deref(), sink);
         }
             _ => { self.print_braced_tail(els, sink); }
@@ -1362,37 +1331,6 @@ impl<'a> State<'a> {
     } else { self.word(format!(" => ({}), _ => ", given.join(", "))); }
         self.print_sink_block(els, Sink::Drop);
         self.word(" };");
-    }
-
-    /// if let A = a && c && let B = b { then } else { els }: the tests from the left, one inside the other,
-    /// a let as a switch and a plain condition as an if. When there is an else, the matched way leaves the
-    /// block over the else with goto:
-    ///   { switch(a) { A => { if(c) { switch(b) { B => { then goto matchedN; } _ => {} } } } _ => {} } els } matchedN:
-    /// let 체인: 왼쪽부터 하나씩 안으로 겹친다. let 은 switch, 조건은 if. else 가 있으면 맞았을 때 goto 로
-    /// else 를 건너뛴다.
-    pub(crate) void print_let_chain(&mut self, &[&ast::Expr] parts,
-        &ast::Block then, Option<&ast::Expr> els, Sink sink) {
-        auto span = then.span;
-        Vec<Part> owned = parts.iter().map((auto part) ->
-                        choose(&part.kind) {
-                                ast::ExprKind::Let(auto pat, auto scrutinee,
-                                ..) => Part::Let((**pat).clone(), (**scrutinee).clone()),
-                                _ => Part::Cond((*part).clone()),
-                            }).collect();
-        auto skip = els.is_some() &&
-                matches!(sink, Sink::Drop | Sink::Assign(_));
-        auto label = (skip => Some(self.new_label("matched",
-                        span)) else None);
-        mut auto stmts = self.chain_stmts(&owned, then, &sink, label.as_ref(),
-                span);
-        require auto els = els {
-        // The tests, then the else as the block's last value with the sink.
-        // 검사들 다음에 else 가 블록의 마지막 값으로 sink 를 받는다.
-        settle(&mut stmts);
-        stmts.push(stmt_of(ast::StmtKind::Expr(Box::new(els.clone())), span));
-    }
-        self.print_steps_block(stmts, (els.is_some() => sink else Sink::Drop),
-            label.as_ref(), span);
     }
 
     /// The tests of a let chain and the body.

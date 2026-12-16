@@ -1172,6 +1172,33 @@ with (usize left = open[&self.ip] - 1) {
 쓰는 기준(2026-12-11): 바깥에 이미 스코프가 있으면 그냥 풀어 쓴다. 이름을 가둘 까닭(잠금을 일찍 풀기, 임시 값)이
 있을 때 `with`를 쓴다. 문법은 있지만 강요하지 않는다.
 
+**잡히지 않을 수 있는 with: `else`, `catch`** [구현, 2026-12-17, 파서 40단계]
+
+```c
+with (Some(auto preds) = table.borrow().get(&id), preds.contains(&pred)) {
+    err.downgrade();                    // 다 잡혔을 때
+} else {
+    table.borrow_mut().insert(id, 1);   // 못 잡았을 때: 검사에 쓴 빌림은 이미 놓였다
+}
+
+with (Ok(u32 n) = text.parse::<u32>()) { … } catch(auto e) { … }   // Result 의 에러를 받는다
+with (Some(auto a) = x) { … } else with (Some(auto b) = y) { … } else { … }
+```
+
+- 괄호 안의 것을 쉼표 차례대로 잡는다. 모양으로 갈린다: 선언(`타입 이름 = 값`, 늘 잡힘), 꺼내기(`패턴 = 값`, 값이
+  그 모양일 때), 조건(`=` 이 없는 것, 참일 때). 앞에서 잡은 이름을 뒤에서 쓸 수 있고, 앞이 안 되면 뒤는 묻지 않는다.
+- 다 잡히면 블록, 하나라도 안 되면 `else` 를 돈다. `catch(E e)` 는 꺼내기 하나만 있을 때 그 Result 의 에러를 받는다.
+  꼬리는 `require` 와 같다(else 는 없음, catch 는 에러).
+- 선언만 있는 with 는 전처럼 늘 도는 블록이라 `else`, `catch` 를 붙이면 에러다.
+- 다리는 이것을 Rust 의 `if let … && …` 로 그대로 내린다(catch 는 `match`). 그래서 Rust 2024 의 규칙을 그대로 받는다:
+  검사에 쓰인 임시값(RefCell 빌림, 잠금 가드)은 `else` 에 들어가기 전에 놓인다. rustc 안에서 `if` 는
+  `IfThenRescope` 라는 스코프를 받고 `match` 는 받지 않는다(`rustc_hir_analysis/src/check/region.rs`).
+- 변환기는 Rust 의 `if let` 을 (let chain 이든 아니든) 이 형태로 쓴다. 꺼내는 것 없이 묻기만 하는 `if let P = x` 는
+  전처럼 `if(x is P)` 다. 전에는 `switch` 와 가드로 썼는데, `match` 라서 빌림이 else 까지 살아 rustc 를 통째로 .crs 로
+  바꾼 실험에서 `RefCell already borrowed` 패닉(UI 시험 845개)을 냈다.
+- 정한 과정(2026-12-17): 형님이 `with` 를 넓히자고 했다("try { … } catch(e) { … } 를 우리식으로 하면 키워드(…) { … }
+  catch(e) { … }"). CRust 형태는 rustc 의 실제 구조에 1:1 로 댄다. 흉내 내지 않는다.
+
 ### 10.1.3 들어 있나: `x in 목록` [구현, 2026-12-11]
 
 SQL의 `IN`이다. `for (x in 목록)`의 in이 "목록에서 하나씩 꺼낸다"면, for 밖의 in은 "목록 안에 있나"를 묻는다.

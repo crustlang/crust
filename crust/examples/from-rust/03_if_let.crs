@@ -15,7 +15,7 @@ u32 parse_age(&str text) {
 }
 
 void main() {
-    require auto word = first_word("hello crust") {
+    with (Some(auto word) = first_word("hello crust")) {
         println!("first: {word}");
     }
     println!("{} {}", parse_age(" 42 "), parse_age("forty"));
