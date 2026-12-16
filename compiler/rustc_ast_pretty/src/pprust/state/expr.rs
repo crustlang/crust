@@ -212,6 +212,25 @@ impl<'a> State<'a> {
     }
 
     fn print_expr_call(&mut self, func: &ast::Expr, args: &[Box<ast::Expr>], fixup: FixupContext) {
+        // CRust's Vec::init(value, size) is written back as vec![value; size], so that official Rust
+        // builds the output.
+        // CRust 의 Vec::init(값, 크기) 는 vec![값; 크기] 로 되돌려 쓴다. 그래야 공식 Rust 가 빌드한다.
+        if let ast::ExprKind::Path(None, path) = &func.kind
+            && let [.., ty, name] = &path.segments[..]
+            && ty.ident.name.as_str() == "Vec"
+            && ty.args.is_none()
+            && name.ident.name.as_str() == "init"
+            && name.args.is_none()
+            && let [value, size] = args
+        {
+            self.word("vec![");
+            self.print_expr(value, FixupContext::default());
+            self.word("; ");
+            self.print_expr(size, FixupContext::default());
+            self.word("]");
+            return;
+        }
+
         // Independent of parenthesization related to precedence, we must
         // parenthesize `func` if this is a statement context in which without
         // parentheses, a statement boundary would occur inside `func` or

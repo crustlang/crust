@@ -1,0 +1,22 @@
+// expect: [false, false, true, false, false]|["x", "x", "x"]|[0, 0, 0, 0]|0
+// Vec::init(value, size): a Vec of size slots, each one set to value. It is the CRust name for vec![value; size]
+// and does the same work; written back as Rust it is vec![value; size] again.
+// Vec::init(값, 크기): 크기만큼의 칸에 값을 넣은 Vec. vec![값; 크기] 의 CRust 이름이고 하는 일도 같다.
+// Rust 로 되돌리면 다시 vec![값; 크기] 가 된다.
+void main() {
+    usize end = 5;
+    mut Vec<bool> crossed = Vec::init(false, end);
+    crossed[2] = true;
+    println!("{:?}", crossed);
+
+    // Each slot gets its own clone.
+    // 칸마다 제 복사본을 받는다.
+    Vec<String> names = Vec::init(String::from("x"), 3);
+    println!("{:?}", names);
+
+    Vec<u8> zeros = std::vec::Vec::init(0, 4);
+    println!("{:?}", zeros);
+
+    Vec<i32> none = Vec::init(7, 0);
+    println!("{}", none.len());
+}

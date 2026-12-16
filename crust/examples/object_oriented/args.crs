@@ -47,7 +47,7 @@ impl Options {
             false => line,
         };
 
-        return(vec![said; self.times as usize]);
+        return(Vec::init(said, self.times as usize));
     }
 }
 

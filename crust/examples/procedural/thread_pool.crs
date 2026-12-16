@@ -38,7 +38,7 @@ void main() {
     // 이제 보내는 쪽은 일꾼들만 갖는다. 마지막 일꾼이 끝나면 받는 쪽도 끝난다.
     drop(sender);
 
-    mut Vec<u32> counts = vec![0; LIMITS.len()];
+    mut Vec<u32> counts = Vec::init(0, LIMITS.len());
     for((usize index, u32 count) in receiver.iter()) {
         counts[index] = count;
     }
@@ -71,7 +71,7 @@ void work(Queue queue, mpsc::Sender<(usize, u32)> back) {
 // 에라토스테네스의 체: 소수의 배수를 지워 나가고, 남은 것을 센다.
 u32 count_primes(u32 limit) {
     usize end = limit as usize;
-    mut Vec<bool> crossed = vec![false; end];
+    mut Vec<bool> crossed = Vec::init(false, end);
     mut u32 count = 0;
 
     for(usize n in 2..end) {

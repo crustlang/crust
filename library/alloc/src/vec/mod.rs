@@ -3552,6 +3552,26 @@ impl<T: Clone> Vec<T, Global> {
     pub fn repeat(elem: T, n: usize) -> Self {
         <T as SpecFromElem>::from_elem(elem, n, Global)
     }
+
+    /// Makes a `Vec` of `n` slots, each one set to `elem`: the value first, then the size. It is the
+    /// CRust name for `vec![elem; n]`, and it does the very same work (a zero value gets memory that is
+    /// zero from the start, as calloc does). Written back as Rust, it turns into `vec![elem; n]` again.
+    /// `n` 칸짜리 `Vec` 을 만들고 칸마다 `elem` 을 넣는다. 값이 먼저, 크기가 다음이다. `vec![elem; n]` 의
+    /// CRust 이름이고 하는 일도 똑같다(0 이면 calloc 처럼 처음부터 0 인 메모리를 받는다). Rust 로 되돌리면
+    /// 다시 `vec![elem; n]` 이 된다.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let crossed = Vec::init(false, 3);
+    /// assert_eq!(crossed, [false, false, false]);
+    /// ```
+    #[cfg(not(no_global_oom_handling))]
+    #[stable(feature = "crust_vec_init", since = "CURRENT_RUSTC_VERSION")]
+    #[inline]
+    pub fn init(elem: T, n: usize) -> Self {
+        from_elem_global(elem, n)
+    }
 }
 
 impl<T: Clone, A: Allocator> Vec<T, A> {
