@@ -325,6 +325,9 @@ pub std::io::Result<void> send(&mut self, Vec<u8> out) {
 }
 ```
 
+- Rust의 `()`도 그대로 받는다: `Result<(), String>`, `Ok(())`. 뜻이 하나라 모호할 것이 없어서 쓰는 사람의 취향에
+  맡긴다(2026-12-16, 경고도 내지 않는다). 변환기는 `void`로 쓴다.
+
 ### 5.2.1 `noreturn` [구현]
 
 ```c
