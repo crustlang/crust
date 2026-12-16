@@ -572,6 +572,9 @@ Vec<String> names = Vec::init(String::from("x"), 3);
   `from_elem_global` 이라 하는 일도 같다(0 이면 calloc 처럼 처음부터 0 인 메모리를 받는다).
 - 순서는 값, 크기: `memset`, `vec![v; n]` 과 같다.
 - Rust 로 되돌리면(`-Zunpretty=normal`) `vec![값; 크기]` 로 쓴다. 공식 Rust 가 그대로 빌드한다.
+- 거꾸로 Rust 를 변환할 때(`-Zunpretty=crs`)는 `vec![값; 크기]` 를 `Vec::init(값, 크기)` 로 쓴다(겹친 것도).
+  `vec![a, b]` 와 `vec![]` 는 그대로다. 다른 매크로의 인자 안(`println!("{:?}", vec![0; 3])`)도 토큰 그대로 둔다.
+  거기까지 바꾸면 Rust 로 되돌릴 때 그 토큰은 `vec!` 로 돌아오지 못해 공식 Rust 가 빌드하지 못한다.
 - 이름을 정한 과정: Rust 에 들어오는 중인 `Vec::repeat(값, n)`(unstable) 은 슬라이스와 문자열의
   `repeat(n)`(목록 전체를 n 번 이어 붙인다)과 낱말이 겹쳐서 버렸고, `filled` 는 뜻이 바로 안 읽혀서 버렸다.
   `init` 은 C 를 하던 눈에 "초기화" 로 읽히고 std 에 같은 이름이 없다.
