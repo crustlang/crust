@@ -1652,6 +1652,22 @@ impl<'a> State<'a> {
                 self.maybe_print_trailing_comment(expr.span,
                     Some(blk.span.hi()));
             }
+                // A brace macro left last, quote! { … }: Rust takes it as the value of the block, the way it takes a
+                // tail expression, so it goes where the value goes (= , yield, return) and is not left as a statement.
+                // 마지막에 남은 중괄호 매크로는 블록의 값이다. 값이 가는 곳으로 보내고 문장으로 두지 않는다.
+                ast::StmtKind::MacCall(auto m) if i + 1 == blk.stmts.len() && sink != Sink::Drop &&
+                    m.style == ast::MacStmtStyle::Braces && m.attrs.is_empty() => {
+                self.maybe_print_comment(st.span.lo());
+                self.space_if_not_bol();
+                auto value = ast::Expr {
+                        id = ast::DUMMY_NODE_ID,
+                        kind = ast::ExprKind::MacCall(m.mac.clone()),
+                        span = st.span,
+                        attrs = ast::AttrVec::new(),
+                        tokens = None,
+                    };
+                self.print_tail(&value, sink.clone());
+            }
                 _ => { self.print_stmt(st); }
             }
         }
