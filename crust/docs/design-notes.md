@@ -1774,6 +1774,12 @@ require RoomId to = world::exit(self.room, dir) else {
 - 값은 `if` 조건처럼 읽는다(2026-12-10). 그래서 값 안의 구조체 리터럴(`Point { x = 1 }`)은 괄호로 묶는다.
   값 바로 뒤의 `{`는 아래 블록 모양의 시작이다.
 - 참조도 된다: `require &Text guide = &room.guide …`는 `&Option<Text>`에서 `&Text`를 꺼낸다.
+- 속(2026-12-17): 다리는 `require` 를 `core::ops::Require::open(값)` 으로 내린다. Rust 의 `?` 가
+  `core::ops::Try` 로 Option 과 Result 를 함께 받는 것과 같은 길이다. 어느 impl 인지는 타입 검사기가 고른다.
+  전에는 다리가 파일마다 `CrsRequire` 트레이트를 글자로 끼워 넣었다. 이제 core 안의 const 트레이트라 const 함수
+  안에서도 된다(`?` 처럼 `#![feature(const_try)]`). `Try` 를 그대로 쓰지 않은 것은 `Try` 가 참조(`&Option<T>`)를
+  받지 않아서다. 값이 열 수 없는 타입이면 "`require` opens an `Option` or a `Result` … not `i32`" 가 그 값에 뜬다.
+  Rust 로 되돌릴 때(`-Zunpretty=normal`)는 공식 Rust 의 core 에 없으니 그 자리에 트레이트를 함께 써서, 어디서나 빌드된다.
 - 튜플을 풀어 받는다(2026-12-13): `require (usize at, &str text) = found else { return; }`. 보통 선언
   `(usize at, &str text) = pair;`(4장)와 같은 형태이고, `else`, `catch`, 블록, 묶음 어디에나 쓴다.
   괄호 안의 칸에 `= 값`이 있으면 묶음이고, 괄호 뒤에 `=`가 오면 튜플 풀기다.

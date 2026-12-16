@@ -212,6 +212,26 @@ impl<'a> State<'a> {
     }
 
     fn print_expr_call(&mut self, func: &ast::Expr, args: &[Box<ast::Expr>], fixup: FixupContext) {
+        // CRust's require opens through core::ops::Require::open(v), which official Rust's core does not
+        // have. Written back as Rust, the call carries the trait in place with it, so that the output builds
+        // anywhere.
+        // CRust 의 require 는 core::ops::Require::open(v) 로 여는데, 공식 Rust 의 core 에는 없다. Rust 로 되돌릴
+        // 때는 그 트레이트를 그 자리에 함께 써서, 어디서나 빌드되게 한다.
+        if let ast::ExprKind::Path(None, path) = &func.kind
+            && let [.., ops, require, open] = &path.segments[..]
+            && ops.ident.name.as_str() == "ops"
+            && require.ident.name.as_str() == "Require"
+            && open.ident.name.as_str() == "open"
+            && let [value] = args
+        {
+            self.word("{ ");
+            self.word(CRS_REQUIRE_RS);
+            self.word(" CrsRequire::crs_require(");
+            self.print_expr(value, FixupContext::default());
+            self.word(") }");
+            return;
+        }
+
         // CRust's Vec::init(value, size) is written back as vec![value; size], so that official Rust
         // builds the output.
         // CRust 의 Vec::init(값, 크기) 는 vec![값; 크기] 로 되돌려 쓴다. 그래야 공식 Rust 가 빌드한다.
@@ -1115,3 +1135,15 @@ fn expr_ends_with_dot(expr: &ast::Expr) -> bool {
         _ => false,
     }
 }
+
+// core::ops::Require written as items of its own, for Rust written back from CRust (print_expr_call above).
+// Rust 로 되돌릴 때 core::ops::Require 대신 그 자리에 쓰는 트레이트.
+const CRS_REQUIRE_RS: &str = "trait CrsRequire<T> { fn crs_require(self) -> ::core::option::Option<T>; } \
+impl<T> CrsRequire<T> for ::core::option::Option<T> { fn crs_require(self) -> ::core::option::Option<T> { self } } \
+impl<T, E> CrsRequire<T> for ::core::result::Result<T, E> { fn crs_require(self) -> ::core::option::Option<T> { self.ok() } } \
+impl<'a, T> CrsRequire<&'a T> for &'a ::core::option::Option<T> { fn crs_require(self) -> ::core::option::Option<&'a T> { self.as_ref() } } \
+impl<'a, T, E> CrsRequire<&'a T> for &'a ::core::result::Result<T, E> { fn crs_require(self) -> ::core::option::Option<&'a T> { self.as_ref().ok() } } \
+impl<'a, T> CrsRequire<&'a mut T> for &'a mut ::core::option::Option<T> { fn crs_require(self) -> ::core::option::Option<&'a mut T> { self.as_mut() } } \
+impl<'a, T, E> CrsRequire<&'a mut T> for &'a mut ::core::result::Result<T, E> { fn crs_require(self) -> ::core::option::Option<&'a mut T> { self.as_mut().ok() } } \
+impl<'a, 'b, T> CrsRequire<&'a T> for &'a &'b ::core::option::Option<T> { fn crs_require(self) -> ::core::option::Option<&'a T> { (*self).as_ref() } } \
+impl<'a, 'b, T, E> CrsRequire<&'a T> for &'a &'b ::core::result::Result<T, E> { fn crs_require(self) -> ::core::option::Option<&'a T> { (*self).as_ref().ok() } }";

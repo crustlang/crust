@@ -91,7 +91,6 @@ Option<Box<ast::Block>> block_from_source(&ParseSess psess, Span span) {
             label_used = RefCell::new(Vec::new()),
             made_labels = Cell::new(0),
             loops = RefCell::new(Vec::new()),
-            opener = RefCell::new(None),
         };
     auto block = bridge.block(id);
 
@@ -120,7 +119,6 @@ ast::Crate read(&ParseSess psess, &Path path, bool script) {
             label_used = RefCell::new(Vec::new()),
             made_labels = Cell::new(0),
             loops = RefCell::new(Vec::new()),
-            opener = RefCell::new(None),
         };
 
     // Our parser's syntax errors, told by rustc with the place in the .crs file.
@@ -254,8 +252,6 @@ struct Bridge<'a> {
     // 감싸는 loop 들: 만들어 둔 라벨, 그 loop 안에서 들어온 라벨 블록 수, 라벨을 썼는가.
     // Rust 는 라벨 블록을 건너는 break 에 라벨을 요구한다. C 는 아니니 여기서 붙인다.
     RefCell<Vec<(Ident, usize, bool)>> loops;
-    // The items of require's helper, read once.
-    RefCell<Option<Vec<Box<ast::Item>>>> opener;
 }
 
 impl<'a> Bridge<'a> {
@@ -1364,25 +1360,15 @@ impl<'a> Bridge<'a> {
                 }));
     }
 
-    // { trait CrsRequire<T> { … } impl … ; CrsRequire::crs_require(value) }: an Option, a Result, or a
-    // reference to either, opened as an Option. Each kind has one impl, so rustc picks the one that fits.
+    // ::core::ops::Require::open(value): an Option, a Result, or a reference to either, opened as an Option.
+    // Each kind has one impl in core, so rustc picks the one that fits, as it picks Try for ? .
+    // core 의 Require 로 연다. 종류마다 impl 이 하나라 rustc 가 맞는 것을 고른다(? 의 Try 처럼).
     // With a type, the value is first held under that type: { …; let __crs_found: Option<T> = …; __crs_found }.
     // So the name a require makes is checked where it is taken out, and needs no second let in the block.
     Box<ast::Expr> opened(&self, Box<ast::Expr> value, Span span,
         Option<Box<ast::Ty>> ty) {
-        mut ThinVec<ast::Stmt> stmts = self.require_items().into_iter().map((auto item) ->
-                        ast::Stmt {
-                            id = DUMMY_NODE_ID,
-                            kind = StmtKind::Item(item),
-                            span,
-                        }).collect();
-        auto callee = ast::Path {
-                span,
-                segments = ThinVec::from([PathSegment::from_ident(Ident::new(Symbol::intern(OPENER),
-                                    span)),
-                            PathSegment::from_ident(Ident::new(Symbol::intern(OPEN),
-                                    span))]),
-            };
+        mut ThinVec<ast::Stmt> stmts = ThinVec::new();
+        auto callee = self.global_path(&["core", "ops", "Require", "open"], span);
         auto taken = self.made(ExprKind::Path(None,
                     ast::Path::from_ident(Ident::new(Symbol::intern(VALUE),
                             span))), span);
@@ -1452,31 +1438,6 @@ impl<'a> Bridge<'a> {
 
         return(self.made(ExprKind::Match(value, ThinVec::from([arm]),
                     MatchKind::Prefix), span));
-    }
-
-    // The trait and its impls that opened() puts in front of the value, read once by rustc's parser.
-    Vec<Box<ast::Item>> require_items(&self) {
-        require auto found = self.opener.borrow().as_ref() {
-        return(found.clone());
-    }
-        mut auto parser = unwrap_or_emit_fatal(new_parser_from_source_str(self.psess,
-                    FileName::Custom(String::from("crs require")),
-                    String::from(REQUIRE_ITEMS), StripTokens::Nothing));
-        mut Vec<Box<ast::Item>> items = Vec::new();
-        loop {
-            switch(parser.parse_item(ForceCollect::No,
-                    AllowConstBlockItems::DoesNotMatter)) {
-                Ok(Some(auto item)) => { items.push(item); }
-                Ok(None) => { break; }
-                Err(auto error) => {
-                error.emit();
-                self.psess.dcx().fatal("the require helper could not be read");
-            }
-            }
-        }
-        *self.opener.borrow_mut() = Some(items.clone());
-
-        return(items);
     }
 
     // <T, 'a, …> of ours as rustc's generic arguments.
@@ -4366,26 +4327,9 @@ impl<'a> Bridge<'a> {
 const &str HELD = "__crs_held";
 const &str FOUND = "__crs_found";
 const &str VALUE = "__crs_value";
-const &str OPENER = "CrsRequire";
-const &str OPEN = "crs_require";
 
 // What an enum (names only) gets, so that it is compared and copied like an int (8.4).
 const &str ENUM_DERIVES[4] = ["PartialEq", "Eq", "Clone", "Copy"];
-
-// What opened() puts in front of a required value: one way to open an Option, a Result and a
-// reference to either.
-const &str REQUIRE_ITEMS =
-    "
-trait CrsRequire<T> { fn crs_require(self) -> ::core::option::Option<T>; }
-impl<T> CrsRequire<T> for ::core::option::Option<T> { fn crs_require(self) -> ::core::option::Option<T> { return self; } }
-impl<T, E> CrsRequire<T> for ::core::result::Result<T, E> { fn crs_require(self) -> ::core::option::Option<T> { return self.ok(); } }
-impl<'a, T> CrsRequire<&'a T> for &'a ::core::option::Option<T> { fn crs_require(self) -> ::core::option::Option<&'a T> { return self.as_ref(); } }
-impl<'a, T, E> CrsRequire<&'a T> for &'a ::core::result::Result<T, E> { fn crs_require(self) -> ::core::option::Option<&'a T> { return self.as_ref().ok(); } }
-impl<'a, T> CrsRequire<&'a mut T> for &'a mut ::core::option::Option<T> { fn crs_require(self) -> ::core::option::Option<&'a mut T> { return self.as_mut(); } }
-impl<'a, T, E> CrsRequire<&'a mut T> for &'a mut ::core::result::Result<T, E> { fn crs_require(self) -> ::core::option::Option<&'a mut T> { return self.as_mut().ok(); } }
-impl<'a, 'b, T> CrsRequire<&'a T> for &'a &'b ::core::option::Option<T> { fn crs_require(self) -> ::core::option::Option<&'a T> { return (*self).as_ref(); } }
-impl<'a, 'b, T, E> CrsRequire<&'a T> for &'a &'b ::core::result::Result<T, E> { fn crs_require(self) -> ::core::option::Option<&'a T> { return (*self).as_ref().ok(); } }
-";
 
 // An argument of a macro call that is made into rustc's tree and bound to a hidden name.
 struct Bound {
