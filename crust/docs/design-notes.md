@@ -342,6 +342,9 @@ pub noreturn serve() {
 | `_Noreturn void f()` | `noreturn f()` | `fn f() -> !` |
 | `void *p` | 다루지 않음 | `*mut c_void` (C 라이브러리를 부를 때만) |
 
+- `void`가 `()`이듯 `noreturn`은 타입이 서는 자리 어디서나 `!`이다: `Option<noreturn>`, `Result<u8, noreturn>`
+  [2026-12-16]. 변환기도 `!`를 이렇게 쓴다.
+
 ### 5.3 `mut` 매개변수 [구현]
 
 ```c
@@ -424,6 +427,10 @@ impl<Clone T> Wrap<T> {
 - Rust 순서(`<T: Clone>`, `<const N: usize>`, `where T: Clone`)는 받지 않는다 [2026-12-14]. 이름 뒤에 `:`이 있으면 Rust 순서로 보고 오류를 낸다.
   수명끼리의 조건(`'a: 'b`)은 Rust와 똑같이 쓴다. 타입이 수명보다 오래 살아야 한다는 조건은 `where 'a T`로 쓴다.
 - 적용되는 곳: 함수, 메서드, struct, variant, impl과 trait의 머리.
+- 크기를 몰라도 되는 타입(`?Sized`)은 Rust처럼 `?`를 붙여 요구 자리에 쓴다: `<?Sized + Debug T>`,
+  `where ?Sized T` [2026-12-16].
+- 연관 타입에 요구를 거는 것은 Rust 그대로 쓴다: `impl IntoIterator<Item: Debug>` [2026-12-16].
+  `Item = u32`(정하기)와 나란히 `Item: Debug`(갖추기)다.
 - struct는 첫 필드로 가른다(8.5). `struct Wrap<T> { T value; }`는 CRust, `struct Wrap<T> { value: T }`는 Rust.
 - rustc 소스로 재 보니 제네릭 하나로 CRust 꼴로 옮겨지는 줄이 63%에서 84%로 올랐다(2026-12-12, 실제 변환).
 
@@ -629,8 +636,11 @@ bool fn(u8) fn(Kind) chooser = pick;                                      // 함
   이름은 읽는 사람을 위한 것일 뿐이다. 변수가 생기지 않고, 구현 쪽 이름과 달라도 컴파일러는 보지 않는다.
 - Rust 형태 `fn(u8) -> bool`은 에러다. `--from-rust` 변환기가 우리 형태로 바꿔 쓴다.
 - Rust식 이름 `fn(byte: u8) -> bool`은 에러다. 변환기는 이름을 타입 뒤로 옮겨 쓴다(`bool fn(u8 byte)`).
-- 우리 형태로 쓸 수 없는 것은 Rust 형태 그대로 둔다: `unsafe`, `extern "C"`, `for<'a>`가 붙은 것.
-  매크로에 넘기는 글 안(`name!( )`, `macro_rules!` 본문)도 Rust 형태를 받는다.
+- `unsafe`, `extern "C"`는 함수 선언처럼 앞에 붙인다: `unsafe extern "C" void fn(i32)`. 어떤 수명이든 되는
+  것은 `for<'a>`를 앞에 둔다: `for<'a> &'a str fn(&'a str)` [2026-12-16].
+- `&`나 `*` 뒤의 `fn(…)`은 타입 전체에 붙는다: `&str fn(u8)`은 `&str`을 돌려주는 함수 포인터다. 함수 포인터의
+  참조는 괄호로 싼다: `&(bool fn(u8))` [2026-12-16].
+- 매크로에 넘기는 글 안(`name!( )`, `macro_rules!` 본문)은 Rust 형태를 받는다.
 - 필드에 든 함수를 부를 때는 `(command.run)(session, rest)`처럼 괄호로 싼다. `command.run(…)`은 Rust가
   `run`이라는 메서드를 찾는다.
 - 주변 변수를 붙잡는 클로저는 이 타입에 들어가지 않는다. 그쪽은 `impl Fn(u8) -> bool`을 Rust 형태로 쓴다(7.3, 미정).
@@ -805,7 +815,7 @@ impl Shape for Square {
 - 달라고 하는 타입(연관 타입)은 `typedef`로 쓴다. 타입에 이름을 붙이는 낱말이 이미 `typedef`라서 같은 걸 쓴다(6.6).
   trait 안에서는 `typedef 조건 이름;`이고 impl 안에서는 `typedef 타입 이름;`이다. 모양은 같고 뜻은 놓인 곳이 가른다.
   `<Clone T>`(조건 이름)와 `u32 x`(타입 이름)의 사이와 같다.
-- 수명이나 타입 인자를 받는 것도 된다: `typedef Seen<'a> where Self: 'a;`, impl에서 `typedef &'a str Seen<'a>;`.
+- 수명이나 타입 인자를 받는 것도 된다: `typedef Seen<'a> where 'a Self;`, impl에서 `typedef &'a str Seen<'a> where 'a Self;`.
   바깥의 `typedef`도 마찬가지다: `typedef Result<T, String> Res<T>;`.
 - 머리의 `: Debug`(딛고 서는 trait)는 C++의 `class A : B`와 같은 순서라 그대로 둔다. 제네릭과 where는 5.6대로 쓴다.
 - Rust 형태 줄(`fn area(&self) -> f64;`, `type Unit;`, `const SIDES: u32;`)은 받지 않는다 [2026-12-14].

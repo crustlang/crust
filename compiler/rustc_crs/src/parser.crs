@@ -23,7 +23,7 @@ use crate::tree::{Node, NodeId, Problem, Text};
 use crate::generics::{genericParams, whereClause};
 use crate::items::{afterPub, alias, attributes, constant, enumeration, externBlock, implItem, isMacroItem, keptItem, macroItem, moduleItem, publicWord, structItem, traitItem};
 use crate::patterns::{hasBinding, headPattern, pattern, single};
-use crate::types::{isDeclaration, isFunction, isRequireList, isTypeFirst, typeList, typeNode};
+use crate::types::{isDeclaration, isFunction, isRequireList, isTypeFirst, qualifiedValue, typeList, typeNode};
 
 // What the parser holds while it works: the source and its tokens (both only looked at),
 // the place it is at, and what it has made so far. `half` is set while the parser stands on a >>
@@ -139,7 +139,9 @@ pub &'a str textAt<'a>(&Parser<'a> parser) {
         None => "",
     };
 
-    return(parser.half => ">" else whole);
+    // Past the end there is no half to give.
+    // 끝을 지나면 줄 반쪽도 없다.
+    return((parser.half && whole != "") => ">" else whole);
 }
 
 // The text of the token after the one the parser is at. "" when there is none.
@@ -326,6 +328,16 @@ pub Vec<NodeId> parse(&mut Parser parser) {
 pub NodeId topLevel(&mut Parser parser) {
     Vec<NodeId> marks = attributes(parser);
 
+    // Nothing comes after the attributes: the file (or the module) ends there, as a file of //! alone.
+    // 속성 뒤에 아무것도 없다. 파일(이나 모듈)이 거기서 끝난다. //! 만 있는 파일처럼.
+    bool alone = marks.is_empty() == false && (parser.at >= parser.tokens.len() || isAt(parser, "}"));
+
+    return(alone => add(parser, Node::AttributesAlone { attributes = marks }) else attributedItem(parser, marks));
+}
+
+// The item after its attributes; the first word picks the reader.
+// 속성 다음의 항목. 첫 단어가 읽을 함수를 고른다.
+NodeId attributedItem(&mut Parser parser, Vec<NodeId> marks) {
     NodeId item = choose(headWord(parser)) {
         "use"                   => verbatimItem(parser),
         "mod"                   => (isInlineModule(parser) => moduleItem(parser) else verbatimItem(parser)),
@@ -377,10 +389,12 @@ NodeId unsafeItem(&mut Parser parser) {
     usize at = (isAt(parser, "pub") => afterPub(parser, parser.at) else parser.at) + 1;
     &str word = (at < parser.tokens.len()) => textOf(parser, parser.tokens[at]) else "";
 
+    // unsafe extern "C" u32 doubled(…) is a function, not an extern block.
+    // unsafe extern "C" u32 doubled(…) 는 extern 블록이 아니라 함수다.
     return(choose(word) {
         "impl" => implItem(parser),
         "trait" => traitItem(parser),
-        "extern" => externBlock(parser),
+        "extern" if isFunction(parser) == false => externBlock(parser),
         _ => otherItem(parser),
     });
 }
@@ -2077,6 +2091,12 @@ Option<NodeId> macroArguments(&mut Parser parser, usize first, Token name) {
 NodeId keptMacro(&mut Parser parser, usize first) {
     mut usize last = parser.at;
 
+    // macro_rules! name { … } inside a function: the name of the new macro comes before the bracket.
+    // 함수 안의 macro_rules! name { … }: 괄호 앞에 새 매크로의 이름이 온다.
+    if(isKindAt(parser, Kind::Identifier) && textOf(parser, parser.tokens[first]) == "macro_rules") {
+        parser.at++;
+    }
+
     if(textAt(parser) in ["(", "[", "{"]) {
         last = skipGroup(parser);
     } else {
@@ -2159,6 +2179,7 @@ NodeId operand(&mut Parser parser, Token token) {
         Kind::Identifier | Kind::Number | Kind::String | Kind::Char | Kind::Byte | Kind::ByteString | Kind::RawString => leaf(parser, token),
         Kind::Punctuation if text == "(" => group(parser),
         Kind::Punctuation if text == "::" => rootPath(parser, token),
+        Kind::Punctuation if text == "<" => qualifiedValue(parser),
         Kind::Punctuation if text == "[" => array(parser),
         _ => invalid(parser, token),
     });

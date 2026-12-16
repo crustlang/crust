@@ -13,7 +13,7 @@ use crate::generics::{boundList, genericParams, whereClause};
 use crate::parser::{add, arrayType, expect, expectName, expression, function, initial, isAt, isKindAt, nextText, report, skipGroup, textAt, textOf, topLevel, words, ABOVE_ASSIGNMENT, Parser};
 use crate::token::{Kind, Token};
 use crate::tree::{Node, NodeId};
-use crate::types::{isFunction, typeNode};
+use crate::types::{isFunction, isNameLast, typeNode};
 
 // #[…] #[…]: each one is kept as written, from its # to its ] . None at all when the parser is not at a #.
 // 속성들. 하나하나를 # 부터 ] 까지 쓴 그대로 둔다. 파서가 # 에 서 있지 않으면 하나도 없다.
@@ -270,11 +270,13 @@ pub NodeId alias(&mut Parser parser) {
 
     NodeId found = typeNode(parser);
     Token name = expectName(parser);
+    Vec<NodeId> generics = genericParams(parser);
     NodeId target = arrayType(parser, found);
+    Vec<NodeId> wheres = whereClause(parser);
 
     expect(parser, ";");
 
-    return(add(parser, Node::Alias { public, target, name }));
+    return(add(parser, Node::Alias { public, target, name, generics, wheres }));
 }
 
 // const Type NAME = value;  static [mut] Type NAME = value;  Sizes may stand after the name, and the
@@ -390,16 +392,31 @@ pub NodeId traitItem(&mut Parser parser) {
 
     Token name = expectName(parser);
     Vec<NodeId> generics = genericParams(parser);
+    NodeId found;
 
-    if(isAt(parser, ":")) {
+    if(isAt(parser, "=")) {
+        // trait Name = Bounds;  one name for a set of traits, as Rust writes it.
+        // 트레이트 여럿에 붙인 이름 하나 (Rust 처럼 쓴다).
         parser.at++;
-        supers = boundList(parser);
+
+        Vec<NodeId> bounds = boundList(parser);
+        Vec<NodeId> wheres = whereClause(parser);
+
+        expect(parser, ";");
+        found = add(parser, Node::TraitAlias { public, name, generics, bounds, wheres });
+    } else {
+        if(isAt(parser, ":")) {
+            parser.at++;
+            supers = boundList(parser);
+        }
+
+        Vec<NodeId> wheres = whereClause(parser);
+        Vec<NodeId> items = innerItems(parser, true);
+
+        found = add(parser, Node::Trait { public, unchecked, name, generics, supers, wheres, items });
     }
 
-    Vec<NodeId> wheres = whereClause(parser);
-    Vec<NodeId> items = innerItems(parser, true);
-
-    return(add(parser, Node::Trait { public, unchecked, name, generics, supers, wheres, items }));
+    return(found);
 }
 
 // [unsafe] extern "C" { items }: the parser is at its first word. The items are functions with no
@@ -425,21 +442,24 @@ pub NodeId externBlock(&mut Parser parser) {
 }
 
 // typedef [bounds] Name; in a trait: a type that each impl names. typedef Clone + Debug Piece; .
-// trait 안의 typedef: impl 마다 정하는 타입.
+// The name may take generic parameters and a where: typedef Out<'a> where 'a Self; .
+// trait 안의 typedef: impl 마다 정하는 타입. 이름에 제네릭 매개변수와 where 가 붙을 수 있다.
 NodeId traitType(&mut Parser parser) {
     mut Vec<NodeId> bounds = Vec::new();
 
     parser.at++;
 
-    if((isKindAt(parser, Kind::Identifier) && nextText(parser) == ";") == false) {
+    if(isNameLast(parser) == false) {
         bounds = boundList(parser);
     }
 
     Token name = expectName(parser);
+    Vec<NodeId> generics = genericParams(parser);
+    Vec<NodeId> wheres = whereClause(parser);
 
     expect(parser, ";");
 
-    return(add(parser, Node::TraitType { bounds, name }));
+    return(add(parser, Node::TraitType { bounds, name, generics, wheres }));
 }
 
 // { items } of an impl, a trait or an extern block: functions, const, static and typedef, each maybe

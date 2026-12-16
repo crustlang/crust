@@ -1320,6 +1320,18 @@ impl<'a> State<'a> {
         }
     }
 
+    /// What a & or a * points at. A function pointer goes in parentheses, &(bool fn(u8)): without them
+    /// the fn(…) would belong to the whole type, &bool fn(u8) being a function that gives back a &bool.
+    void print_pointed(&mut self, &ast::Ty ty) {
+        if(matches!(ty.kind, ast::TyKind::FnPtr(_))) {
+            self.popen();
+            self.print_type(ty);
+            self.pclose();
+        } else {
+            self.print_type(ty);
+        }
+    }
+
     pub void print_type(&mut self, &ast::Ty ty) {
         self.maybe_print_comment(ty.span.lo());
         auto ib = self.ibox(0);
@@ -1333,14 +1345,14 @@ impl<'a> State<'a> {
             auto mutbl) => {
             self.word("*");
             self.print_mutability(*mutbl, true);
-            self.print_type(ty);
+            self.print_pointed(ty);
         }
             ast::TyKind::Ref(auto lifetime, auto ty,
             auto mutbl) => {
             self.word("&");
             self.print_opt_lifetime(lifetime);
             self.print_mutability(*mutbl, false);
-            self.print_type(ty);
+            self.print_pointed(ty);
         }
             ast::TyKind::PinnedRef(auto lifetime, auto ty,
             auto mutbl) => {
@@ -1350,7 +1362,8 @@ impl<'a> State<'a> {
             self.print_mutability(*mutbl, true);
             self.print_type(ty);
         }
-            ast::TyKind::Never => { self.word("!"); }
+            // ! is noreturn wherever a type stands, Option<noreturn>, as in front of a function.
+            ast::TyKind::Never => { self.word("noreturn"); }
             ast::TyKind::Tup(auto elts) => {
             self.popen();
             self.commasep(Inconsistent, elts, |s, ty| s.print_type(ty));

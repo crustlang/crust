@@ -172,8 +172,8 @@ pub Vec<NodeId> whereClause(&mut Parser parser) {
 
 // Bounds Type ("Type must have Bounds"), or 'a: 'b as Rust writes it.
 // Bounds Type ("Type 은 Bounds 를 갖춰야 한다"), 또는 Rust 처럼 쓴 'a: 'b.
-// One bound: a trait or a lifetime, with for<'a> in front of it when it has one.
-// 범위 하나. 앞에 for<'a> 가 붙을 수 있다.
+// One bound: a trait or a lifetime, with for<'a> (or the ? of ?Sized) in front of it when it has one.
+// 범위 하나. 앞에 for<'a> (또는 ?Sized 의 ?) 가 붙을 수 있다.
 NodeId boundItem(&mut Parser parser) {
     NodeId found;
 
@@ -184,6 +184,16 @@ NodeId boundItem(&mut Parser parser) {
         NodeId inner = typeNode(parser);
 
         found = add(parser, Node::ForLifetimes { params, inner });
+    } else if(isAt(parser, "?")) {
+        // ?Sized: the type need not have it, as Rust writes it.
+        // ?Sized: 그 타입이 갖추지 않아도 된다(Rust 처럼 쓴다).
+        Token mark = parser.tokens[parser.at];
+
+        parser.at++;
+
+        NodeId inner = typeNode(parser);
+
+        found = add(parser, Node::TypeMaybe { mark, inner });
     } else {
         found = typeNode(parser);
     }

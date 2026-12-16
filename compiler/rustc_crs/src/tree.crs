@@ -92,6 +92,9 @@ pub variant Node {
     // Attributes in front of an item, #[derive(Debug)]: each one is a Verbatim.
     // 항목 앞의 속성들. 하나하나가 Verbatim 이다.
     Attributed { Vec<NodeId> attributes; NodeId item; },
+    // Attributes with nothing after them, at the end of a file: //! text alone, which is about the file.
+    // 뒤에 아무것도 없는 속성들(파일 끝). //! 만 있는 파일처럼, 파일에 대한 것이다.
+    AttributesAlone { Vec<NodeId> attributes; },
     // [pub] struct Name<'a> { [pub] Type field; … }
     // A struct with named fields, a tuple struct, struct Id(pub u32);, or a unit struct, struct Nothing; .
     Struct { Option<Token> public; Token name; Vec<NodeId> generics; Vec<NodeId> fields; bool tuple; bool unit; Vec<NodeId> wheres; },
@@ -111,8 +114,9 @@ pub variant Node {
     // One case: Name, Name = value, Name(Type, …), Name { Type field; … }.
     // 케이스 하나.
     Case { Token name; Vec<NodeId> fields; Vec<NodeId> types; Option<NodeId> value; },
-    // typedef Type Name;
-    Alias { Option<Token> public; NodeId target; Token name; },
+    // typedef Type Name;  typedef Result<T, Error> Name<T>;  The name may take generic parameters and a where.
+    // 이름에 제네릭 매개변수와 where 가 붙을 수 있다.
+    Alias { Option<Token> public; NodeId target; Token name; Vec<NodeId> generics; Vec<NodeId> wheres; },
     // const Type NAME = value;  static [mut] Type NAME = value;  `keyword` says which.
     // 어느 것인지는 keyword 가 말한다.
     Constant { Option<Token> public; Token keyword; bool mutable; NodeId declared; Token name; Option<NodeId> value; },
@@ -144,6 +148,13 @@ pub variant Node {
     // Name = Type among generic arguments: IntoIterator<Item = u32>.
     // 제네릭 인자 안의 Name = Type.
     TypeConstraint { Token name; NodeId value; },
+    // Name: Bounds among generic arguments, as Rust writes it: IntoIterator<Item: Debug>. The type the trait
+    // names must have these.
+    // 제네릭 인자 안의 Name: Bounds (Rust 처럼 쓴다). trait 의 그 연관 타입이 이것들을 갖춰야 한다.
+    TypeBound { Token name; Vec<NodeId> bounds; },
+    // ?Sized among bounds, as Rust writes it: the type need not have a size known while compiling.
+    // 범위 가운데 ?Sized (Rust 처럼 쓴다). 컴파일할 때 크기를 몰라도 되는 타입이다.
+    TypeMaybe { Token mark; NodeId inner; },
     // A constant among generic arguments: ::<{ N - 16 }>, ::<4>.
     // 제네릭 인자 자리의 상수.
     ConstArgument { NodeId value; },
@@ -161,9 +172,12 @@ pub variant Node {
     // auto in front of C-style sizes, auto bytes[16]: the type of the items is left to the compiler.
     // C식 크기 앞의 auto. 칸의 타입은 컴파일러가 정한다.
     TypeInfer { Token token; },
-    // A function pointer type: ReturnType fn(Type, …).
-    // 함수 포인터 타입.
-    TypeFunction { NodeId returns; Vec<NodeId> params; },
+    // A function pointer type: ReturnType fn(Type, …). A parameter may carry a name, bool fn(u32 depth),
+    // which only tells the reader what it is for.
+    // 함수 포인터 타입. 매개변수에 이름을 붙일 수 있다(읽는 사람에게 쓰임을 알려 줄 뿐이다).
+    // unsafe in front: calling it is unsafe; extern "C" in front: it is called the way that language calls.
+    // 앞의 unsafe: 부르는 것이 unsafe 다. 앞의 extern "C": 그 언어가 부르는 방식으로 불린다.
+    TypeFunction { NodeId returns; Vec<NodeId> params; Vec<Option<Token>> names; bool unchecked; Option<Token> abi; },
 
     // ---- names made for a while ----
 
@@ -231,9 +245,12 @@ pub variant Node {
     // [pub] [unsafe] trait Name<…> [: Supertraits] [where …] { items }: what a type can promise to have.
     // 타입이 갖추겠다고 약속할 수 있는 것.
     Trait { Option<Token> public; bool unchecked; Token name; Vec<NodeId> generics; Vec<NodeId> supers; Vec<NodeId> wheres; Vec<NodeId> items; },
-    // typedef [bounds] Name; in a trait: a type each impl names.
+    // typedef [bounds] Name[<…>] [where …]; in a trait: a type each impl names.
     // trait 안의 typedef: impl 마다 정하는 타입.
-    TraitType { Vec<NodeId> bounds; Token name; },
+    TraitType { Vec<NodeId> bounds; Token name; Vec<NodeId> generics; Vec<NodeId> wheres; },
+    // [pub] trait Name<…> = Bounds [where …]; as Rust writes it: one name for a set of traits.
+    // 트레이트 여럿에 붙인 이름 하나 (Rust 처럼 쓴다).
+    TraitAlias { Option<Token> public; Token name; Vec<NodeId> generics; Vec<NodeId> bounds; Vec<NodeId> wheres; },
     // [unsafe] extern "C" { items }: functions and statics that live in another language.
     // 다른 언어에 사는 함수와 static.
     Extern { bool unchecked; Token abi; Vec<NodeId> items; },

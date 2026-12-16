@@ -1,0 +1,98 @@
+// expect: 6|8|0|3|ab|true|ab|9|7|2|10
+// Forms that follow Rust, so code brought over from Rust reads back as it was: a typedef that takes
+// generic parameters, ?Sized, Item: Bound among generic arguments, <T as Trait>::name where a value goes,
+// a function pointer type whose parameters carry names, for<'a> or unsafe extern "C" in front of one, a trait alias,
+// a typedef in a trait with its own lifetime, macro_rules! inside a function, noreturn among generic
+// arguments, and a module with only //! in it.
+// Rust 에서 넘어온 코드가 그대로 읽히도록 Rust 를 따르는 형태들: 제네릭 매개변수를 받는 typedef, ?Sized,
+// 제네릭 인자 안의 Item: Bound, 값 자리의 <T as Trait>::name, 매개변수에 이름이 붙은 함수 포인터 타입,
+// 그 앞의 for<'a> 나 unsafe extern "C", 트레이트 별칭, 제 라이프타임을 가진 trait 안의 typedef, 함수 안의 macro_rules!,
+// 제네릭 인자 안의 noreturn, //! 만 든 모듈.
+#![feature(trait_alias, never_type)]
+
+use std::fmt::{Debug, Display};
+
+typedef Result<T, String> Outcome<T>;
+
+typedef i32 fn(i32 value) Step;
+
+typedef for<'a> &'a str fn(&'a str text) Trim;
+
+typedef unsafe extern "C" i32 fn(i32 value) Raw;
+
+trait Shown = Debug + Clone;
+
+trait Shape {
+    typedef Part<'a> where 'a Self;
+
+    Self::Part<'_> part(&self);
+}
+
+struct Bytes {
+    Vec<u8> data;
+}
+
+impl Shape for Bytes {
+    typedef &'a [u8] Part<'a> where 'a Self;
+
+    Self::Part<'_> part(&self) {
+        return(&self.data);
+    }
+}
+
+mod notes {
+    //! Only words here.
+}
+
+i32 twice(i32 value) {
+    return(value * 2);
+}
+
+&str trimmed(&str text) {
+    return(text.trim());
+}
+
+unsafe extern "C" i32 doubled(i32 value) {
+    return(value * 2);
+}
+
+T fresh<Default T>() {
+    return(<T as Default>::default());
+}
+
+usize count(impl IntoIterator<Item: Debug> items) {
+    return(items.into_iter().count());
+}
+
+void show<?Sized + Display T>(&T value) {
+    println!("{}", value);
+}
+
+bool same<Shown T>(T value) {
+    return(format!("{:?}", value.clone()) == format!("{:?}", value));
+}
+
+void main() {
+    macro_rules! thrice {
+        ($e:expr) => { $e * 3 };
+    }
+
+    Outcome<u8> made = Ok(6);
+    Step step = twice;
+    Trim cut = trimmed;
+    Result<u8, noreturn> sure = Ok(7);
+    Bytes bytes = Bytes { data = vec![1, 2] };
+    Raw raw = doubled;
+
+    println!("{}", made.unwrap());
+    println!("{}", step(4));
+    println!("{}", fresh::<u32>());
+    println!("{}", count(vec!["a", "b", "c"]));
+    show("ab");
+    println!("{}", same(5));
+    println!("{}", cut("  ab "));
+    println!("{}", thrice!(3));
+    println!("{}", sure.unwrap());
+    println!("{}", bytes.part().len());
+    unsafe { println!("{}", raw(5)); }
+}

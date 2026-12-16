@@ -1,0 +1,17 @@
+typedef Result<T, String> Outcome<T>;
+
+typedef for<'a> &'a str fn(&'a str text) Trim;
+
+trait Shown = Debug + Clone;
+
+void show<?Sized + Display T>(&T value) {
+    println!("{}", value);
+}
+
+usize count(impl IntoIterator<Item: Debug> items) {
+    return(items.into_iter().count());
+}
+
+T fresh<Default T>() {
+    return(<T as Default>::default());
+}

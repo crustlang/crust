@@ -143,7 +143,13 @@ ast::Crate read(&ParseSess psess, &Path path, bool script) {
 
     mut Vec<Box<ast::Item>> items = Vec::new();
     mut Vec<Made> made = Vec::new();
+    mut AttrVec alone = AttrVec::new();
     for(auto id in statements.iter()) {
+        // //! at the end of the file: about the whole file.
+        if(matches!(&state.nodes[*id], Node::AttributesAlone { .. })) {
+            alone.extend(bridge.alone(*id));
+            continue;
+        }
         switch(bridge.item(*id)) {
             Some(auto found) => { items.push(found); }
             None => { made.push(bridge.statement(*id)); }
@@ -153,6 +159,7 @@ ast::Crate read(&ParseSess psess, &Path path, bool script) {
 
     mut auto krate = framed(psess, made);
     krate.items.extend(items);
+    krate.attrs.extend(alone);
     return(krate);
 }
 
@@ -553,7 +560,13 @@ impl<'a> Bridge<'a> {
         auto ident = self.ident(*name);
         auto span = ident.span;
         mut ThinVec<Box<ast::Item>> made = ThinVec::new();
+        mut AttrVec attrs = AttrVec::new();
         for(auto found in items.iter()) {
+            // //! at the end of the module: about the module.
+            if(matches!(&self.state.nodes[*found], Node::AttributesAlone { .. })) {
+                attrs.extend(self.alone(*found));
+                continue;
+            }
             switch(self.item(*found).or_else(|| self.macro_item(*found))) {
                 Some(auto item) => { made.push(item); }
                 None => {
@@ -575,7 +588,7 @@ impl<'a> Bridge<'a> {
                 ast::ModKind::Loaded(made, ast::Inline::Yes, spans));
 
         return(Box::new(ast::Item {
-                    attrs = AttrVec::new(),
+                    attrs,
                     id = DUMMY_NODE_ID,
                     span,
                     vis = self.visibility(public, span),
@@ -675,6 +688,54 @@ impl<'a> Bridge<'a> {
                     kind,
                     tokens = None,
                 }));
+    }
+
+    // trait Name<…> = Bounds [where …];  as Rust writes it.
+    Box<ast::Item> trait_alias(&self, NodeId id) {
+        (auto public, auto name, auto generics, auto bounds, auto wheres) = choose(&self.state.nodes[id]) { Node::TraitAlias {
+            auto public, auto name, auto generics, auto bounds, auto wheres
+            } => (public, name, generics, bounds, wheres), _ => {
+            self.psess.dcx().fatal("this is not a trait alias");
+        } };
+        auto ident = self.ident(*name);
+        auto span = ident.span;
+        auto made = ast::TraitAlias {
+                constness = ast::Const::No,
+                ident,
+                generics = self.generics(generics, wheres, span),
+                bounds = bounds.iter().map(|found| self.bound(*found)).collect(),
+            };
+
+        return(Box::new(ast::Item {
+                    attrs = AttrVec::new(),
+                    id = DUMMY_NODE_ID,
+                    span,
+                    vis = self.visibility(public, span),
+                    kind = ItemKind::TraitAlias(Box::new(made)),
+                    tokens = None,
+                }));
+    }
+
+    // Attributes with nothing after them, at the end of a file or a module. The //! ones are about the
+    // file (or the module) and go up to it; a #[…] needs an item after it, as in Rust.
+    AttrVec alone(&self, NodeId id) {
+        mut AttrVec found = AttrVec::new();
+        switch(&self.state.nodes[id]) {
+            Node::AttributesAlone { auto attributes } => {
+                for(auto mark in attributes.iter()) {
+                    auto made = self.attribute(*mark);
+                    if(made.style == ast::AttrStyle::Inner) {
+                        found.push(made);
+                    } else {
+                        self.psess.dcx().span_err(made.span,
+                            say("속성 뒤에 항목이 와야 합니다",
+                                "expected an item after the attributes"));
+                    }
+                }
+            }
+            _ => {}
+        }
+        return(found);
     }
 
     // [unsafe] extern "C" { functions with no body, statics with no value }
@@ -1233,6 +1294,21 @@ impl<'a> Bridge<'a> {
                                         span,
                                     });
                             }
+                                // Item: Debug
+                                Node::TypeBound {
+                                auto name, auto bounds
+                                } => {
+                                auto ident = self.ident(*name);
+                                ast::GenericBounds bounds = bounds.iter().map(|found|
+                                                self.bound(*found)).collect();
+                                yield AngleBracketedArg::Constraint(ast::AssocItemConstraint {
+                                        id = DUMMY_NODE_ID,
+                                        ident,
+                                        gen_args = None,
+                                        kind = ast::AssocItemConstraintKind::Bound { bounds },
+                                        span = ident.span,
+                                    });
+                            }
                                 Node::ConstArgument {
                                 auto value
                                 } => {
@@ -1473,6 +1549,11 @@ impl<'a> Bridge<'a> {
         mut ThinVec<Box<ast::Item>> items = ThinVec::new();
         mut auto attrs = house_rules(self.psess);
         for(auto id in statements.iter()) {
+            // //! at the end of the file: about the whole file.
+            if(matches!(&self.state.nodes[*id], Node::AttributesAlone { .. })) {
+                attrs.extend(self.alone(*id));
+                continue;
+            }
             switch(self.item(*id)) {
                 Some(mut auto found) => {
                 // #![…] is about the whole file, not the item it stands in front of: it goes up to the crate.
@@ -1585,6 +1666,9 @@ impl<'a> Bridge<'a> {
                     Node::Trait {
                     ..
                     } => Some(self.trait_item(id)),
+                    Node::TraitAlias {
+                    ..
+                    } => Some(self.trait_alias(id)),
                     Node::Extern {
                     ..
                     } => Some(self.extern_block(id)),
@@ -1826,6 +1910,21 @@ impl<'a> Bridge<'a> {
         } => { return(ast::GenericBound::Outlives(self.lifetime(*token))); }
         _ => {}
         }
+        // ?Sized: the type need not have it.
+        switch(&self.state.nodes[id]) {
+            Node::TypeMaybe { auto mark, auto inner } => {
+                mut auto found = self.bound(*inner);
+                switch(&mut found) {
+                    ast::GenericBound::Trait(auto poly) => {
+                        poly.modifiers.polarity = ast::BoundPolarity::Maybe(self.span(*mark));
+                        poly.span = self.span(*mark).to(poly.span);
+                    }
+                    _ => {}
+                }
+                return(found);
+            }
+            _ => {}
+        }
         auto path = self.type_path(id);
         auto span = path.span;
         auto trait_ref = ast::TraitRef { path, ref_id = DUMMY_NODE_ID };
@@ -2025,15 +2124,16 @@ impl<'a> Bridge<'a> {
                             self.generics(generics, &[], ident.span),
                             EnumDef { variants }));
                 }
+                    // typedef Type Name<…> [where …];  →  type Name<…> = Type [where …];
                     Node::Alias {
-                    auto public, auto target, auto name
+                    auto public, auto target, auto name, auto generics, auto wheres
                     } => {
                     auto ident = self.ident(*name);
                     auto alias = TyAlias {
                             defaultness = Defaultness::Implicit,
                             ident,
-                            generics = Generics::default(),
-                            after_where_clause = Default::default(),
+                            generics = self.generics(generics, &[], ident.span),
+                            after_where_clause = self.generics(&[], wheres, ident.span).where_clause,
                             bounds = ThinVec::new(),
                             ty = Some(self.ty(*target)),
                         };
@@ -2041,13 +2141,13 @@ impl<'a> Bridge<'a> {
                 }
                     // typedef [bounds] Name; in a trait  →  type Name[: bounds];
                     Node::TraitType {
-                    auto bounds, auto name
+                    auto bounds, auto name, auto generics, auto wheres
                     } => {
                     auto ident = self.ident(*name);
                     auto alias = TyAlias {
                             defaultness = Defaultness::Implicit,
                             ident,
-                            generics = Generics::default(),
+                            generics = self.generics(generics, wheres, ident.span),
                             after_where_clause = Default::default(),
                             bounds = bounds.iter().map(|found|
                                         self.bound(*found)).collect(),
@@ -2532,7 +2632,8 @@ impl<'a> Bridge<'a> {
                     Node::Enumeration { .. } | Node::Alias { .. } |
                     Node::Constant { .. } | Node::Impl { .. } | Node::Trait { ..
                     } | Node::Extern { .. } | Node::Module { .. } |
-                    Node::TraitType { .. } | Node::Verbatim { .. } => false,
+                    Node::TraitType { .. } | Node::Verbatim { .. } |
+                    Node::TraitAlias { .. } | Node::AttributesAlone { .. } => false,
                     _ => true,
                 });
     }
@@ -3059,40 +3160,51 @@ impl<'a> Bridge<'a> {
     }
 
     // A type of ours as rustc's.
+    // <Type as Trait>::Name<…>, for a type or a value: rustc's QSelf and the path after it.
+    (Box<ast::QSelf>, ast::Path) qualified(&self, NodeId id) {
+        (auto target, auto traitPath, auto names, auto arguments) = choose(&self.state.nodes[id]) { Node::TypeQualified {
+            auto target, auto traitPath, auto names, auto arguments
+            } => (target, traitPath, names, arguments), _ => {
+            self.psess.dcx().fatal("this is not a qualified path");
+        } };
+        auto target = self.ty(*target);
+        mut auto span = target.span;
+        mut ThinVec<PathSegment> segments = ThinVec::new();
+        mut auto position = 0;
+        require auto found = traitPath {
+            auto path = self.type_path(*found);
+            position = path.segments.len();
+            span = span.to(path.span);
+            segments.extend(path.segments);
+        }
+        for(auto name in names.iter()) {
+            segments.push(PathSegment::from_ident(self.ident(*name)));
+            span = span.to(self.span(*name));
+        }
+        if(arguments.is_empty() == false) {
+            auto args = self.generic_args(arguments, span);
+            require auto last = segments.last_mut() {
+                last.args = Some(args);
+            }
+        }
+        auto qself = Box::new(ast::QSelf {
+                    ty = target,
+                    path_span = span,
+                    position,
+                });
+        return((qself, ast::Path { span, segments }));
+    }
+
     Box<ast::Ty> ty(&self, NodeId id) {
         (auto kind,
             auto span) = choose(&self.state.nodes[id]) {
                     // <Type as Trait>::Name<…>
                     Node::TypeQualified {
-                    auto target, auto traitPath, auto names, auto arguments
+                    ..
                     } => {
-                    auto target = self.ty(*target);
-                    mut auto span = target.span;
-                    mut ThinVec<PathSegment> segments = ThinVec::new();
-                    mut auto position = 0;
-                    require auto found = traitPath {
-                    auto path = self.type_path(*found);
-                    position = path.segments.len();
-                    span = span.to(path.span);
-                    segments.extend(path.segments);
-                }
-                    for(auto name in names.iter()) {
-                        segments.push(PathSegment::from_ident(self.ident(*name)));
-                        span = span.to(self.span(*name));
-                    }
-                    if(!arguments.is_empty()) {
-                    auto args = self.generic_args(arguments, span);
-                    require auto last = segments.last_mut() {
-                    last.args = Some(args);
-                }
-                }
-                    auto qself = Box::new(ast::QSelf {
-                                ty = target,
-                                path_span = span,
-                                position,
-                            });
-                    yield (TyKind::Path(Some(qself),
-                            ast::Path { span, segments }), span);
+                    (auto qself, auto path) = self.qualified(id);
+                    auto span = path.span;
+                    yield (TyKind::Path(Some(qself), path), span);
                 }
                     // _ : the compiler works the type out.
                     Node::TypePath {
@@ -3197,16 +3309,21 @@ impl<'a> Bridge<'a> {
                                 self.base));
                     yield (TyKind::Tup(items), span);
                 }
+                    // ReturnType fn(Type [name], …)  →  fn([name:] Type, …) -> ReturnType
                     Node::TypeFunction {
-                    auto returns, auto params
+                    auto returns, auto params, auto names, auto unchecked, auto abi
                     } => {
-                    ThinVec<ast::Param> inputs = params.iter().map(|found|
+                    ThinVec<ast::Param> inputs = params.iter().zip(names.iter()).map(|(found, named)|
                                     {
                                     auto ty = self.ty(*found);
                                     auto span = ty.span;
+                                    auto kind = choose(named) {
+                                            Some(auto name) => PatKind::Ident(BindingMode::NONE, self.ident(*name), None),
+                                            None => PatKind::Missing,
+                                        };
                                     auto pat = Box::new(ast::Pat {
                                                 id = DUMMY_NODE_ID,
-                                                kind = PatKind::Missing,
+                                                kind,
                                                 span,
                                             });
                                     return(ast::Param {
@@ -3224,14 +3341,49 @@ impl<'a> Bridge<'a> {
                                 self.base));
                     auto output = self.returned(*returns, span);
                     auto decl = Box::new(FnDecl { inputs, output });
+                    // unsafe extern "C" void fn(i32)  →  unsafe extern "C" fn(i32)
+                    auto ext = choose(abi) {
+                            Some(auto found) => {
+                                auto at = self.span(*found);
+                                auto text = self.text(*found);
+                                auto symbol = Symbol::intern(&text[1..text.len() - 1]);
+                                yield Extern::Explicit(ast::StrLit {
+                                        symbol,
+                                        suffix = None,
+                                        symbol_unescaped = symbol,
+                                        style = ast::StrStyle::Cooked,
+                                        span = at,
+                                    }, at);
+                            }
+                            None => Extern::None,
+                        };
                     auto pointer = FnPtrTy {
-                            safety = Safety::Default,
-                            ext = Extern::None,
+                            safety = (*unchecked => Safety::Unsafe(span.shrink_to_lo()) else Safety::Default),
+                            ext,
                             generic_params = ThinVec::new(),
                             decl,
                             decl_span = span,
                         };
                     yield (TyKind::FnPtr(Box::new(pointer)), span);
+                }
+                    // for<'a> &'a str fn(&'a str): the lifetimes go on the function pointer.
+                    Node::ForLifetimes {
+                    auto params, auto inner
+                    } => {
+                    mut auto found = self.ty(*inner);
+                    switch(&mut found.kind) {
+                        TyKind::FnPtr(auto pointer) => {
+                            pointer.generic_params = params.iter().map(|param|
+                                        self.generic_param(*param)).collect();
+                        }
+                        _ => {
+                            self.psess.dcx().span_err(found.span,
+                                say("for<'a> 는 함수 포인터 타입 앞이나 범위 앞에 씁니다",
+                                    "for<'a> goes in front of a function pointer type or a bound"));
+                        }
+                    }
+                    auto span = found.span;
+                    yield (found.kind, span);
                 }
                     _ => self.psess.dcx().fatal("this is not a type"),
                 };
@@ -3257,6 +3409,14 @@ impl<'a> Bridge<'a> {
                     Node::Leaf {
                     auto token
                     } => self.leaf(*token),
+                    // <T as Default>::default, <*mut u8>::cast::<u16>
+                    Node::TypeQualified {
+                    ..
+                    } => {
+                    (auto qself, auto path) = self.qualified(id);
+                    auto span = path.span;
+                    yield self.made(ExprKind::Path(Some(qself), path), span);
+                }
                     Node::Group {
                     auto inner
                     } => {
