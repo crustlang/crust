@@ -1,0 +1,41 @@
+// expect: name = crust|version = 0.1.4|edition = 2024|license = MIT OR Apache-2.0|skipped: broken line|edition is 2024
+// The same settings reader in functional style: no mut, no loop. The lines are filtered and split up in one
+// chain, partitioned into pairs and broken lines, and a key is looked up with find_map. Every &'a str is a slice of
+// the source text, handed along from one step to the next and never copied.
+// 같은 설정 읽기를 함수형으로. mut 도 루프도 없다. 줄을 사슬 하나로 거르고 나누고, 쌍과 깨진 줄로 가르고,
+// 키는 find_map 으로 찾는다. &'a str 은 모두 원문의 조각이고, 단계에서 단계로 넘겨질 뿐 복사되지 않는다.
+const &str SOURCE = "name=crust
+version=0.1.4
+# the year the edition came out
+edition=2024
+broken line
+license=MIT OR Apache-2.0";
+
+// A line read: Ok with a key and a value, or Err with the line that would not split.
+// 읽은 줄: 키와 값이면 Ok, 나뉘지 않은 줄이면 Err.
+typedef Result<(&'a str, &'a str), &'a str> Read<'a>;
+
+void main() {
+    (Vec<Read>, Vec<Read>) parts = read(SOURCE).into_iter().partition((&Read line) -> line.is_ok());
+    (Vec<Read> pairs, Vec<Read> broken) = parts;
+
+    pairs.iter().flatten().for_each((&(&str key, &str value)) -> println!("{key} = {value}"));
+    broken.iter().filter_map((&Read line) -> line.err()).for_each((&str text) -> println!("skipped: {text}"));
+    println!("{}", lookup(&pairs, "edition").map((&str value) -> format!("edition is {value}")).unwrap_or(String::from("no edition")));
+}
+
+// Every line that is not a comment or blank, split at its first =.
+// 주석도 빈 줄도 아닌 줄을 첫 = 에서 나눈다.
+Vec<Read<'a>> read<'a>(&'a str text) {
+    return(text.lines()
+        .map((&str line) -> line.trim())
+        .filter((&&str line) -> !line.is_empty() && !line.starts_with('#'))
+        .map((&str line) -> line.split_once('=').map(((&str key, &str value)) -> (key.trim(), value.trim())).ok_or(line))
+        .collect());
+}
+
+// The value of a key: the first pair whose key matches.
+// 키의 값. 키가 맞는 첫 쌍.
+Option<&'a str> lookup<'a>(&[Read<'a>] pairs, &str key) {
+    return(pairs.iter().flatten().find_map((&(&'a str k, &'a str v)) -> (k == key).then_some(v)));
+}

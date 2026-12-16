@@ -1,0 +1,69 @@
+// expect: circle 1: 3.14|square 2: 4.00|rect 2x3: 6.00|largest: rect 2x3|total: 13.14|largest number: 9
+// Shapes and generics, procedural: a shape is a plain variant, and plain functions work out its area and its
+// name. One generic function finds the largest item of any list whose items can be compared, so the same loop
+// picks out the largest area and the largest number.
+// 도형과 제네릭을 절차형으로. 도형은 그냥 variant 이고, 넓이와 이름은 보통 함수가 구한다. 비교할 수 있는 것의
+// 목록이면 무엇이든 가장 큰 것을 찾는 제네릭 함수 하나가, 같은 루프로 가장 큰 넓이와 가장 큰 수를 골라낸다.
+
+variant Shape {
+    Circle(f64),
+    Square(f64),
+    Rect(f64, f64),
+}
+
+const i32 NUMBERS[4] = [5, 3, 9, 1];
+
+void main() {
+    Vec<Shape> shapes = vec![Shape::Circle(1.0), Shape::Square(2.0), Shape::Rect(2.0, 3.0)];
+    mut Vec<f64> areas = Vec::new();
+    mut f64 total = 0.0;
+
+    for(&Shape shape in shapes.iter()) {
+        f64 size = area(shape);
+
+        println!("{}: {:.2}", name(shape), size);
+        areas.push(size);
+        total += size;
+    }
+
+    println!("largest: {}", name(&shapes[largest_at(&areas)]));
+    println!("total: {:.2}", total);
+    println!("largest number: {}", NUMBERS[largest_at(&NUMBERS)]);
+}
+
+f64 area(&Shape shape) {
+    f64 found = choose(shape) {
+        Shape::Circle(auto r) => std::f64::consts::PI * r * r,
+        Shape::Square(auto side) => side * side,
+        Shape::Rect(auto w, auto h) => w * h,
+    };
+
+    return(found);
+}
+
+String name(&Shape shape) {
+    String found = choose(shape) {
+        Shape::Circle(auto r) => format!("circle {r}"),
+        Shape::Square(auto side) => format!("square {side}"),
+        Shape::Rect(auto w, auto h) => format!("rect {w}x{h}"),
+    };
+
+    return(found);
+}
+
+// Where the largest item stands. T only has to be comparable (PartialOrd); the list must not be empty.
+// 가장 큰 것이 있는 자리. T 는 비교만 되면 된다(PartialOrd). 목록이 비어 있으면 안 된다.
+usize largest_at<PartialOrd T>(&[T] items) {
+    mut usize best = 0;
+    mut usize i = 1;
+
+    while(i < items.len()) {
+        if(items[i] > items[best]) {
+            best = i;
+        }
+
+        i++;
+    }
+
+    return(best);
+}

@@ -1,0 +1,41 @@
+// Regular expressions in functional style, with the regex crate: no mut, no loop. Each answer is its own
+// pass over the text: replace_all turns every date around in one go ($3.$2.$1 names the groups), and
+// captures_iter hands out the matches to be filtered and folded. The pattern sits in a $re$ … $re$ string,
+// so its backslashes and its $ stay as they are.
+// Run it with: cargo +crust run --bin functional
+// 정규식을 함수형으로, regex 크레이트로. mut 도 루프도 없다. 답마다 글을 한 번씩 훑는다: replace_all 이 날짜를
+// 한꺼번에 뒤집고($3.$2.$1 이 그룹을 가리킨다), captures_iter 가 찾은 것들을 내주면 걸러 내고 접는다. 패턴은
+// $re$ … $re$ 문자열 안에 있어서 역슬래시와 $ 를 그대로 쓴다.
+use regex::{Captures, Regex};
+
+const &str LEDGER = "2026-12-16 alice@example.com paid 500
+2026-12-15 bob@example.org paid 900
+not a ledger line
+2026-11-30 carol@example.com refund 200";
+
+void main() {
+    // year-month-day, who@where, paid or refund, an amount
+    // 연-월-일, 누구@어디, paid 또는 refund, 금액
+    Regex line = Regex::new($re$(?m)^(\d{4})-(\d{2})-(\d{2}) (\w+)@([\w.]+) (paid|refund) (\d+)$$re$).unwrap();
+    Regex date = Regex::new($re$(\d{4})-(\d{2})-(\d{2})$re$).unwrap();
+    Vec<Captures> found = line.captures_iter(LEDGER).collect();
+
+    println!("{} lines match", found.len());
+    println!("dates: {}", date.replace_all(&dates_of(&found), "$3.$2.$1"));
+    println!("emails at example.com: {}", found.iter()
+        .filter((&&Captures c) -> &c[5] == "example.com")
+        .map((&Captures c) -> c.get(4).unwrap().as_str())
+        .collect::<Vec<&str>>()
+        .join(", "));
+    println!("paid {}, refund {}", total(&found, "paid"), total(&found, "refund"));
+}
+
+// The dates of the matches, as they stand in the text, one after another.
+// 찾은 줄들의 날짜. 글에 적힌 그대로 차례로.
+String dates_of(&[Captures] found) {
+    return(found.iter().map((&Captures c) -> format!("{}-{}-{}", &c[1], &c[2], &c[3])).collect::<Vec<String>>().join(" "));
+}
+
+u32 total(&[Captures] found, &str kind) {
+    return(found.iter().filter((&&Captures c) -> &c[6] == kind).map((&Captures c) -> c[7].parse::<u32>().unwrap()).sum());
+}

@@ -1,0 +1,75 @@
+// expect: locked + open -> locked (can't)|locked + unlock -> closed|closed + open -> open|open + lock -> open (can't)|open + close -> closed|closed + lock -> locked
+// A state machine, procedural: a door is locked, closed or open, and only some moves make sense from each state.
+// One function holds the whole table of moves (next): from this state, with this event, to that state, or
+// nowhere. A loop feeds the events in one by one and keeps the current state in a variable.
+// 상태 기계를 절차형으로. 문은 잠김, 닫힘, 열림 중 하나이고, 상태마다 말이 되는 동작이 정해져 있다. 함수 하나
+// (next)가 동작표 전체를 갖는다: 이 상태에서 이 일이 오면 저 상태로, 아니면 갈 곳이 없다. 루프가 일을 하나씩
+// 넣고, 지금 상태는 변수 하나에 둔다.
+
+#[derive(Clone, Copy)]
+variant State {
+    Locked,
+    Closed,
+    Open,
+}
+
+#[derive(Clone, Copy)]
+variant Event {
+    Unlock,
+    Lock,
+    Open,
+    Close,
+}
+
+const Event EVENTS[6] = [Event::Open, Event::Unlock, Event::Open, Event::Lock, Event::Close, Event::Lock];
+
+void main() {
+    mut State door = State::Locked;
+
+    for(Event event in EVENTS) {
+        switch(next(door, event)) {
+            Some(State after) => {
+                println!("{} + {} -> {}", state_name(door), event_name(event), state_name(after));
+                door = after;
+            }
+            None => {
+                println!("{} + {} -> {} (can't)", state_name(door), event_name(event), state_name(door));
+            }
+        }
+    }
+}
+
+// The table of moves. Anything not listed is not allowed: the door stays as it is.
+// 동작표. 여기 없는 것은 안 된다. 문은 그대로 있다.
+Option<State> next(State state, Event event) {
+    Option<State> found = choose((state, event)) {
+        (State::Locked, Event::Unlock) => Some(State::Closed),
+        (State::Closed, Event::Lock) => Some(State::Locked),
+        (State::Closed, Event::Open) => Some(State::Open),
+        (State::Open, Event::Close) => Some(State::Closed),
+        _ => None,
+    };
+
+    return(found);
+}
+
+&'static str state_name(State state) {
+    &'static str found = choose(state) {
+        State::Locked => "locked",
+        State::Closed => "closed",
+        State::Open => "open",
+    };
+
+    return(found);
+}
+
+&'static str event_name(Event event) {
+    &'static str found = choose(event) {
+        Event::Unlock => "unlock",
+        Event::Lock => "lock",
+        Event::Open => "open",
+        Event::Close => "close",
+    };
+
+    return(found);
+}

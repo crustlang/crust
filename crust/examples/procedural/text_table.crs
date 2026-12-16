@@ -1,0 +1,88 @@
+// expect: name   team  points|mina   red       12|jun    blue       7|sora   red        9|tae    blue      15|total            43|best: tae 15
+// Reads comma-separated text (kept in the program, as a CSV file would hold it), adds up a column and prints it
+// all as a lined-up table. Each column is as wide as its widest cell; names are padded on the right, numbers on
+// the left, as on paper.
+// 쉼표로 나눈 글(CSV 파일이 담을 법한 것을 프로그램 안에 두었다)을 읽어 한 열을 더하고, 줄 맞춘 표로 찍는다.
+// 열마다 가장 넓은 칸만큼 넓다. 이름은 오른쪽을, 숫자는 왼쪽을 채운다. 종이에 쓸 때처럼.
+const &str CSV = "name,team,points
+mina,red,12
+jun,blue,7
+sora,red,9
+tae,blue,15";
+
+struct Row {
+    String name;
+    String team;
+    u32 points;
+}
+
+void main() {
+    Vec<Row> rows = parse(CSV);
+    u32 total = sum(&rows);
+    mut Vec<[String; 3]> cells = vec![[String::from("name"), String::from("team"), String::from("points")]];
+
+    for(&Row row in rows.iter()) {
+        cells.push([row.name.clone(), row.team.clone(), row.points.to_string()]);
+    }
+
+    cells.push([String::from("total"), String::new(), total.to_string()]);
+    print_table(&cells);
+    println!("best: {}", best(&rows));
+}
+
+// One Row per line after the header; a line that does not read is passed over.
+// 머리 줄 다음의 줄마다 Row 하나. 읽히지 않는 줄은 건너뛴다.
+Vec<Row> parse(&str text) {
+    mut Vec<Row> rows = Vec::new();
+
+    for(&str line in text.lines().skip(1)) {
+        Vec<&str> parts = line.split(',').collect();
+
+        if(parts.len() == 3) {
+            switch(parts[2].trim().parse::<u32>()) {
+                Ok(auto points) => { rows.push(Row { name = parts[0].to_string(), team = parts[1].to_string(), points }); }
+                Err(_) => {}
+            }
+        }
+    }
+
+    return(rows);
+}
+
+u32 sum(&[Row] rows) {
+    mut u32 total = 0;
+
+    for(&Row row in rows.iter()) {
+        total += row.points;
+    }
+
+    return(total);
+}
+
+String best(&[Row] rows) {
+    mut usize top = 0;
+
+    for(usize i in 1..rows.len()) {
+        if(rows[i].points > rows[top].points) {
+            top = i;
+        }
+    }
+
+    return(format!("{} {}", rows[top].name, rows[top].points));
+}
+
+// Every column as wide as its widest cell; the last column (numbers) lines up on the right.
+// 열마다 가장 넓은 칸만큼. 마지막 열(숫자)은 오른쪽으로 맞춘다.
+void print_table(&[[String; 3]] cells) {
+    mut usize widths[3] = {0};
+
+    for(&[String; 3] row in cells.iter()) {
+        for(usize i in 0..3) {
+            widths[i] = widths[i].max(row[i].len());
+        }
+    }
+
+    for(&[String; 3] row in cells.iter()) {
+        println!("{:<w0$}  {:<w1$}  {:>w2$}", row[0], row[1], row[2], w0 = widths[0], w1 = widths[1], w2 = widths[2]);
+    }
+}

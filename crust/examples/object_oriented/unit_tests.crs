@@ -1,0 +1,122 @@
+// expect: 4 = IV|9 = IX|1994 = MCMXCIV|2026 = MMXXVI|MCMXCIV = 1994|MMXXVI = 2026|IIII is not a roman number
+// The same Roman numbers in object style: a Roman is a type. It shows itself as Roman (Display) and can be read
+// back from text the standard way (FromStr, so "MCMXCIV".parse::<Roman>() works). The tests check the type
+// through those same doors. Run them with: rustc +crust --test unit_tests.crs && ./unit_tests
+// 같은 로마 숫자를 객체 스타일로. Roman 은 타입이다. 스스로 로마 숫자로 보이고(Display), 표준 방식으로 글에서
+// 읽어 들일 수 있다(FromStr. 그래서 "MCMXCIV".parse::<Roman>() 이 된다). 테스트도 같은 문으로 타입을 검사한다.
+// 테스트 실행: rustc +crust --test unit_tests.crs && ./unit_tests
+use std::fmt;
+use std::str::FromStr;
+
+const (u32, &str) TABLE[13] = [
+    (1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"), (50, "L"),
+    (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I"),
+];
+
+#[derive(Debug, PartialEq)]
+struct Roman(u32);
+
+#[derive(Debug, PartialEq)]
+struct NotRoman;
+
+impl Roman {
+    u32 value(&self) {
+        return(self.0);
+    }
+}
+
+impl fmt::Display for Roman {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        mut u32 left = self.0;
+
+        for(&(u32 value, &str symbol) in TABLE.iter()) {
+            while(left >= value) {
+                write!(f, "{symbol}")?;
+                left -= value;
+            }
+        }
+
+        return(Ok(void));
+    }
+}
+
+impl FromStr for Roman {
+    typedef NotRoman Err;
+
+    // Each symbol is added; one that stands before a larger one is taken away instead (IV = 5 - 1). Then the
+    // number must write back out to the very same text.
+    // 기호마다 더한다. 큰 것 앞에 선 것은 대신 뺀다(IV = 5 - 1). 그리고 그 수를 다시 쓰면 똑같은 글이어야 한다.
+    Result<Roman, NotRoman> from_str(&str text) {
+        mut i64 total = 0;
+        mut i64 previous = 0;
+
+        for(char c in text.chars().rev()) {
+            i64 value = Roman::symbol(c);
+
+            if(value < previous) {
+                total -= value;
+            } else {
+                total += value;
+                previous = value;
+            }
+        }
+
+        bool fits = total > 0 && total < 4000 && Roman(total as u32).to_string() == text;
+
+        return((fits => Ok(Roman(total as u32)) else Err(NotRoman)));
+    }
+}
+
+impl Roman {
+    i64 symbol(char c) {
+        return(choose(c) {
+            'I' => 1,
+            'V' => 5,
+            'X' => 10,
+            'L' => 50,
+            'C' => 100,
+            'D' => 500,
+            'M' => 1000,
+            _ => 0,
+        });
+    }
+}
+
+void main() {
+    for(u32 n in [4, 9, 1994, 2026]) {
+        println!("{n} = {}", Roman(n));
+    }
+
+    for(&str text in ["MCMXCIV", "MMXXVI", "IIII"]) {
+        switch(text.parse::<Roman>()) {
+            Ok(Roman roman) => { println!("{text} = {}", roman.value()); }
+            Err(NotRoman) => { println!("{text} is not a roman number"); }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    void shows_itself() {
+        assert_eq!(Roman(3).to_string(), "III");
+        assert_eq!(Roman(40).to_string(), "XL");
+        assert_eq!(Roman(3999).to_string(), "MMMCMXCIX");
+    }
+
+    #[test]
+    void reads_itself_back() {
+        for(u32 n in 1..4000) {
+            assert_eq!(Roman(n).to_string().parse::<Roman>(), Ok(Roman(n)));
+        }
+    }
+
+    #[test]
+    void turns_down_bad_text() {
+        for(&str text in ["", "IIII", "ABC", "IM"]) {
+            assert_eq!(text.parse::<Roman>(), Err(NotRoman));
+        }
+    }
+}

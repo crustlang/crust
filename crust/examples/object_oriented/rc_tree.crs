@@ -1,0 +1,97 @@
+// expect: / 25|  docs 7|  src 18|    util 8|up from io: util < src < /
+// The same folder tree in object style: a Node grows its own children (Node::under hands back the new child),
+// knows its total size (total), the way up to the root (path_up) and how to show itself with the folders below
+// it (Display). The children are owned (Rc), the parent only looked back at (Weak).
+// 같은 폴더 트리를 객체 스타일로. Node 는 제 자식을 키우고(Node::under 가 새 자식을 돌려준다), 제 합계(total),
+// 뿌리까지 가는 길(path_up), 아래 폴더까지 보이는 법(Display)을 안다. 자식은 가지고(Rc), 부모는 돌아볼 뿐(Weak).
+use std::cell::RefCell;
+use std::fmt;
+use std::rc::{Rc, Weak};
+
+struct Node {
+    String name;
+    u32 size;
+    RefCell<Weak<Node>> parent;
+    RefCell<Vec<Rc<Node>>> children;
+}
+
+impl Node {
+    Rc<Node> new(&str name, u32 size) {
+        return(Rc::new(Node {
+            name = name.to_string(),
+            size,
+            parent = RefCell::new(Weak::new()),
+            children = RefCell::new(Vec::new()),
+        }));
+    }
+
+    // Makes a new node under parent and hands it back, so it can take children of its own.
+    // parent 아래에 새 노드를 만들어 돌려준다. 그 노드도 자식을 받을 수 있게.
+    Rc<Node> under(&Rc<Node> parent, &str name, u32 size) {
+        Rc<Node> child = Node::new(name, size);
+
+        *child.parent.borrow_mut() = Rc::downgrade(parent);
+        parent.children.borrow_mut().push(Rc::clone(&child));
+
+        return(child);
+    }
+
+    u32 total(&self) {
+        return(self.size + self.children.borrow().iter().map((&Rc<Node> child) -> child.total()).sum::<u32>());
+    }
+
+    bool is_folder(&self) {
+        return(!self.children.borrow().is_empty());
+    }
+
+    String path_up(&self) {
+        mut Vec<String> names = Vec::new();
+        mut Option<Rc<Node>> current = self.parent.borrow().upgrade();
+
+        while(Some(auto node) = current) {
+            names.push(node.name.clone());
+            current = node.parent.borrow().upgrade();
+        }
+
+        return(names.join(" < "));
+    }
+
+    // This folder and the folders under it, one line each, indented by depth.
+    // 이 폴더와 그 아래 폴더들을 한 줄씩, 깊이만큼 들여 쓴다.
+    fmt::Result write_folders(&self, &mut fmt::Formatter<'_> f, usize depth) {
+        if(self.is_folder()) {
+            writeln!(f, "{}{} {}", "  ".repeat(depth), self.name, self.total())?;
+
+            for(&Rc<Node> child in self.children.borrow().iter()) {
+                child.write_folders(f, depth + 1)?;
+            }
+        }
+
+        return(Ok(void));
+    }
+}
+
+impl fmt::Display for Node {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(self.write_folders(f, 0));
+    }
+}
+
+void main() {
+    Rc<Node> root = Node::new("/", 0);
+    Rc<Node> docs = Node::under(&root, "docs", 0);
+    Rc<Node> src = Node::under(&root, "src", 0);
+
+    Node::under(&docs, "readme", 3);
+    Node::under(&docs, "notes", 4);
+    Node::under(&src, "main", 10);
+
+    Rc<Node> util = Node::under(&src, "util", 0);
+
+    Node::under(&util, "lib", 6);
+
+    Rc<Node> io = Node::under(&util, "io", 2);
+
+    print!("{root}");
+    println!("up from io: {}", io.path_up());
+}

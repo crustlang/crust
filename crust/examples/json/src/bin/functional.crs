@@ -1,0 +1,55 @@
+// JSON in functional style, with serde: no mut, no loop. The JSON is read into structs, every line of the
+// report is a map over the items, and the summary is one json! value built from folds and filters, then
+// written back out as JSON. Nothing is changed once it is made.
+// Run it with: cargo +crust run --bin functional
+// JSON 을 함수형으로, serde 로. mut 도 루프도 없다. JSON 을 구조체로 읽고, 보고의 줄마다 물건들 위의 map 이며,
+// 요약은 fold 와 filter 로 만든 json! 값 하나를 다시 JSON 으로 써 낸 것이다. 한번 만든 것은 바뀌지 않는다.
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+const &str STOCK = $json${
+    "shop": "corner",
+    "items": [
+        { "name": "apple", "price": 500, "count": 10 },
+        { "name": "pear", "price": 900, "count": 2 },
+        { "name": "cola", "price": 1200, "count": 0 }
+    ]
+}$json$;
+
+#[derive(Deserialize)]
+struct Item {
+    String name;
+    u64 price;
+    u64 count;
+}
+
+#[derive(Deserialize)]
+struct Stock {
+    String shop;
+    Vec<Item> items;
+}
+
+void main() {
+    Stock stock = serde_json::from_str(STOCK).expect("the stock is JSON");
+
+    lines(&stock).iter().for_each((&String line) -> println!("{line}"));
+    println!("summary: {}", summary(&stock));
+}
+
+// The report: a heading, then one line per item.
+// 보고: 머리줄 하나, 그다음 물건마다 한 줄.
+Vec<String> lines(&Stock stock) {
+    return(std::iter::once(format!("shop {}, {} items", stock.shop, stock.items.len()))
+        .chain(stock.items.iter().map((&Item item) -> format!("{} {} x {} = {}", item.name, item.count, item.price, worth(item))))
+        .collect());
+}
+
+Value summary(&Stock stock) {
+    Vec<&str> out = stock.items.iter().filter((&&Item item) -> item.count == 0).map((&Item item) -> item.name.as_str()).collect();
+    u64 total = stock.items.iter().map(worth).sum();
+    return(json!({ "out": out, "shop": stock.shop, "total": total }));
+}
+
+u64 worth(&Item item) {
+    return(item.count * item.price);
+}

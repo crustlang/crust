@@ -1,0 +1,78 @@
+// expect: strlen(crust) = 5|abs(-42) = 42|atoi(123abc) = 123|toupper(crust) = CRUST|qsort: 1 2 3 5 8 9
+// Calling C in procedural style: the C library's own functions (strlen, abs, atoi, toupper, qsort) are named
+// in an extern "C" block and called as they are. A C string is bytes with a 0 at the end, written by hand
+// here as in C. qsort is handed a crust function to compare with. Each unsafe call sits in a small function
+// of its own, so main stays plain.
+// C 를 절차형으로 부르기: C 라이브러리 함수들(strlen, abs, atoi, toupper, qsort)을 extern "C" 블록에 적고
+// 그대로 부른다. C 문자열은 끝에 0 이 붙은 바이트이고, 여기서는 C 처럼 손으로 쓴다. qsort 에는 비교에 쓸
+// crust 함수를 넘긴다. unsafe 호출은 저마다 작은 함수 안에 넣어서 main 은 깔끔하게 둔다.
+use std::ffi::{c_char, c_int, c_void};
+
+unsafe extern "C" {
+    usize strlen(*const c_char text);
+    c_int abs(c_int n);
+    c_int atoi(*const c_char text);
+    c_int toupper(c_int c);
+    void qsort(*mut c_void base, usize count, usize size, unsafe extern "C" c_int fn(*const c_void, *const c_void) compare);
+}
+
+const &[u8] NAME = b"crust\0";
+const &[u8] DIGITS = b"123abc\0";
+
+void main() {
+    println!("strlen(crust) = {}", c_strlen(NAME));
+    println!("abs(-42) = {}", c_abs(-42));
+    println!("atoi(123abc) = {}", c_atoi(DIGITS));
+
+    mut String upper = String::new();
+    for(usize i in 0..c_strlen(NAME)) {
+        upper.push(c_toupper(NAME[i]) as char);
+    }
+    println!("toupper(crust) = {upper}");
+
+    mut i32 numbers[6] = [5, 3, 8, 1, 9, 2];
+    c_sort(&mut numbers);
+    mut String line = String::new();
+    for(usize i in 0..numbers.len()) {
+        line.push_str(&format!(" {}", numbers[i]));
+    }
+    println!("qsort:{line}");
+}
+
+usize c_strlen(&[u8] text) {
+    unsafe {
+        return(strlen(text.as_ptr() as *const c_char));
+    }
+}
+
+c_int c_abs(c_int n) {
+    unsafe {
+        return(abs(n));
+    }
+}
+
+c_int c_atoi(&[u8] text) {
+    unsafe {
+        return(atoi(text.as_ptr() as *const c_char));
+    }
+}
+
+u8 c_toupper(u8 byte) {
+    unsafe {
+        return(toupper(byte as c_int) as u8);
+    }
+}
+
+// qsort calls this back with two pointers into the array: less than 0, 0 or more than 0, as in C.
+// qsort 가 배열 안을 가리키는 포인터 둘로 이것을 되부른다. C 처럼 0 보다 작거나, 0 이거나, 0 보다 크다.
+extern "C" c_int by_value(*const c_void a, *const c_void b) {
+    unsafe {
+        return((*(a as *const i32)).cmp(&*(b as *const i32)) as c_int);
+    }
+}
+
+void c_sort(&mut [i32] numbers) {
+    unsafe {
+        qsort(numbers.as_mut_ptr() as *mut c_void, numbers.len(), size_of::<i32>(), by_value);
+    }
+}

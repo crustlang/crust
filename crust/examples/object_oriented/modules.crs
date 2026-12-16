@@ -1,0 +1,119 @@
+// expect: apple x3 = 1,500 won|pear x2 = 1,800 won|subtotal 3,300 won|tax 330 won|total 3,630 won
+// The same cart in object style: each mod holds a type and hides its insides. money::Won keeps its number
+// private, so an amount can only be made with Won::new and only shown one way (Display). cart::Cart keeps its
+// lines to itself and gives out only what it works out. The modules reach each other with use super::….
+// 같은 장바구니를 객체 스타일로. mod 마다 타입 하나를 두고 속을 감춘다. money::Won 은 숫자를 감추어서, 금액은
+// Won::new 로만 만들고 한 가지 모습으로만 보인다(Display). cart::Cart 는 줄을 혼자 갖고, 구한 값만 내준다. 모듈
+// 끼리는 use super::… 로 서로를 찾는다.
+use cart::Cart;
+use money::Won;
+use tax::Taxed;
+
+mod money {
+    use std::fmt;
+    use std::ops::Add;
+
+    #[derive(Clone, Copy)]
+    pub struct Won(u64);
+
+    impl Won {
+        pub Won new(u64 amount) {
+            return(Won(amount));
+        }
+
+        pub u64 amount(&self) {
+            return(self.0);
+        }
+    }
+
+    impl Add for Won {
+        typedef Won Output;
+
+        Won add(self, Won other) {
+            return(Won(self.0 + other.0));
+        }
+    }
+
+    impl fmt::Display for Won {
+        fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+            String digits = self.0.to_string();
+            mut String out = String::new();
+
+            for((usize i, char c) in digits.chars().enumerate()) {
+                if(i > 0 && (digits.len() - i) % 3 == 0) {
+                    out.push(',');
+                }
+
+                out.push(c);
+            }
+
+            return(write!(f, "{out} won"));
+        }
+    }
+}
+
+mod tax {
+    use super::money::Won;
+
+    pub trait Taxed {
+        Won tax(&self);
+    }
+
+    impl Taxed for Won {
+        Won tax(&self) {
+            return(Won::new(self.amount() * 10 / 100));
+        }
+    }
+}
+
+mod cart {
+    use super::money::Won;
+
+    struct Line {
+        &'static str name;
+        u64 count;
+        Won price;
+    }
+
+    pub struct Cart {
+        Vec<Line> lines;
+    }
+
+    impl Cart {
+        pub Cart new() {
+            return(Cart { lines = Vec::new() });
+        }
+
+        pub void add(&mut self, &'static str name, u64 count, u64 price) {
+            self.lines.push(Line { name, count, price = Won::new(price) });
+        }
+
+        pub Won subtotal(&self) {
+            return(self.lines.iter().fold(Won::new(0), (Won sum, &Line line) -> sum + Cart::cost(line)));
+        }
+
+        pub void show(&self) {
+            for(&Line line in self.lines.iter()) {
+                println!("{} x{} = {}", line.name, line.count, Cart::cost(line));
+            }
+        }
+
+        Won cost(&Line line) {
+            return(Won::new(line.count * line.price.amount()));
+        }
+    }
+}
+
+void main() {
+    mut Cart cart = Cart::new();
+
+    cart.add("apple", 3, 500);
+    cart.add("pear", 2, 900);
+    cart.show();
+
+    Won subtotal = cart.subtotal();
+
+    println!("subtotal {subtotal}");
+    println!("tax {}", subtotal.tax());
+    println!("total {}", subtotal + subtotal.tax());
+}

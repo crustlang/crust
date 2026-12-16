@@ -1,0 +1,72 @@
+// expect: apple 4|fig 2|kiwi 1|pear 2|1: kiwi|2: fig, pear|4: apple
+// The same sales count in object style: a Tally takes in words one by one (add) and keeps them in a HashMap. It
+// hands out its counts in order (in_order, a BTreeMap) and grouped by count (by_count), and shows itself
+// (Display). main only feeds it the day's sales.
+// 같은 판매 세기를 객체 스타일로. Tally 는 낱말을 하나씩 받아(add) HashMap 에 둔다. 개수를 순서대로
+// (in_order, BTreeMap), 개수별로 묶어서(by_count) 내주고, 자기를 보인다(Display). main 은 판매만 넣어 준다.
+use std::collections::{BTreeMap, HashMap};
+use std::fmt;
+
+const &str SALES = "apple pear apple fig pear apple kiwi fig apple";
+
+struct Tally {
+    HashMap<String, u32> counts;
+}
+
+impl Tally {
+    Tally new() {
+        return(Tally { counts = HashMap::new() });
+    }
+
+    void add(&mut self, &str word) {
+        *self.counts.entry(word.to_string()).or_insert(0) += 1;
+    }
+
+    // The counts sorted by name: a BTreeMap that borrows the names.
+    // 이름 순서로 정렬한 개수. 이름을 빌려 쓰는 BTreeMap.
+    BTreeMap<&str, u32> in_order(&self) {
+        mut BTreeMap<&str, u32> ordered = BTreeMap::new();
+
+        for((&String name, &u32 n) in self.counts.iter()) {
+            ordered.insert(name.as_str(), *n);
+        }
+
+        return(ordered);
+    }
+
+    // The names grouped by count, both in order.
+    // 개수별로 묶은 이름. 둘 다 순서대로.
+    BTreeMap<u32, Vec<&str>> by_count(&self) {
+        mut BTreeMap<u32, Vec<&str>> groups = BTreeMap::new();
+
+        for((&str name, u32 n) in self.in_order()) {
+            groups.entry(n).or_insert_with(Vec::new).push(name);
+        }
+
+        return(groups);
+    }
+}
+
+impl fmt::Display for Tally {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        for((&str name, u32 n) in self.in_order()) {
+            writeln!(f, "{name} {n}")?;
+        }
+
+        for((u32 n, Vec<&str> names) in self.by_count()) {
+            writeln!(f, "{n}: {}", names.join(", "))?;
+        }
+
+        return(Ok(void));
+    }
+}
+
+void main() {
+    mut Tally tally = Tally::new();
+
+    for(&str word in SALES.split_whitespace()) {
+        tally.add(word);
+    }
+
+    print!("{tally}");
+}

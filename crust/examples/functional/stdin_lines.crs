@@ -1,0 +1,37 @@
+// expect: 5 lines, 4 numbers|sum 54, max 30|skipped: thirty
+// The same line reading in functional style: no mut, no loop. The lines are split into numbers and the rest with
+// filter_map and filter, and the sum and the biggest come out of the numbers by sum and max.
+// Try: seq 10 | Crust stdin_lines.crs -
+// 같은 줄 읽기를 함수형으로. mut 도 루프도 없다. 줄을 filter_map 과 filter 로 수와 나머지로 가르고, 합과 최댓값은
+// 수들에서 sum 과 max 로 바로 나온다.
+const &str SAMPLE = "12\n7\nthirty\n30\n5\n";
+
+std::io::Result<void> main() {
+    String text = choose(std::env::args().nth(1).as_deref() == Some("-")) {
+        true => std::io::read_to_string(std::io::stdin())?,
+        false => SAMPLE.to_string(),
+    };
+
+    report(&text).iter().for_each((auto line) -> println!("{line}"));
+
+    return(Ok(void));
+}
+
+Option<i64> number(&str line) {
+    return(line.trim().parse().ok());
+}
+
+Vec<String> report(&str text) {
+    Vec<i64> numbers = text.lines().filter_map(number).collect();
+    Vec<&str> skipped = text.lines().filter((&&str line) -> number(line).is_none()).map(str::trim).collect();
+    Vec<String> head = vec![
+        format!("{} lines, {} numbers", text.lines().count(), numbers.len()),
+        format!("sum {}, max {}", numbers.iter().sum::<i64>(), numbers.iter().max().copied().unwrap_or(0)),
+    ];
+    Vec<String> tail = choose(skipped.is_empty()) {
+        true => vec![],
+        false => vec![format!("skipped: {}", skipped.join(", "))],
+    };
+
+    return([head, tail].concat());
+}

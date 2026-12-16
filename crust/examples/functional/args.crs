@@ -1,0 +1,46 @@
+// expect: name world, times 2, shout false|hello, world|hello, world
+// The same options in functional style: no mut, no loop. The arguments are read by recursion over a slice
+// pattern: each step matches the front of what is left (["--name", auto value, auto rest @ ..]) and hands back
+// a new Options, made from the old one with ...options. Try: Crust args.crs --name Ana --times 3 --shout.
+// 같은 옵션을 함수형으로. mut 도 루프도 없다. 인자는 슬라이스 패턴 위의 재귀로 읽는다. 한 단계마다 남은 것의 앞을
+// 맞춰 보고(["--name", auto value, auto rest @ ..]) ...options 로 옛 것에서 새 Options 를 만들어 넘긴다.
+struct Options {
+    String name;
+    u32 times;
+    bool shout;
+}
+
+void main() {
+    Vec<String> args = std::env::args().skip(1).collect();
+    Vec<&str> words = args.iter().map(String::as_str).collect();
+    Options options = read(defaults(), &words);
+
+    println!("name {}, times {}, shout {}", options.name, options.times, options.shout);
+    greetings(&options).iter().for_each((auto line) -> println!("{line}"));
+}
+
+Options defaults() {
+    return(Options { name = String::from("world"), times = 2, shout = false });
+}
+
+// One option off the front, then the rest the same way; an unknown word is skipped.
+// 앞에서 옵션 하나를 떼고, 나머지를 같은 식으로. 모르는 말은 건너뛴다.
+Options read(Options options, &[&str] args) {
+    return(choose(args) {
+        ["--name", auto value, auto rest @ ..] => read(Options { name = value.to_string(), ...options }, rest),
+        ["--times", auto value, auto rest @ ..] => read(Options { times = value.parse().unwrap_or(options.times), ...options }, rest),
+        ["--shout", auto rest @ ..] => read(Options { shout = true, ...options }, rest),
+        [_, auto rest @ ..] => read(options, rest),
+        [] => options,
+    });
+}
+
+Vec<String> greetings(&Options options) {
+    String line = format!("hello, {}", options.name);
+    String said = choose(options.shout) {
+        true => line.to_uppercase(),
+        false => line,
+    };
+
+    return((0..options.times).map((u32 n) -> said.clone()).collect());
+}

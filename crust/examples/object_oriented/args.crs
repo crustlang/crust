@@ -1,0 +1,68 @@
+// expect: name world, times 2, shout false|hello, world|hello, world
+// The same options in object style: Options starts out from its defaults (Default), takes in the arguments itself
+// (parse, apply), shows itself (Display) and knows its greetings. Try: Crust args.crs --name Ana --times 3 --shout.
+// 같은 옵션을 객체 스타일로. Options 는 기본값에서 출발하고(Default), 인자를 스스로 받아들이며(parse, apply),
+// 스스로를 보여 주고(Display), 제 인사말을 안다.
+use std::fmt;
+
+struct Options {
+    String name;
+    u32 times;
+    bool shout;
+}
+
+impl Default for Options {
+    Options default() {
+        return(Options { name = String::from("world"), times = 2, shout = false });
+    }
+}
+
+impl Options {
+    // Takes the arguments in one after another; an option that needs a value pulls the next one off.
+    // 인자를 차례로 받아들인다. 값이 필요한 옵션은 다음 것을 뽑아 간다.
+    Options parse(Vec<String> args) {
+        mut Options options = Options::default();
+        mut std::vec::IntoIter<String> rest = args.into_iter();
+
+        while(Some(auto flag) = rest.next()) {
+            options.apply(&flag, &mut rest);
+        }
+
+        return(options);
+    }
+
+    void apply(&mut self, &str flag, &mut std::vec::IntoIter<String> rest) {
+        switch(flag) {
+            "--name" => { self.name = rest.next().unwrap_or_default(); }
+            "--times" => { self.times = rest.next().and_then((String v) -> v.parse().ok()).unwrap_or(self.times); }
+            "--shout" => { self.shout = true; }
+            _ => { eprintln!("unknown option {flag}, left out"); }
+        }
+    }
+
+    Vec<String> greetings(&self) {
+        String line = format!("hello, {}", self.name);
+        String said = choose(self.shout) {
+            true => line.to_uppercase(),
+            false => line,
+        };
+
+        return(vec![said; self.times as usize]);
+    }
+}
+
+impl fmt::Display for Options {
+    fmt::Result fmt(&self, &mut fmt::Formatter f) {
+        return(write!(f, "name {}, times {}, shout {}", self.name, self.times, self.shout));
+    }
+}
+
+void main() {
+    Options options = Options::parse(std::env::args().skip(1).collect());
+
+    println!("{options}");
+
+    for(String line in options.greetings()) {
+        println!("{line}");
+    }
+}

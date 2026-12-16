@@ -1,0 +1,102 @@
+// expect: [] -> empty|[7] -> just 7|[3, 4] -> pair 3 and 4|[1, 2, 3, 4, 5] -> from 1 to 5, 3 between|sum of [1, 2, 3, 4, 5] = 15|[9, 7, 4] falls: true|[9, 7, 8] falls: false
+// The same list shapes in object style: a Shape is made from a slice by its pattern (Shape::of) and shows itself
+// (Display); a Numbers object knows its shape, its sum and whether it falls. Each method takes its own items
+// apart with a slice pattern.
+// 같은 목록 모양을 객체 스타일로. Shape 는 슬라이스를 패턴으로 보고 만들어지고(Shape::of) 자기를 보인다
+// (Display). Numbers 는 제 모양, 합, 내려가는지를 안다. 메서드마다 제 원소를 슬라이스 패턴으로 뜯는다.
+use std::fmt;
+
+variant Shape {
+    Empty,
+    One(i32),
+    Pair(i32, i32),
+    Run(i32, usize, i32),
+}
+
+impl Shape {
+    Shape of(&[i32] xs) {
+        Shape found = choose(xs) {
+            [] => Shape::Empty,
+            [auto one] => Shape::One(*one),
+            [auto a, auto b] => Shape::Pair(*a, *b),
+            [auto first, auto middle @ .., auto last] => Shape::Run(*first, middle.len(), *last),
+        };
+
+        return(found);
+    }
+}
+
+impl fmt::Display for Shape {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(choose(self) {
+            Shape::Empty => write!(f, "empty"),
+            Shape::One(auto one) => write!(f, "just {one}"),
+            Shape::Pair(auto a, auto b) => write!(f, "pair {a} and {b}"),
+            Shape::Run(auto first, auto between, auto last) => write!(f, "from {first} to {last}, {between} between"),
+        });
+    }
+}
+
+struct Numbers {
+    Vec<i32> items;
+}
+
+impl Numbers {
+    Numbers new(&[i32] items) {
+        return(Numbers { items = items.to_vec() });
+    }
+
+    Shape shape(&self) {
+        return(Shape::of(&self.items));
+    }
+
+    // The head comes off each time round until nothing is left.
+    // 아무것도 안 남을 때까지 돌 때마다 머리를 뗀다.
+    i32 sum(&self) {
+        mut i32 total = 0;
+        mut &[i32] rest = &self.items;
+
+        while([auto head, auto tail @ ..] = rest) {
+            total += *head;
+            rest = tail;
+        }
+
+        return(total);
+    }
+
+    bool falls(&self) {
+        mut bool falling = true;
+        mut &[i32] rest = &self.items;
+
+        while([auto a, auto b, ..] = rest) {
+            falling = falling && a > b;
+            rest = &rest[1..];
+        }
+
+        return(falling);
+    }
+}
+
+impl fmt::Display for Numbers {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "{:?}", self.items));
+    }
+}
+
+void main() {
+    for(&[i32] list in [&[][..], &[7][..], &[3, 4][..], &[1, 2, 3, 4, 5][..]]) {
+        Numbers numbers = Numbers::new(list);
+
+        println!("{numbers} -> {}", numbers.shape());
+    }
+
+    Numbers five = Numbers::new(&[1, 2, 3, 4, 5]);
+
+    println!("sum of {five} = {}", five.sum());
+
+    for(&[i32] list in [&[9, 7, 4][..], &[9, 7, 8][..]]) {
+        Numbers numbers = Numbers::new(list);
+
+        println!("{numbers} falls: {}", numbers.falls());
+    }
+}

@@ -1,0 +1,80 @@
+// JSON in object style, with serde: the JSON is read straight into structs (#[derive(Deserialize)]), and
+// the structs know their jobs: an Item knows its worth and whether it is out, a Stock reports on itself and
+// sums itself up into a Summary, which is written back out as JSON (#[derive(Serialize)]).
+// Run it with: cargo +crust run --bin object_oriented
+// JSON 을 객체 스타일로, serde 로. JSON 을 곧바로 구조체로 읽고(#[derive(Deserialize)]), 구조체가 제 일을 안다.
+// Item 은 제 값과 떨어졌는지를 알고, Stock 은 제 상태를 알리고 Summary 로 스스로 요약한다. Summary 는 다시
+// JSON 으로 써 낸다(#[derive(Serialize)]).
+use serde::{Deserialize, Serialize};
+use std::fmt;
+
+const &str STOCK = $json${
+    "shop": "corner",
+    "items": [
+        { "name": "apple", "price": 500, "count": 10 },
+        { "name": "pear", "price": 900, "count": 2 },
+        { "name": "cola", "price": 1200, "count": 0 }
+    ]
+}$json$;
+
+#[derive(Deserialize)]
+struct Item {
+    String name;
+    u64 price;
+    u64 count;
+}
+
+impl Item {
+    u64 worth(&self) {
+        return(self.count * self.price);
+    }
+
+    bool is_out(&self) {
+        return(self.count == 0);
+    }
+}
+
+impl fmt::Display for Item {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "{} {} x {} = {}", self.name, self.count, self.price, self.worth()));
+    }
+}
+
+#[derive(Deserialize)]
+struct Stock {
+    String shop;
+    Vec<Item> items;
+}
+
+// The fields go out in the order they are written here.
+// 필드는 여기 적힌 순서대로 나간다.
+#[derive(Serialize)]
+struct Summary {
+    Vec<String> out;
+    String shop;
+    u64 total;
+}
+
+impl Stock {
+    void report(&self) {
+        println!("shop {}, {} items", self.shop, self.items.len());
+        for(&Item item in self.items.iter()) {
+            println!("{item}");
+        }
+    }
+
+    Summary summary(&self) {
+        return(Summary {
+            out = self.items.iter().filter((&&Item item) -> item.is_out()).map((&Item item) -> item.name.clone()).collect(),
+            shop = self.shop.clone(),
+            total = self.items.iter().map((&Item item) -> item.worth()).sum(),
+        });
+    }
+}
+
+void main() {
+    Stock stock = serde_json::from_str(STOCK).expect("the stock is JSON");
+
+    stock.report();
+    println!("summary: {}", serde_json::to_string(&stock.summary()).unwrap());
+}

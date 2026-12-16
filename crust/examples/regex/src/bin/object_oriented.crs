@@ -1,0 +1,77 @@
+// Regular expressions in object style, with the regex crate: an Entry knows how to read itself out of a
+// ledger line (parse) and how to show its date, and a Ledger holds the entries and answers questions about
+// them. The pattern is built once, the first time it is needed (LazyLock), and shared after that.
+// Run it with: cargo +crust run --bin object_oriented
+// 정규식을 객체 스타일로, regex 크레이트로. Entry 는 장부 한 줄에서 자기를 읽어 내는 법(parse)과 제 날짜를
+// 보이는 법을 알고, Ledger 는 항목들을 갖고 그에 대한 물음에 답한다. 패턴은 처음 필요할 때 한 번 만들고
+// (LazyLock), 그 뒤로는 함께 쓴다.
+use regex::Regex;
+use std::sync::LazyLock;
+
+const &str LEDGER = "2026-12-16 alice@example.com paid 500
+2026-12-15 bob@example.org paid 900
+not a ledger line
+2026-11-30 carol@example.com refund 200";
+
+// year-month-day, who@where, paid or refund, an amount
+// 연-월-일, 누구@어디, paid 또는 refund, 금액
+static LazyLock<Regex> LINE = LazyLock::new(() -> Regex::new($re$^(\d{4})-(\d{2})-(\d{2}) (\w+)@([\w.]+) (paid|refund) (\d+)$$re$).unwrap());
+
+struct Entry {
+    String year;
+    String month;
+    String day;
+    String name;
+    String host;
+    bool paid;
+    u32 amount;
+}
+
+impl Entry {
+    // An entry, if the line is one.
+    // 줄이 항목이면 그 항목.
+    Option<Entry> parse(&str text) {
+        return(LINE.captures(text).map((regex::Captures found) -> Entry {
+            year = found[1].to_string(),
+            month = found[2].to_string(),
+            day = found[3].to_string(),
+            name = found[4].to_string(),
+            host = found[5].to_string(),
+            paid = &found[6] == "paid",
+            amount = found[7].parse().unwrap(),
+        }));
+    }
+
+    String date(&self) {
+        return(format!("{}.{}.{}", self.day, self.month, self.year));
+    }
+}
+
+struct Ledger {
+    Vec<Entry> entries;
+}
+
+impl Ledger {
+    Ledger read(&str text) {
+        return(Ledger { entries = text.lines().filter_map(Entry::parse).collect() });
+    }
+
+    Vec<&str> names_at(&self, &str host) {
+        return(self.entries.iter().filter((&&Entry e) -> e.host == host).map((&Entry e) -> e.name.as_str()).collect());
+    }
+
+    u32 sum(&self, bool paid) {
+        return(self.entries.iter().filter((&&Entry e) -> e.paid == paid).map((&Entry e) -> e.amount).sum());
+    }
+
+    void report(&self) {
+        println!("{} lines match", self.entries.len());
+        println!("dates: {}", self.entries.iter().map(Entry::date).collect::<Vec<String>>().join(" "));
+        println!("emails at example.com: {}", self.names_at("example.com").join(", "));
+        println!("paid {}, refund {}", self.sum(true), self.sum(false));
+    }
+}
+
+void main() {
+    Ledger::read(LEDGER).report();
+}

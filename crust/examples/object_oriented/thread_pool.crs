@@ -1,0 +1,114 @@
+// expect: primes below 100: 25|primes below 1000: 168|primes below 10000: 1229|primes below 20000: 2262|primes below 50000: 5133|primes below 100000: 9592
+// The same thread pool in object style: a ThreadPool owns its workers and hands each task to whichever one is
+// free (execute); when it is dropped it closes the queue and waits for them all (Drop). A PrimeCount is a job
+// that knows how to run itself and how to show its answer.
+// 같은 스레드 풀을 객체 스타일로. ThreadPool 은 제 일꾼들을 갖고, 일을 비어 있는 일꾼에게 넘긴다(execute).
+// 풀이 사라질 때는 큐를 닫고 일꾼들이 다 끝나기를 기다린다(Drop). PrimeCount 는 스스로 돌고 제 답을 보일 줄 아는 일이다.
+use std::collections::BTreeMap;
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+const u32 LIMITS[6] = [100, 1000, 10000, 20000, 50000, 100000];
+
+// Any work that can be sent to another thread and run there once.
+// 다른 스레드로 보내서 한 번 돌릴 수 있는 일이면 무엇이든.
+typedef Box<dyn FnOnce() + Send + 'static> Task;
+
+struct ThreadPool {
+    Vec<thread::JoinHandle<void>> workers;
+    Option<mpsc::Sender<Task>> sender;
+}
+
+impl ThreadPool {
+    ThreadPool new(usize size) {
+        (mpsc::Sender<Task> sender, mpsc::Receiver<Task> receiver) = mpsc::channel();
+        Arc<Mutex<mpsc::Receiver<Task>>> shared = Arc::new(Mutex::new(receiver));
+        Vec<thread::JoinHandle<void>> workers = (0..size)
+            .map((usize _id) -> {
+                Arc<Mutex<mpsc::Receiver<Task>>> mine = Arc::clone(&shared);
+                return(thread::spawn(move () -> ThreadPool::work(mine)));
+            })
+            .collect();
+
+        return(ThreadPool { workers, sender = Some(sender) });
+    }
+
+    // Hands a task over; the first free worker picks it up.
+    // 일을 넘긴다. 먼저 손이 빈 일꾼이 집어 간다.
+    void execute(&self, Task task) {
+        require &mpsc::Sender<Task> sender = self.sender.as_ref() {
+            sender.send(task).unwrap();
+        }
+    }
+
+    // A worker waits for tasks and runs them, until the pool closes the queue.
+    // 일꾼은 일을 기다렸다가 돌린다. 풀이 큐를 닫을 때까지.
+    void work(Arc<Mutex<mpsc::Receiver<Task>>> receiver) {
+        loop {
+            Result<Task, mpsc::RecvError> next = receiver.lock().unwrap().recv();
+            switch(next) {
+                Ok(Task task) => { task(); }
+                Err(_) => { break; }
+            }
+        }
+    }
+}
+
+impl Drop for ThreadPool {
+    void drop(&mut self) {
+        // Dropping the sender closes the queue; then every worker finishes what it holds and stops.
+        // 보내는 쪽을 버리면 큐가 닫힌다. 일꾼들은 쥔 일을 마치고 멈춘다.
+        drop(self.sender.take());
+        for(thread::JoinHandle<void> worker in self.workers.drain(..)) {
+            worker.join().unwrap();
+        }
+    }
+}
+
+struct PrimeCount {
+    u32 limit;
+}
+
+impl PrimeCount {
+    u32 run(&self) {
+        return((2..self.limit).filter((&u32 n) -> PrimeCount::is_prime(*n)).count() as u32);
+    }
+
+    bool is_prime(u32 n) {
+        mut u32 d = 2;
+        while(d * d <= n) {
+            if(n % d == 0) {
+                return(false);
+            }
+            d += 1;
+        }
+        return(true);
+    }
+
+    String report(&self, u32 count) {
+        return(format!("primes below {}: {}", self.limit, count));
+    }
+}
+
+void main() {
+    (mpsc::Sender<(usize, String)> sender, mpsc::Receiver<(usize, String)> receiver) = mpsc::channel();
+    ThreadPool pool = ThreadPool::new(4);
+
+    for((usize index, &u32 limit) in LIMITS.iter().enumerate()) {
+        PrimeCount job = PrimeCount { limit = *limit };
+        mpsc::Sender<(usize, String)> back = sender.clone();
+        pool.execute(Box::new(move () -> {
+            back.send((index, job.report(job.run()))).unwrap();
+        }));
+    }
+    // Waits for every worker, then lets the results be read in order.
+    // 일꾼들을 모두 기다린 뒤, 결과를 순서대로 읽는다.
+    drop(pool);
+    drop(sender);
+
+    BTreeMap<usize, String> lines = receiver.iter().collect();
+    for(String line in lines.into_values()) {
+        println!("{line}");
+    }
+}

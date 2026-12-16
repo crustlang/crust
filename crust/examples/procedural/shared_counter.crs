@@ -1,0 +1,45 @@
+// expect: 8 threads added 8000 numbers|total 4004000
+// Eight threads add the numbers 1 to 1000 into one shared total. The total sits behind a Mutex, and an Arc lets
+// every thread hold on to it; each thread locks it once per number. Main joins the threads in a loop, then reads
+// the total out.
+// 스레드 여덟이 1 부터 1000 까지를 하나의 공유 합계에 더한다. 합계는 Mutex 뒤에 있고, Arc 덕에 스레드마다 붙들 수
+// 있다. 스레드는 수 하나마다 한 번씩 잠근다. main 은 루프로 스레드를 기다린 뒤 합계를 읽어 낸다.
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+const usize THREADS = 8;
+const u64 UPTO = 1000;
+
+struct Shared {
+    u64 total;
+    usize adds;
+}
+
+void main() {
+    Arc<Mutex<Shared>> shared = Arc::new(Mutex::new(Shared { total = 0, adds = 0 }));
+    mut Vec<thread::JoinHandle<void>> handles = Vec::new();
+
+    for(usize t in 0..THREADS) {
+        Arc<Mutex<Shared>> mine = Arc::clone(&shared);
+
+        handles.push(thread::spawn(move () -> add_up(&mine)));
+    }
+
+    for(thread::JoinHandle<void> handle in handles) {
+        handle.join().unwrap();
+    }
+
+    auto done = shared.lock().unwrap();
+
+    println!("{THREADS} threads added {} numbers", done.adds);
+    println!("total {}", done.total);
+}
+
+void add_up(&Mutex<Shared> shared) {
+    for(u64 n in 1..=UPTO) {
+        mut auto guard = shared.lock().unwrap();
+
+        guard.total += n;
+        guard.adds += 1;
+    }
+}

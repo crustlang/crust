@@ -1,0 +1,100 @@
+// expect: locked + open -> locked (can't)|locked + unlock -> closed|closed + open -> open|open + lock -> open (can't)|open + close -> closed|closed + lock -> locked
+// The same door in object style, the state pattern: each state is an object of its own (Locked, Closed, Open)
+// that knows its name and which events it answers. A state that cannot take an event says so by giving back
+// None. The Door only holds its current state and hands each event over to it.
+// 같은 문을 객체 스타일로, 상태 패턴으로. 상태마다 제 객체가 있고(Locked, Closed, Open), 제 이름과 받아 주는 일을
+// 안다. 받을 수 없는 일이면 None 을 돌려주어 그렇다고 말한다. Door 는 지금 상태만 갖고, 일을 그 상태에게
+// 넘겨준다.
+
+variant Event {
+    Unlock,
+    Lock,
+    Open,
+    Close,
+}
+
+impl Event {
+    &'static str name(&self) {
+        return(choose(self) {
+            Event::Unlock => "unlock",
+            Event::Lock => "lock",
+            Event::Open => "open",
+            Event::Close => "close",
+        });
+    }
+}
+
+trait DoorState {
+    &'static str name(&self);
+    // The state this event leads to, or None when this state cannot take it.
+    // 이 일이 이끄는 상태. 이 상태가 받을 수 없으면 None.
+    Option<Box<dyn DoorState>> on(&self, &Event event);
+}
+
+struct Locked;
+struct Closed;
+struct Open;
+
+impl DoorState for Locked {
+    &'static str name(&self) { return("locked"); }
+
+    Option<Box<dyn DoorState>> on(&self, &Event event) {
+        return(choose(event) {
+            Event::Unlock => Some(Box::new(Closed) as Box<dyn DoorState>),
+            _ => None,
+        });
+    }
+}
+
+impl DoorState for Closed {
+    &'static str name(&self) { return("closed"); }
+
+    Option<Box<dyn DoorState>> on(&self, &Event event) {
+        return(choose(event) {
+            Event::Lock => Some(Box::new(Locked) as Box<dyn DoorState>),
+            Event::Open => Some(Box::new(Open) as Box<dyn DoorState>),
+            _ => None,
+        });
+    }
+}
+
+impl DoorState for Open {
+    &'static str name(&self) { return("open"); }
+
+    Option<Box<dyn DoorState>> on(&self, &Event event) {
+        return(choose(event) {
+            Event::Close => Some(Box::new(Closed) as Box<dyn DoorState>),
+            _ => None,
+        });
+    }
+}
+
+struct Door {
+    Box<dyn DoorState> state;
+}
+
+impl Door {
+    Door new() {
+        return(Door { state = Box::new(Locked) });
+    }
+
+    void handle(&mut self, Event event) {
+        &'static str before = self.state.name();
+
+        switch(self.state.on(&event)) {
+            Some(Box<dyn DoorState> after) => {
+                println!("{before} + {} -> {}", event.name(), after.name());
+                self.state = after;
+            }
+            None => { println!("{before} + {} -> {before} (can't)", event.name()); }
+        }
+    }
+}
+
+void main() {
+    mut Door door = Door::new();
+
+    for(Event event in [Event::Open, Event::Unlock, Event::Open, Event::Lock, Event::Close, Event::Lock]) {
+        door.handle(event);
+    }
+}

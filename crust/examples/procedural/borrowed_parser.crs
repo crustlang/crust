@@ -1,0 +1,74 @@
+// expect: name = crust|version = 0.1.4|edition = 2024|license = MIT OR Apache-2.0|skipped: broken line|edition is 2024
+// Reads key=value settings without copying a single letter: each Pair only points into the source text, and the
+// lifetime 'a says so (a Pair cannot outlive the text it points into). Comment lines are passed over, and lines
+// without = are set aside as skipped.
+// key=value 설정을 글자 하나 복사하지 않고 읽는다. Pair 는 원문 안을 가리키기만 하고, 라이프타임 'a 가 그것을
+// 말한다(Pair 는 가리키는 원문보다 오래 살 수 없다). 주석 줄은 건너뛰고, = 이 없는 줄은 skipped 로 따로 둔다.
+const &str SOURCE = "name=crust
+version=0.1.4
+# the year the edition came out
+edition=2024
+broken line
+license=MIT OR Apache-2.0";
+
+struct Pair<'a> {
+    &'a str key;
+    &'a str value;
+}
+
+struct Config<'a> {
+    Vec<Pair<'a>> pairs;
+    Vec<&'a str> skipped;
+}
+
+void main() {
+    Config config = parse(SOURCE);
+
+    for(&Pair pair in config.pairs.iter()) {
+        println!("{} = {}", pair.key, pair.value);
+    }
+
+    for(&&str line in config.skipped.iter()) {
+        println!("skipped: {line}");
+    }
+
+    switch(lookup(&config, "edition")) {
+        Some(auto value) => { println!("edition is {value}"); }
+        None => { println!("no edition"); }
+    }
+}
+
+// Splits the text into pairs. Nothing is copied: key and value are slices of text.
+// 글을 쌍으로 나눈다. 복사는 없다. key 와 value 는 text 의 조각이다.
+Config<'a> parse<'a>(&'a str text) {
+    mut Config<'a> config = Config { pairs = Vec::new(), skipped = Vec::new() };
+
+    for(&str line in text.lines()) {
+        &str trimmed = line.trim();
+
+        if(trimmed.is_empty() || trimmed.starts_with('#')) {
+            continue;
+        }
+
+        switch(trimmed.split_once('=')) {
+            Some((auto key, auto value)) => { config.pairs.push(Pair { key = key.trim(), value = value.trim() }); }
+            None => { config.skipped.push(trimmed); }
+        }
+    }
+
+    return(config);
+}
+
+// The value of a key, as a slice of the same source text.
+// 키의 값. 역시 같은 원문의 조각이다.
+Option<&'a str> lookup<'a>(&Config<'a> config, &str key) {
+    mut Option<&'a str> found = None;
+
+    for(&Pair pair in config.pairs.iter()) {
+        if(pair.key == key) {
+            found = Some(pair.value);
+        }
+    }
+
+    return(found);
+}

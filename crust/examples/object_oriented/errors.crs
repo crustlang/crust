@@ -1,0 +1,108 @@
+// expect: width = 80|height = 24|error: depth: "abc" is not a number|error: size: no '='|area: 1920|volume: error: depth: "abc" is not a number
+// The same settings in object style: a Config object reads its lines once and keeps what it found. The error is
+// a type of its own that shows itself (Display) and is a real std::error::Error, so it could be handed on to
+// any code that takes errors. Config answers for its own settings, and ? passes a failure up the line.
+// 같은 설정을 객체 스타일로. Config 객체가 줄을 한 번 읽고 찾은 것을 갖고 있다. 에러는 제 타입이 있어 스스로
+// 보이고(Display) 진짜 std::error::Error 이기도 해서, 에러를 받는 어떤 코드에도 넘겨줄 수 있다. Config 가 제
+// 설정을 대답하고, ? 가 실패를 위로 넘긴다.
+use std::fmt;
+
+const &str LINES[4] = ["width=80", "height=24", "depth=abc", "size"];
+
+#[derive(Clone, Debug)]
+variant ConfigError {
+    NoEquals(String),
+    NotNumber(String, String),
+    Missing(String),
+}
+
+impl fmt::Display for ConfigError {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(choose(self) {
+            ConfigError::NoEquals(auto line) => write!(f, "{line}: no '='"),
+            ConfigError::NotNumber(auto name, auto text) => write!(f, "{name}: \"{text}\" is not a number"),
+            ConfigError::Missing(auto name) => write!(f, "{name}: not set"),
+        });
+    }
+}
+
+impl std::error::Error for ConfigError {}
+
+struct Entry {
+    String name;
+    Result<u32, ConfigError> value;
+}
+
+struct Config {
+    Vec<Entry> entries;
+    Vec<ConfigError> problems;
+}
+
+impl Config {
+    // Lines that have no name at all (no '=') are kept aside as errors of their own.
+    // 이름조차 없는 줄('=' 없음)은 따로 에러로 남긴다.
+    Config read(&[&str] lines) {
+        mut Vec<Entry> entries = Vec::new();
+        mut Vec<ConfigError> problems = Vec::new();
+
+        for(&&str line in lines.iter()) {
+            switch(line.split_once('=')) {
+                Some((auto name, auto text)) => {
+                    entries.push(Entry { name = name.to_string(), value = Config::number(name, text) });
+                }
+                None => { problems.push(ConfigError::NoEquals(line.to_string())); }
+            }
+        }
+
+        return(Config { entries, problems });
+    }
+
+    Result<u32, ConfigError> number(&str name, &str text) {
+        return(text.parse::<u32>().map_err((auto _error) -> ConfigError::NotNumber(name.to_string(), text.to_string())));
+    }
+
+    Result<u32, ConfigError> get(&self, &str name) {
+        require &Entry entry = self.entries.iter().find((&&Entry entry) -> entry.name == name) else {
+            return(Err(ConfigError::Missing(name.to_string())));
+        }
+
+        return(entry.value.clone());
+    }
+
+    Result<u32, ConfigError> area(&self) {
+        return(Ok(self.get("width")? * self.get("height")?));
+    }
+
+    Result<u32, ConfigError> volume(&self) {
+        return(Ok(self.area()? * self.get("depth")?));
+    }
+
+    void show(&self) {
+        for(&Entry entry in self.entries.iter()) {
+            switch(&entry.value) {
+                Ok(auto value) => { println!("{} = {value}", entry.name); }
+                Err(auto error) => { println!("error: {error}"); }
+            }
+        }
+
+        for(&ConfigError problem in self.problems.iter()) {
+            println!("error: {problem}");
+        }
+    }
+}
+
+void main() {
+    Config config = Config::read(&LINES);
+
+    config.show();
+
+    report("area", config.area());
+    report("volume", config.volume());
+}
+
+void report(&str what, Result<u32, ConfigError> result) {
+    switch(result) {
+        Ok(auto value) => { println!("{what}: {value}"); }
+        Err(auto error) => { println!("{what}: error: {error}"); }
+    }
+}

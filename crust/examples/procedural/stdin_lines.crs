@@ -1,0 +1,59 @@
+// expect: 5 lines, 4 numbers|sum 54, max 30|skipped: thirty
+// Reads one number per line and sums them up. With - it reads standard input (seq 10 | Crust stdin_lines.crs -);
+// without it, a short text of its own. A line that is not a number is set aside and named at the end.
+// 한 줄에 수 하나씩 읽어 더한다. - 를 주면 표준 입력을, 안 주면 제 안의 짧은 글을 읽는다. 수가 아닌 줄은 따로
+// 모아 두었다가 끝에 알린다.
+const &str SAMPLE = "12\n7\nthirty\n30\n5\n";
+
+struct Tally {
+    usize lines;
+    Vec<i64> numbers;
+    Vec<String> skipped;
+}
+
+std::io::Result<void> main() {
+    bool from_stdin = std::env::args().nth(1).as_deref() == Some("-");
+    String text = choose(from_stdin) {
+        true => std::io::read_to_string(std::io::stdin())?,
+        false => SAMPLE.to_string(),
+    };
+
+    mut Tally tally = Tally { lines = 0, numbers = Vec::new(), skipped = Vec::new() };
+
+    for(&str line in text.lines()) {
+        add_line(&mut tally, line);
+    }
+
+    report(&tally);
+
+    return(Ok(void));
+}
+
+void add_line(&mut Tally tally, &str line) {
+    tally.lines += 1;
+
+    switch(line.trim().parse::<i64>()) {
+        Ok(auto n) => { tally.numbers.push(n); }
+        Err(_) => { tally.skipped.push(line.trim().to_string()); }
+    }
+}
+
+void report(&Tally tally) {
+    mut i64 sum = 0;
+    mut i64 max = i64::MIN;
+
+    for(i64 n in tally.numbers.iter().copied()) {
+        sum += n;
+
+        if(n > max) {
+            max = n;
+        }
+    }
+
+    println!("{} lines, {} numbers", tally.lines, tally.numbers.len());
+    println!("sum {sum}, max {max}");
+
+    if(!tally.skipped.is_empty()) {
+        println!("skipped: {}", tally.skipped.join(", "));
+    }
+}

@@ -1,0 +1,39 @@
+// expect: apple 4|fig 2|kiwi 1|pear 2|1: kiwi|2: fig, pear|4: apple
+// The same sales count in functional style: no mut, no loop. The words are folded into a HashMap, the HashMap is
+// collected into a BTreeMap to put it in order, and that is folded once more into groups by count.
+// 같은 판매 세기를 함수형으로. mut 도 루프도 없다. 낱말을 HashMap 으로 접고, 그 HashMap 을 BTreeMap 으로 모아
+// 순서를 잡고, 그것을 한 번 더 접어 개수별로 묶는다.
+use std::collections::{BTreeMap, HashMap};
+
+const &str SALES = "apple pear apple fig pear apple kiwi fig apple";
+
+void main() {
+    BTreeMap<&str, u32> ordered = counted(SALES).into_iter().collect();
+
+    ordered.iter().for_each(((&&str name, &u32 n)) -> println!("{name} {n}"));
+    grouped(&ordered).iter().for_each(((&u32 n, &Vec<&str> names)) -> println!("{n}: {}", names.join(", ")));
+}
+
+// Each word with its count: every word is folded into the map handed along.
+// 낱말마다 개수. 낱말 하나하나를 넘겨 가는 맵에 접어 넣는다.
+HashMap<&str, u32> counted(&str text) {
+    return(text.split_whitespace().fold(HashMap::new(), (HashMap<&str, u32> counts, &str word) -> with_one(counts, word)));
+}
+
+// The map with one more of this word.
+// 이 낱말이 하나 더 든 맵.
+HashMap<&'a str, u32> with_one<'a>(HashMap<&'a str, u32> counts, &'a str word) {
+    u32 n = counts.get(word).copied().unwrap_or(0) + 1;
+
+    return(counts.into_iter().chain(std::iter::once((word, n))).collect());
+}
+
+// The names grouped by count: each name joins the list of its count.
+// 개수별로 묶은 이름. 이름마다 제 개수의 목록에 들어간다.
+BTreeMap<u32, Vec<&'a str>> grouped<'a>(&BTreeMap<&'a str, u32> ordered) {
+    return(ordered.iter().fold(BTreeMap::new(), (BTreeMap<u32, Vec<&'a str>> groups, (&&'a str name, &u32 n)) -> {
+        Vec<&'a str> names = groups.get(n).cloned().unwrap_or_default().into_iter().chain(std::iter::once(*name)).collect();
+
+        return(groups.into_iter().chain(std::iter::once((*n, names))).collect());
+    }));
+}

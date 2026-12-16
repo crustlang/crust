@@ -1,0 +1,45 @@
+// expect: 3 lines in the file|most: pear 5|total: 10|file gone: true
+// The same file work in functional style: no mut, no loop. The text is read back into a list of pairs, and the
+// report is worked out from the list as a list of lines; nothing is counted up by hand.
+// 같은 파일 일을 함수형으로. mut 도 루프도 없다. 글을 (이름, 수) 목록으로 읽어 들이고, 보고는 그 목록에서 줄
+// 목록으로 바로 만든다. 손으로 세어 올리는 것이 없다.
+use std::fs;
+use std::path::PathBuf;
+
+const &str LIST = "apple 3\npear 5\nplum 2\n";
+
+std::io::Result<void> main() {
+    PathBuf path = std::env::temp_dir().join("crust_files_functional.txt");
+
+    fs::write(&path, LIST)?;
+
+    Vec<(String, u32)> entries = parsed(&fs::read_to_string(&path)?);
+
+    fs::remove_file(&path)?;
+
+    report(&entries).iter().for_each((auto line) -> println!("{line}"));
+    println!("file gone: {}", !path.exists());
+
+    return(Ok(void));
+}
+
+// Each line is a name and a count; a line that does not read that way drops out.
+// 한 줄은 이름과 수다. 그렇게 읽히지 않는 줄은 빠진다.
+Vec<(String, u32)> parsed(&str text) {
+    return(text.lines()
+        .filter_map((&str line) -> line.split_once(' '))
+        .filter_map(((&str name, &str count)) -> count.parse::<u32>().ok().map((u32 n) -> (name.to_string(), n)))
+        .collect());
+}
+
+// What the list says, line by line.
+// 목록이 말하는 것을 한 줄씩.
+Vec<String> report(&[(String, u32)] entries) {
+    String most = entries.iter()
+        .max_by_key((auto entry) -> entry.1)
+        .map((auto entry) -> format!("most: {} {}", entry.0, entry.1))
+        .unwrap_or_default();
+    u32 total = entries.iter().map((auto entry) -> entry.1).sum();
+
+    return(vec![format!("{} lines in the file", entries.len()), most, format!("total: {total}")]);
+}

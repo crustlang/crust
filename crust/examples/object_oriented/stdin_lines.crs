@@ -1,0 +1,88 @@
+// expect: 5 lines, 4 numbers|sum 54, max 30|skipped: thirty
+// The same line reading in object style: where the text comes from is an object behind a trait (Source), standard
+// input or a sample, picked at the start; a Stats object takes each line in and shows itself (Display).
+// Try: seq 10 | Crust stdin_lines.crs -
+// 같은 줄 읽기를 객체 스타일로. 글이 어디서 오는지는 트레이트(Source) 뒤의 객체다. 표준 입력이나 예시 글 중 하나를
+// 처음에 고른다. Stats 객체가 줄을 하나씩 받아들이고 스스로를 보여 준다(Display).
+use std::fmt;
+
+const &str SAMPLE = "12\n7\nthirty\n30\n5\n";
+
+trait Source {
+    String text(&self);
+}
+
+struct StandardInput;
+
+struct Sample;
+
+impl Source for StandardInput {
+    String text(&self) {
+        return(std::io::read_to_string(std::io::stdin()).unwrap_or_default());
+    }
+}
+
+impl Source for Sample {
+    String text(&self) {
+        return(SAMPLE.to_string());
+    }
+}
+
+struct Stats {
+    usize lines;
+    i64 sum;
+    Option<i64> max;
+    Vec<String> skipped;
+}
+
+impl Stats {
+    Stats new() {
+        return(Stats { lines = 0, sum = 0, max = None, skipped = Vec::new() });
+    }
+
+    // A number adds to the sum and may be the new biggest; anything else is set aside.
+    // 수는 합에 더해지고 새 최댓값이 될 수 있다. 다른 것은 따로 둔다.
+    void add(&mut self, &str line) {
+        self.lines += 1;
+
+        switch(line.trim().parse::<i64>()) {
+            Ok(auto n) => {
+                self.sum += n;
+                self.max = Some(self.max.map_or(n, (i64 m) -> m.max(n)));
+            }
+            Err(_) => { self.skipped.push(line.trim().to_string()); }
+        }
+    }
+
+    usize numbers(&self) {
+        return(self.lines - self.skipped.len());
+    }
+}
+
+impl fmt::Display for Stats {
+    fmt::Result fmt(&self, &mut fmt::Formatter f) {
+        writeln!(f, "{} lines, {} numbers", self.lines, self.numbers())?;
+        write!(f, "sum {}, max {}", self.sum, self.max.unwrap_or(0))?;
+
+        if(!self.skipped.is_empty()) {
+            write!(f, "\nskipped: {}", self.skipped.join(", "))?;
+        }
+
+        return(Ok(void));
+    }
+}
+
+void main() {
+    Box<dyn Source> source = choose(std::env::args().nth(1).as_deref() == Some("-")) {
+        true => Box::new(StandardInput),
+        false => Box::new(Sample),
+    };
+
+    mut Stats stats = Stats::new();
+
+    for(&str line in source.text().lines()) {
+        stats.add(line);
+    }
+
+    println!("{stats}");
+}

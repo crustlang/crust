@@ -1,0 +1,51 @@
+// expect: apple x3 = 1,500 won|pear x2 = 1,800 won|subtotal 3,300 won|tax 330 won|total 3,630 won
+// The same cart in functional style: no mut and no loop. Each mod is a set of pure functions, and main only
+// strings them together. use … as gives a function a clearer name where it is used (tax::of as tax_of). Commas
+// go in by recursion: the last three digits, after the commas of the rest.
+// 같은 장바구니를 함수형으로. mut 도 루프도 없다. mod 마다 순수 함수 몇 개가 있고, main 은 그것들을 이어 붙이기만
+// 한다. use … as 로 쓰는 곳에서 더 알기 쉬운 이름을 붙인다(tax::of as tax_of). 쉼표는 재귀로 넣는다: 나머지의 쉼표
+// 뒤에 마지막 세 자리.
+use money::won;
+use tax::of as tax_of;
+use cart::{cost, subtotal};
+
+mod money {
+    pub String won(u64 amount) {
+        return(grouped(amount) + " won");
+    }
+
+    String grouped(u64 n) {
+        return(((n < 1000) => n.to_string() else format!("{},{:03}", grouped(n / 1000), n % 1000)));
+    }
+}
+
+mod tax {
+    pub u64 of(u64 amount) {
+        return(amount * 10 / 100);
+    }
+}
+
+mod cart {
+    // A line: (name, count, price).
+    // 한 줄: (이름, 개수, 값).
+    pub typedef (&'static str, u64, u64) Line;
+
+    pub u64 cost(&Line line) {
+        return(line.1 * line.2);
+    }
+
+    pub u64 subtotal(&[Line] lines) {
+        return(lines.iter().map(cost).sum());
+    }
+}
+
+const cart::Line LINES[2] = [("apple", 3, 500), ("pear", 2, 900)];
+
+void main() {
+    u64 sub = subtotal(&LINES);
+
+    LINES.iter()
+        .map((&cart::Line line) -> format!("{} x{} = {}", line.0, line.1, won(cost(line))))
+        .chain([format!("subtotal {}", won(sub)), format!("tax {}", won(tax_of(sub))), format!("total {}", won(sub + tax_of(sub)))])
+        .for_each((String line) -> println!("{line}"));
+}

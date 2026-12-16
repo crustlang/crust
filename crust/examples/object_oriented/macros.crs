@@ -1,0 +1,64 @@
+// expect: circle r=2: area 12.57|square side=3: area 9.00|hexagon side=1: area 2.60|total area 24.16
+// macro_rules! in object style: one macro writes a whole kind of shape, the struct and its Shape impl, so a
+// new shape is one line. A Drawing holds any shapes (Box<dyn Shape>) and reports on them. The body of a
+// macro_rules! stays Rust (struct … { r: f64 }, fn …), because rustc expands it after crust is read; the
+// code that uses the shapes is crust.
+// macro_rules! 를 객체 스타일로: 매크로 하나가 도형 한 가지를 통째로, 구조체와 Shape 구현까지 써 준다. 그래서 새
+// 도형은 한 줄이다. Drawing 은 어떤 도형이든(Box<dyn Shape>) 담고 그것들을 알린다. macro_rules! 의 본문은
+// Rust 그대로다(struct … { r: f64 }, fn …). crust 를 읽은 뒤에 rustc 가 펼치기 때문이다. 도형을 쓰는 쪽은 crust 다.
+use std::f64::consts::PI;
+
+trait Shape {
+    f64 area(&self);
+    String label(&self);
+}
+
+// shape!(Name, field, "label", s => area): a struct with one size field, and how its area is worked out.
+// shape!(이름, 필드, "이름표", s => 넓이): 크기 필드 하나를 가진 구조체와, 그 넓이를 구하는 법.
+macro_rules! shape {
+    ($name:ident, $field:ident, $label:expr, $s:ident => $area:expr) => {
+        struct $name {
+            $field: f64,
+        }
+
+        impl Shape for $name {
+            fn area(&self) -> f64 {
+                let $s = self;
+                $area
+            }
+
+            fn label(&self) -> String {
+                format!("{} {}={}", $label, stringify!($field), self.$field)
+            }
+        }
+    };
+}
+
+shape!(Circle, r, "circle", s => PI * s.r * s.r);
+shape!(Square, side, "square", s => s.side * s.side);
+shape!(Hexagon, side, "hexagon", s => 3.0 * 3f64.sqrt() / 2.0 * s.side * s.side);
+
+struct Drawing {
+    Vec<Box<dyn Shape>> shapes;
+}
+
+impl Drawing {
+    f64 total(&self) {
+        return(self.shapes.iter().map((&Box<dyn Shape> s) -> s.area()).sum());
+    }
+
+    void report(&self) {
+        for(&Box<dyn Shape> s in self.shapes.iter()) {
+            println!("{}: area {:.2}", s.label(), s.area());
+        }
+        println!("total area {:.2}", self.total());
+    }
+}
+
+void main() {
+    Drawing drawing = Drawing {
+        shapes = vec![Box::new(Circle { r = 2.0 }), Box::new(Square { side = 3.0 }), Box::new(Hexagon { side = 1.0 })],
+    };
+
+    drawing.report();
+}

@@ -1,0 +1,99 @@
+// expect: / 25|  docs 7|  src 18|    util 8|up from io: util < src < /
+// A folder tree that points both ways. Each node owns its children (Rc) but only looks back at its parent (Weak),
+// so the two never keep each other alive. RefCell lets a child be hooked on after the node is made. The sizes are
+// added up with a stack of nodes still to visit, and the way up is found by walking the parents.
+// 양쪽으로 가리키는 폴더 트리. 노드는 자식을 가지고(Rc) 부모는 돌아보기만 한다(Weak). 그래서 서로를 붙잡아
+// 살려 두지 않는다. RefCell 덕에 노드를 만든 뒤에 자식을 걸 수 있다. 크기는 갈 곳을 쌓아 둔 스택으로 더하고,
+// 올라가는 길은 부모를 따라 걸어서 찾는다.
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
+
+struct Node {
+    String name;
+    u32 size;
+    RefCell<Weak<Node>> parent;
+    RefCell<Vec<Rc<Node>>> children;
+}
+
+void main() {
+    Rc<Node> root = node("/", 0);
+    Rc<Node> docs = node("docs", 0);
+    Rc<Node> src = node("src", 0);
+    Rc<Node> util = node("util", 0);
+    Rc<Node> io = node("io", 2);
+
+    attach(&root, &docs);
+    attach(&docs, &node("readme", 3));
+    attach(&docs, &node("notes", 4));
+    attach(&root, &src);
+    attach(&src, &node("main", 10));
+    attach(&src, &util);
+    attach(&util, &node("lib", 6));
+    attach(&util, &io);
+
+    show(&root);
+    println!("up from io: {}", path_up(&io));
+}
+
+Rc<Node> node(&str name, u32 size) {
+    return(Rc::new(Node {
+        name = name.to_string(),
+        size,
+        parent = RefCell::new(Weak::new()),
+        children = RefCell::new(Vec::new()),
+    }));
+}
+
+// Hooks a child on: the parent holds it, the child looks back with a Weak.
+// 자식을 건다. 부모는 붙잡고, 자식은 Weak 로 돌아본다.
+void attach(&Rc<Node> parent, &Rc<Node> child) {
+    *child.parent.borrow_mut() = Rc::downgrade(parent);
+    parent.children.borrow_mut().push(Rc::clone(child));
+}
+
+// The size of a node and everything under it, added up with a stack instead of recursion.
+// 노드와 그 아래 모두의 크기. 재귀 대신 스택으로 더한다.
+u32 total(&Rc<Node> top) {
+    mut u32 sum = 0;
+    mut Vec<Rc<Node>> waiting = vec![Rc::clone(top)];
+
+    while(Some(auto node) = waiting.pop()) {
+        sum += node.size;
+
+        for(&Rc<Node> child in node.children.borrow().iter()) {
+            waiting.push(Rc::clone(child));
+        }
+    }
+
+    return(sum);
+}
+
+// Every folder (a node with children) with its total, indented by depth.
+// 폴더(자식이 있는 노드)마다 합계를, 깊이만큼 들여 쓴다.
+void show(&Rc<Node> root) {
+    mut Vec<(Rc<Node>, usize)> waiting = vec![(Rc::clone(root), 0)];
+
+    while(Some((auto node, auto depth)) = waiting.pop()) {
+        if(!node.children.borrow().is_empty()) {
+            println!("{}{} {}", "  ".repeat(depth), node.name, total(&node));
+
+            for(&Rc<Node> child in node.children.borrow().iter().rev()) {
+                waiting.push((Rc::clone(child), depth + 1));
+            }
+        }
+    }
+}
+
+// The names on the way up to the root. upgrade() turns a Weak back into an Rc while the parent still lives.
+// 뿌리까지 올라가는 길의 이름들. upgrade() 는 부모가 살아 있는 동안 Weak 를 다시 Rc 로 바꾼다.
+String path_up(&Rc<Node> start) {
+    mut Vec<String> names = Vec::new();
+    mut Option<Rc<Node>> current = start.parent.borrow().upgrade();
+
+    while(Some(auto node) = current) {
+        names.push(node.name.clone());
+        current = node.parent.borrow().upgrade();
+    }
+
+    return(names.join(" < "));
+}

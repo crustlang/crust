@@ -1,0 +1,63 @@
+// expect: width = 80|height = 24|error: depth: "abc" is not a number|error: size: no '='|area: 1920|volume: error: depth: "abc" is not a number
+// The same settings in functional style: no mut and no loop. Every line maps to a Result, and a Result is just
+// a value: it is mapped, chained (and_then) and folded like any other. ? still hands an error back, and a
+// product of several settings is one chain that stops at the first error.
+// 같은 설정을 함수형으로. mut 도 루프도 없다. 줄마다 Result 로 바뀌고, Result 는 그냥 값이다. 다른 값처럼
+// map 하고, 잇고(and_then), 접는다(fold). ? 는 여전히 에러를 넘기고, 설정 여럿의 곱은 첫 에러에서 멈추는
+// 사슬 하나다.
+use std::fmt;
+
+const &str LINES[4] = ["width=80", "height=24", "depth=abc", "size"];
+
+variant ConfigError {
+    NoEquals(String),
+    NotNumber(String, String),
+    Missing(String),
+}
+
+impl fmt::Display for ConfigError {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(choose(self) {
+            ConfigError::NoEquals(auto line) => write!(f, "{line}: no '='"),
+            ConfigError::NotNumber(auto name, auto text) => write!(f, "{name}: \"{text}\" is not a number"),
+            ConfigError::Missing(auto name) => write!(f, "{name}: not set"),
+        });
+    }
+}
+
+void main() {
+    LINES.iter().map((&&str line) -> shown(parse_line(line))).for_each((String text) -> println!("{text}"));
+    println!("area: {}", either(product(&LINES, &["width", "height"])));
+    println!("volume: {}", either(product(&LINES, &["width", "height", "depth"])));
+}
+
+Result<(String, u32), ConfigError> parse_line(&str line) {
+    (&str name, &str text) = line.split_once('=').ok_or_else(() -> ConfigError::NoEquals(line.to_string()))?;
+    u32 value = text.parse::<u32>().map_err((auto _error) -> ConfigError::NotNumber(name.to_string(), text.to_string()))?;
+
+    return(Ok((name.to_string(), value)));
+}
+
+// The first line with that name, read; Missing when there is none.
+// 그 이름이 붙은 첫 줄을 읽는다. 없으면 Missing.
+Result<u32, ConfigError> setting(&[&str] lines, &str wanted) {
+    return(lines.iter()
+        .find((&&&str line) -> line.split_once('=').map(((&str name, &str _text)) -> name) == Some(wanted))
+        .ok_or_else(() -> ConfigError::Missing(wanted.to_string()))
+        .and_then((&&str line) -> parse_line(line))
+        .map(((String _name, u32 value)) -> value));
+}
+
+// Several settings multiplied: the fold carries a Result, so the first error rides through to the end.
+// 설정 여럿을 곱한다. fold 가 Result 를 들고 가니, 첫 에러가 끝까지 실려 간다.
+Result<u32, ConfigError> product(&[&str] lines, &[&str] names) {
+    return(names.iter().fold(Ok(1), (Result<u32, ConfigError> so_far, &&str name) -> so_far.and_then((u32 n) -> setting(lines, name).map((u32 value) -> n * value))));
+}
+
+String shown(Result<(String, u32), ConfigError> result) {
+    return(result.map_or_else((ConfigError error) -> format!("error: {error}"), ((String name, u32 value)) -> format!("{name} = {value}")));
+}
+
+String either(Result<u32, ConfigError> result) {
+    return(result.map_or_else((ConfigError error) -> format!("error: {error}"), (u32 value) -> value.to_string()));
+}

@@ -1,0 +1,64 @@
+// expect: [] -> empty|[7] -> just 7|[3, 4] -> pair 3 and 4|[1, 2, 3, 4, 5] -> from 1 to 5, 3 between|sum of [1, 2, 3, 4, 5] = 15|[9, 7, 4] falls: true|[9, 7, 8] falls: false
+// Takes lists apart by their shape. A slice pattern names the parts it takes out: [] is empty, [auto one] has one
+// item, [auto first, .., auto last] has at least two, and auto rest @ .. keeps what is left as a smaller slice.
+// Here the loops walk a list by taking off its head each time round.
+// 목록을 모양대로 뜯어낸다. 슬라이스 패턴은 꺼내는 부분에 이름을 붙인다: [] 는 빈 것, [auto one] 은 하나,
+// [auto first, .., auto last] 는 둘 이상, auto rest @ .. 는 남은 것을 더 작은 슬라이스로 둔다. 여기서 루프는
+// 돌 때마다 머리를 떼어 내며 목록을 걷는다.
+void main() {
+    Vec<Vec<i32>> lists = vec![vec![], vec![7], vec![3, 4], vec![1, 2, 3, 4, 5]];
+
+    for(&Vec<i32> list in lists.iter()) {
+        println!("{list:?} -> {}", describe(list));
+    }
+
+    println!("sum of {:?} = {}", lists[3], sum(&lists[3]));
+
+    for(&[i32] list in [&[9, 7, 4][..], &[9, 7, 8][..]]) {
+        println!("{list:?} falls: {}", falls(list));
+    }
+}
+
+// What a list looks like, by its shape.
+// 목록이 어떻게 생겼는지, 모양으로.
+String describe(&[i32] xs) {
+    String found = choose(xs) {
+        [] => String::from("empty"),
+        [auto one] => format!("just {one}"),
+        [auto a, auto b] => format!("pair {a} and {b}"),
+        [auto first, auto middle @ .., auto last] => format!("from {first} to {last}, {} between", middle.len()),
+    };
+
+    return(found);
+}
+
+// Adds up a list: the head comes off each time round, the tail is what is left.
+// 목록을 더한다. 돌 때마다 머리를 떼고, 꼬리가 남은 것이 된다.
+i32 sum(&[i32] xs) {
+    mut i32 total = 0;
+    mut &[i32] rest = xs;
+
+    while([auto head, auto tail @ ..] = rest) {
+        total += *head;
+        rest = tail;
+    }
+
+    return(total);
+}
+
+// Whether every item is smaller than the one before: the first two are looked at, then one comes off.
+// 모든 원소가 앞의 것보다 작은지. 앞의 둘을 보고, 하나를 뗀다.
+bool falls(&[i32] xs) {
+    mut bool falling = true;
+    mut &[i32] rest = xs;
+
+    while([auto a, auto b, ..] = rest) {
+        if(a <= b) {
+            falling = false;
+        }
+
+        rest = &rest[1..];
+    }
+
+    return(falling);
+}

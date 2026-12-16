@@ -1,0 +1,49 @@
+// Regular expressions in procedural style, with the regex crate: one pattern takes a ledger line apart
+// into its pieces (captures), and a for loop over the lines adds things up as it goes. The pattern sits in
+// a $re$ … $re$ string, so its backslashes stay as they are (\d, not \\d); a named tag lets the pattern
+// end in its own $.
+// Run it with: cargo +crust run --bin procedural
+// 정규식을 절차형으로, regex 크레이트로. 패턴 하나가 장부 한 줄을 조각(captures)으로 나누고, 줄을 도는 for 루프가
+// 가면서 더한다. 패턴은 $re$ … $re$ 문자열 안에 있어서 역슬래시를 그대로 쓴다(\\d 가 아니라 \d). 이름 붙은
+// 태그라서 패턴이 제 $ 로 끝나도 된다.
+use regex::Regex;
+
+const &str LEDGER = "2026-12-16 alice@example.com paid 500
+2026-12-15 bob@example.org paid 900
+not a ledger line
+2026-11-30 carol@example.com refund 200";
+
+void main() {
+    // year-month-day, who@where, paid or refund, an amount
+    // 연-월-일, 누구@어디, paid 또는 refund, 금액
+    Regex line = Regex::new($re$^(\d{4})-(\d{2})-(\d{2}) (\w+)@([\w.]+) (paid|refund) (\d+)$$re$).unwrap();
+
+    mut u32 matched = 0;
+    mut Vec<String> dates = Vec::new();
+    mut Vec<String> names = Vec::new();
+    mut u32 paid = 0;
+    mut u32 refund = 0;
+
+    for(&str text in LEDGER.lines()) {
+        require regex::Captures found = line.captures(text) else {
+            continue;
+        }
+        matched += 1;
+        dates.push(format!("{}.{}.{}", &found[3], &found[2], &found[1]));
+        if(&found[5] == "example.com") {
+            names.push(found[4].to_string());
+        }
+
+        u32 amount = found[7].parse().unwrap();
+        if(&found[6] == "paid") {
+            paid += amount;
+        } else {
+            refund += amount;
+        }
+    }
+
+    println!("{matched} lines match");
+    println!("dates: {}", dates.join(" "));
+    println!("emails at example.com: {}", names.join(", "));
+    println!("paid {paid}, refund {refund}");
+}

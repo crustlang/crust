@@ -5,3 +5,5 @@
 /examples/itertools_rayon/target/
 /examples/parser/*/target/
 /tools/*/target/
+/examples/json/target/
+/examples/regex/target/

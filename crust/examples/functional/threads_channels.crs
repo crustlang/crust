@@ -1,0 +1,40 @@
+// expect: 1..5000: 669 primes|5001..10000: 560 primes|10001..15000: 525 primes|15001..20000: 508 primes|in all: 2262 primes
+// The same prime count in functional style: no mut, no loop. The workers are mapped out of the worker numbers, the
+// channel's results are collected straight into a BTreeMap, which keeps them in order by worker, and the total is
+// a sum over its values.
+// 같은 소수 세기를 함수형으로. mut 도 루프도 없다. 일꾼은 일꾼 번호에서 map 으로 띄우고, 채널의 결과는 BTreeMap 으로
+// 바로 모은다. 맵이 일꾼 순서를 지켜 주고, 합계는 그 값들의 sum 이다.
+use std::collections::BTreeMap;
+use std::sync::mpsc;
+use std::thread;
+
+const usize WORKERS = 4;
+const usize CHUNK = 5000;
+
+void main() {
+    (auto sender, auto receiver) = mpsc::channel::<(usize, usize)>();
+    Vec<thread::JoinHandle<void>> workers = (0..WORKERS).map((usize id) -> worker(id, sender.clone())).collect();
+
+    // The workers hold their own senders; once this one is dropped, the collect below ends when they are done.
+    // 일꾼들은 제 보내는 쪽을 갖고 있다. 이것을 버리면, 일꾼이 다 끝났을 때 아래 collect 가 끝난다.
+    drop(sender);
+
+    BTreeMap<usize, usize> counts = receiver.iter().collect();
+
+    counts.iter().for_each(((&usize id, &usize count)) ->
+        println!("{}..{}: {} primes", id * CHUNK + 1, (id + 1) * CHUNK, count));
+    println!("in all: {} primes", counts.values().sum::<usize>());
+    workers.into_iter().for_each((auto w) -> w.join().unwrap());
+}
+
+thread::JoinHandle<void> worker(usize id, mpsc::Sender<(usize, usize)> sender) {
+    return(thread::spawn(move () -> sender.send((id, count_primes(id * CHUNK + 1, (id + 1) * CHUNK))).unwrap()));
+}
+
+usize count_primes(usize from, usize to) {
+    return((from..=to).filter((&usize n) -> is_prime(*n)).count());
+}
+
+bool is_prime(usize n) {
+    return(n >= 2 && (2..).take_while((&usize d) -> *d * *d <= n).all((usize d) -> n % d != 0));
+}

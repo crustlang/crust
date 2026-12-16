@@ -1,0 +1,95 @@
+// expect: 3 lines in the file|most: pear 5|total: 10|file gone: true
+// The same file work in object style: a TempFile writes itself out when it is made and cleans itself up when its
+// owner lets go of it (Drop). A ShoppingList reads itself in from text, and knows its biggest entry and its total.
+// 같은 파일 일을 객체 스타일로. TempFile 은 만들 때 스스로 써지고, 주인이 놓으면(Drop) 스스로 치운다.
+// ShoppingList 는 글에서 스스로 읽혀 오고, 가장 큰 항목과 합계를 안다.
+use std::fs;
+use std::path::PathBuf;
+
+const &str LIST = "apple 3\npear 5\nplum 2\n";
+
+struct TempFile {
+    PathBuf path;
+}
+
+impl TempFile {
+    // Writes the text out to a file of this name in the system's temp folder.
+    // 시스템 임시 폴더에 이 이름의 파일로 글을 써 둔다.
+    std::io::Result<TempFile> create(&str name, &str text) {
+        PathBuf path = std::env::temp_dir().join(name);
+
+        fs::write(&path, text)?;
+
+        return(Ok(TempFile { path }));
+    }
+
+    std::io::Result<String> read(&self) {
+        return(fs::read_to_string(&self.path));
+    }
+}
+
+// The file goes away as soon as its owner lets go of it.
+// 주인이 놓자마자 파일도 사라진다.
+impl Drop for TempFile {
+    void drop(&mut self) {
+        _ = fs::remove_file(&self.path);
+    }
+}
+
+struct Entry {
+    String name;
+    u32 count;
+}
+
+struct ShoppingList {
+    Vec<Entry> entries;
+}
+
+impl ShoppingList {
+    // Each line is a name and a count; a line that does not read that way is left out.
+    // 한 줄은 이름과 수다. 그렇게 읽히지 않는 줄은 빼 둔다.
+    ShoppingList from_text(&str text) {
+        mut Vec<Entry> entries = Vec::new();
+
+        for(&str line in text.lines()) {
+            Vec<&str> parts = line.split_whitespace().collect();
+
+            if(parts.len() == 2) {
+                entries.push(Entry { name = parts[0].to_string(), count = parts[1].parse().unwrap_or(0) });
+            }
+        }
+
+        return(ShoppingList { entries });
+    }
+
+    usize len(&self) {
+        return(self.entries.len());
+    }
+
+    Option<&Entry> most(&self) {
+        return(self.entries.iter().max_by_key((auto entry) -> entry.count));
+    }
+
+    u32 total(&self) {
+        return(self.entries.iter().map((auto entry) -> entry.count).sum());
+    }
+}
+
+std::io::Result<void> main() {
+    TempFile file = TempFile::create("crust_files_object.txt", LIST)?;
+    ShoppingList list = ShoppingList::from_text(&file.read()?);
+
+    println!("{} lines in the file", list.len());
+
+    &Entry most = list.most().expect("the list is empty");
+
+    println!("most: {} {}", most.name, most.count);
+    println!("total: {}", list.total());
+
+    PathBuf path = file.path.clone();
+
+    drop(file);
+    println!("file gone: {}", !path.exists());
+
+    return(Ok(void));
+}

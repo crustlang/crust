@@ -1,0 +1,59 @@
+// expect: 3 lines in the file|most: pear 5|total: 10|file gone: true
+// Writes a short shopping list out to a file in the system's temp folder, reads it back, finds the biggest entry and
+// adds up the counts in one loop, then cleans the file up.
+// 짧은 장보기 목록을 시스템 임시 폴더의 파일에 쓰고, 다시 읽어 들여, 루프 하나로 가장 큰 항목을 찾고 수를 더한 뒤,
+// 파일을 지운다.
+use std::fs;
+use std::path::PathBuf;
+
+const &str LIST = "apple 3\npear 5\nplum 2\n";
+
+struct Entry {
+    String name;
+    u32 count;
+}
+
+std::io::Result<void> main() {
+    PathBuf path = std::env::temp_dir().join("crust_files_procedural.txt");
+
+    fs::write(&path, LIST)?;
+
+    Vec<Entry> entries = parse(&fs::read_to_string(&path)?);
+
+    println!("{} lines in the file", entries.len());
+
+    mut usize most = 0;
+    mut u32 total = 0;
+
+    for(usize i in 0..entries.len()) {
+        total += entries[i].count;
+
+        if(entries[i].count > entries[most].count) {
+            most = i;
+        }
+    }
+
+    println!("most: {} {}", entries[most].name, entries[most].count);
+    println!("total: {total}");
+
+    fs::remove_file(&path)?;
+    println!("file gone: {}", !path.exists());
+
+    return(Ok(void));
+}
+
+// Each line is a name and a count; a line that does not read that way is left out.
+// 한 줄은 이름과 수다. 그렇게 읽히지 않는 줄은 빼 둔다.
+Vec<Entry> parse(&str text) {
+    mut Vec<Entry> entries = Vec::new();
+
+    for(&str line in text.lines()) {
+        Vec<&str> parts = line.split_whitespace().collect();
+
+        if(parts.len() == 2) {
+            entries.push(Entry { name = parts[0].to_string(), count = parts[1].parse().unwrap_or(0) });
+        }
+    }
+
+    return(entries);
+}

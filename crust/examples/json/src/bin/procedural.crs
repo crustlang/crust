@@ -1,0 +1,46 @@
+// JSON in procedural style, with serde_json: the text is read into a Value (a tree of maps, lists and plain
+// values), and the program walks it by hand with loops, as one would in C with a JSON library. The summary
+// is put together the same way, a Map filled in field by field, and written back out as JSON. The JSON text
+// sits in a $json$ … $json$ string, where nothing needs escaping (as with PostgreSQL's dollar quotes).
+// Run it with: cargo +crust run --bin procedural
+// JSON 을 절차형으로, serde_json 으로. 글을 Value(맵, 목록, 값으로 된 나무)로 읽고, C 에서 JSON 라이브러리를
+// 쓰듯 루프로 직접 훑는다. 요약도 같은 식으로, Map 에 필드를 하나씩 채워 넣고 다시 JSON 으로 써 낸다.
+// JSON 글은 $json$ … $json$ 문자열 안에 있어서 아무것도 이스케이프하지 않는다(PostgreSQL 의 달러 인용과 같다).
+use serde_json::{Map, Value};
+
+const &str STOCK = $json${
+    "shop": "corner",
+    "items": [
+        { "name": "apple", "price": 500, "count": 10 },
+        { "name": "pear", "price": 900, "count": 2 },
+        { "name": "cola", "price": 1200, "count": 0 }
+    ]
+}$json$;
+
+void main() {
+    Value stock = serde_json::from_str(STOCK).expect("the stock is JSON");
+    &str shop = stock["shop"].as_str().unwrap_or("?");
+    &Vec<Value> items = stock["items"].as_array().expect("items is a list");
+
+    println!("shop {shop}, {} items", items.len());
+
+    mut u64 total = 0;
+    mut Vec<Value> out = Vec::new();
+    for(&Value item in items) {
+        &str name = item["name"].as_str().unwrap_or("?");
+        u64 price = item["price"].as_u64().unwrap_or(0);
+        u64 count = item["count"].as_u64().unwrap_or(0);
+
+        println!("{name} {count} x {price} = {}", count * price);
+        total += count * price;
+        if(count == 0) {
+            out.push(Value::from(name));
+        }
+    }
+
+    mut Map<String, Value> summary = Map::new();
+    summary.insert(String::from("shop"), Value::from(shop));
+    summary.insert(String::from("total"), Value::from(total));
+    summary.insert(String::from("out"), Value::Array(out));
+    println!("summary: {}", Value::Object(summary));
+}

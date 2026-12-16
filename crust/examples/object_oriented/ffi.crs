@@ -1,0 +1,94 @@
+// expect: strlen(crust) = 5|abs(-42) = 42|atoi(123abc) = 123|toupper(crust) = CRUST|qsort: 1 2 3 5 8 9
+// The same C calls in object style: a CText owns a C string (CString adds the 0 at the end) and answers
+// through the C library: its length (strlen), its number (atoi), its upper case (toupper). A CNumbers sorts
+// itself with qsort. The unsafe calls stay inside the methods, so whoever uses the objects never sees them.
+// 같은 C 호출을 객체 스타일로. CText 는 C 문자열을 갖고(CString 이 끝의 0 을 붙인다) C 라이브러리를 통해
+// 답한다: 길이(strlen), 숫자(atoi), 대문자(toupper). CNumbers 는 qsort 로 스스로 정렬한다. unsafe 호출은
+// 메서드 안에만 있어서, 객체를 쓰는 쪽은 그것을 보지 않는다.
+use std::ffi::{c_char, c_int, c_void, CString};
+use std::fmt;
+
+unsafe extern "C" {
+    usize strlen(*const c_char text);
+    c_int abs(c_int n);
+    c_int atoi(*const c_char text);
+    c_int toupper(c_int c);
+    void qsort(*mut c_void base, usize count, usize size, unsafe extern "C" c_int fn(*const c_void, *const c_void) compare);
+}
+
+struct CText {
+    CString text;
+}
+
+impl CText {
+    CText new(&str text) {
+        return(CText { text = CString::new(text).unwrap() });
+    }
+
+    usize len(&self) {
+        unsafe {
+            return(strlen(self.text.as_ptr()));
+        }
+    }
+
+    c_int number(&self) {
+        unsafe {
+            return(atoi(self.text.as_ptr()));
+        }
+    }
+
+    String upper(&self) {
+        return(self.text.as_bytes().iter().map((&u8 b) -> CText::upper_byte(*b)).collect());
+    }
+
+    char upper_byte(u8 b) {
+        unsafe {
+            return(toupper(b as c_int) as u8 as char);
+        }
+    }
+}
+
+struct CNumbers {
+    Vec<i32> items;
+}
+
+impl CNumbers {
+    void sort(&mut self) {
+        unsafe {
+            qsort(self.items.as_mut_ptr() as *mut c_void, self.items.len(), size_of::<i32>(), CNumbers::compare);
+        }
+    }
+
+    // How qsort learns the order: less than 0, 0 or more than 0, as in C.
+    // qsort 가 순서를 아는 법. C 처럼 0 보다 작거나, 0 이거나, 0 보다 크다.
+    extern "C" c_int compare(*const c_void a, *const c_void b) {
+        unsafe {
+            return((*(a as *const i32)).cmp(&*(b as *const i32)) as c_int);
+        }
+    }
+}
+
+impl fmt::Display for CNumbers {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "{}", self.items.iter().map((&i32 n) -> n.to_string()).collect::<Vec<String>>().join(" ")));
+    }
+}
+
+c_int c_abs(c_int n) {
+    unsafe {
+        return(abs(n));
+    }
+}
+
+void main() {
+    CText name = CText::new("crust");
+    CText digits = CText::new("123abc");
+    mut CNumbers numbers = CNumbers { items = vec![5, 3, 8, 1, 9, 2] };
+
+    println!("strlen(crust) = {}", name.len());
+    println!("abs(-42) = {}", c_abs(-42));
+    println!("atoi(123abc) = {}", digits.number());
+    println!("toupper(crust) = {}", name.upper());
+    numbers.sort();
+    println!("qsort: {numbers}");
+}

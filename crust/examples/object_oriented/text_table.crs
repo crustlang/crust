@@ -1,0 +1,108 @@
+// expect: name   team  points|mina   red       12|jun    blue       7|sora   red        9|tae    blue      15|total            43|best: tae 15
+// The same table in object style: a Row reads itself from a line (FromStr, so "line".parse() makes one), a Table
+// gathers the rows that read, knows its total and its best row, and lays itself out (Display).
+// 같은 표를 객체 스타일로. Row 는 한 줄에서 자기를 읽고(FromStr, 그래서 "줄".parse() 가 Row 를 만든다), Table
+// 은 읽힌 줄을 모으고, 제 합계와 가장 높은 줄을 알고, 자기를 줄 맞춰 보인다(Display).
+use std::fmt;
+use std::str::FromStr;
+
+const &str CSV = "name,team,points
+mina,red,12
+jun,blue,7
+sora,red,9
+tae,blue,15";
+
+struct Row {
+    String name;
+    String team;
+    u32 points;
+}
+
+impl FromStr for Row {
+    typedef String Err;
+
+    Result<Row, String> from_str(&str line) {
+        Vec<&str> parts = line.split(',').collect();
+        Result<Row, String> found = choose(parts.as_slice()) {
+            [auto name, auto team, auto points] => points.trim().parse::<u32>()
+                .map((u32 points) -> Row { name = name.to_string(), team = team.to_string(), points })
+                .map_err((auto e) -> e.to_string()),
+            _ => Err(format!("not three cells: {line}")),
+        };
+
+        return(found);
+    }
+}
+
+struct Table {
+    Vec<Row> rows;
+}
+
+impl Table {
+    // The rows that read; the header and broken lines are left out.
+    // 읽힌 줄들. 머리 줄과 깨진 줄은 뺀다.
+    Table parse(&str text) {
+        mut Vec<Row> rows = Vec::new();
+
+        for(&str line in text.lines().skip(1)) {
+            switch(line.parse::<Row>()) {
+                Ok(auto row) => { rows.push(row); }
+                Err(_) => {}
+            }
+        }
+
+        return(Table { rows });
+    }
+
+    u32 total(&self) {
+        return(self.rows.iter().map((&Row row) -> row.points).sum());
+    }
+
+    Option<&Row> best(&self) {
+        return(self.rows.iter().max_by_key((&&Row row) -> row.points));
+    }
+
+    // The header, every row and the total, as text cells.
+    // 머리, 모든 줄, 합계를 글 칸으로.
+    Vec<[String; 3]> cells(&self) {
+        mut Vec<[String; 3]> cells = vec![[String::from("name"), String::from("team"), String::from("points")]];
+
+        for(&Row row in self.rows.iter()) {
+            cells.push([row.name.clone(), row.team.clone(), row.points.to_string()]);
+        }
+
+        cells.push([String::from("total"), String::new(), self.total().to_string()]);
+
+        return(cells);
+    }
+}
+
+impl fmt::Display for Table {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        Vec<[String; 3]> cells = self.cells();
+        mut usize widths[3] = {0};
+
+        for(&[String; 3] row in cells.iter()) {
+            for(usize i in 0..3) {
+                widths[i] = widths[i].max(row[i].len());
+            }
+        }
+
+        for(&[String; 3] row in cells.iter()) {
+            writeln!(f, "{:<w0$}  {:<w1$}  {:>w2$}", row[0], row[1], row[2], w0 = widths[0], w1 = widths[1], w2 = widths[2])?;
+        }
+
+        return(Ok(void));
+    }
+}
+
+void main() {
+    Table table = Table::parse(CSV);
+
+    print!("{table}");
+
+    switch(table.best()) {
+        Some(auto row) => { println!("best: {} {}", row.name, row.points); }
+        None => { println!("no rows"); }
+    }
+}

@@ -1,0 +1,66 @@
+// expect: 1..5000: 669 primes|5001..10000: 560 primes|10001..15000: 525 primes|15001..20000: 508 primes|in all: 2262 primes
+// Counts the primes up to 20000 on four threads. Each worker takes one stretch of numbers and sends its count back
+// over a channel; main gathers the counts into an array by worker number, so they print in order whatever order
+// they come back in.
+// 20000 까지의 소수를 스레드 넷이서 센다. 일꾼마다 한 구간을 맡아 그 수를 채널로 돌려보낸다. main 은 일꾼 번호대로
+// 배열에 모아 두니, 어떤 순서로 돌아와도 차례대로 찍힌다.
+use std::sync::mpsc;
+use std::thread;
+
+const usize WORKERS = 4;
+const usize CHUNK = 5000;
+
+void main() {
+    (auto sender, auto receiver) = mpsc::channel::<(usize, usize)>();
+
+    for(usize id in 0..WORKERS) {
+        mpsc::Sender<(usize, usize)> mine = sender.clone();
+
+        thread::spawn(move () -> {
+            mine.send((id, count_primes(id * CHUNK + 1, (id + 1) * CHUNK))).unwrap();
+        });
+    }
+
+    // Each worker holds a copy of the sender. Drop this one, so the loop below ends once they are all done.
+    // 일꾼마다 보내는 쪽을 하나씩 갖고 있다. 이것을 버려야 일꾼이 다 끝났을 때 아래 루프가 끝난다.
+    drop(sender);
+
+    mut usize counts[WORKERS] = {0};
+
+    for((usize id, usize count) in receiver) {
+        counts[id] = count;
+    }
+
+    mut usize total = 0;
+
+    for(usize id in 0..WORKERS) {
+        println!("{}..{}: {} primes", id * CHUNK + 1, (id + 1) * CHUNK, counts[id]);
+        total += counts[id];
+    }
+
+    println!("in all: {total} primes");
+}
+
+usize count_primes(usize from, usize to) {
+    mut usize count = 0;
+
+    for(usize n in from..=to) {
+        if(is_prime(n)) {
+            count += 1;
+        }
+    }
+
+    return(count);
+}
+
+bool is_prime(usize n) {
+    mut bool prime = n >= 2;
+    mut usize d = 2;
+
+    while(prime && d * d <= n) {
+        prime = n % d != 0;
+        d += 1;
+    }
+
+    return(prime);
+}

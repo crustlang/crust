@@ -1,0 +1,68 @@
+// expect: / 25|  docs 7|  src 18|    util 8|up from io: util < src < /
+// The same folder tree in functional style: no mut, no loop. A folder is made with its children in one call,
+// totals and the folder lines come out of recursion, and the way up is std::iter::successors following each
+// parent's Weak until it runs out. RefCell is only used to hook each child's parent on once.
+// 같은 폴더 트리를 함수형으로. mut 도 루프도 없다. 폴더는 자식과 함께 한 번에 만들고, 합계와 폴더 줄은 재귀로
+// 나오고, 올라가는 길은 std::iter::successors 가 부모의 Weak 를 끝날 때까지 따라간다. RefCell 은 자식마다
+// 부모를 한 번 거는 데만 쓴다.
+use std::cell::RefCell;
+use std::iter::successors;
+use std::rc::{Rc, Weak};
+
+struct Node {
+    String name;
+    u32 size;
+    RefCell<Weak<Node>> parent;
+    Vec<Rc<Node>> children;
+}
+
+void main() {
+    Rc<Node> io = file("io", 2);
+    Rc<Node> root = folder("/", vec![
+        folder("docs", vec![file("readme", 3), file("notes", 4)]),
+        folder("src", vec![file("main", 10), folder("util", vec![file("lib", 6), Rc::clone(&io)])]),
+    ]);
+
+    folder_lines(&root, 0).iter().for_each((&String line) -> println!("{line}"));
+    println!("up from io: {}", path_up(&io));
+}
+
+Rc<Node> file(&str name, u32 size) {
+    return(Rc::new(Node { name = name.to_string(), size, parent = RefCell::new(Weak::new()), children = Vec::new() }));
+}
+
+// A folder made with its children; each child then looks back at it.
+// 자식과 함께 만든 폴더. 그다음 자식마다 이 폴더를 돌아보게 한다.
+Rc<Node> folder(&str name, Vec<Rc<Node>> children) {
+    Rc<Node> made = Rc::new(Node { name = name.to_string(), size = 0, parent = RefCell::new(Weak::new()), children });
+
+    made.children.iter().for_each((&Rc<Node> child) -> { child.parent.replace(Rc::downgrade(&made)); });
+
+    return(made);
+}
+
+u32 total(&Node node) {
+    return(node.size + node.children.iter().map((&Rc<Node> child) -> total(child)).sum::<u32>());
+}
+
+// A folder's line, then the lines of the folders under it, one level deeper.
+// 폴더의 줄, 그다음 그 아래 폴더들의 줄을 한 단계 더 깊게.
+Vec<String> folder_lines(&Node node, usize depth) {
+    Vec<String> found = choose(node.children.is_empty()) {
+        true => Vec::new(),
+        false => std::iter::once(format!("{}{} {}", "  ".repeat(depth), node.name, total(node)))
+            .chain(node.children.iter().flat_map((&Rc<Node> child) -> folder_lines(child, depth + 1)))
+            .collect(),
+    };
+
+    return(found);
+}
+
+// Parent after parent while the Weak still upgrades, then their names.
+// Weak 가 살아 있는 동안 부모에서 부모로, 그다음 그 이름들.
+String path_up(&Rc<Node> start) {
+    return(successors(start.parent.borrow().upgrade(), (&Rc<Node> node) -> node.parent.borrow().upgrade())
+        .map((Rc<Node> node) -> node.name.clone())
+        .collect::<Vec<String>>()
+        .join(" < "));
+}

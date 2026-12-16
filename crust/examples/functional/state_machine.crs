@@ -1,0 +1,74 @@
+// expect: locked + open -> locked (can't)|locked + unlock -> closed|closed + open -> open|open + lock -> open (can't)|open + close -> closed|closed + lock -> locked
+// The same door in functional style: no mut and no loop. A step is a pure function from a state and an event to
+// the next state. The story is told by recursion: the first event makes one line and a new state, and the rest
+// of the events go on from that new state. Nothing is ever changed; a new state is handed on each time.
+// 같은 문을 함수형으로. mut 도 루프도 없다. 한 걸음은 상태와 일을 받아 다음 상태를 내는 순수 함수다. 이야기는
+// 재귀로 한다. 첫 일이 한 줄과 새 상태를 만들고, 남은 일들은 그 새 상태에서 이어 간다. 바뀌는 것은 없다. 매번
+// 새 상태를 넘겨줄 뿐이다.
+
+#[derive(Clone, Copy, PartialEq)]
+variant State {
+    Locked,
+    Closed,
+    Open,
+}
+
+#[derive(Clone, Copy)]
+variant Event {
+    Unlock,
+    Lock,
+    Open,
+    Close,
+}
+
+const Event EVENTS[6] = [Event::Open, Event::Unlock, Event::Open, Event::Lock, Event::Close, Event::Lock];
+
+void main() {
+    story(State::Locked, &EVENTS).iter().for_each((&String line) -> println!("{line}"));
+}
+
+// The lines for these events, starting from this state: none for no events, else the first line and the rest.
+// 이 상태에서 시작한 이 일들의 줄. 일이 없으면 없고, 있으면 첫 줄과 나머지.
+Vec<String> story(State door, &[Event] events) {
+    return(choose(events) {
+        [] => Vec::new(),
+        [auto event, auto rest @ ..] => told(door, step(door, *event), *event, rest),
+    });
+}
+
+Vec<String> told(State before, State after, Event event, &[Event] rest) {
+    return(std::iter::once(line(before, event, after)).chain(story(after, rest)).collect());
+}
+
+State step(State state, Event event) {
+    return(choose((state, event)) {
+        (State::Locked, Event::Unlock) => State::Closed,
+        (State::Closed, Event::Lock) => State::Locked,
+        (State::Closed, Event::Open) => State::Open,
+        (State::Open, Event::Close) => State::Closed,
+        _ => state,
+    });
+}
+
+String line(State before, Event event, State after) {
+    String moved = format!("{} + {} -> {}", state_name(before), event_name(event), state_name(after));
+
+    return(((before == after) => moved + " (can't)" else moved));
+}
+
+&'static str state_name(State state) {
+    return(choose(state) {
+        State::Locked => "locked",
+        State::Closed => "closed",
+        State::Open => "open",
+    });
+}
+
+&'static str event_name(Event event) {
+    return(choose(event) {
+        Event::Unlock => "unlock",
+        Event::Lock => "lock",
+        Event::Open => "open",
+        Event::Close => "close",
+    });
+}

@@ -1,0 +1,85 @@
+// expect: primes below 100: 25|primes below 1000: 168|primes below 10000: 1229|primes below 20000: 2262|primes below 50000: 5133|primes below 100000: 9592
+// A small thread pool in procedural style: the jobs wait in one queue behind a lock, four workers take them
+// out one at a time, and each result comes back through a channel with the job's place in line. main puts
+// the results back in order, so the output is the same however the work was shared out.
+// 작은 스레드 풀을 절차형으로. 일은 잠금 뒤의 큐 하나에서 기다리고, 일꾼 넷이 하나씩 꺼내 간다. 결과는 일의 순번과
+// 함께 채널로 돌아오고, main 이 순번대로 다시 놓는다. 그래서 일을 어떻게 나눠 맡았든 출력은 같다.
+use std::collections::VecDeque;
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+const usize WORKERS = 4;
+const u32 LIMITS[6] = [100, 1000, 10000, 20000, 50000, 100000];
+
+// One job: its place in line, and the number to count primes below.
+// 일 하나: 줄에서의 순번과, 그 아래의 소수를 셀 수.
+struct Job {
+    usize index;
+    u32 limit;
+}
+
+typedef Arc<Mutex<VecDeque<Job>>> Queue;
+
+void main() {
+    Queue queue = Arc::new(Mutex::new(VecDeque::new()));
+    for((usize index, &u32 limit) in LIMITS.iter().enumerate()) {
+        queue.lock().unwrap().push_back(Job { index, limit = *limit });
+    }
+
+    (mpsc::Sender<(usize, u32)> sender, mpsc::Receiver<(usize, u32)> receiver) = mpsc::channel();
+    mut Vec<thread::JoinHandle<void>> workers = Vec::new();
+    for(usize _worker in 0..WORKERS) {
+        Queue mine = Arc::clone(&queue);
+        mpsc::Sender<(usize, u32)> back = sender.clone();
+        workers.push(thread::spawn(move () -> work(mine, back)));
+    }
+    // Only the workers hold a sender now: when the last one is done, the receiver runs dry.
+    // 이제 보내는 쪽은 일꾼들만 갖는다. 마지막 일꾼이 끝나면 받는 쪽도 끝난다.
+    drop(sender);
+
+    mut Vec<u32> counts = vec![0; LIMITS.len()];
+    for((usize index, u32 count) in receiver.iter()) {
+        counts[index] = count;
+    }
+    for(thread::JoinHandle<void> worker in workers) {
+        worker.join().unwrap();
+    }
+
+    for(usize i in 0..LIMITS.len()) {
+        println!("primes below {}: {}", LIMITS[i], counts[i]);
+    }
+}
+
+// A worker: takes jobs out of the queue until it is empty, and sends each answer back.
+// 일꾼: 큐가 빌 때까지 일을 꺼내서, 답을 하나씩 돌려보낸다.
+void work(Queue queue, mpsc::Sender<(usize, u32)> back) {
+    loop {
+        Option<Job> next = queue.lock().unwrap().pop_front();
+        switch(next) {
+            Some(Job job) => { back.send((job.index, count_primes(job.limit))).unwrap(); }
+            None => { break; }
+        }
+    }
+}
+
+// The sieve of Eratosthenes: every multiple of a prime is crossed out, and what is left is counted.
+// 에라토스테네스의 체: 소수의 배수를 지워 나가고, 남은 것을 센다.
+u32 count_primes(u32 limit) {
+    usize end = limit as usize;
+    mut Vec<bool> crossed = vec![false; end];
+    mut u32 count = 0;
+
+    for(usize n in 2..end) {
+        if(!crossed[n]) {
+            count += 1;
+            mut usize m = n * n;
+            while(m < end) {
+                crossed[m] = true;
+                m += n;
+            }
+        }
+    }
+
+    return(count);
+}

@@ -1,0 +1,59 @@
+// expect: apple 4|fig 2|kiwi 1|pear 2|1: kiwi|2: fig, pear|4: apple
+// Counts a day's sales with two maps. A HashMap is quick to fill but keeps no order; a BTreeMap keeps its keys
+// in order, so it is used for what gets printed: each fruit with its count, then the fruits grouped by count.
+// 하루 판매를 맵 두 가지로 센다. HashMap 은 채우기 빠르지만 순서가 없고, BTreeMap 은 키 순서를 지킨다. 그래서
+// 찍을 것은 BTreeMap 에 담는다: 과일마다 개수, 그다음 개수별로 묶은 과일.
+use std::collections::{BTreeMap, HashMap};
+
+const &str SALES = "apple pear apple fig pear apple kiwi fig apple";
+
+void main() {
+    HashMap<&str, u32> counts = count(SALES);
+    BTreeMap<&str, u32> ordered = in_order(&counts);
+
+    for((&&str name, &u32 n) in ordered.iter()) {
+        println!("{name} {n}");
+    }
+
+    BTreeMap<u32, Vec<&str>> groups = by_count(&ordered);
+
+    for((&u32 n, &Vec<&str> names) in groups.iter()) {
+        println!("{n}: {}", names.join(", "));
+    }
+}
+
+// Each word with how often it comes, in a HashMap.
+// 낱말마다 몇 번 나오는지, HashMap 에.
+HashMap<&str, u32> count(&str text) {
+    mut HashMap<&str, u32> counts = HashMap::new();
+
+    for(&str word in text.split_whitespace()) {
+        *counts.entry(word).or_insert(0) += 1;
+    }
+
+    return(counts);
+}
+
+// The same counts copied into a BTreeMap, which sorts them by name.
+// 같은 개수를 BTreeMap 에 옮겨 담는다. 이름 순서로 정렬된다.
+BTreeMap<&'a str, u32> in_order<'a>(&HashMap<&'a str, u32> counts) {
+    mut BTreeMap<&'a str, u32> ordered = BTreeMap::new();
+
+    for((&&str name, &u32 n) in counts.iter()) {
+        ordered.insert(*name, *n);
+    }
+
+    return(ordered);
+}
+
+// The fruits sorted by count: a count is the key, the fruits with that count are the value.
+// 개수별로 묶은 과일. 개수가 키, 그 개수인 과일들이 값이다.
+BTreeMap<u32, Vec<&'a str>> by_count<'a>(&BTreeMap<&'a str, u32> ordered) {
+    mut BTreeMap<u32, Vec<&'a str>> groups = BTreeMap::new();
+
+    for((&&str name, &u32 n) in ordered.iter()) {
+        groups.entry(*n).or_insert_with(Vec::new).push(*name);
+    }
+
+    return(groups);
+}

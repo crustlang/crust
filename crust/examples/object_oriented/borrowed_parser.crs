@@ -1,0 +1,91 @@
+// expect: name = crust|version = 0.1.4|edition = 2024|license = MIT OR Apache-2.0|skipped: broken line|edition is 2024
+// The same settings reader in object style: a Line knows what kind of line it is (read), Settings holds the lines,
+// looks a key up (get) and shows itself (Display). Every piece still only borrows the source text: the 'a on
+// Line and Settings ties them to it.
+// 같은 설정 읽기를 객체 스타일로. Line 은 제가 어떤 줄인지 알고(read), Settings 는 줄들을 들고 키를 찾고(get)
+// 자기를 보인다(Display). 어느 조각도 원문을 빌려 쓰기만 한다. Line 과 Settings 의 'a 가 둘을 원문에 묶는다.
+use std::fmt;
+
+const &str SOURCE = "name=crust
+version=0.1.4
+# the year the edition came out
+edition=2024
+broken line
+license=MIT OR Apache-2.0";
+
+variant Line<'a> {
+    Pair(&'a str, &'a str),
+    Comment,
+    Broken(&'a str),
+}
+
+impl<'a> Line<'a> {
+    // One line of text, sorted out: a pair, a comment (or a blank), or a broken line.
+    // 글 한 줄을 가려낸다: 쌍, 주석(또는 빈 줄), 깨진 줄.
+    Line<'a> read(&'a str text) {
+        &str trimmed = text.trim();
+        Line<'a> found = choose(trimmed.split_once('=')) {
+            _ if trimmed.is_empty() || trimmed.starts_with('#') => Line::Comment,
+            Some((auto key, auto value)) => Line::Pair(key.trim(), value.trim()),
+            None => Line::Broken(trimmed),
+        };
+
+        return(found);
+    }
+}
+
+struct Settings<'a> {
+    Vec<Line<'a>> lines;
+}
+
+impl<'a> Settings<'a> {
+    Settings<'a> parse(&'a str text) {
+        return(Settings { lines = text.lines().map(Line::read).collect() });
+    }
+
+    Option<&'a str> get(&self, &str key) {
+        mut Option<&'a str> found = None;
+
+        for(&Line line in self.lines.iter()) {
+            switch(line) {
+                Line::Pair(auto k, auto v) if *k == key => { found = Some(*v); }
+                _ => {}
+            }
+        }
+
+        return(found);
+    }
+}
+
+impl fmt::Display for Settings<'_> {
+    // The pairs first, then the lines that did not read.
+    // 쌍을 먼저, 그다음 읽히지 않은 줄.
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        for(&Line line in self.lines.iter()) {
+            switch(line) {
+                Line::Pair(auto key, auto value) => { writeln!(f, "{key} = {value}")?; }
+                _ => {}
+            }
+        }
+
+        for(&Line line in self.lines.iter()) {
+            switch(line) {
+                Line::Broken(auto text) => { writeln!(f, "skipped: {text}")?; }
+                _ => {}
+            }
+        }
+
+        return(Ok(void));
+    }
+}
+
+void main() {
+    Settings settings = Settings::parse(SOURCE);
+
+    print!("{settings}");
+
+    switch(settings.get("edition")) {
+        Some(auto value) => { println!("edition is {value}"); }
+        None => { println!("no edition"); }
+    }
+}

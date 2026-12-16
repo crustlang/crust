@@ -1,0 +1,89 @@
+// expect: circle 1: 3.14|square 2: 4.00|rect 2x3: 6.00|largest: rect 2x3|total: 13.14|largest number: 9
+// The same shapes in object style: each shape is a type of its own that knows its area and its name (the trait
+// Shape), and they live together in one list as Box<dyn Shape>. A generic Shelf<T> holds anything that can be
+// measured (the trait Measure); it finds its largest item and adds up the total, for shapes and numbers alike.
+// 같은 도형을 객체 스타일로. 도형마다 제 타입이 있고 넓이와 이름을 스스로 안다(트레이트 Shape). 모두 Box<dyn Shape>
+// 로 한 목록에 들어간다. 제네릭 Shelf<T> 는 잴 수 있는 것(트레이트 Measure)이면 무엇이든 담고, 가장 큰 것과
+// 합계를 구한다. 도형에도 숫자에도 똑같이.
+use std::f64::consts::PI;
+
+trait Shape {
+    f64 area(&self);
+    String name(&self);
+}
+
+struct Circle { f64 r; }
+struct Square { f64 side; }
+struct Rect { f64 w; f64 h; }
+
+impl Shape for Circle {
+    f64 area(&self) { return(PI * self.r * self.r); }
+    String name(&self) { return(format!("circle {}", self.r)); }
+}
+
+impl Shape for Square {
+    f64 area(&self) { return(self.side * self.side); }
+    String name(&self) { return(format!("square {}", self.side)); }
+}
+
+impl Shape for Rect {
+    f64 area(&self) { return(self.w * self.h); }
+    String name(&self) { return(format!("rect {}x{}", self.w, self.h)); }
+}
+
+// Anything with a size a shelf can compare and add up.
+// 선반이 견주고 더할 수 있는 크기를 가진 것.
+trait Measure {
+    f64 measure(&self);
+}
+
+impl Measure for Box<dyn Shape> {
+    f64 measure(&self) { return(self.area()); }
+}
+
+impl Measure for i32 {
+    f64 measure(&self) { return(*self as f64); }
+}
+
+struct Shelf<T> {
+    Vec<T> items;
+}
+
+impl<Measure T> Shelf<T> {
+    Shelf<T> new(Vec<T> items) {
+        return(Shelf { items });
+    }
+
+    &T largest(&self) {
+        mut &T best = &self.items[0];
+
+        for(&T item in self.items.iter()) {
+            if(item.measure() > best.measure()) {
+                best = item;
+            }
+        }
+
+        return(best);
+    }
+
+    f64 total(&self) {
+        return(self.items.iter().map((&T item) -> item.measure()).sum());
+    }
+}
+
+void main() {
+    Shelf<Box<dyn Shape>> shapes = Shelf::new(vec![
+        Box::new(Circle { r = 1.0 }) as Box<dyn Shape>,
+        Box::new(Square { side = 2.0 }),
+        Box::new(Rect { w = 2.0, h = 3.0 }),
+    ]);
+    Shelf<i32> numbers = Shelf::new(vec![5, 3, 9, 1]);
+
+    for(&Box<dyn Shape> shape in shapes.items.iter()) {
+        println!("{}: {:.2}", shape.name(), shape.area());
+    }
+
+    println!("largest: {}", shapes.largest().name());
+    println!("total: {:.2}", shapes.total());
+    println!("largest number: {}", numbers.largest());
+}

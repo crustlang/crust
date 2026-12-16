@@ -1,0 +1,80 @@
+// expect: apple x3 = 1,500 won|pear x2 = 1,800 won|subtotal 3,300 won|tax 330 won|total 3,630 won
+// Modules, procedural: one file split into three mod blocks, each a small library with one job. money writes
+// an amount out with commas, tax works out the tax, and cart adds up the lines. Only what is marked pub can be
+// used from outside; use brings a name in, so main reads won(…) and not money::won(…).
+// 모듈을 절차형으로. 한 파일을 mod 블록 셋으로 나눈다. 저마다 일이 하나인 작은 라이브러리다. money 는 금액에
+// 쉼표를 넣어 쓰고, tax 는 세금을 구하고, cart 는 줄을 더한다. pub 이 붙은 것만 밖에서 쓸 수 있다. use 가 이름을
+// 들여오니 main 에서는 money::won(…) 이 아니라 won(…) 으로 읽힌다.
+use money::won;
+use cart::Line;
+
+mod money {
+    // 1500 -> "1,500 won": three digits at a time, from the right.
+    // 1500 -> "1,500 won": 오른쪽에서부터 세 자리씩.
+    pub String won(u64 amount) {
+        String digits = amount.to_string();
+        mut String out = String::new();
+        mut usize i = 0;
+
+        for(char c in digits.chars()) {
+            if(i > 0 && (digits.len() - i) % 3 == 0) {
+                out.push(',');
+            }
+
+            out.push(c);
+            i++;
+        }
+
+        return(out + " won");
+    }
+}
+
+mod tax {
+    // Kept inside: callers only ask for the tax, never for the rate.
+    // 안에만 둔다. 부르는 쪽은 세금만 묻고 세율은 묻지 않는다.
+    const u64 RATE_PERCENT = 10;
+
+    pub u64 of(u64 amount) {
+        return(amount * RATE_PERCENT / 100);
+    }
+}
+
+mod cart {
+    pub struct Line {
+        pub &'static str name;
+        pub u64 count;
+        pub u64 price;
+    }
+
+    pub u64 cost(&Line line) {
+        return(line.count * line.price);
+    }
+
+    pub u64 subtotal(&[Line] lines) {
+        mut u64 sum = 0;
+
+        for(&Line line in lines.iter()) {
+            sum += cost(line);
+        }
+
+        return(sum);
+    }
+}
+
+void main() {
+    Line lines[2] = [
+        Line { name = "apple", count = 3, price = 500 },
+        Line { name = "pear", count = 2, price = 900 },
+    ];
+
+    for(&Line line in lines.iter()) {
+        println!("{} x{} = {}", line.name, line.count, won(cart::cost(line)));
+    }
+
+    u64 subtotal = cart::subtotal(&lines);
+    u64 tax = tax::of(subtotal);
+
+    println!("subtotal {}", won(subtotal));
+    println!("tax {}", won(tax));
+    println!("total {}", won(subtotal + tax));
+}

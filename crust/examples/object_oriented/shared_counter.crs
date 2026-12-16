@@ -1,0 +1,52 @@
+// expect: 8 threads added 8000 numbers|total 4004000
+// The same shared total in object style: a Counter keeps its numbers in atomics and adds to them through &self, so
+// it needs no lock. The threads are scoped (thread::scope): they end before the scope does, so they can borrow the
+// counter, and no Arc is needed.
+// 같은 공유 합계를 객체 스타일로. Counter 는 수를 원자 변수에 두고 &self 로 더하니 잠금이 필요 없다. 스레드는
+// 범위 안에서 돈다(thread::scope). 범위보다 먼저 끝나니 카운터를 빌려 쓸 수 있고, Arc 가 필요 없다.
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::thread;
+
+const usize THREADS = 8;
+const u64 UPTO = 1000;
+
+struct Counter {
+    AtomicU64 total;
+    AtomicUsize adds;
+}
+
+impl Counter {
+    Counter new() {
+        return(Counter { total = AtomicU64::new(0), adds = AtomicUsize::new(0) });
+    }
+
+    void add(&self, u64 n) {
+        self.total.fetch_add(n, Ordering::Relaxed);
+        self.adds.fetch_add(1, Ordering::Relaxed);
+    }
+
+    u64 total(&self) {
+        return(self.total.load(Ordering::Relaxed));
+    }
+
+    usize adds(&self) {
+        return(self.adds.load(Ordering::Relaxed));
+    }
+}
+
+void main() {
+    Counter counter = Counter::new();
+
+    thread::scope((auto scope) -> {
+        for(usize t in 0..THREADS) {
+            scope.spawn(() -> {
+                for(u64 n in 1..=UPTO) {
+                    counter.add(n);
+                }
+            });
+        }
+    });
+
+    println!("{THREADS} threads added {} numbers", counter.adds());
+    println!("total {}", counter.total());
+}

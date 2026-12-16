@@ -1,0 +1,79 @@
+// expect: 4 = IV|9 = IX|1994 = MCMXCIV|2026 = MMXXVI|MCMXCIV = 1994|MMXXVI = 2026|IIII is not a roman number
+// The same Roman numbers in functional style: no mut and no loop. Writing one out is a recursion down the table;
+// reading one back is a fold from the right that takes a symbol away when it stands before a larger one. Pure
+// functions are the easiest thing to test: the same input always gives the same answer.
+// Run the tests with: rustc +crust --test unit_tests.crs && ./unit_tests
+// 같은 로마 숫자를 함수형으로. mut 도 루프도 없다. 쓰기는 표를 따라 내려가는 재귀이고, 읽기는 오른쪽부터
+// 접으면서(fold) 큰 것 앞에 선 기호를 빼는 것이다. 순수 함수는 테스트하기 가장 쉽다. 같은 입력에는 늘 같은
+// 답이 나온다. 테스트 실행: rustc +crust --test unit_tests.crs && ./unit_tests
+
+const (u32, &str) TABLE[13] = [
+    (1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"), (50, "L"),
+    (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I"),
+];
+
+void main() {
+    [4, 9, 1994, 2026].into_iter().for_each((u32 n) -> println!("{n} = {}", to_roman(n)));
+    ["MCMXCIV", "MMXXVI", "IIII"].iter().for_each((&&str text) -> println!("{}", read_line(text)));
+}
+
+String read_line(&str text) {
+    return(from_roman(text).map_or_else(() -> format!("{text} is not a roman number"), (u32 n) -> format!("{text} = {n}")));
+}
+
+String to_roman(u32 number) {
+    return(written(number, &TABLE));
+}
+
+// The first symbol that fits goes in front of what is left written out; a symbol that does not fit is passed by.
+// 들어가는 첫 기호를, 남은 수를 쓴 것 앞에 둔다. 들어가지 않는 기호는 지나친다.
+String written(u32 left, &[(u32, &str)] table) {
+    return(choose(table) {
+        [] => String::new(),
+        [(auto value, auto symbol), ..] if left >= *value => format!("{symbol}{}", written(left - value, table)),
+        [_, auto rest @ ..] => written(left, rest),
+    });
+}
+
+// From the right: (total, largest seen). A symbol smaller than the largest seen is taken away.
+// 오른쪽부터: (합, 지금까지 본 가장 큰 것). 그보다 작은 기호는 뺀다.
+Option<u32> from_roman(&str text) {
+    (i64 total, i64 _largest) = text.chars().rev().map(value_of).fold((0, 0), ((i64 total, i64 largest), i64 value) -> ((value < largest) => (total - value, largest) else (total + value, value)));
+
+    return(Some(total).filter((&i64 n) -> *n > 0 && *n < 4000 && to_roman(*n as u32) == text).map((i64 n) -> n as u32));
+}
+
+i64 value_of(char c) {
+    return(choose(c) {
+        'I' => 1,
+        'V' => 5,
+        'X' => 10,
+        'L' => 50,
+        'C' => 100,
+        'D' => 500,
+        'M' => 1000,
+        _ => 0,
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    void known_pairs() {
+        assert_eq!(to_roman(3), "III");
+        assert_eq!(to_roman(3999), "MMMCMXCIX");
+        assert_eq!(from_roman("XLII"), Some(42));
+    }
+
+    #[test]
+    void every_number_comes_back() {
+        assert!((1..4000).all((u32 n) -> from_roman(&to_roman(n)) == Some(n)));
+    }
+
+    #[test]
+    void bad_input_is_turned_down() {
+        assert!(["", "IIII", "ABC", "IM"].iter().all((&&str text) -> from_roman(text).is_none()));
+    }
+}

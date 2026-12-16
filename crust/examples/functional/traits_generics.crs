@@ -1,0 +1,61 @@
+// expect: circle 1: 3.14|square 2: 4.00|rect 2x3: 6.00|largest: rect 2x3|total: 13.14|largest number: 9
+// The same shapes in functional style: no mut and no loop. A shape is a value, and the trait Measure says what
+// its size is. Two generic functions work on any list of things that can be measured: one folds the list down
+// to its largest item, the other sums it up. Shapes and numbers go through the very same functions.
+// 같은 도형을 함수형으로. mut 도 루프도 없다. 도형은 값이고, 트레이트 Measure 가 그 크기를 말해 준다. 잴 수 있는
+// 것의 목록이면 무엇이든 받는 제네릭 함수 둘이 있다. 하나는 목록을 접어(fold) 가장 큰 것을 남기고, 하나는
+// 더한다. 도형과 숫자가 같은 함수를 지난다.
+use std::f64::consts::PI;
+
+variant Shape {
+    Circle(f64),
+    Square(f64),
+    Rect(f64, f64),
+}
+
+trait Measure {
+    f64 measure(&self);
+}
+
+impl Measure for Shape {
+    f64 measure(&self) {
+        return(choose(self) {
+            Shape::Circle(auto r) => PI * r * r,
+            Shape::Square(auto side) => side * side,
+            Shape::Rect(auto w, auto h) => w * h,
+        });
+    }
+}
+
+impl Measure for i32 {
+    f64 measure(&self) {
+        return(*self as f64);
+    }
+}
+
+void main() {
+    Vec<Shape> shapes = vec![Shape::Circle(1.0), Shape::Square(2.0), Shape::Rect(2.0, 3.0)];
+
+    shapes.iter().for_each((&Shape shape) -> println!("{}: {:.2}", name(shape), shape.measure()));
+    println!("largest: {}", name(largest(&shapes)));
+    println!("total: {:.2}", total(&shapes));
+    println!("largest number: {}", largest(&[5, 3, 9, 1]));
+}
+
+String name(&Shape shape) {
+    return(choose(shape) {
+        Shape::Circle(auto r) => format!("circle {r}"),
+        Shape::Square(auto side) => format!("square {side}"),
+        Shape::Rect(auto w, auto h) => format!("rect {w}x{h}"),
+    });
+}
+
+// The list folded down to its largest item: each item takes the place of the best so far when it is bigger.
+// 목록을 접어 가장 큰 것만 남긴다. 지금까지의 최고보다 크면 그 자리를 넘겨받는다.
+&T largest<Measure T>(&[T] items) {
+    return(items[1..].iter().fold(&items[0], (&T best, &T item) -> ((item.measure() > best.measure()) => item else best)));
+}
+
+f64 total<Measure T>(&[T] items) {
+    return(items.iter().map((&T item) -> item.measure()).sum());
+}

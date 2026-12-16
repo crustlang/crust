@@ -1,0 +1,40 @@
+// expect: [] -> empty|[7] -> just 7|[3, 4] -> pair 3 and 4|[1, 2, 3, 4, 5] -> from 1 to 5, 3 between|sum of [1, 2, 3, 4, 5] = 15|[9, 7, 4] falls: true|[9, 7, 8] falls: false
+// The same list shapes in functional style: no mut, no loop. A list is empty or a head with a tail
+// ([auto head, auto tail @ ..]), so the sum and the falling check call themselves on the tail until it runs out.
+// 같은 목록 모양을 함수형으로. mut 도 루프도 없다. 목록은 비었거나 머리와 꼬리다([auto head, auto tail @ ..]).
+// 그래서 합과 내려가기 검사는 꼬리가 다 떨어질 때까지 꼬리로 자기를 다시 부른다.
+const &[&[i32]] LISTS = &[&[], &[7], &[3, 4], &[1, 2, 3, 4, 5]];
+const &[&[i32]] RUNS = &[&[9, 7, 4], &[9, 7, 8]];
+
+void main() {
+    LISTS.iter().for_each((&&[i32] list) -> println!("{list:?} -> {}", describe(list)));
+    println!("sum of {:?} = {}", LISTS[3], sum(LISTS[3]));
+    RUNS.iter().for_each((&&[i32] list) -> println!("{list:?} falls: {}", falls(list)));
+}
+
+String describe(&[i32] xs) {
+    return(choose(xs) {
+        [] => String::from("empty"),
+        [auto one] => format!("just {one}"),
+        [auto a, auto b] => format!("pair {a} and {b}"),
+        [auto first, auto middle @ .., auto last] => format!("from {first} to {last}, {} between", middle.len()),
+    });
+}
+
+// The head plus the sum of the tail; an empty list adds up to 0.
+// 머리 더하기 꼬리의 합. 빈 목록의 합은 0.
+i32 sum(&[i32] xs) {
+    return(choose(xs) {
+        [] => 0,
+        [auto head, auto tail @ ..] => head + sum(tail),
+    });
+}
+
+// The first two in order, and the rest from the second on as well; fewer than two always falls.
+// 앞의 둘이 내려가고, 둘째부터의 나머지도 그렇다. 둘보다 적으면 언제나 내려간다.
+bool falls(&[i32] xs) {
+    return(choose(xs) {
+        [auto a, auto b, ..] => a > b && falls(&xs[1..]),
+        _ => true,
+    });
+}

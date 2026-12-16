@@ -1,0 +1,60 @@
+// expect: name   team  points|mina   red       12|jun    blue       7|sora   red        9|tae    blue      15|total            43|best: tae 15
+// The same table in functional style: no mut, no loop. The lines are turned into rows with filter_map, the total
+// is a sum, the column widths come from one fold over every row of cells, and each row turns into its line.
+// 같은 표를 함수형으로. mut 도 루프도 없다. 줄은 filter_map 으로 Row 가 되고, 합계는 sum, 열 너비는 모든 칸
+// 줄을 한 번 접어(fold) 얻고, 줄마다 제 글 한 줄이 된다.
+const &str CSV = "name,team,points
+mina,red,12
+jun,blue,7
+sora,red,9
+tae,blue,15";
+
+typedef [String; 3] Cells;
+
+struct Row {
+    String name;
+    String team;
+    u32 points;
+}
+
+void main() {
+    Vec<Row> rows = CSV.lines().skip(1).filter_map(row).collect();
+    u32 total = rows.iter().map((&Row r) -> r.points).sum();
+    Vec<Cells> cells = std::iter::once(cells_of("name", "team", "points"))
+        .chain(rows.iter().map((&Row r) -> cells_of(&r.name, &r.team, &r.points.to_string())))
+        .chain(std::iter::once(cells_of("total", "", &total.to_string())))
+        .collect();
+
+    lines(&cells).iter().for_each((&String line) -> println!("{line}"));
+    rows.iter().max_by_key((&&Row r) -> r.points).iter().for_each((&&Row r) -> println!("best: {} {}", r.name, r.points));
+}
+
+// A line read into a Row, or None when it is not three cells with a number at the end.
+// 한 줄을 Row 로 읽는다. 세 칸이 아니거나 끝이 숫자가 아니면 None.
+Option<Row> row(&str line) {
+    Vec<&str> parts = line.split(',').collect();
+
+    return(choose(parts.as_slice()) {
+        [auto name, auto team, auto points] => points.trim().parse::<u32>().ok()
+            .map((u32 points) -> Row { name = name.to_string(), team = team.to_string(), points }),
+        _ => None,
+    });
+}
+
+Cells cells_of(&str a, &str b, &str c) {
+    return([a.to_string(), b.to_string(), c.to_string()]);
+}
+
+// The widths of the three columns: each row widens them where it is wider.
+// 세 열의 너비. 줄마다 더 넓은 곳에서 너비를 늘린다.
+[usize; 3] widths(&[Cells] cells) {
+    return(cells.iter().fold([0, 0, 0], ([usize; 3] w, &Cells row) -> [w[0].max(row[0].len()), w[1].max(row[1].len()), w[2].max(row[2].len())]));
+}
+
+Vec<String> lines(&[Cells] cells) {
+    [usize; 3] w = widths(cells);
+
+    return(cells.iter()
+        .map((&Cells row) -> format!("{:<a$}  {:<b$}  {:>c$}", row[0], row[1], row[2], a = w[0], b = w[1], c = w[2]))
+        .collect());
+}

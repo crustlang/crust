@@ -1,0 +1,60 @@
+// expect: name world, times 2, shout false|hello, world|hello, world
+// Reads options from the command line and falls back on defaults for what is left out:
+// Crust args.crs --name Ana --times 3 --shout. A loop walks through the arguments one by one.
+// 명령줄에서 옵션을 읽고, 빠진 것은 기본값으로 채운다. 루프가 인자를 하나씩 훑는다.
+struct Options {
+    String name;
+    u32 times;
+    bool shout;
+}
+
+void main() {
+    Vec<String> args = std::env::args().skip(1).collect();
+    Options options = read_options(&args);
+
+    println!("name {}, times {}, shout {}", options.name, options.times, options.shout);
+    greet(&options);
+}
+
+// Starts from the defaults; an option that takes a value eats up the next argument too.
+// 기본값에서 시작한다. 값을 받는 옵션은 다음 인자까지 먹는다.
+Options read_options(&[String] args) {
+    mut Options options = Options { name = String::from("world"), times = 2, shout = false };
+    mut usize i = 0;
+
+    while(i < args.len()) {
+        &str value = choose(args.get(i + 1)) {
+            Some(auto next) => next.as_str(),
+            None => "",
+        };
+
+        switch(args[i].as_str()) {
+            "--name" => {
+                options.name = value.to_string();
+                i += 1;
+            }
+            "--times" => {
+                options.times = value.parse().unwrap_or(options.times);
+                i += 1;
+            }
+            "--shout" => { options.shout = true; }
+            auto other => { eprintln!("unknown option {other}, left out"); }
+        }
+
+        i += 1;
+    }
+
+    return(options);
+}
+
+void greet(&Options options) {
+    String line = format!("hello, {}", options.name);
+
+    for(u32 n in 0..options.times) {
+        if(options.shout) {
+            println!("{}", line.to_uppercase());
+        } else {
+            println!("{line}");
+        }
+    }
+}

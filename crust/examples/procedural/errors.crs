@@ -1,0 +1,84 @@
+// expect: width = 80|height = 24|error: depth: "abc" is not a number|error: size: no '='|area: 1920|volume: error: depth: "abc" is not a number
+// Errors, procedural: a settings file is read line by line. Each line gives back a Result: a name and a number,
+// or the reason it went wrong (ConfigError). A function that needs several settings hands the first error back
+// to its caller with ?, so the happy path reads straight down and the errors are dealt with in one place.
+// 에러 처리를 절차형으로. 설정 파일을 한 줄씩 읽는다. 줄마다 Result 를 돌려준다: 이름과 숫자, 아니면 잘못된
+// 까닭(ConfigError). 설정 여러 개가 필요한 함수는 첫 에러를 ? 로 부른 쪽에 넘긴다. 그래서 잘 되는 길은 위에서
+// 아래로 곧게 읽히고, 에러는 한곳에서 다룬다.
+
+const &str LINES[4] = ["width=80", "height=24", "depth=abc", "size"];
+
+variant ConfigError {
+    NoEquals(String),
+    NotNumber(String, String),
+    Missing(String),
+}
+
+void main() {
+    for(&&str line in LINES.iter()) {
+        switch(parse_line(line)) {
+            Ok((auto name, auto value)) => { println!("{name} = {value}"); }
+            Err(auto error) => { println!("error: {}", message(&error)); }
+        }
+    }
+
+    switch(area(&LINES)) {
+        Ok(auto value) => { println!("area: {value}"); }
+        Err(auto error) => { println!("area: error: {}", message(&error)); }
+    }
+
+    switch(volume(&LINES)) {
+        Ok(auto value) => { println!("volume: {value}"); }
+        Err(auto error) => { println!("volume: error: {}", message(&error)); }
+    }
+}
+
+// name=number, or why not.
+// 이름=숫자, 아니면 왜 아닌지.
+Result<(String, u32), ConfigError> parse_line(&str line) {
+    require (&str name, &str text) = line.split_once('=') else {
+        return(Err(ConfigError::NoEquals(line.to_string())));
+    }
+    require u32 value = text.parse::<u32>() catch(auto _error) {
+        return(Err(ConfigError::NotNumber(name.to_string(), text.to_string())));
+    }
+
+    return(Ok((name.to_string(), value)));
+}
+
+// One setting by name: the first line with that name, read with parse_line.
+// 이름으로 설정 하나: 그 이름이 붙은 첫 줄을 parse_line 으로 읽는다.
+Result<u32, ConfigError> setting(&[&str] lines, &str wanted) {
+    mut Option<&str> found = None;
+
+    for(&&str line in lines.iter()) {
+        if(found.is_none() && line.starts_with(&format!("{wanted}="))) {
+            found = Some(line);
+        }
+    }
+
+    require &str line = found else {
+        return(Err(ConfigError::Missing(wanted.to_string())));
+    }
+    (String _name, u32 value) = parse_line(line)?;
+
+    return(Ok(value));
+}
+
+Result<u32, ConfigError> area(&[&str] lines) {
+    return(Ok(setting(lines, "width")? * setting(lines, "height")?));
+}
+
+Result<u32, ConfigError> volume(&[&str] lines) {
+    return(Ok(setting(lines, "width")? * setting(lines, "height")? * setting(lines, "depth")?));
+}
+
+String message(&ConfigError error) {
+    String found = choose(error) {
+        ConfigError::NoEquals(auto line) => format!("{line}: no '='"),
+        ConfigError::NotNumber(auto name, auto text) => format!("{name}: \"{text}\" is not a number"),
+        ConfigError::Missing(auto name) => format!("{name}: not set"),
+    };
+
+    return(found);
+}

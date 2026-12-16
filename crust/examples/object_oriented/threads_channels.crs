@@ -1,0 +1,104 @@
+// expect: 1..5000: 669 primes|5001..10000: 560 primes|10001..15000: 525 primes|15001..20000: 508 primes|in all: 2262 primes
+// The same prime count in object style: a Job knows its stretch of numbers and how to count the primes in it; a
+// Crew splits the work into jobs, hands each job out to a thread, and gathers the finished ones (Done) off a
+// channel. A Done shows itself (Display).
+// 같은 소수 세기를 객체 스타일로. Job 은 제 구간과 그 안의 소수 세는 법을 안다. Crew 는 일을 Job 들로 나눠 스레드에
+// 하나씩 넘기고, 끝난 것(Done)을 채널에서 거둬 온다. Done 은 스스로를 보여 준다(Display).
+use std::fmt;
+use std::sync::mpsc;
+use std::thread;
+
+#[derive(Clone, Copy)]
+struct Job {
+    usize id;
+    usize from;
+    usize to;
+}
+
+impl Job {
+    usize primes(&self) {
+        mut usize count = 0;
+
+        for(usize n in self.from..=self.to) {
+            if(is_prime(n)) {
+                count += 1;
+            }
+        }
+
+        return(count);
+    }
+}
+
+struct Done {
+    Job job;
+    usize primes;
+}
+
+impl fmt::Display for Done {
+    fmt::Result fmt(&self, &mut fmt::Formatter f) {
+        return(write!(f, "{}..{}: {} primes", self.job.from, self.job.to, self.primes));
+    }
+}
+
+struct Crew {
+    Vec<Job> jobs;
+}
+
+impl Crew {
+    // Splits 1..=upto into one even stretch per worker.
+    // 1..=upto 를 일꾼마다 고른 구간 하나씩으로 나눈다.
+    Crew split(usize upto, usize workers) {
+        usize chunk = upto / workers;
+        mut Vec<Job> jobs = Vec::new();
+
+        for(usize id in 0..workers) {
+            jobs.push(Job { id, from = id * chunk + 1, to = (id + 1) * chunk });
+        }
+
+        return(Crew { jobs });
+    }
+
+    // Each job runs on a thread of its own; the results come back over one channel and are put back in job order.
+    // 일마다 제 스레드에서 돈다. 결과는 채널 하나로 돌아오고, 일의 순서대로 다시 놓인다.
+    Vec<Done> run(&self) {
+        (auto sender, auto receiver) = mpsc::channel::<Done>();
+
+        for(Job job in self.jobs.iter().copied()) {
+            mpsc::Sender<Done> mine = sender.clone();
+
+            thread::spawn(move () -> {
+                mine.send(Done { job, primes = job.primes() }).unwrap();
+            });
+        }
+        drop(sender);
+
+        mut Vec<Done> done = receiver.iter().collect();
+
+        done.sort_by_key((auto d) -> d.job.id);
+
+        return(done);
+    }
+}
+
+void main() {
+    Crew crew = Crew::split(20000, 4);
+    Vec<Done> done = crew.run();
+
+    for(&Done d in &done) {
+        println!("{d}");
+    }
+
+    println!("in all: {} primes", done.iter().map((auto d) -> d.primes).sum::<usize>());
+}
+
+bool is_prime(usize n) {
+    mut bool prime = n >= 2;
+    mut usize d = 2;
+
+    while(prime && d * d <= n) {
+        prime = n % d != 0;
+        d += 1;
+    }
+
+    return(prime);
+}

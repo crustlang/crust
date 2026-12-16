@@ -1,0 +1,30 @@
+// expect: 8 threads added 8000 numbers|total 4004000
+// The same shared total in functional style: no mut, no loop. The threads are mapped out and collected; each one
+// adds into the shared total as the numbers go by (inspect) and hands back how many it added, and the joined
+// threads are summed up.
+// 같은 공유 합계를 함수형으로. mut 도 루프도 없다. 스레드는 map 으로 띄워 모은다. 스레드마다 수가 지나갈 때
+// 공유 합계에 더하고(inspect) 몇 개를 더했는지 돌려준다. 기다린 스레드들의 답을 sum 으로 더한다.
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+const usize THREADS = 8;
+const u64 UPTO = 1000;
+
+void main() {
+    Arc<Mutex<u64>> total = Arc::new(Mutex::new(0));
+    Vec<thread::JoinHandle<usize>> threads = (0..THREADS).map((usize t) -> started(Arc::clone(&total))).collect();
+    usize adds = threads.into_iter().map((auto handle) -> handle.join().unwrap()).sum();
+
+    println!("{THREADS} threads added {adds} numbers");
+    println!("total {}", *total.lock().unwrap());
+}
+
+thread::JoinHandle<usize> started(Arc<Mutex<u64>> total) {
+    return(thread::spawn(move () -> add_up(&total)));
+}
+
+// Adds each number into the total as it goes by, and counts how many went by.
+// 수가 지나갈 때마다 합계에 더하고, 몇 개가 지나갔는지 센다.
+usize add_up(&Mutex<u64> total) {
+    return((1..=UPTO).inspect((&u64 n) -> { *total.lock().unwrap() += *n; }).count());
+}
