@@ -764,6 +764,41 @@ impl<'a> State<'a> {
     /// let 은 선언이 된다.
     pub(crate) void print_crs_let(&mut self, &ast::Local loc) {
         auto init = loc.kind.init_else_opt();
+        // let [first, .., last] = values; : a slice pattern that cannot fail, opened into its items, taken
+        // as values as the pattern takes them (an array is moved apart):
+        //   auto first = values[0]; auto last = values[values.len() - 1];
+        // An item that cannot be copied out this way stops the compiler instead of changing what the code does.
+        // 실패할 수 없는 슬라이스 패턴은 원소들로 편다. 패턴처럼 값으로 받는다(배열을 나눠 옮긴다). 이렇게 꺼낼 수
+        // 없는 원소는 뜻을 바꾸는 대신 컴파일러가 멈춘다.
+        switch(init) {
+            Some((auto value, None)) if has_slice(&loc.pat) => {
+                mut Vec<Step> steps = Vec::new();
+                (auto kept, _) = behind_deref(value);
+                auto held;
+                    if(is_place(kept)) {
+                    held = value.clone();
+                } else {
+                    auto name = self.new_name("slice");
+                    steps.push(Step::Hold(name.clone(), value.clone()));
+                    held = name_expr(&name, value.span);
+                }
+                self.pattern_steps_by(&loc.pat, &held, &mut steps, true);
+                if(steps.iter().all(|step| matches!(step, Step::Hold(..) | Step::Decl(..) | Step::Cond(..)))) {
+                    auto span = loc.span;
+                    for(auto step in steps) {
+                        // The length test is left out: the pattern cannot fail, the compiler saw to it.
+                        // 길이 검사는 뺀다. 이 패턴은 실패할 수 없다(컴파일러가 확인했다).
+                        switch(step) {
+                            Step::Hold(auto name, auto held) => { self.print_stmt(&let_stmt(name_pat(&name, span), held, span)); }
+                            Step::Decl(auto pat, auto taken) => { self.print_stmt(&let_stmt(*pat, taken, span)); }
+                            _ => {}
+                        }
+                    }
+                    return;
+                }
+            }
+            _ => {}
+        }
         switch(init) {
         Some((auto init,
         Some(auto els))) => {
@@ -1177,6 +1212,43 @@ bool breaks_with_value(&ast::Block body, Option<&ast::Label> label) {
         };
     found.visit_block(body);
     return(found.found);
+}
+
+/// Does this closure take a parameter with a slice pattern, |&[a, b]| a + b?
+/// 슬라이스 패턴 매개변수를 받는 클로저인가.
+pub(crate) bool closure_has_slice(&ast::Expr expr) {
+    return(choose(&expr.kind) {
+                ast::ExprKind::Closure(auto closure) => closure.fn_decl.inputs.iter().any(|param| has_slice(&param.pat)),
+                _ => false,
+            });
+}
+
+/// A while whose test is a let chain (or a let with a slice pattern), as a loop that tries the test each
+/// round; the if in it is then written the way an if with a let chain is:
+///   while c && let P = v { … }  →  loop { if c && let P = v { …; continue; } break; }
+/// None for any other while.
+/// 조건이 let 체인(이나 슬라이스 패턴의 let)인 while 을, 매번 조건을 시험하는 loop 로. 다른 while 은 None.
+pub(crate) Option<ast::Expr> tangled_while(&ast::Expr expr) {
+    (auto test, auto body, auto label) = choose(&expr.kind) { ast::ExprKind::While(auto test, auto body, auto label) => (test, body, label), _ => {
+        return(None);
+    } };
+    mut Vec<&ast::Expr> parts = Vec::new();
+    flatten_and(test, &mut parts);
+    auto lets = parts.iter().filter(|part| matches!(part.kind, ast::ExprKind::Let(..))).count();
+    auto sliced = parts.iter().any(|part| matches!(&part.kind, ast::ExprKind::Let(pat, ..) if has_slice(pat)));
+    if(lets == 0 || (parts.len() == 1 && sliced == false)) {
+        return(None);
+    }
+    auto span = expr.span;
+    mut auto stmts = body.stmts.clone();
+    stmts.push(stmt_of(ast::StmtKind::Semi(Box::new(made(ast::ExprKind::Continue(None), span))), span));
+    auto tried = made(ast::ExprKind::If(test.clone(), block_of(stmts, body.span), None), span);
+    auto ended = made(ast::ExprKind::Break(None, None), span);
+    auto round = block_of(thin_vec::thin_vec![
+                stmt_of(ast::StmtKind::Semi(Box::new(tried)), span),
+                stmt_of(ast::StmtKind::Semi(Box::new(ended)), span),
+            ], span);
+    return(Some(made(ast::ExprKind::Loop(round, label.clone(), span), span)));
 }
 
 ast::Expr made(ast::ExprKind kind, rustc_span::Span span) {
@@ -1632,9 +1704,28 @@ impl<'a> State<'a> {
     void pattern_steps_by(&mut self, &ast::Pat pat, &ast::Expr value,
         &mut Vec<Step> steps, bool by_value) {
         switch(&pat.kind) {
+            PatKind::Paren(auto inner) => {
+                self.pattern_steps_by(inner, value, steps, by_value);
+                return;
+            }
+            _ => {}
+        }
+        // A slice inside a tuple, a case or a struct, (No, [param, ..]) or Some([first]): the shape is
+        // tested with a new name where the slice stands, and that name is opened as a slice after it.
+        // 튜플, 케이스, 구조체 안의 슬라이스: 슬라이스 자리에 새 이름을 두고 모양을 시험한 뒤, 그 이름을 슬라이스로 편다.
+        if(is_container(pat) && has_slice(pat)) {
+            mut Vec<(String, ast::Pat)> inner = Vec::new();
+            auto shape = self.slices_named(pat, &mut inner);
+            steps.push(Step::Match(Box::new(shape), value.clone()));
+            for((auto name, auto sub) in inner.iter()) {
+                self.pattern_steps_by(sub, &name_expr(name, sub.span), steps, false);
+            }
+            return;
+        }
+        switch(&pat.kind) {
         PatKind::Ref(auto inner,
         ..) => {
-        if(has_slice(inner)) {
+        if(is_slice_root(inner)) {
         self.pattern_steps_by(inner, value, steps, true);
         return;
     }
@@ -1711,8 +1802,11 @@ impl<'a> State<'a> {
                                     len.clone(), int_lit(after, span), span))));
                 auto range = made(ast::ExprKind::Range(Some(Box::new(int_lit(at,
                                         span))), end, ast::RangeLimits::HalfOpen), span);
-                auto part = addr_of(index(value.clone(), range, span), false,
-                        span);
+                // Taken as values, the middle stays unsized and the compiler stops, as moving it out cannot be
+                // written; ref rest @ .. and the plain case take a reference.
+                // 값으로 받으면 가운데는 크기를 몰라 컴파일러가 멈춘다(옮겨 꺼내는 것은 쓸 수 없다).
+                auto part = ((by_value && matches!(mode.0, ByRef::No)) => index(value.clone(), range, span) else addr_of(index(value.clone(), range, span), false,
+                        span));
                 auto plain = ast::Pat {
                         id = ast::DUMMY_NODE_ID,
                         kind = PatKind::Ident(BindingMode(ByRef::No, mode.1),
@@ -1754,6 +1848,72 @@ impl<'a> State<'a> {
                 }
             }
         }
+    }
+
+    /// |&[a, b]| a + b as a closure that takes a name and opens it in its body:
+    ///   |slice1| { auto a = slice1[0]; auto b = slice1[1]; return(a + b); }
+    /// 슬라이스 패턴 매개변수는 이름으로 받고, 몸통에서 그 이름을 편다.
+    pub(crate) ast::Expr closure_unsliced(&mut self, &ast::Expr expr) {
+        mut auto found = expr.clone();
+        auto span = expr.span;
+        switch(&mut found.kind) {
+            ast::ExprKind::Closure(auto closure) => {
+                mut thin_vec::ThinVec<ast::Stmt> stmts = thin_vec::ThinVec::new();
+                for(auto param in closure.fn_decl.inputs.iter_mut()) {
+                    if(has_slice(&param.pat)) {
+                        auto name = self.new_name("slice");
+                        auto opened = (*param.pat).clone();
+                        param.pat = Box::new(name_pat(&name, param.pat.span));
+                        stmts.push(let_stmt(opened, name_expr(&name, span), span));
+                    }
+                }
+                stmts.push(stmt_of(ast::StmtKind::Expr(closure.body.clone()), span));
+                closure.body = Box::new(made(ast::ExprKind::Block(block_of(stmts, span), None), span));
+            }
+            _ => {}
+        }
+        return(found);
+    }
+
+    /// `pat` with a new name in place of each slice inside it (in a tuple, a case or a struct, however deep);
+    /// each name and the slice pattern it stands for go into `inner`.
+    /// pat 안의 슬라이스마다(튜플, 케이스, 구조체 안, 얼마나 깊든) 그 자리에 새 이름을 둔 것. 이름과 그 슬라이스
+    /// 패턴은 inner 에 들어간다.
+    ast::Pat slices_named(&mut self, &ast::Pat pat, &mut Vec<(String, ast::Pat)> inner) {
+        mut auto shape = pat.clone();
+        switch(&mut shape.kind) {
+            PatKind::Tuple(auto items) | PatKind::TupleStruct(_, _, auto items) => {
+                for(auto item in items.iter_mut()) {
+                    *item = self.slice_named(item, inner);
+                }
+            }
+            PatKind::Struct(_, _, auto fields, _) => {
+                for(auto field in fields.iter_mut()) {
+                    field.pat = Box::new(self.slice_named(&field.pat, inner));
+                }
+            }
+            PatKind::Ref(auto pointed, ..) => {
+                *pointed = Box::new(self.slices_named(pointed, inner));
+            }
+            _ => {}
+        }
+        return(shape);
+    }
+
+    /// One part of a shape: kept when no slice is in it, opened further when it is a shape itself, else named.
+    /// 모양의 한 부분. 슬라이스가 없으면 그대로, 모양이면 더 들어가고, 아니면 이름을 붙인다.
+    ast::Pat slice_named(&mut self, &ast::Pat item, &mut Vec<(String, ast::Pat)> inner) {
+        ast::Pat found;
+        if(has_slice(item) == false) {
+            found = item.clone();
+        } else if(is_container(item)) {
+            found = self.slices_named(item, inner);
+        } else {
+            auto name = self.new_name("slice");
+            found = name_pat(&name, item.span);
+            inner.push((name, item.clone()));
+        }
+        return(found);
     }
 
     /// The statements of a chain or of a match, as a block (with its label after it when it has one).
@@ -1933,8 +2093,35 @@ bool has_slice(&ast::Pat pat) {
                 PatKind::Paren(auto inner) => has_slice(inner),
                 // trait_segs @ [.., last]: a name for the whole slice, with a slice pattern inside.
                 PatKind::Ident(_, _, Some(auto sub)) => has_slice(sub),
-                // &[ch]: the slice behind a reference, its items taken by value.
-                PatKind::Ref(auto inner, ..) => has_slice(inner),
+                // &[ch]: the slice behind a reference, its items taken by value; &(a, [b]): a shape behind one.
+                // Anything else behind a & (an | there) is left as written: the steps could not open it.
+                PatKind::Ref(auto inner, ..) => is_slice_root(inner) || (is_container(inner) && has_slice(inner)),
+                // (No, [param, ..]), Some([first]), PlaceRef { projection: [], .. }: a slice inside.
+                PatKind::Tuple(auto items) | PatKind::TupleStruct(_, _, auto items) => items.iter().any(|item|
+                        has_slice(item)),
+                PatKind::Struct(_, _, auto fields, _) => fields.iter().any(|field|
+                        has_slice(&field.pat)),
+                _ => false,
+            });
+}
+
+/// A slice pattern itself, maybe under a name, parentheses or a &: what the steps open into a length and items.
+/// 슬라이스 패턴 자체. 이름, 괄호, & 아래에 있을 수 있다. 단계가 길이와 원소로 펴는 것.
+bool is_slice_root(&ast::Pat pat) {
+    return(choose(&pat.kind) {
+                PatKind::Slice(..) => true,
+                PatKind::Paren(auto inner) | PatKind::Ref(auto inner, ..) => is_slice_root(inner),
+                PatKind::Ident(_, _, Some(auto sub)) => is_slice_root(sub),
+                _ => false,
+            });
+}
+
+/// A tuple, a case or a struct pattern, maybe behind a &: a shape whose parts are patterns of their own.
+/// 튜플, 케이스, 구조체 패턴(& 뒤에 있을 수 있다): 부분이 저마다 패턴인 모양.
+bool is_container(&ast::Pat pat) {
+    return(choose(&pat.kind) {
+                PatKind::Tuple(..) | PatKind::TupleStruct(..) | PatKind::Struct(..) => true,
+                PatKind::Ref(auto inner, ..) => is_container(inner),
                 _ => false,
             });
 }
@@ -2114,7 +2301,8 @@ impl<'a> State<'a> {
 /// switch(x), choose(x), require x, with(…), goto x, void. Rust's own keywords get r# from rustc already.
 /// Rust 이름이 같은 글자를 가질 수 있는 CRust 낱말들. Rust 자신의 키워드는 rustc 가 이미 r# 을 붙인다.
 pub(crate) bool is_crs_keyword(Ident ident) {
-    return(matches!(ident.name.as_str(), "switch" | "choose" | "require" | "with" | "goto" | "void"));
+    return(matches!(ident.name.as_str(), "switch" | "choose" | "require" | "with" | "goto" | "void" |
+                "variant" | "typedef" | "auto" | "noreturn"));
 }
 
 /// One part of a let chain, owned: a let with its pattern, or a plain condition.

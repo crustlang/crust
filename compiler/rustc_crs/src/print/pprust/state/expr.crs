@@ -475,6 +475,12 @@ impl<'a> State<'a> {
             ast::ExprKind::Let(auto pat, auto scrutinee, _,
             _) => { self.print_let(pat, scrutinee, fixup); }
             ast::ExprKind::If(..) => { self.print_value_if(expr); }
+            // while(c && let P = v): a loop that tries the chain each round (see crs.rs).
+            // let 체인을 시험하는 while: 매번 체인을 시험하는 loop 로 쓴다.
+            ast::ExprKind::While(..) if crs::tangled_while(expr).is_some() => {
+            auto found = crs::tangled_while(expr).unwrap();
+            self.print_expr(&found, fixup);
+        }
             // A labelled loop is written with goto (see crs.rs).
             // 라벨 붙은 loop 는 goto 로 쓴다.
             ast::ExprKind::While(_, _, Some(auto label)) |
@@ -556,6 +562,12 @@ impl<'a> State<'a> {
             for(auto arm in arms) { self.print_arm(arm); }
             auto empty = attrs.is_empty() && arms.is_empty();
             self.bclose(expr.span, empty, cb);
+        }
+            // |&[a, b]| …: the slice is opened in the body (see crs.rs).
+            // 슬라이스 패턴 매개변수는 몸통에서 편다.
+            ast::ExprKind::Closure(..) if crs::closure_has_slice(expr) => {
+            auto found = self.closure_unsliced(expr);
+            self.print_expr(&found, fixup);
         }
             ast::ExprKind::Closure(ast::Closure {
             auto binder,
