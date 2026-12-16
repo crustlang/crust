@@ -1,6 +1,6 @@
 // expect: the 3|a 2|cat 2
 // Counts the words of a text and prints the three most common. Give it a file to read
-// (Crust wordcount.crs notes.txt); without one it counts a short text of its own.
+// (Crust word_count.crs notes.txt); without one it counts a short text of its own.
 // 글의 낱말을 세어 가장 많은 셋을 찍는다. 파일을 주면 그것을, 안 주면 제 안의 짧은 글을 센다.
 use std::collections::HashMap;
 

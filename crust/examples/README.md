@@ -10,23 +10,25 @@ The language tests (`crust/tests/run.sh`) build and run them too, so they always
 | `tour.crs` | every form, one after another | 모든 형태를 차례로 |
 | `chosung.crs` | initial-consonant search: ㅎㄱ finds 한국, 학교, 한글 | 초성 검색 |
 | `defaults.crs` | field defaults and `..` (Rust keeps them behind a feature gate) | 필드 기본값과 `..` |
-| `wordcount.crs` | the most common words of a text (give it a file, or it counts its own) | 낱말 세기 |
 | `echo/` | a tokio echo server, a cargo crate: `cargo +crust run`, then `nc 127.0.0.1 7000` | tokio 에코 서버 |
 
 ## One task, three styles · 일 하나, 스타일 셋
 
-crust asks for no style. Each task in `styles/` is written three times, and the three print the same, line for
-line (the tests check it):
-crust 는 스타일을 강요하지 않습니다. `styles/` 의 일은 저마다 세 가지로 짰고, 셋의 출력은 똑같습니다.
+crust asks for no style. Each task is written up to three times, under the same file name in each of
+`procedural/`, `object_oriented/` and `functional/`, and the versions print the same, line for line (the tests
+check it). New examples go in the same way.
+crust 는 스타일을 강요하지 않습니다. 일 하나를 `procedural/`, `object_oriented/`, `functional/` 에 같은 파일 이름으로
+짜고, 출력은 똑같습니다(시험이 확인합니다). 새 예제도 이렇게 넣습니다.
 
-| task | C style | object style | functional style |
+| task | `procedural/` | `object_oriented/` | `functional/` |
 |---|---|---|---|
-| a lexer: `x = 1 + 22 * (y - 3)` into tokens · 렉서 | `lexer_c_style.crs`: a struct handed to functions, a while over an index | `lexer_oop_style.crs`: methods, the lexer is an `Iterator`, a token shows itself (`Display`) | `lexer_functional_style.crs`: no `mut`, no loop; recursion, functions handed to functions |
-| a calculator: `2 * (3 + 4) * 5 = 70` · 계산기 | `calc_c_style.crs`: two stacks, numbers and operators, as old C books do | `calc_oop_style.crs`: a `Parser` object builds a tree, the tree works itself out (`eval`) | `calc_functional_style.crs`: no `mut`, no loop; precedence climbing joins every level from one table, and an operator turns into the function that does it |
+| `lexer.crs`: `x = 1 + 22 * (y - 3)` into tokens · 렉서 | a struct handed to functions, a while over an index | methods, the lexer is an `Iterator`, a token shows itself (`Display`) | no `mut`, no loop; recursion, functions handed to functions |
+| `calculator.crs`: `2 * (3 + 4) * 5 = 70` · 계산기 | two stacks, numbers and operators, as old C books do | a `Parser` object builds a tree, the tree works itself out (`eval`) | no `mut`, no loop; precedence climbing joins every level from one table, and an operator turns into the function that does it |
+| `word_count.crs`: the most common words of a text (give it a file, or it counts its own) · 낱말 세기 | a `HashMap` filled in a for loop, then sorted | to come | to come |
 
-The compiler holds the first two for real: the crust parser (`compiler/rustc_crs`) is C style, and rustc's own lexer
-(`compiler/rustc_lexer`, written over into crust) is object style.
-컴파일러 안에도 앞의 둘이 실제로 있습니다. crust 파서는 C 스타일, rustc 의 렉서는 객체 스타일입니다.
+The compiler holds the first two for real: the crust parser (`compiler/rustc_crs`) is procedural, and rustc's own
+lexer (`compiler/rustc_lexer`, written over into crust) is object oriented.
+컴파일러 안에도 앞의 둘이 실제로 있습니다. crust 파서는 절차형, rustc 의 렉서는 객체지향입니다.
 
 ## The parser, step by step · 파서, 단계별로
 
