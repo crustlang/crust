@@ -157,6 +157,9 @@ pub variant Node {
     // names must have these.
     // 제네릭 인자 안의 Name: Bounds (Rust 처럼 쓴다). trait 의 그 연관 타입이 이것들을 갖춰야 한다.
     TypeBound { Token name; Vec<NodeId> bounds; },
+    // use<'a, T> in the bounds of an impl type: what it may capture.
+    // impl 타입의 조건 안 use<'a, T>: 무엇을 붙잡아도 되는가.
+    UseBound { Token keyword; Vec<Token> names; Token close; },
     // ?Sized among bounds, as Rust writes it: the type need not have a size known while compiling.
     // 범위 가운데 ?Sized (Rust 처럼 쓴다). 컴파일할 때 크기를 몰라도 되는 타입이다.
     TypeMaybe { Token mark; NodeId inner; },
@@ -233,6 +236,9 @@ pub variant Node {
     // unsafe { … }: a block where the compiler trusts the writer for what it cannot check.
     // 컴파일러가 검사할 수 없는 것을 쓰는 사람에게 맡기는 블록.
     Unsafe { Token keyword; NodeId block; },
+    // try { …; yield v; }: Rust's try block, a value block where ? stops.
+    // Rust 의 try 블록. ? 가 여기서 멈추는 값 블록.
+    TryBlock { Token keyword; NodeId block; },
 
     // ---- generics and impl ----
 
@@ -250,7 +256,7 @@ pub variant Node {
     WherePredicate { Vec<NodeId> bounds; NodeId bounded; },
     // for<'a> in front of a where condition or a bound: lifetimes that hold for any choice.
     // where 조건이나 범위 앞의 for<'a>: 어떤 라이프타임이든 성립한다.
-    ForLifetimes { Vec<NodeId> params; NodeId inner; },
+    ForLifetimes { Token keyword; Vec<NodeId> params; NodeId inner; },
     // (T): a type in parentheses, only grouped.
     // 괄호로 묶기만 한 타입.
     TypeGroup { Token open; NodeId inner; Token close; },
@@ -268,7 +274,7 @@ pub variant Node {
     Trait { Option<Token> public; bool unchecked; Token name; Vec<NodeId> generics; Vec<NodeId> supers; Vec<NodeId> wheres; Vec<NodeId> items; },
     // typedef [bounds] Name[<…>] [where …]; in a trait: a type each impl names.
     // trait 안의 typedef: impl 마다 정하는 타입.
-    TraitType { Vec<NodeId> bounds; Token name; Vec<NodeId> generics; Vec<NodeId> wheres; },
+    TraitType { Vec<NodeId> bounds; Token name; Vec<NodeId> generics; Option<NodeId> fallback; Vec<NodeId> wheres; },
     // [pub] trait Name<…> = Bounds [where …]; as Rust writes it: one name for a set of traits.
     // 트레이트 여럿에 붙인 이름 하나 (Rust 처럼 쓴다).
     TraitAlias { Option<Token> public; Token name; Vec<NodeId> generics; Vec<NodeId> bounds; Vec<NodeId> wheres; },

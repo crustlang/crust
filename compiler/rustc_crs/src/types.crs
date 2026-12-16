@@ -235,7 +235,7 @@ pub bool isRequireList(&Parser parser) {
 pub bool isNameLast(&Parser parser) {
     Look after = skipGenerics(parser, Look { at = parser.at + 1, half = false });
 
-    return(isKindAt(parser, Kind::Identifier) && (textIn(parser, after) in [";", "where"]));
+    return(isKindAt(parser, Kind::Identifier) && (textIn(parser, after) in [";", "where", "="]));
 }
 
 // Looks ahead: a type, then ( … ) -> ? Then a closure that names what it gives back starts here:
@@ -334,7 +334,7 @@ Option<Look> skipPlainType(&Parser parser, Look look) {
 Option<Look> skipQualified(&Parser parser, Look start) {
     mut Look look = past(start);
     mut usize depth = 1;
-    mut bool open = (textIn(parser, start) == "<<" && start.half == false);
+    bool open = (textIn(parser, start) == "<<" && start.half == false);
 
     if(open) {
         // << with nothing opened before it: both halves open here, <<A as B>::C as D>::E.
@@ -730,12 +730,14 @@ NodeId plainType(&mut Parser parser) {
 // The parser is at the for.
 // 어떤 라이프타임을 고르든 성립하는 타입. 파서는 for 에 서 있다.
 NodeId forType(&mut Parser parser) {
+    Token keyword = parser.tokens[parser.at];
+
     parser.at++;
 
     Vec<NodeId> params = genericParams(parser);
     NodeId inner = typeNode(parser);
 
-    return(add(parser, Node::ForLifetimes { params, inner }));
+    return(add(parser, Node::ForLifetimes { keyword, params, inner }));
 }
 
 // &T, &mut T, &'a T: the parser is at the & .

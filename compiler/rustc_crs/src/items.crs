@@ -445,7 +445,9 @@ pub NodeId externBlock(&mut Parser parser) {
 
 // typedef [bounds] Name; in a trait: a type that each impl names. typedef Clone + Debug Piece; .
 // The name may take generic parameters and a where: typedef Out<'a> where 'a Self; .
+// A type after = is used when an impl names none, as the value of const u32 DIMS = 2; is: typedef Result = ();
 // trait 안의 typedef: impl 마다 정하는 타입. 이름에 제네릭 매개변수와 where 가 붙을 수 있다.
+// = 뒤의 타입은 impl 이 안 정하면 쓰인다. const u32 DIMS = 2; 의 값과 같다.
 NodeId traitType(&mut Parser parser) {
     mut Vec<NodeId> bounds = Vec::new();
 
@@ -457,11 +459,18 @@ NodeId traitType(&mut Parser parser) {
 
     Token name = expectName(parser);
     Vec<NodeId> generics = genericParams(parser);
+    mut Option<NodeId> fallback = None;
+
+    if(isAt(parser, "=")) {
+        parser.at++;
+        fallback = Some(typeNode(parser));
+    }
+
     Vec<NodeId> wheres = whereClause(parser);
 
     expect(parser, ";");
 
-    return(add(parser, Node::TraitType { bounds, name, generics, wheres }));
+    return(add(parser, Node::TraitType { bounds, name, generics, fallback, wheres }));
 }
 
 // { items } of an impl, a trait or an extern block: functions, const, static and typedef, each maybe

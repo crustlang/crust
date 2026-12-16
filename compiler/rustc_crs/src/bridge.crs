@@ -441,6 +441,35 @@ impl<'a> Bridge<'a> {
         return(self.made(ExprKind::Block(block, None), whole));
     }
 
+    // try { …; yield v; }: rustc's try block. A yield at the end is its tail value; one before the end breaks
+    // out of a labelled block inside: try { 'crs_yield_0: { …; break 'crs_yield_0 v; … } }.
+    // rustc 의 try 블록. 끝의 yield 는 꼬리 값, 끝이 아닌 yield 는 안쪽 라벨 블록을 빠져나간다.
+    Box<ast::Expr> try_block(&self, Token keyword, NodeId body) {
+        auto number = self.made_labels.get();
+        self.made_labels.set(number + 1);
+        mut auto label = Ident::new(Symbol::intern(&format!("'crs_yield_{number}")),
+                Span::with_root_ctxt(self.base, self.base));
+        self.labels.borrow_mut().push(label);
+        self.label_used.borrow_mut().push(false);
+        mut auto block = self.inside_label(() -> self.block(body));
+        self.labels.borrow_mut().pop();
+        auto used = self.label_used.borrow_mut().pop().unwrap_or(true) &&
+                still_breaks(&mut block, label);
+        auto span = block.span;
+        if(used) {
+            label.span = span.shrink_to_lo();
+            auto inner = self.made(ExprKind::Block(block, Some(ast::Label { ident = label })), span);
+            block = self.wrapped(ThinVec::from([ast::Stmt {
+                                id = DUMMY_NODE_ID,
+                                kind = StmtKind::Expr(inner),
+                                span,
+                            }]));
+        }
+        auto whole = self.span(keyword).to(span);
+
+        return(self.made(ExprKind::TryBlock(block, None), whole));
+    }
+
     // A choose arm: a value, or a block whose yield breaks out of it with the value.
     Box<ast::Expr> chosen_arm(&self, NodeId body, Vec<ast::Stmt> lets) {
         if(&self.state.nodes[body] is Node::Block {
@@ -2039,7 +2068,7 @@ impl<'a> Bridge<'a> {
         // for<'a> … : the lifetimes go on the condition.
         switch(&self.state.nodes[id]) {
         Node::ForLifetimes {
-        auto params, auto inner
+        auto params, auto inner, ..
         } => {
         mut auto found = self.where_predicate(*inner);
         switch(&mut found.kind) {
@@ -2097,13 +2126,16 @@ impl<'a> Bridge<'a> {
         // for<'a> Fn(&'a u8): the lifetimes go on the trait.
         switch(&self.state.nodes[id]) {
         Node::ForLifetimes {
-        auto params, auto inner
+        auto keyword, auto params, auto inner
         } => {
         mut auto found = self.bound(*inner);
         switch(&mut found) {
         ast::GenericBound::Trait(auto poly) => {
         poly.bound_generic_params =
             params.iter().map((auto param) -> self.generic_param(*param)).collect();
+        // The bound starts at the for, as in rustc's own tree: rustc finds the binder <'a> from there.
+        // 조건은 for 에서 시작한다(rustc 의 트리와 같다). rustc 는 거기서 <'a> 의 자리를 찾는다.
+        poly.span = self.span(*keyword).to(poly.span);
     }
         _ => {}
         }
@@ -2116,6 +2148,17 @@ impl<'a> Bridge<'a> {
         auto token
         } => { return(ast::GenericBound::Outlives(self.lifetime(*token))); }
         _ => {}
+        }
+        // use<'a, T>: what an impl type may capture.
+        // impl 타입이 붙잡아도 되는 것.
+        switch(&self.state.nodes[id]) {
+            Node::UseBound { auto keyword, auto names, auto close } => {
+                ThinVec<ast::PreciseCapturingArg> args = names.iter().map((auto name) ->
+                        (self.text(*name).starts_with('\'') => ast::PreciseCapturingArg::Lifetime(self.lifetime(*name))
+                            else ast::PreciseCapturingArg::Arg(ast::Path::from_ident(self.ident(*name)), DUMMY_NODE_ID))).collect();
+                return(ast::GenericBound::Use(args, self.span(*keyword).to(self.span(*close))));
+            }
+            _ => {}
         }
         // ?Sized: the type need not have it.
         switch(&self.state.nodes[id]) {
@@ -2349,7 +2392,7 @@ impl<'a> Bridge<'a> {
                 }
                     // typedef [bounds] Name; in a trait  →  type Name[: bounds];
                     Node::TraitType {
-                    auto bounds, auto name, auto generics, auto wheres
+                    auto bounds, auto name, auto generics, auto fallback, auto wheres
                     } => {
                     auto ident = self.ident(*name);
                     auto alias = TyAlias {
@@ -2359,7 +2402,7 @@ impl<'a> Bridge<'a> {
                             after_where_clause = Default::default(),
                             bounds = bounds.iter().map((auto found) ->
                                         self.bound(*found)).collect(),
-                            ty = None,
+                            ty = fallback.map((auto found) -> self.ty(found)),
                         };
                     yield (&None, ident, ItemKind::TyAlias(Box::new(alias)));
                 }
@@ -2559,9 +2602,11 @@ impl<'a> Bridge<'a> {
         return(choose(&self.state.nodes[id]) {
                     // {void}: filled with (), as void is () wherever a value goes.
                     // {void}: () 로 채운다. void 는 값 자리 어디서나 () 다.
+                    // {false}, {true}: the words are values, not names.
+                    // {false}, {true}: 이 낱말은 이름이 아니라 값이다.
                     Node::Named {
                     auto name, value = None
-                    } if self.text(*name) == "void" => self.leaf(*name),
+                    } if matches!(self.text(*name), "void" | "true" | "false") => self.leaf(*name),
                     Node::Named {
                     auto name, value = None
                     } => {
@@ -3602,7 +3647,7 @@ impl<'a> Bridge<'a> {
                 }
                     // for<'a> &'a str fn(&'a str): the lifetimes go on the function pointer.
                     Node::ForLifetimes {
-                    auto params, auto inner
+                    auto params, auto inner, ..
                     } => {
                     mut auto found = self.ty(*inner);
                     switch(&mut found.kind) {
@@ -3956,6 +4001,9 @@ impl<'a> Bridge<'a> {
                     Node::Unsafe {
                     auto keyword, auto block
                     } => { yield self.unsafe_block(*keyword, *block); }
+                    Node::TryBlock {
+                    auto keyword, auto block
+                    } => { yield self.try_block(*keyword, *block); }
                     // { … } done:  →  'done: { … }
                     Node::Labeled {
                     auto block, auto label

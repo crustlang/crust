@@ -634,6 +634,18 @@ NodeId unsafeBlock(&mut Parser parser) {
     return(add(parser, Node::Unsafe { keyword, block = inside }));
 }
 
+// try { …; yield v; }: the parser is at the try. A ? inside stops at this block, as in Rust.
+// 파서는 try 에 서 있다. 안의 ? 는 Rust 처럼 이 블록에서 멈춘다.
+NodeId tryBlock(&mut Parser parser) {
+    Token keyword = parser.tokens[parser.at];
+
+    parser.at++;
+
+    NodeId inside = block(parser);
+
+    return(add(parser, Node::TryBlock { keyword, block = inside }));
+}
+
 // use …; or mod …; : written the same as in Rust, so the tokens are kept as they stand, up to the ;
 // (a { … } in between, as in use a::{b, c};, is stepped over whole).
 // use …; 나 mod …; : Rust와 똑같이 쓰므로 ; 까지의 토큰을 그대로 둔다
@@ -2404,6 +2416,7 @@ NodeId operand(&mut Parser parser, Token token) {
         Kind::Identifier if text == "move" && (nextText(parser) in ["|", "||"]) => barClosure(parser),
         Kind::Identifier if text == "move" => closure(parser),
         Kind::Identifier if text == "unsafe" && nextText(parser) == "{" => unsafeBlock(parser),
+        Kind::Identifier if text == "try" && nextText(parser) == "{" => tryBlock(parser),
         Kind::Identifier if text == "const" && nextText(parser) == "{" => constBlock(parser),
         Kind::Identifier if text == "async" && (nextText(parser) in ["{", "move"]) => asyncBlock(parser),
         Kind::Identifier if text == "switch" && nextText(parser) == "(" => switchAsValue(parser),

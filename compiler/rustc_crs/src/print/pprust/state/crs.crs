@@ -196,7 +196,7 @@ pub(crate) void hoistable<'e>(&'e ast::Expr e, bool top,
         Loop(auto body, auto label,
         _) if !top &&
             breaks_with_value(body, label.as_ref()) => { out.push(e); }
-        Closure(..) | Gen(..) | Loop(..) | While(..) | ForLoop(..) |
+        Closure(..) | Gen(..) | TryBlock(..) | Loop(..) | While(..) | ForLoop(..) |
         Block(_, Some(_)) | MacCall(..) | ConstBlock(..) | Let(..) => {}
         // Worked out left to right: the order has to stay.
         // 왼쪽부터 계산되는 자리: 순서가 그대로 남아야 한다.
@@ -1065,6 +1065,12 @@ impl<'a> State<'a> {
     /// something to hoist gets braces of its own.
     /// 클로저 몸통.
     pub(crate) void print_closure_body(&mut self, &ast::Expr body) {
+        auto outer = std::mem::replace(&mut self.value_fn, false);
+        self.print_closure_inside(body);
+        self.value_fn = outer;
+    }
+
+    void print_closure_inside(&mut self, &ast::Expr body) {
         mut Vec<&ast::Expr> found = Vec::new();
         hoistable(body, true, &mut found);
         switch(&body.kind) {
@@ -1434,7 +1440,7 @@ impl<'a> State<'a> {
             for(auto part in &way) {
                 self.owned_part_steps(part, &mut steps);
             }
-            auto inner = sink_into(then, sink, label);
+            auto inner = sink_into(then, sink, label, self.value_fn);
             stmts.extend(nest(steps, inner, span).stmts.iter().cloned());
         }
         return(stmts);
@@ -1484,7 +1490,7 @@ impl<'a> State<'a> {
             stmts.push(let_stmt((*arm.pat).clone(), value.clone(), span));
         }
             stmts.extend(sink_into(&block, &sink,
-                                None).stmts.iter().cloned());
+                                None, self.value_fn).stmts.iter().cloned());
             settle(&mut stmts);
             caught = true;
             break;
@@ -1541,7 +1547,7 @@ impl<'a> State<'a> {
                             block_mentions(&block, *name)).collect();
             self.pattern_steps(&only_names(&arm.pat, &read), &value, &mut steps);
         }
-            auto inner = sink_into(&block, &sink, label.as_ref());
+            auto inner = sink_into(&block, &sink, label.as_ref(), self.value_fn);
             stmts.extend(nest(steps, inner, span).stmts.iter().cloned());
             settle(&mut stmts);
         }
@@ -1720,7 +1726,7 @@ Box<ast::Block> nest(Vec<Step> steps, ast::Block inner,
 /// The matched block: its last value goes to the sink, then goto over the rest when there is a label.
 /// 맞았을 때의 블록. 마지막 값은 sink 로 가고, 라벨이 있으면 goto 로 나머지를 건너뛴다.
 ast::Block sink_into(&ast::Block then, &Sink sink,
-    Option<&ast::Label> label) {
+    Option<&ast::Label> label, bool value_fn) {
     auto span = then.span;
     mut auto inner = then.clone();
     require auto last = inner.stmts.last_mut() {
@@ -1762,7 +1768,7 @@ ast::Block sink_into(&ast::Block then, &Sink sink,
     // A matched body with no value at its end ({} or one ending in ;) must still leave when the value goes
     // out by return: else the arms after it would run too.
     // 끝에 값이 없는 몸통({} 나 ; 로 끝나는 것)도 return 으로 보내는 자리면 떠나야 한다. 아니면 뒤 갈래까지 돈다.
-    None if !gone && *sink == Sink::Return => {
+    None if !gone && *sink == Sink::Return && !value_fn => {
         inner.stmts.push(stmt_of(ast::StmtKind::Semi(Box::new(made(ast::ExprKind::Ret(None), span))), span));
     }
     _ => {}

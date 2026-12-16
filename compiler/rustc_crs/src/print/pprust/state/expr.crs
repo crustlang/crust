@@ -641,7 +641,9 @@ impl<'a> State<'a> {
             auto cb = self.cbox(0);
             auto ib = self.ibox(0);
             self.sink = Some(crs::Sink::Return);
+            auto outer = std::mem::replace(&mut self.value_fn, false);
             self.print_block_with_attrs(blk, attrs, cb, ib);
+            self.value_fn = outer;
         }
             ast::ExprKind::Await(auto expr,
             _) => {
@@ -881,6 +883,9 @@ impl<'a> State<'a> {
             self.print_type(ty);
             self.space();
         }
+            // Its value comes out with yield, as from unsafe { … }: try { …; yield v; }
+            // 값은 unsafe { … } 처럼 yield 로 낸다.
+            self.sink = Some(crs::Sink::Yield);
             self.print_block_with_attrs(blk, attrs, cb, ib);
         }
             ast::ExprKind::UnsafeBinderCast(auto kind, auto expr,

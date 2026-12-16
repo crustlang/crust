@@ -895,6 +895,10 @@ impl Shape for Square {
 - 달라고 하는 타입(연관 타입)은 `typedef`로 쓴다. 타입에 이름을 붙이는 낱말이 이미 `typedef`라서 같은 걸 쓴다(6.6).
   trait 안에서는 `typedef 조건 이름;`이고 impl 안에서는 `typedef 타입 이름;`이다. 모양은 같고 뜻은 놓인 곳이 가른다.
   `<Clone T>`(조건 이름)와 `u32 x`(타입 이름)의 사이와 같다.
+- impl 이 안 정하면 쓰일 타입은 `=` 뒤에 둔다 [구현, 2026-12-17, 파서 42단계]: `typedef Result = void;`,
+  `typedef Clone Piece = Vec<u8>;` (Rust 의 `type Result = ();`, `type Piece: Clone = Vec<u8>;`, unstable
+  `associated_type_defaults`). 옆의 `const u32 DIMS = 2;` 와 같은 모양이다. 전에는 변환기가 이것을 `typedef void Result;` 로
+  써서 `void` 가 조건(trait)으로 읽혔다(컴파일러 통째 .crs 실험에서 `rustc_type_ir/visit`).
 - 수명이나 타입 인자를 받는 것도 된다: `typedef Seen<'a> where 'a Self;`, impl에서 `typedef &'a str Seen<'a> where 'a Self;`.
   바깥의 `typedef`도 마찬가지다: `typedef Result<T, String> Res<T>;`.
 - 머리의 `: Debug`(딛고 서는 trait)는 C++의 `class A : B`와 같은 순서라 그대로 둔다. 제네릭과 where는 5.6대로 쓴다.
@@ -1010,6 +1014,11 @@ unsafe {
 ```
 
 - `unsafe` 블록은 `choose`의 블록 갈래처럼 `yield`로 값을 낸다. 꼬리식은 여기서도 쓰지 않는다.
+- Rust 의 `try` 블록(unstable `try_blocks`)도 같은 모양이다 [구현, 2026-12-17, 파서 42단계]: `Option<u32> found = try { …?; yield n * 2; };`.
+  안의 `?` 는 이 블록에서 멈춘다. 다리는 rustc 의 `TryBlock` 으로 그대로 넘긴다. 변환기는 전에 try 블록의 몸통을 블록 밖으로
+  끌어냈는데(그러면 `?` 가 함수에서 나가 버린다), 이제 안을 건드리지 않는다.
+- 클로저 안에서 값 블록이 받지 않는 `yield` 는 Rust 의 `yield`(coroutine)다: `iter!(|| { for x in xs { yield x; } })`.
+  클로저는 바깥 블록의 라벨을 물려받지 않는다.
 - `yield`는 자기를 둘러싼 가장 가까운 `unsafe` 블록이나 `choose` 갈래의 것이다. 루프 안에서 `yield`해도 루프째
   빠져나간다.
 - 전에는 값을 꺼낼 길이 없어 `unsafe { return(…); }`만 하는 작은 함수로 감쌌다. 변환기도 `auto n; unsafe { n = …; }`로

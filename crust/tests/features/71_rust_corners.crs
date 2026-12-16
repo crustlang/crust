@@ -1,0 +1,50 @@
+// expect: void 7|try 42|try none|use 3|false false|gen 1 1 2 2
+// Rust corners the compiler's own code uses, each handed to rustc's own construct: a type in a trait with one
+// used when an impl names none, a try block, use<> on an impl type, {false} as a fill, and a yield inside a
+// generator closure (Rust's own yield).
+// 컴파일러 코드가 쓰는 Rust 의 구석들. 하나하나 rustc 의 같은 구조로 넘어간다.
+#![feature(associated_type_defaults, try_blocks, iter_macro, yield_expr)]
+
+trait Visit {
+    typedef Result = void;
+    typedef Clone Piece = Vec<u8>;
+    Self::Result go(&self);
+}
+
+struct Seven;
+
+impl Visit for Seven {
+    void go(&self) { println!("void 7"); }
+}
+
+Option<u32> doubled(&str text) {
+    Option<u32> found = try {
+        u32 n = text.parse::<u32>().ok()?;
+        yield n * 2;
+    };
+    return(found);
+}
+
+impl Iterator<Item = usize> + use<> counted(usize n) {
+    return(0..n);
+}
+
+impl Iterator<Item = u32> twice(Vec<u32> items) {
+    return(std::iter::iter!(|| {
+        for x in items {
+            yield x;
+            yield x;
+        }
+    })());
+}
+
+void main() {
+    Seven.go();
+    println!("try {}", doubled("21").unwrap());
+    println!("try {}", doubled("x").map_or(String::from("none"), (auto n) -> n.to_string()));
+    println!("use {}", counted(3).count());
+    auto flags[2] = {false};
+    println!("{} {}", flags[0], flags[1]);
+    Vec<String> said = twice(Vec::from([1, 2])).map((auto n) -> n.to_string()).collect();
+    println!("gen {}", said.join(" "));
+}

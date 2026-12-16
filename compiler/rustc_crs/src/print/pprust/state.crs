@@ -228,6 +228,12 @@ pub struct State<'a> {
     // How deep we are in code that runs at compile time (a const, a static, a const fn).
     // 컴파일할 때 도는 코드(const, static, const fn) 안에 얼마나 들어와 있나.
     usize consts;
+    // Inside a trait: there typedef says what an impl must give, and a type after = is the one used without.
+    // trait 안인가. 거기서 typedef 는 impl 이 줄 것을 말하고, = 뒤의 타입은 안 줄 때 쓰인다.
+    bool in_trait;
+    // Inside the body of a function that names the value it gives back (not inside a closure in it).
+    // 돌려주는 값의 타입을 적은 함수의 몸통 안인가(그 안의 클로저는 아니다).
+    bool value_fn;
     /// The labelled blocks that give a value, inside out, and where that value goes: break 'a v is
     /// written as the value going there, then goto a.
     Vec<(rustc_span::Symbol, Sink)> label_sinks;
@@ -250,6 +256,8 @@ pub String print_crate<'a>(&'a SourceMap sm, &ast::Crate krate,
             hoisted = Vec::new(),
             hoist_count = 0,
             consts = 0,
+            in_trait = false,
+            value_fn = false,
             label_sinks = Vec::new(),
         };
 
@@ -269,6 +277,8 @@ pub String print_crate_as_interface(&ast::Crate krate, Edition edition,
             hoisted = Vec::new(),
             hoist_count = 0,
             consts = 0,
+            in_trait = false,
+            value_fn = false,
             label_sinks = Vec::new(),
         };
 
@@ -1200,6 +1210,8 @@ impl<'a> State<'a> {
             hoisted = Vec::new(),
             hoist_count = 0,
             consts = 0,
+            in_trait = false,
+            value_fn = false,
             label_sinks = Vec::new(),
         });
     }

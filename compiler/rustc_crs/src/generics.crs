@@ -7,7 +7,7 @@
 //   genericParams()  <'a, Clone + Debug T = u8, const usize N = 4>   (제네릭 매개변수들)
 //   boundList()      Clone + Debug, IntoIterator<Item = u32>, 'a     (갖춰야 할 것들)
 //   whereClause()    where ToString A, Into<String> + Clone B        (where 절)
-use crate::parser::{add, expectName, isAt, isKindAt, nextText, prefix, report, reportFix, sourceOf, textAt, textOf, words, Parser};
+use crate::parser::{add, expect, expectName, isAt, isKindAt, nextText, prefix, report, reportFix, sourceOf, textAt, textOf, words, Parser};
 use crate::items::{attributes, marked};
 use crate::token::{Kind, Token};
 use crate::tree::{Node, NodeId};
@@ -178,12 +178,36 @@ NodeId boundItem(&mut Parser parser) {
     NodeId found;
 
     if(isAt(parser, "for") && nextText(parser) == "<") {
+        Token keyword = parser.tokens[parser.at];
+
         parser.at++;
 
         Vec<NodeId> params = genericParams(parser);
         NodeId inner = typeNode(parser);
 
-        found = add(parser, Node::ForLifetimes { params, inner });
+        found = add(parser, Node::ForLifetimes { keyword, params, inner });
+    } else if(isAt(parser, "use") && nextText(parser) == "<") {
+        // impl Iterator + use<'a, T>: what the impl type may capture, as Rust writes it.
+        // impl 타입이 붙잡아도 되는 것. Rust 처럼 쓴다.
+        Token keyword = parser.tokens[parser.at];
+        mut Vec<Token> names = Vec::new();
+
+        parser.at += 2;
+
+        while(parser.at < parser.tokens.len() && isAt(parser, ">") == false) {
+            names.push(parser.tokens[parser.at]);
+            parser.at++;
+
+            if(isAt(parser, ",")) {
+                parser.at++;
+            }
+        }
+
+        Token close = parser.tokens[parser.at];
+
+        expect(parser, ">");
+
+        found = add(parser, Node::UseBound { keyword, names, close });
     } else if(isAt(parser, "?")) {
         // ?Sized: the type need not have it, as Rust writes it.
         // ?Sized: 그 타입이 갖추지 않아도 된다(Rust 처럼 쓴다).
@@ -207,12 +231,14 @@ NodeId wherePredicate(&mut Parser parser) {
     NodeId found;
 
     if(isAt(parser, "for") && nextText(parser) == "<") {
+        Token keyword = parser.tokens[parser.at];
+
         parser.at++;
 
         Vec<NodeId> params = genericParams(parser);
         NodeId inner = plainPredicate(parser);
 
-        found = add(parser, Node::ForLifetimes { params, inner });
+        found = add(parser, Node::ForLifetimes { keyword, params, inner });
     } else {
         found = plainPredicate(parser);
     }

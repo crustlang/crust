@@ -1,0 +1,1106 @@
+// Types: what stands in front of the name in a declaration, and after `as`. This step reads the
+// types a function body needs: paths with generic arguments, references, slices, arrays and tuples.
+// 타입: 선언에서 이름 앞에 오는 것, 그리고 as 뒤에 오는 것. 이 단계에서는 함수 본문에 필요한 타입을
+// 읽는다: 제네릭 인자가 붙은 경로, 참조, 슬라이스, 배열, 튜플.
+//
+//   isDeclaration()   looks ahead: does a declaration start here?     (미리 보기: 여기서 선언이 시작하는가)
+//   isFunction()      looks ahead: does a function start here?        (미리 보기: 여기서 함수가 시작하는가)
+//   skipType()        looks over a type and builds nothing            (타입을 훑어보기만 하고 아무것도 세우지 않는다)
+//   typeNode()        reads a type and builds its node                (타입을 읽고 노드를 세운다)
+//   closeAngle()      the > that closes a < , or one half of a >>     (< 를 닫는 > , 또는 >> 의 반쪽)
+//
+// The lexer cuts >> as one token, the shift operator. In Vec<Vec<u8>> it closes two < at once, so
+// the parser takes it in two halves.
+// 렉서는 >> 를 토큰 하나(시프트 연산자)로 자른다. Vec<Vec<u8>> 에서는 그것이 < 둘을 한꺼번에 닫으므로,
+// 파서가 반씩 나눠 가져간다.
+use crate::parser::{add, current, expect, isClosureAt, expression, isAt, isKindAt, nextText, report, reportFix, sourceOf, textAt, textOf, words, ABOVE_ASSIGNMENT, ABOVE_COMPARISON, Parser};
+use crate::token::{Kind, Token};
+use crate::generics::{boundList, genericParams};
+use crate::items::afterPub;
+use crate::tree::{Node, NodeId};
+
+// Words that are never the name of a type. Without this, `return x;` would read as a declaration of x.
+// 타입의 이름이 될 수 없는 단어들. 이게 없으면 return x; 가 x 의 선언으로 읽힌다.
+// is and catch are not here: they stand only after a value (x is Some(_), require … catch(e)), so a
+// name of the same spelling, fn is(), never meets them in the same place.
+// is 와 catch 는 값 뒤에만 서서 같은 이름(fn is())과 같은 자리에서 만나지 않는다.
+const &str KEYWORDS[19] = [
+    "return", "break", "continue", "if", "else", "while", "for", "in", "switch",
+    "choose", "require", "loop", "yield", "as", "with", "_", "goto", "async", "await",
+];
+
+// ---- looking ahead ----------------------------------------------------------------------------
+
+// A place among the tokens while looking ahead. `half` is set when the token there is >> and its
+// first > has already closed a < : the other > is still to come.
+// 미리 볼 때의 위치. half 는 그 자리의 토큰이 >> 이고 첫 > 가 이미 < 하나를 닫았을 때 켜진다.
+// 나머지 > 하나가 아직 남았다는 뜻이다.
+#[derive(Clone, Copy)]
+struct Look {
+    usize   at;
+    bool    half;
+}
+
+// The text at a place: "" past the end, and ">" for the second half of a >> .
+// 그 자리의 텍스트. 끝을 지나면 "", >> 의 뒤쪽 반이면 ">".
+&'a str textIn<'a>(&Parser<'a> parser, Look look) {
+    &str whole = (look.at < parser.tokens.len()) => textOf(parser, parser.tokens[look.at]) else "";
+
+    return(look.half => ((whole == "<<") => "<" else ">") else whole);
+}
+
+// One token further on. (A half >> goes on with the rest of its token.)
+// 토큰 하나 다음. (반쪽 남은 >> 는 나머지 반과 함께 지나간다)
+Look past(Look look) {
+    return(Look { at = look.at + 1, half = false });
+}
+
+// An identifier that is not a keyword.
+// 키워드가 아닌 식별자.
+bool isNameIn(&Parser parser, Look look) {
+    bool identifier = look.at < parser.tokens.len() && parser.tokens[look.at].kind == Kind::Identifier;
+
+    return(identifier && (textIn(parser, look) in KEYWORDS) == false);
+}
+
+// Looks ahead from where the parser is: a declaration starts here when a type (or auto) comes first,
+// a name right after it, and then = or ; . A mut in front is stepped over. Nothing is built and the
+// parser does not move.
+//   i32 hp = 3;   Vec<u8> bytes;   mut auto found = …;     declarations
+//   hp = 3;   count++;   hp < max && max > 3;                expressions
+// A C-style array has its sizes after the name: u8 magic[4] = …; .
+// 파서가 서 있는 자리부터 미리 본다. 맨 앞이 타입(또는 auto)이고, 바로 뒤에 이름, 그 뒤에 = 이나 ; 가
+// 오면 여기서 선언이 시작한다. 앞의 mut 는 건너뛰고 본다. 아무것도 세우지 않고 파서도 움직이지 않는다.
+// C처럼 쓴 배열은 크기가 이름 뒤에 온다: u8 magic[4] = …; .
+pub bool isDeclaration(&Parser parser) {
+    mut Look look = Look { at = parser.at, half = false };
+
+    if(textIn(parser, look) == "mut") {
+        look = past(look);
+    }
+
+    bool marked = textIn(parser, look) == "auto";
+    Option<Look> end = marked => Some(past(look)) else skipType(parser, look);
+
+    // Vec<i32> _ = v.collect(); : a type with no name, to say what the value is; the value is dropped at once.
+    // 이름 없이 타입만: 값이 무엇인지 말하고, 값은 바로 버려진다.
+    return(choose(end) {
+        Some(auto after) if marked == false && textIn(parser, after) == "_" => textIn(parser, past(after)) == "=",
+        Some(auto after) => isNameIn(parser, after) && (textIn(parser, skipLengths(parser, past(after))) in ["=", ";"]),
+        None => false,
+    });
+}
+
+// The sizes of a C-style array after the name, magic[4] or grid[2][3]: the place after them.
+// 이름 뒤에 오는 C식 배열의 크기들(magic[4], grid[2][3]). 그 다음 자리를 돌려준다.
+Look skipLengths(&Parser parser, Look start) {
+    mut Look look = start;
+
+    while(textIn(parser, look) == "[") {
+        while(look.at < parser.tokens.len() && textIn(parser, look) != "]") {
+            look = past(look);
+        }
+
+        look = past(look);
+    }
+
+    return(look);
+}
+
+// Looks ahead: a function starts here when a type comes first (void and noreturn read as types too),
+// then a name, then ( . A pub in front is stepped over.
+//   i32 twice(i32 n) { … }   void main() { … }    functions
+//   twice(3);   i32 n = twice(3);                   statements
+// 미리 본다. 맨 앞이 타입(void 와 noreturn 도 타입으로 읽힌다)이고, 그다음 이름, 그다음 ( 이면 여기서 함수가
+// 시작한다. 앞의 pub 는 건너뛰고 본다.
+pub bool isFunction(&Parser parser) {
+    mut Look look = Look { at = parser.at, half = false };
+
+    if(textIn(parser, look) == "pub") {
+        look = Look { at = afterPub(parser, look.at), half = false };
+    }
+
+    // const u32 two() { … } is a function too: one that can be worked out while compiling.
+    // const u32 two() { … } 도 함수다. 컴파일할 때 계산할 수 있는 함수.
+    if(textIn(parser, look) == "const") {
+        look = past(look);
+    }
+
+    // async void beat() { … }: a function whose work can wait in the middle (.await).
+    // 중간에 기다릴 수 있는(.await) 함수.
+    if(textIn(parser, look) == "async") {
+        look = past(look);
+    }
+
+    // unsafe u8 peeked(…): the one who calls it answers for what the compiler cannot check.
+    // 부르는 쪽이 컴파일러가 검사할 수 없는 것을 책임진다.
+    if(textIn(parser, look) == "unsafe") {
+        look = past(look);
+    }
+
+    // extern "C" u32 doubled(…): called the way another language calls.
+    // 다른 언어가 부르는 방식으로 불린다.
+    if(textIn(parser, look) == "extern") {
+        look = past(look);
+
+        if(look.at < parser.tokens.len() && parser.tokens[look.at].kind == Kind::String) {
+            look = past(look);
+        }
+    }
+
+    return(choose(skipType(parser, look)) {
+        Some(auto after) => isNameIn(parser, after) && textIn(parser, skipGenerics(parser, past(after))) == "(",
+        None => false,
+    });
+}
+
+// Looks ahead: is a name made here, in a pattern? [ref] [mut] (Type | auto) name, and then what may
+// end a pattern. Kind::Num(LIMIT) and None are not: no name follows a type there.
+// 미리 본다: 패턴 안에서 여기서 이름이 생기는가? 뒤에 패턴을 끝낼 수 있는 것이 와야 한다.
+// Kind::Num(LIMIT) 과 None 은 아니다: 거기서는 타입 뒤에 이름이 오지 않는다.
+pub bool isBinding(&Parser parser) {
+    mut Look look = Look { at = parser.at, half = false };
+
+    if(textIn(parser, look) == "ref") {
+        look = past(look);
+    }
+
+    if(textIn(parser, look) == "mut") {
+        look = past(look);
+    }
+
+    Option<Look> end = (textIn(parser, look) == "auto") => Some(past(look)) else skipType(parser, look);
+    bool autoInside = textIn(parser, look) == "&" && isAutoAfterRef(parser, look);
+    bool named = choose(end) {
+        // Type _ : a typed place with no name, as in a function's parameters: |&Self _, &Token token|.
+        // Type _ : 이름 없는 자리. 함수 매개변수에서와 같다.
+        Some(auto after) => (isNameIn(parser, after) || textIn(parser, after) == "_") && (textIn(parser, past(after)) in [",", ")", "}", "]", "=>", "|", "if", "@", "=", "in", ""]),
+        None => false,
+    };
+
+    return(named && autoInside == false);
+}
+
+// &auto x or &mut auto x: auto stands alone, so this is a reference pattern with a name inside it,
+// not a binding of the type &auto.
+// auto 는 혼자 서므로 이것은 안에 이름을 담은 참조 패턴이다.
+bool isAutoAfterRef(&Parser parser, Look look) {
+    mut Look inside = past(look);
+
+    if(textIn(parser, inside) == "mut") {
+        inside = past(inside);
+    }
+
+    return(textIn(parser, inside) == "auto");
+}
+
+// Looks ahead, at a ( in a parameter list: is it a type with a pattern after it, (i32, i32) (a, b)?
+// When it is not, it is a pattern with the types inside: (i32 a, i32 b).
+// 매개변수 목록의 ( 에서 미리 본다: 뒤에 패턴이 오는 타입인가, (i32, i32) (a, b)? 아니면 안에 타입을
+// 적은 패턴이다: (i32 a, i32 b).
+pub bool isTypeFirst(&Parser parser) {
+    return(choose(skipType(parser, Look { at = parser.at, half = false })) {
+        Some(auto after) => textIn(parser, after) ~in [",", ")"],
+        None => false,
+    });
+}
+
+// Looks ahead, at the ( after require: is it a list, require (A a = x, B b = y), or a tuple to take
+// apart, require (usize at, &str text) = found? A tuple has an = right after its ) .
+// require 뒤의 ( 에서 미리 본다: 목록인가, 풀어 받는 튜플인가? 튜플은 ) 바로 뒤에 = 가 온다.
+pub bool isRequireList(&Parser parser) {
+    mut Look look = Look { at = parser.at, half = false };
+    mut usize depth = 0;
+    mut bool more = true;
+
+    while(more && look.at < parser.tokens.len()) {
+        &str text = textIn(parser, look);
+
+        if(text in ["(", "[", "{"]) {
+            depth++;
+        } else if(text in [")", "]", "}"]) {
+            depth--;
+        }
+
+        look = past(look);
+        more = depth > 0;
+    }
+
+    return(textIn(parser, look) != "=");
+}
+
+// Looks ahead, at the first word after typedef in a trait: is it the name itself, with only its generic
+// parameters after it? Then no bounds stand in front: typedef Out<'a> where 'a Self; .
+// trait 안 typedef 다음 첫 단어에서 미리 본다: 이것이 이름이고 뒤에는 제네릭 매개변수뿐인가? 그러면 앞에 범위가 없다.
+pub bool isNameLast(&Parser parser) {
+    Look after = skipGenerics(parser, Look { at = parser.at + 1, half = false });
+
+    return(isKindAt(parser, Kind::Identifier) && (textIn(parser, after) in [";", "where", "="]));
+}
+
+// Looks ahead: a type, then ( … ) -> ? Then a closure that names what it gives back starts here:
+// i32 (String raw) -> { … }. A move may stand first.
+// 미리 본다: 타입 다음 ( … ) -> 인가? 그러면 돌려주는 타입을 적은 클로저가 여기서 시작한다. 앞에 move 가 설 수 있다.
+pub bool isTypedClosure(&Parser parser) {
+    usize start = isAt(parser, "move") => parser.at + 1 else parser.at;
+
+    return(choose(skipType(parser, Look { at = start, half = false })) {
+        Some(auto after) => after.half == false && textIn(parser, after) == "(" && isClosureAt(parser, after.at),
+        None => false,
+    });
+}
+
+// Looks over the type that starts at `look`, and hands back the place right after it.
+// None when no type starts there. It follows the same shapes as typeNode() but builds nothing.
+// A function pointer type may follow: bool fn(u8), and one after another: bool fn(u8) fn(bool).
+// look 에서 시작하는 타입을 훑어보고, 그 바로 다음 자리를 돌려준다. 거기서 타입이 시작하지 않으면 None.
+// typeNode() 와 같은 모양을 따라가지만 아무것도 세우지 않는다. 뒤에 함수 포인터 타입이 이어질 수 있다.
+Option<Look> skipType(&Parser parser, Look look) {
+    mut Option<Look> end = skipPlainType(parser, look);
+    mut bool more = true;
+
+    while(more) {
+        switch(end) {
+            Some(auto after) if textIn(parser, after) == "fn" && textIn(parser, past(after)) == "(" => {
+                end = skipParams(parser, past(past(after)));
+            }
+            _ => {
+                more = false;
+            }
+        }
+    }
+
+    return(end);
+}
+
+// The parameters of a function pointer type up to the ) and past it: Type [name], … .
+// 함수 포인터 타입의 매개변수들(Type [name], …)을 ) 까지, 그리고 그 다음 자리.
+Option<Look> skipParams(&Parser parser, Look start) {
+    mut Option<Look> end = Some(start);
+    mut bool more = textIn(parser, start) != ")";
+
+    while(more) {
+        end = end.and_then((auto look) -> skipType(parser, look));
+
+        switch(end) {
+            Some(auto after) => {
+                mut Look look = after;
+
+                // The name a parameter may carry.
+                // 매개변수에 붙을 수 있는 이름.
+                if(isNameIn(parser, look) && (textIn(parser, past(look)) in [",", ")"])) {
+                    look = past(look);
+                }
+
+                more = textIn(parser, look) == "," && textIn(parser, past(look)) != ")";
+                end = Some((textIn(parser, look) == ",") => past(look) else look);
+            }
+            None => {
+                more = false;
+            }
+        }
+    }
+
+    return(end.and_then((auto look) -> closeIn(parser, look, ")")));
+}
+
+// One type with no fn after it. A lifetime counts as one too: it stands among generic arguments.
+// 뒤에 fn 이 붙지 않은 타입 하나. 라이프타임도 하나로 친다(제네릭 인자 사이에 선다).
+Option<Look> skipPlainType(&Parser parser, Look look) {
+    Option<Look> end;
+
+    if(look.at < parser.tokens.len() && parser.tokens[look.at].kind == Kind::Lifetime) {
+        end = Some(past(look));
+    } else {
+        end = choose(textIn(parser, look)) {
+            "&" => skipReference(parser, past(look)),
+            "&&" => skipReference(parser, past(look)),
+            "*" => skipPointer(parser, past(look)),
+            "(" => skipItems(parser, past(look), ")"),
+            "[" => skipBracket(parser, past(look)),
+            "impl" | "dyn" => skipBounds(parser, past(look)),
+            "<" | "<<" => skipQualified(parser, look),
+            "for" if textIn(parser, past(look)) == "<" => skipType(parser, skipGenerics(parser, past(look))),
+            "unsafe" | "extern" => skipQualifiedFunction(parser, look),
+            _ => skipPath(parser, look),
+        };
+    }
+
+    return(end);
+}
+
+// <Type as Trait>::Name: the place after it. The < > are counted, as a >> may close two at once.
+// 한정 타입 다음 자리. >> 가 둘을 한꺼번에 닫을 수 있어서 센다.
+Option<Look> skipQualified(&Parser parser, Look start) {
+    mut Look look = past(start);
+    mut usize depth = 1;
+    bool open = (textIn(parser, start) == "<<" && start.half == false);
+
+    if(open) {
+        // << with nothing opened before it: both halves open here, <<A as B>::C as D>::E.
+        depth = 2;
+    }
+
+    while(depth > 0 && look.at < parser.tokens.len()) {
+        &str text = textIn(parser, look);
+
+        if(text == "<") {
+            depth++;
+        } else if(text == "<<") {
+            depth += 2;
+        } else if(text == ">") {
+            depth--;
+        } else if(text == ">>") {
+            depth = (depth >= 2) => depth - 2 else 0;
+        }
+
+        look = past(look);
+    }
+
+    while(textIn(parser, look) == "::" && isNameIn(parser, past(look))) {
+        look = past(past(look));
+    }
+
+    return((depth == 0) => Some(look) else None);
+}
+
+// Generic parameters after a name, <'a, T>: the place after them (or `start` when there are none).
+// 이름 뒤의 제네릭 매개변수 <'a, T>: 그 다음 자리(없으면 start 그대로).
+// The < > may hold others inside, <IntoIterator<Item = u32> I>, so they are counted.
+// < > 안에 다른 < > 가 들 수 있어서 센다.
+Look skipGenerics(&Parser parser, Look start) {
+    mut Look look = start;
+
+    if(textIn(parser, look) == "<") {
+        mut usize depth = 0;
+        mut bool more = true;
+
+        while(more && look.at < parser.tokens.len()) {
+            &str text = textIn(parser, look);
+
+            if(text == "<") {
+                depth++;
+            } else if(text == ">") {
+                depth--;
+            } else if(text == ">>") {
+                depth = (depth >= 2) => depth - 2 else 0;
+            }
+
+            look = past(look);
+            more = depth > 0;
+        }
+    }
+
+    return(look);
+}
+
+// After impl or dyn: what it must have, joined by + .
+// impl 이나 dyn 다음: 갖춰야 할 것들. + 로 잇는다.
+Option<Look> skipBounds(&Parser parser, Look start) {
+    mut Option<Look> end = skipBound(parser, start);
+    mut bool more = true;
+
+    while(more) {
+        switch(end) {
+            Some(auto after) if textIn(parser, after) == "+" => {
+                end = skipBound(parser, past(after));
+            }
+            _ => {
+                more = false;
+            }
+        }
+    }
+
+    return(end);
+}
+
+// unsafe extern "C" ReturnType fn(…): the place after it, or None when no function pointer type is there
+// (an unsafe block, say).
+// unsafe extern "C" ReturnType fn(…) 다음 자리. 함수 포인터 타입이 아니면(unsafe 블록 같은) None.
+Option<Look> skipQualifiedFunction(&Parser parser, Look start) {
+    mut Look look = start;
+
+    if(textIn(parser, look) == "unsafe") {
+        look = past(look);
+    }
+
+    if(textIn(parser, look) == "extern") {
+        look = past(look);
+
+        if(look.at < parser.tokens.len() && parser.tokens[look.at].kind == Kind::String) {
+            look = past(look);
+        }
+    }
+
+    return(skipPlainType(parser, look).and_then((auto after) -> (textIn(parser, after) == "fn" && textIn(parser, past(after)) == "(") => skipParams(parser, past(past(after))) else None));
+}
+
+// One bound, with the ? of ?Sized in front of it when it has one.
+// 범위 하나. ?Sized 의 ? 가 앞에 붙을 수 있다.
+Option<Look> skipBound(&Parser parser, Look start) {
+    return(skipPlainType(parser, (textIn(parser, start) == "?") => past(start) else start));
+}
+
+// After the * : const or mut, then the type.
+// * 다음: const 나 mut, 그다음 타입.
+Option<Look> skipPointer(&Parser parser, Look start) {
+    bool marked = textIn(parser, start) in ["const", "mut"];
+
+    return(marked => skipPlainType(parser, past(start)) else None);
+}
+
+// After the & : maybe a lifetime, maybe mut, then the type.
+// & 다음: 있으면 라이프타임, 있으면 mut, 그다음 타입.
+Option<Look> skipReference(&Parser parser, Look start) {
+    mut Look look = start;
+
+    if(look.at < parser.tokens.len() && parser.tokens[look.at].kind == Kind::Lifetime) {
+        look = past(look);
+    }
+
+    if(textIn(parser, look) == "mut") {
+        look = past(look);
+    }
+
+    // &auto x is a reference taken apart into a new name, never a type: auto names no type.
+    // &auto x 는 참조를 풀어 새 이름에 받는 것이지 타입이 아니다. auto 는 타입 이름이 아니다.
+    return((textIn(parser, look) == "auto") => None else skipPlainType(parser, look));
+}
+
+// `Type, Type, …` up to `close`, and past it: the inside of ( ) and of < >.
+// close 까지의 Type, Type, … , 그리고 close 다음: ( ) 와 < > 의 안쪽.
+Option<Look> skipItems(&Parser parser, Look start, &str close) {
+    mut Look look = start;
+    mut bool fine = true;
+    mut bool more = textIn(parser, look) != close;
+
+    while(fine && more) {
+        // Item = u32 among generic arguments: the name and its = are stepped over first.
+        // 제네릭 인자 안의 Item = u32: 이름과 = 를 먼저 건너뛴다.
+        if(close == ">" && isNameIn(parser, look) && textIn(parser, past(look)) == "=") {
+            look = past(past(look));
+        }
+
+        // Item: Debug among generic arguments: the name, its : and the bounds.
+        // 제네릭 인자 안의 Item: Debug: 이름, : , 범위들.
+        bool bounded = close == ">" && isNameIn(parser, look) && textIn(parser, past(look)) == ":";
+        // A constant among generic arguments: <i32, 10>, <-1>, <true>.
+        // 제네릭 인자 자리의 상수.
+        bool constant = close == ">" && ((look.at < parser.tokens.len() && parser.tokens[look.at].kind == Kind::Number) || (textIn(parser, look) in ["true", "false"]));
+
+        switch(constant => Some(past(look)) else (bounded => skipBounds(parser, past(past(look))) else skipType(parser, look))) {
+            Some(auto after) => {
+                look = after;
+
+                if(textIn(parser, look) == ",") {
+                    look = past(look);
+                    // A comma may stand last, (u32,).
+                    // 쉼표가 맨 끝에 설 수 있다.
+                    more = textIn(parser, look) != close;
+                } else {
+                    more = false;
+                }
+            }
+            None => {
+                fine = false;
+            }
+        }
+    }
+
+    return(fine => closeIn(parser, look, close) else None);
+}
+
+// The place after `close`. A >> closes a > with its first half and leaves the second.
+// close 다음 자리. >> 는 앞쪽 반으로 > 하나를 닫고 뒤쪽 반을 남긴다.
+Option<Look> closeIn(&Parser parser, Look look, &str close) {
+    &str text = textIn(parser, look);
+    mut Option<Look> after = None;
+
+    if(text == close) {
+        after = Some(past(look));
+    } else if(close == ">" && text == ">>") {
+        after = Some(Look { at = look.at, half = true });
+    }
+
+    return(after);
+}
+
+// After the [ : the element type, then maybe ; and a length, then ] .
+// [ 다음: 원소 타입, 있으면 ; 와 길이, 그다음 ] .
+Option<Look> skipBracket(&Parser parser, Look start) {
+    mut Option<Look> end = skipType(parser, start);
+
+    switch(end) {
+        Some(auto look) => {
+            mut Look rest = look;
+
+            if(textIn(parser, rest) == ";") {
+                while(rest.at < parser.tokens.len() && (textIn(parser, rest) in ["]", "{", "}"]) == false) {
+                    rest = past(rest);
+                }
+            }
+
+            end = closeIn(parser, rest, "]");
+        }
+        None => {}
+    }
+
+    return(end);
+}
+
+// Names joined by :: , and generic arguments at the end.
+// :: 로 이어진 이름들, 그리고 끝의 제네릭 인자.
+Option<Look> skipPath(&Parser parser, Look start) {
+    mut Option<Look> end = None;
+
+    // _ alone is a type too: the compiler works it out, *const _ ptr = …;
+    // _ 하나도 타입이다. 컴파일러가 알아낸다.
+    // ::std::slice::Iter: a path from the root of all crates.
+    // 모든 크레이트의 뿌리에서 시작하는 경로.
+    Look first = (textIn(parser, start) == "::") => past(start) else start;
+
+    if(textIn(parser, start) == "_") {
+        end = Some(past(start));
+    } else if(isNameIn(parser, first)) {
+        mut Look look = past(first);
+
+        while(textIn(parser, look) == "::" && isNameIn(parser, past(look))) {
+            look = past(past(look));
+        }
+
+        // Fn(&T) -> bool: what can be called, with its arguments in ( ) and what it gives back after -> .
+        // 부를 수 있는 것. 인자는 ( ) 안에, 돌려주는 것은 -> 뒤에.
+        bool callable = textOf(parser, parser.tokens[look.at - 1]) in ["Fn", "FnMut", "FnOnce"];
+
+        if(callable && textIn(parser, look) == "(") {
+            end = skipItems(parser, past(look), ")").and_then((auto after) -> (textIn(parser, after) == "->") => skipType(parser, past(after)) else Some(after));
+        } else {
+            // Either<<&L as …>::Item, …>: the first half of << opens the arguments, the second half a type.
+            // << 의 앞쪽 반은 인자를, 뒤쪽 반은 타입을 연다.
+            end = choose(textIn(parser, look)) {
+                "<" => skipItems(parser, past(look), ">"),
+                "<<" if look.half == false => skipItems(parser, Look { at = look.at, half = true }, ">"),
+                _ => Some(look),
+            };
+        }
+    }
+
+    return(end);
+}
+
+// ---- reading ----------------------------------------------------------------------------------
+
+// Reads a type and builds its node. The parser is at the type's first token.
+// ReturnType fn(Type, …) after it makes a function pointer type of it.
+// 타입을 읽고 노드를 세운다. 파서는 타입의 첫 토큰에 서 있다. 뒤에 fn(Type, …) 가 오면 함수 포인터 타입이 된다.
+pub NodeId typeNode(&mut Parser parser) {
+    usize first = parser.at;
+    mut NodeId found = plainType(parser);
+
+    if(isAt(parser, "fn") && nextText(parser) == "(") {
+        voidInFront(parser, first, found);
+    }
+
+    while(isAt(parser, "fn") && nextText(parser) == "(") {
+        found = functionType(parser, found, false, None);
+    }
+
+    return(found);
+}
+
+// () where the type a function gives back stands, in front of it: written void there, as in C. Elsewhere ()
+// and void are both fine (Result<(), E>, Ok(())).
+// 함수가 돌려주는 타입 자리(앞)의 () 는 C 처럼 void 로 쓴다. 다른 자리에서는 () 와 void 둘 다 된다.
+pub void voidInFront(&mut Parser parser, usize first, NodeId returns) {
+    bool unit = choose(&parser.nodes[returns]) {
+        Node::TypeTuple { auto items } => items.is_empty(),
+        _ => false,
+    };
+
+    if(unit) {
+        reportFix(parser, first, first + 1, words("함수가 돌려주는 것이 없으면 앞에 void 를 씁니다", "a function that gives nothing back has void in front"), words("() 는 다른 자리(Result<(), E>, Ok(()))에서는 그대로 써도 됩니다", "() is fine anywhere else (Result<(), E>, Ok(()))"), Some(String::from("void")));
+    }
+}
+
+// fn(Type [name], …) after the type it gives back; the parser is at the fn.
+// 돌려주는 타입 뒤의 fn(Type [name], …). 파서는 fn 에 서 있다.
+NodeId functionType(&mut Parser parser, NodeId returns, bool unchecked, Option<Token> abi) {
+    mut Vec<NodeId> params = Vec::new();
+    mut Vec<Option<Token>> names = Vec::new();
+
+    parser.at += 2;
+
+    while(parser.at < parser.tokens.len() && isAt(parser, ")") == false) {
+        usize before = parser.at;
+
+        params.push(typeNode(parser));
+        names.push(paramName(parser));
+
+        if(isAt(parser, ",")) {
+            parser.at++;
+        } else if(parser.at == before || isAt(parser, ")") == false) {
+            report(parser, words("`,` 나 `)` 가 와야 합니다", "expected `,` or `)`"));
+            parser.at = parser.tokens.len();
+        }
+    }
+
+    expect(parser, ")");
+
+    return(add(parser, Node::TypeFunction { returns, params, names, unchecked, abi }));
+}
+
+// unsafe extern "C" ReturnType fn(Type, …): a function pointer that is unsafe to call, or that is called the
+// way another language calls. The words stand in front, as they do in front of a function. The parser is at
+// the unsafe or the extern.
+// 부르는 것이 unsafe 이거나 다른 언어 방식으로 불리는 함수 포인터. 함수 앞에서처럼 앞에 선다. 파서는 unsafe 나
+// extern 에 서 있다.
+NodeId qualifiedFunction(&mut Parser parser) {
+    bool unchecked = isAt(parser, "unsafe");
+    mut Option<Token> abi = None;
+
+    if(unchecked) {
+        parser.at++;
+    }
+
+    if(isAt(parser, "extern")) {
+        parser.at++;
+
+        if(isKindAt(parser, Kind::String)) {
+            abi = Some(parser.tokens[parser.at]);
+            parser.at++;
+        } else {
+            report(parser, words("extern 뒤에는 \"C\" 같은 ABI 문자열이 옵니다", "expected an ABI string such as \"C\" after extern"));
+        }
+    }
+
+    NodeId returns = plainType(parser);
+    NodeId found;
+
+    if(isAt(parser, "fn") && nextText(parser) == "(") {
+        found = functionType(parser, returns, unchecked, abi);
+    } else {
+        report(parser, words("함수 포인터 타입의 fn( 가 와야 합니다", "expected the fn( of a function pointer type"));
+        found = returns;
+    }
+
+    return(found);
+}
+
+// The name a parameter of a function pointer type may carry: bool fn(u32 depth).
+// 함수 포인터 타입의 매개변수에 붙을 수 있는 이름.
+Option<Token> paramName(&mut Parser parser) {
+    mut Option<Token> name = None;
+
+    if(isKindAt(parser, Kind::Identifier) && (nextText(parser) in [",", ")"])) {
+        name = Some(parser.tokens[parser.at]);
+        parser.at++;
+    }
+
+    return(name);
+}
+
+// One type with no fn after it.
+// 뒤에 fn 이 붙지 않은 타입 하나.
+NodeId plainType(&mut Parser parser) {
+    NodeId found;
+
+    if(isKindAt(parser, Kind::Lifetime)) {
+        Token token = parser.tokens[parser.at];
+
+        parser.at++;
+        found = add(parser, Node::Lifetime { token });
+    } else {
+        found = choose(textAt(parser)) {
+            "&" | "&&" => referenceType(parser),
+            "*" => pointerType(parser),
+            "(" => tupleType(parser),
+            "[" => bracketType(parser),
+            "impl" | "dyn" => traitType(parser),
+            "<" | "<<" => qualifiedType(parser),
+            "for" if nextText(parser) == "<" => forType(parser),
+            "unsafe" | "extern" => qualifiedFunction(parser),
+            _ => pathType(parser),
+        };
+    }
+
+    return(found);
+}
+
+// for<'a> Type: a type that holds for any choice of these lifetimes, for<'a> &'a str fn(&'a str).
+// The parser is at the for.
+// 어떤 라이프타임을 고르든 성립하는 타입. 파서는 for 에 서 있다.
+NodeId forType(&mut Parser parser) {
+    Token keyword = parser.tokens[parser.at];
+
+    parser.at++;
+
+    Vec<NodeId> params = genericParams(parser);
+    NodeId inner = typeNode(parser);
+
+    return(add(parser, Node::ForLifetimes { keyword, params, inner }));
+}
+
+// &T, &mut T, &'a T: the parser is at the & .
+// 참조 타입. 파서는 & 에 서 있다.
+// A && here is two of them, &&str: the outer one is made round the inner one.
+// 여기의 && 는 둘이다(&&str). 바깥 것이 안쪽 것을 감싼다.
+NodeId referenceType(&mut Parser parser) {
+    mut Option<Token> lifetime = None;
+    // The & itself, so rustc's messages can point at it.
+    // & 자체. rustc 의 메시지가 그 자리를 가리킬 수 있게.
+    Token ampersand = parser.tokens[parser.at];
+    bool twice = isAt(parser, "&&");
+
+    parser.at++;
+
+    switch(current(parser)) {
+        Some(auto token) if token.kind == Kind::Lifetime => {
+            lifetime = Some(token);
+            parser.at++;
+        }
+        _ => {}
+    }
+
+    bool mutable = isAt(parser, "mut");
+
+    if(mutable) {
+        parser.at++;
+    }
+
+    // A fn(…) after it belongs to the whole type: &str fn(u8) gives back a &str. A reference to a
+    // function pointer is written in parentheses, &(bool fn(u8)).
+    // 뒤의 fn(…) 은 타입 전체에 붙는다: &str fn(u8) 는 &str 을 돌려준다. 함수 포인터의 참조는 괄호로 쓴다.
+    NodeId inner = plainType(parser);
+    NodeId found = add(parser, Node::TypeReference { ampersand, lifetime, mutable, inner });
+
+    return(twice => add(parser, Node::TypeReference { ampersand, lifetime = None, mutable = false, inner = found }) else found);
+}
+
+// *const T or *mut T: the parser is at the * .
+// 원시 포인터 타입. 파서는 * 에 서 있다.
+NodeId pointerType(&mut Parser parser) {
+    usize star = parser.at;
+
+    parser.at++;
+
+    bool mutable = isAt(parser, "mut");
+    bool marked = mutable || isAt(parser, "const");
+
+    if(marked) {
+        parser.at++;
+    }
+
+    // As with &: *const u8 fn() gives back a pointer.
+    // & 와 같다: *const u8 fn() 은 포인터를 돌려준다.
+    NodeId inner = plainType(parser);
+
+    if(marked == false) {
+        String fix = format!("*const {}", sourceOf(parser, star + 1, parser.at - 1));
+
+        reportFix(parser, star, parser.at - 1, words("원시 포인터 타입(raw pointer type)의 * 뒤에는 const 나 mut 가 옵니다", "a raw pointer type needs const or mut after the *"), words("읽기만 하면 const, 바꾸면 mut 입니다", "const if it only reads, mut if it changes the value"), Some(fix));
+    }
+
+    return(add(parser, Node::TypePointer { mutable, inner }));
+}
+
+// impl Bounds or dyn Bounds: the parser is at the impl or the dyn.
+// 파서는 impl 이나 dyn 에 서 있다.
+NodeId traitType(&mut Parser parser) {
+    bool dynamic = isAt(parser, "dyn");
+
+    parser.at++;
+
+    Vec<NodeId> bounds = boundList(parser);
+
+    return(add(parser, Node::TypeTrait { dynamic, bounds }));
+}
+
+// (A, B): the parser is at the ( .
+// 튜플 타입. 파서는 ( 에 서 있다.
+NodeId tupleType(&mut Parser parser) {
+    Token open = parser.tokens[parser.at];
+    Vec<NodeId> items = typeList(parser, ")");
+    Token close = parser.tokens[parser.at - 1];
+    // (T) with no comma only groups, &(dyn Error + 'static); (T,) is a tuple of one.
+    // 쉼표 없는 (T) 는 묶기만 한다. (T,) 는 하나짜리 튜플이다.
+    bool grouped = items.len() == 1 && textOf(parser, parser.tokens[parser.at - 2]) != ",";
+
+    return(grouped => add(parser, Node::TypeGroup { open, inner = items[0], close }) else add(parser, Node::TypeTuple { items }));
+}
+
+// [T] or [T; N]: the parser is at the [ .
+// 슬라이스 또는 배열 타입. 파서는 [ 에 서 있다.
+NodeId bracketType(&mut Parser parser) {
+    mut Option<NodeId> length = None;
+
+    parser.at++;
+
+    NodeId element = typeNode(parser);
+
+    if(isAt(parser, ";")) {
+        parser.at++;
+        length = Some(expression(parser, ABOVE_ASSIGNMENT));
+    }
+
+    expect(parser, "]");
+
+    return(choose(length) {
+        Some(auto size) => add(parser, Node::TypeArray { element, length = size }),
+        None => add(parser, Node::TypeSlice { element }),
+    });
+}
+
+// i32, String, std::collections::HashMap<String, u32>: the parser is at the first name.
+// 경로 타입. 파서는 첫 이름에 서 있다.
+NodeId pathType(&mut Parser parser) {
+    mut Vec<Token> names = Vec::new();
+    mut Vec<NodeId> arguments = Vec::new();
+
+    // ::std::slice::Iter: the :: of the root stands first among the names, and the bridge makes it rustc's
+    // root of all crates.
+    // 뿌리의 :: 가 이름들 맨 앞에 서고, 다리가 그것을 rustc 의 모든 크레이트의 뿌리로 만든다.
+    if(isAt(parser, "::")) {
+        names.push(parser.tokens[parser.at]);
+        parser.at++;
+    }
+
+    name(parser, &mut names);
+
+    while(names.is_empty() == false && isAt(parser, "::")) {
+        parser.at++;
+        name(parser, &mut names);
+    }
+
+    if(names.is_empty() == false && (isAt(parser, "<<") || isAt(parser, "<")) && isQualifiedAhead(parser) == false) {
+        arguments = typeList(parser, ">");
+    }
+
+    NodeId found;
+
+    // Fn(u32) -> u32, FnMut(&str), FnOnce(): what can be called, with what and giving what back.
+    // 무엇을 받고 무엇을 돌려주며 부를 수 있는가.
+    if(names.is_empty() == false && isAt(parser, "(") && (textOf(parser, names[names.len() - 1]) in ["Fn", "FnMut", "FnOnce"])) {
+        Vec<NodeId> inputs = typeList(parser, ")");
+        mut Option<NodeId> output = None;
+
+        if(isAt(parser, "->")) {
+            parser.at++;
+            output = Some(typeNode(parser));
+        }
+
+        found = add(parser, Node::TypeCallable { names, inputs, output });
+    } else {
+        found = add(parser, Node::TypePath { names, arguments });
+    }
+
+    return(found);
+}
+
+// Looks ahead, at a < after a name: does an `as` stand inside it, not deeper? Then it is not that
+// name's generic arguments but a qualified type after it: where Clone <I as IntoIterator>::Item.
+// Generic arguments never hold an `as` of their own.
+// 이름 뒤의 < 에서 미리 본다: 안쪽(더 깊지 않은 곳)에 as 가 있는가? 그러면 그 이름의 제네릭 인자가 아니라 뒤에 오는
+// 한정 타입이다. 제네릭 인자에는 자기 as 가 올 수 없다.
+bool isQualifiedAhead(&Parser parser) {
+    mut usize at = parser.at + 1;
+    // At a << both halves open: PartialOrd <<I as A>::Item as B>::Item has its own as once the inner one has closed.
+    // << 에서는 두 반이 다 연다. 안쪽이 닫힌 뒤에 제 as 가 온다.
+    mut usize depth = (textAt(parser) == "<<") => 2 else 1;
+    mut bool found = false;
+
+    while(depth > 0 && found == false && at < parser.tokens.len()) {
+        &str text = textOf(parser, parser.tokens[at]);
+
+        if(text == "<") {
+            depth++;
+        } else if(text == "<<") {
+            depth += 2;
+        } else if(text == ">") {
+            depth--;
+        } else if(text == ">>") {
+            depth = (depth >= 2) => depth - 2 else 0;
+        } else if(text == "as" && depth == 1) {
+            found = true;
+        }
+
+        at++;
+    }
+
+    return(found);
+}
+
+// <Type as Trait>::Name or <Type>::Name: the parser is at the < (or at a << whose first half is
+// taken already).
+// 한정 타입. 파서는 < 에 (또는 앞쪽 반이 이미 쓰인 << 에) 서 있다.
+NodeId qualifiedType(&mut Parser parser) {
+    mut Option<NodeId> traitPath = None;
+    mut Vec<Token> names = Vec::new();
+    mut Vec<NodeId> arguments = Vec::new();
+
+    if(isAt(parser, "<<") && parser.openHalf == false) {
+        // Both halves open here: the second one is for the type inside.
+        // 두 반이 다 여기서 연다. 뒤쪽 반은 안의 타입 몫이다.
+        parser.openHalf = true;
+    } else {
+        parser.openHalf = false;
+        parser.at++;
+    }
+
+    NodeId target = typeNode(parser);
+
+    if(isAt(parser, "as")) {
+        parser.at++;
+        traitPath = Some(pathType(parser));
+    }
+
+    closeAngle(parser);
+
+    while(isAt(parser, "::")) {
+        parser.at++;
+        name(parser, &mut names);
+    }
+
+    if(isAt(parser, "<") || isAt(parser, "<<")) {
+        arguments = typeList(parser, ">");
+    }
+
+    return(add(parser, Node::TypeQualified { target, traitPath, names, arguments }));
+}
+
+// <Type as Trait>::name or <Type>::name where a value goes: <T as Default>::default(),
+// <*mut u8>::cast::<u16>. The names after it are read here, with generic arguments after the last one.
+// The parser is at the < .
+// 값 자리의 한정 경로. 뒤의 이름들도 여기서 읽고, 마지막 이름 뒤에 제네릭 인자가 올 수 있다.
+// 파서는 < 에 서 있다.
+pub NodeId qualifiedValue(&mut Parser parser) {
+    mut Option<NodeId> traitPath = None;
+    mut Vec<Token> names = Vec::new();
+    mut Vec<NodeId> arguments = Vec::new();
+
+    parser.at++;
+
+    NodeId target = typeNode(parser);
+
+    if(isAt(parser, "as")) {
+        parser.at++;
+        traitPath = Some(pathType(parser));
+    }
+
+    closeAngle(parser);
+
+    while(isAt(parser, "::") && nextText(parser) != "<") {
+        parser.at++;
+        name(parser, &mut names);
+    }
+
+    if(isAt(parser, "::") && nextText(parser) == "<") {
+        parser.at++;
+        arguments = typeList(parser, ">");
+    }
+
+    return(add(parser, Node::TypeQualified { target, traitPath, names, arguments }));
+}
+
+// One name of a path type. Anything else here is a syntax error.
+// 경로 타입의 이름 하나. 다른 것이 오면 구문 오류다.
+void name(&mut Parser parser, &mut Vec<Token> names) {
+    switch(current(parser)) {
+        Some(auto token) if token.kind == Kind::Identifier => {
+            names.push(token);
+            parser.at++;
+        }
+        _ => {
+            report(parser, words("타입이 와야 합니다", "expected a type"));
+        }
+    }
+}
+
+// The parser is at an opening ( or < . Reads `Type, Type, …` and the one that closes it.
+// 파서는 여는 ( 나 < 에 서 있다. Type, Type, … 과 그것을 닫는 것을 읽는다.
+pub Vec<NodeId> typeList(&mut Parser parser, &str close) {
+    mut Vec<NodeId> items = Vec::new();
+    mut bool more = true;
+
+    // A << here opens these arguments with its first half; its second half is left for the type
+    // inside, <&L as IntoIterator>.
+    // 여기의 << 는 앞쪽 반으로 이 인자들을 열고, 뒤쪽 반은 안의 타입에게 남긴다.
+    if(close == ">" && isAt(parser, "<<")) {
+        parser.openHalf = true;
+    } else {
+        parser.at++;
+    }
+
+    while(more && isAt(parser, close) == false) {
+        // Item = u32 among generic arguments asks for one of the trait's own types.
+        // 제네릭 인자 안의 Item = u32 는 trait 의 연관 타입을 정한다.
+        if(close == ">" && isKindAt(parser, Kind::Identifier) && nextText(parser) == "=") {
+            Token name = parser.tokens[parser.at];
+
+            parser.at += 2;
+
+            NodeId value = typeNode(parser);
+
+            items.push(add(parser, Node::TypeConstraint { name, value }));
+        } else if(close == ">" && isKindAt(parser, Kind::Identifier) && nextText(parser) == ":") {
+            // Item: Debug asks the trait's own type to have these, as Rust writes it.
+            // Item: Debug 는 trait 의 연관 타입이 이것들을 갖추라는 뜻이다(Rust 처럼 쓴다).
+            Token name = parser.tokens[parser.at];
+
+            parser.at += 2;
+
+            Vec<NodeId> bounds = boundList(parser);
+
+            items.push(add(parser, Node::TypeBound { name, bounds }));
+        } else if(close == ">" && (isAt(parser, "{") || isAt(parser, "-") || isKindAt(parser, Kind::Number) || textAt(parser) in ["true", "false"])) {
+            // A constant among generic arguments: ::<{ N - 16 }>, ::<4>, SplitProducer<'p, P, V, true>. Without braces it stops
+            // before a comparison, so the closing > stays a closing one.
+            // 제네릭 인자 자리의 상수. 중괄호가 없으면 비교 앞에서 멈춰서 닫는 > 는 그대로 닫는다.
+            bool braced = isAt(parser, "{");
+
+            if(braced) {
+                parser.at++;
+            }
+
+            NodeId value = expression(parser, braced => ABOVE_ASSIGNMENT else ABOVE_COMPARISON);
+
+            if(braced) {
+                expect(parser, "}");
+            }
+
+            items.push(add(parser, Node::ConstArgument { value }));
+        } else {
+            items.push(typeNode(parser));
+        }
+
+        if(isAt(parser, ",")) {
+            parser.at++;
+        } else {
+            more = false;
+        }
+    }
+
+    if(close == ">") {
+        closeAngle(parser);
+    } else {
+        expect(parser, close);
+    }
+
+    return(items);
+}
+
+// The > that closes a < . When the parser is at >> , its first half closes this < and the parser
+// stays on the token, with `half` set: the second half is there for the next < to close.
+// < 를 닫는 > . 파서가 >> 에 서 있으면 앞쪽 반이 이 < 를 닫고, 파서는 half 를 켠 채 그 토큰에 머문다.
+// 뒤쪽 반은 다음 < 가 닫을 몫이다.
+pub void closeAngle(&mut Parser parser) {
+    if(parser.half) {
+        parser.half = false;
+        parser.at++;
+    } else if(isAt(parser, ">")) {
+        parser.at++;
+    } else if(isAt(parser, ">>")) {
+        parser.half = true;
+    } else {
+        report(parser, words("> 가 와야 합니다", "expected `>`"));
+    }
+}

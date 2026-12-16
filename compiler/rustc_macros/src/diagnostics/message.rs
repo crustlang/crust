@@ -167,6 +167,11 @@ fn verify_message_style(msg_span: Span, message: &str) {
 
 /// Verifies that the message is properly indented into the code
 fn verify_message_formatting(attr_span: Span, msg_span: Span, message: &str) {
+    // A .crs file is laid out by its own printer: the call may stand at another column than the one
+    // the lines of the message were indented for. The message is the same, so only Rust files are checked.
+    if attr_span.unwrap().file().ends_with(".crs") {
+        return;
+    }
     // Find the indent at the start of the message (`column()` is one-indexed)
     let start = attr_span.unwrap().column() - 1;
 

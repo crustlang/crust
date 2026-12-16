@@ -114,6 +114,18 @@ impl<'a> State<'a> {
         self.print_defaultness(defaultness);
         self.word_space("typedef");
         switch(ty) {
+            // In a trait, typedef Clone Piece = Vec<f64>; the type used when an impl names none.
+            // trait 안에서는 impl 이 안 정할 때 쓰는 타입.
+            Some(auto ty) if self.in_trait => {
+            if(!bounds.is_empty()) {
+            self.print_type_bounds(bounds);
+            self.nbsp();
+        }
+            self.print_ident(ident);
+            self.print_generic_params(&generics.params);
+            self.word(" = ");
+            self.print_type(ty);
+        }
             // typedef u8 Line[80];
             Some(auto ty) => {
                 self.print_decl(Some(ty),
@@ -385,9 +397,11 @@ impl<'a> State<'a> {
             self.word(" ");
             self.bopen(ib);
             self.print_inner_attributes(&item.attrs);
+            auto outer = std::mem::replace(&mut self.in_trait, true);
             for(auto trait_item in items) {
                 self.print_assoc_item(trait_item);
             }
+            self.in_trait = outer;
             auto empty = item.attrs.is_empty() && items.is_empty();
             self.bclose(item.span, empty, cb);
         }
@@ -744,7 +758,9 @@ impl<'a> State<'a> {
         self.sink = Some(Self::sink_of(&sig.decl.output));
         auto constant = sig.header.constness is ast::Const::Yes(_);
         if(constant) { self.consts += 1; }
+        auto outer = std::mem::replace(&mut self.value_fn, self.sink == Some(super::crs::Sink::Return));
         self.print_block_with_attrs(body, attrs, cb, ib);
+        self.value_fn = outer;
         if(constant) { self.consts -= 1; }
     }
         _ => { self.word(";"); }

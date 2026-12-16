@@ -1,0 +1,599 @@
+// Items: what stands at the top of a file besides functions, use and mod: struct, enum, variant,
+// typedef, const and static, and the attributes in front of any of them.
+// 항목: 파일 맨 바깥에서 함수, use, mod 말고 서는 것들. struct, enum, variant, typedef, const, static,
+// 그리고 그 앞에 붙는 속성.
+//
+//   attributes()     #[…] in front of an item, kept as written        (속성: 쓴 그대로 둔다)
+//   structItem()     [pub] struct Name<'a> { [pub] Type field; … }    (구조체)
+//   enumeration()    enum Name { A, B = 2 }   variant Name { … }       (열거형, 태그 붙은 union)
+//   alias()          typedef Type Name;                              (타입에 이름 붙이기)
+//   constant()       const Type NAME = value;   static …             (상수, 정적 변수)
+//   implItem()       impl<…> [Trait for] Type { … }                   (타입에 함수 붙이기)
+use crate::generics::{boundList, genericParams, whereClause};
+use crate::parser::{add, arrayType, expect, expectName, expression, function, initial, isAt, isKindAt, nextText, report, skipGroup, textAt, textOf, topLevel, words, ABOVE_ASSIGNMENT, Parser};
+use crate::token::{Kind, Token};
+use crate::tree::{Node, NodeId};
+use crate::types::{isFunction, isNameLast, typeNode};
+
+// #[…] #[…]: each one is kept as written, from its # to its ] . None at all when the parser is not at a #.
+// 속성들. 하나하나를 # 부터 ] 까지 쓴 그대로 둔다. 파서가 # 에 서 있지 않으면 하나도 없다.
+pub Vec<NodeId> attributes(&mut Parser parser) {
+    mut Vec<NodeId> found = Vec::new();
+
+    while(isAt(parser, "#") || isKindAt(parser, Kind::DocComment)) {
+        usize first = parser.at;
+        mut usize last = parser.at;
+
+        // /// text: one token, an attribute by itself.
+        // 문서 주석은 토큰 하나가 그대로 속성이다.
+        if(isKindAt(parser, Kind::DocComment)) {
+            parser.at++;
+        } else {
+            parser.at++;
+
+            if(isAt(parser, "!")) {
+                parser.at++;
+            }
+
+            if(isAt(parser, "[")) {
+                last = skipGroup(parser);
+            } else {
+                report(parser, words("[ 가 와야 합니다", "expected `[`"));
+            }
+        }
+
+        found.push(add(parser, Node::Verbatim { first, last }));
+    }
+
+    return(found);
+}
+
+// A pub in front, with its (crate), (super), (self) or (in path): stepped over. The token given back
+// covers all of it, so the bridge can hand the text to rustc.
+// 앞의 pub 와 그 범위: 건너뛴다. 돌려주는 토큰은 전부를 덮어서 다리가 그 글을 rustc 에 넘길 수 있다.
+pub Option<Token> publicWord(&mut Parser parser) {
+    mut Option<Token> found = None;
+
+    if(isAt(parser, "pub")) {
+        mut Token word = parser.tokens[parser.at];
+        usize next = afterPub(parser, parser.at);
+
+        word.end = parser.tokens[next - 1].end;
+        parser.at = next;
+        found = Some(word);
+    }
+
+    return(found);
+}
+
+// The place after pub and its range: pub(crate) is one mark, as in Rust. pub (u32, u32) in a tuple
+// struct is not a range: only crate, self, super and in open one.
+// pub 와 그 범위 다음 자리. 범위를 여는 것은 crate, self, super, in 뿐이다.
+pub usize afterPub(&Parser parser, usize at) {
+    mut usize next = at + 1;
+    bool range = next + 1 < parser.tokens.len()
+        && textOf(parser, parser.tokens[next]) == "("
+        && (textOf(parser, parser.tokens[next + 1]) in ["crate", "self", "super", "in"]);
+
+    if(range) {
+        while(next < parser.tokens.len() && textOf(parser, parser.tokens[next]) != ")") {
+            next++;
+        }
+        next++;
+    }
+
+    return(next);
+}
+
+// [pub] struct Name<'a> { [pub] Type field; … }: the parser is at its first word.
+// 구조체. 파서는 그 첫 단어에 서 있다.
+// A tuple struct, struct Id(pub u32);, and a unit struct, struct Nothing;, are written as Rust writes
+// them: there is nothing to change.
+// 튜플 구조체와 빈 구조체는 Rust 처럼 쓴다. 바꿀 것이 없다.
+pub NodeId structItem(&mut Parser parser) {
+    Option<Token> public = publicWord(parser);
+    mut Vec<NodeId> fields = Vec::new();
+    bool tuple;
+    bool unit;
+
+    parser.at++;
+
+    Token name = expectName(parser);
+    Vec<NodeId> generics = genericParams(parser);
+
+    tuple = isAt(parser, "(");
+
+    if(tuple) {
+        fields = tupleFields(parser);
+    }
+
+    // where stands after the fields of a tuple struct, and before the { of the other kind.
+    // where 는 튜플 구조체에서는 필드 뒤에, 다른 구조체에서는 { 앞에 온다.
+    Vec<NodeId> wheres = whereClause(parser);
+
+    unit = tuple == false && isAt(parser, ";");
+
+    if(tuple || unit) {
+        expect(parser, ";");
+    } else {
+        fields = fieldsIn(parser);
+    }
+
+    return(add(parser, Node::Struct { public, name, generics, fields, tuple, unit, wheres }));
+}
+
+// ( [pub] Type, … ) of a tuple struct: the parser is at the ( .
+// 튜플 구조체의 필드들. 파서는 ( 에 서 있다.
+Vec<NodeId> tupleFields(&mut Parser parser) {
+    mut Vec<NodeId> fields = Vec::new();
+    mut bool more = true;
+
+    parser.at++;
+
+    while(more && parser.at < parser.tokens.len() && isAt(parser, ")") == false) {
+        Vec<NodeId> marks = attributes(parser);
+        Option<Token> public = publicWord(parser);
+        NodeId declared = typeNode(parser);
+
+        NodeId member = add(parser, Node::TupleMember { public, declared });
+
+        fields.push(marked(parser, marks, member));
+
+        if(isAt(parser, ",")) {
+            parser.at++;
+        } else {
+            more = false;
+        }
+    }
+
+    expect(parser, ")");
+
+    return(fields);
+}
+
+// { [pub] Type field; … }: the parser is at the { .
+// 필드들. 파서는 { 에 서 있다.
+Vec<NodeId> fieldsIn(&mut Parser parser) {
+    mut Vec<NodeId> fields = Vec::new();
+
+    expect(parser, "{");
+
+    while(parser.at < parser.tokens.len() && isAt(parser, "}") == false) {
+        usize before = parser.at;
+
+        fields.push(field(parser));
+
+        // A field that could not be read at all: one token is stepped over, so the loop goes on.
+        // 전혀 읽을 수 없던 필드: 토큰 하나를 건너뛰어 반복이 이어지게 한다.
+        if(parser.at == before) {
+            parser.at++;
+        }
+    }
+
+    expect(parser, "}");
+
+    return(fields);
+}
+
+// [pub] Type name [= value];  A C-style array size may stand after the name: u8 buf[1024];
+// The value is the field's default, as in C++: Token token = Token::dummy();
+// 필드 하나. 이름 뒤에 C식 배열 크기가 올 수 있다. = 값 은 C++ 처럼 필드의 기본값이다.
+NodeId field(&mut Parser parser) {
+    Vec<NodeId> marks = attributes(parser);
+    Option<Token> public = publicWord(parser);
+    NodeId found = typeNode(parser);
+    Token name = expectName(parser);
+    NodeId declared = arrayType(parser, found);
+    mut Option<NodeId> fallback = None;
+
+    if(isAt(parser, "=")) {
+        parser.at++;
+        fallback = Some(initial(parser));
+    }
+
+    expect(parser, ";");
+
+    NodeId member = add(parser, Node::Member { public, declared, name, fallback });
+
+    return(marked(parser, marks, member));
+}
+
+// An item, a field or a case with the attributes found in front of it.
+// 앞의 속성과 함께.
+pub NodeId marked(&mut Parser parser, Vec<NodeId> marks, NodeId item) {
+    return(marks.is_empty() => item else add(parser, Node::Attributed { attributes = marks, item }));
+}
+
+// enum Name { A, B = 2 } or variant Name { Leaf { Token token; }, Tick(u64), Quit }: the parser is at
+// its first word. Both become one kind of node; only what the cases hold tells them apart.
+// 파서는 그 첫 단어에 서 있다. 둘 다 같은 노드가 되고, 케이스가 품은 것으로만 갈린다.
+pub NodeId enumeration(&mut Parser parser) {
+    Option<Token> public = publicWord(parser);
+    bool plain = isAt(parser, "enum");
+    mut Vec<NodeId> cases = Vec::new();
+
+    parser.at++;
+
+    Token name = expectName(parser);
+    Vec<NodeId> generics = genericParams(parser);
+    // variant Diff<I, J> where Iterator I, Iterator J { … }
+    Vec<NodeId> wheres = whereClause(parser);
+
+    expect(parser, "{");
+
+    while(parser.at < parser.tokens.len() && isAt(parser, "}") == false) {
+        usize before = parser.at;
+
+        Vec<NodeId> marks = attributes(parser);
+        NodeId case = caseItem(parser);
+
+        cases.push(marked(parser, marks, case));
+
+        if(isAt(parser, ",")) {
+            parser.at++;
+        } else if(parser.at == before) {
+            parser.at++;
+        }
+    }
+
+    expect(parser, "}");
+
+    return(add(parser, Node::Enumeration { public, plain, name, generics, cases, wheres }));
+}
+
+// One case: Name, Name = value, Name(Type, …), or Name { Type field; … }.
+// 케이스 하나.
+NodeId caseItem(&mut Parser parser) {
+    Token name = expectName(parser);
+    mut Vec<NodeId> fields = Vec::new();
+    mut Vec<NodeId> types = Vec::new();
+    mut Option<NodeId> value = None;
+
+    if(isAt(parser, "{")) {
+        fields = fieldsIn(parser);
+    } else if(isAt(parser, "(")) {
+        // Read as the fields of a tuple struct are, so they may carry attributes: Tick(#[primary_span] Span).
+        // 튜플 구조체의 필드처럼 읽어서 속성이 붙을 수 있다.
+        types = tupleFields(parser);
+    } else if(isAt(parser, "=")) {
+        parser.at++;
+        value = Some(expression(parser, ABOVE_ASSIGNMENT));
+    }
+
+    return(add(parser, Node::Case { name, fields, types, value }));
+}
+
+// typedef Type Name;  An array size may stand after the name: typedef u16 Row[3];
+// 이름 뒤에 배열 크기가 올 수 있다.
+pub NodeId alias(&mut Parser parser) {
+    Option<Token> public = publicWord(parser);
+
+    parser.at++;
+
+    NodeId found = typeNode(parser);
+    Token name = expectName(parser);
+    Vec<NodeId> generics = genericParams(parser);
+    NodeId target = arrayType(parser, found);
+    Vec<NodeId> wheres = whereClause(parser);
+
+    expect(parser, ";");
+
+    return(add(parser, Node::Alias { public, target, name, generics, wheres }));
+}
+
+// const Type NAME = value;  static [mut] Type NAME = value;  Sizes may stand after the name, and the
+// value may be a [ … ] list: const u8 TABLE[2] = [1, 2];
+// 이름 뒤에 크기가 올 수 있고, 값은 { … } 목록일 수 있다.
+pub NodeId constant(&mut Parser parser) {
+    Option<Token> public = publicWord(parser);
+    Token keyword = parser.tokens[parser.at];
+
+    parser.at++;
+
+    bool mutable = isAt(parser, "mut");
+
+    if(mutable) {
+        parser.at++;
+    }
+
+    NodeId found = typeNode(parser);
+    Token name = expectName(parser);
+    NodeId declared = arrayType(parser, found);
+    mut Option<NodeId> value = None;
+
+    // In a trait or an extern block the value may be left out: const u32 SIDES; .
+    // trait 나 extern 블록에서는 값을 빼도 된다.
+    if(isAt(parser, "=")) {
+        parser.at++;
+        value = Some(initial(parser));
+    }
+
+    expect(parser, ";");
+
+    return(add(parser, Node::Constant { public, keyword, mutable, declared, name, value }));
+}
+
+// [pub] mod name { items }: the parser is at its first word. The items are read as at the top of a file.
+// 파서는 그 첫 단어에 서 있다. 항목은 파일 맨 바깥에서처럼 읽는다.
+pub NodeId moduleItem(&mut Parser parser) {
+    Option<Token> public = publicWord(parser);
+    mut Vec<NodeId> items = Vec::new();
+
+    parser.at++;
+
+    Token name = expectName(parser);
+
+    expect(parser, "{");
+
+    while(parser.at < parser.tokens.len() && isAt(parser, "}") == false) {
+        usize before = parser.at;
+
+        items.push(topLevel(parser));
+
+        if(parser.at == before) {
+            parser.at++;
+        }
+    }
+
+    expect(parser, "}");
+
+    return(add(parser, Node::Module { public, name, items }));
+}
+
+// [unsafe] impl<…> [[!]Trait for] Type [where …] { items }: the parser is at its first word. Between the
+// generics and the where it reads as Rust does: Trait for Type, or !Trait for Type for a negative impl.
+// 파서는 그 첫 단어에 서 있다. 제네릭과 where 사이는 Rust 처럼 읽는다: Trait for Type, 부정 impl 은 !Trait for Type.
+pub NodeId implItem(&mut Parser parser) {
+    bool unchecked = isAt(parser, "unsafe");
+    mut Option<NodeId> implemented = None;
+
+    if(unchecked) {
+        parser.at++;
+    }
+
+    parser.at++;
+
+    Vec<NodeId> generics = genericParams(parser);
+    bool negative = isAt(parser, "!");
+
+    if(negative) {
+        parser.at++;
+    }
+
+    mut NodeId target = typeNode(parser);
+
+    if(isAt(parser, "for")) {
+        parser.at++;
+        implemented = Some(target);
+        target = typeNode(parser);
+    }
+
+    Vec<NodeId> wheres = whereClause(parser);
+    Vec<NodeId> items = innerItems(parser, false);
+
+    if(negative && implemented.is_none()) {
+        report(parser, words("! 는 트레이트 앞에만 옵니다: impl !Trait for Type", "! goes only in front of a trait: impl !Trait for Type"));
+    }
+
+    return(add(parser, Node::Impl { unchecked, negative, generics, implemented, target, wheres, items }));
+}
+
+// [pub] [unsafe] trait Name<…> [: Supertraits] [where …] { items }: the parser is at its first word.
+// The supertraits after : read as C++ writes a base class, class A : B, so they stay where Rust has them.
+// 파서는 그 첫 단어에 서 있다. : 뒤의 trait 들은 C++ 의 class A : B 와 같은 순서라 Rust 자리 그대로 둔다.
+pub NodeId traitItem(&mut Parser parser) {
+    Option<Token> public = publicWord(parser);
+    bool unchecked = isAt(parser, "unsafe");
+    mut Vec<NodeId> supers = Vec::new();
+
+    if(unchecked) {
+        parser.at++;
+    }
+
+    parser.at++;
+
+    Token name = expectName(parser);
+    Vec<NodeId> generics = genericParams(parser);
+    NodeId found;
+
+    if(isAt(parser, "=")) {
+        // trait Name = Bounds;  one name for a set of traits, as Rust writes it.
+        // 트레이트 여럿에 붙인 이름 하나 (Rust 처럼 쓴다).
+        parser.at++;
+
+        Vec<NodeId> bounds = boundList(parser);
+        Vec<NodeId> wheres = whereClause(parser);
+
+        expect(parser, ";");
+        found = add(parser, Node::TraitAlias { public, name, generics, bounds, wheres });
+    } else {
+        if(isAt(parser, ":")) {
+            parser.at++;
+            supers = boundList(parser);
+        }
+
+        Vec<NodeId> wheres = whereClause(parser);
+        Vec<NodeId> items = innerItems(parser, true);
+
+        found = add(parser, Node::Trait { public, unchecked, name, generics, supers, wheres, items });
+    }
+
+    return(found);
+}
+
+// [unsafe] extern "C" { items }: the parser is at its first word. The items are functions with no
+// body and statics with no value, written as everywhere else, like the lines of a C header.
+// 파서는 그 첫 단어에 서 있다. 항목은 본문 없는 함수와 값 없는 static 이고, 다른 곳처럼 쓴다. C 헤더의
+// 줄처럼 읽힌다.
+pub NodeId externBlock(&mut Parser parser) {
+    bool unchecked = isAt(parser, "unsafe");
+
+    if(unchecked) {
+        parser.at++;
+    }
+
+    parser.at++;
+
+    Token abi = parser.tokens[parser.at];
+
+    parser.at++;
+
+    Vec<NodeId> items = innerItems(parser, false);
+
+    return(add(parser, Node::Extern { unchecked, abi, items }));
+}
+
+// typedef [bounds] Name; in a trait: a type that each impl names. typedef Clone + Debug Piece; .
+// The name may take generic parameters and a where: typedef Out<'a> where 'a Self; .
+// A type after = is used when an impl names none, as the value of const u32 DIMS = 2; is: typedef Result = ();
+// trait 안의 typedef: impl 마다 정하는 타입. 이름에 제네릭 매개변수와 where 가 붙을 수 있다.
+// = 뒤의 타입은 impl 이 안 정하면 쓰인다. const u32 DIMS = 2; 의 값과 같다.
+NodeId traitType(&mut Parser parser) {
+    mut Vec<NodeId> bounds = Vec::new();
+
+    parser.at++;
+
+    if(isNameLast(parser) == false) {
+        bounds = boundList(parser);
+    }
+
+    Token name = expectName(parser);
+    Vec<NodeId> generics = genericParams(parser);
+    mut Option<NodeId> fallback = None;
+
+    if(isAt(parser, "=")) {
+        parser.at++;
+        fallback = Some(typeNode(parser));
+    }
+
+    Vec<NodeId> wheres = whereClause(parser);
+
+    expect(parser, ";");
+
+    return(add(parser, Node::TraitType { bounds, name, generics, fallback, wheres }));
+}
+
+// { items } of an impl, a trait or an extern block: functions, const, static and typedef, each maybe
+// with attributes in front. A typedef in a trait asks for a type; one in an impl names it.
+// impl, trait, extern 블록의 { 항목들 }: 함수, const, static, typedef. 앞에 속성이 붙을 수 있다. trait 의
+// typedef 는 타입을 달라고 하고, impl 의 typedef 는 그 타입을 정한다.
+Vec<NodeId> innerItems(&mut Parser parser, bool asked) {
+    mut Vec<NodeId> items = Vec::new();
+
+    expect(parser, "{");
+
+    while(parser.at < parser.tokens.len() && isAt(parser, "}") == false) {
+        usize before = parser.at;
+        Vec<NodeId> marks = attributes(parser);
+        NodeId item = innerItem(parser, asked);
+
+        items.push(marks.is_empty() => item else add(parser, Node::Attributed { attributes = marks, item }));
+
+        if(parser.at == before) {
+            parser.at++;
+        }
+    }
+
+    expect(parser, "}");
+
+    return(items);
+}
+
+NodeId innerItem(&mut Parser parser, bool asked) {
+    NodeId found;
+
+    if(isFunction(parser)) {
+        found = function(parser);
+    } else if(headIs(parser, "const") || headIs(parser, "static")) {
+        found = constant(parser);
+    } else if(headIs(parser, "typedef")) {
+        found = asked => traitType(parser) else alias(parser);
+    } else if(isMacroItem(parser) || isCalledMacro(parser)) {
+        found = macroItem(parser);
+    } else {
+        report(parser, words("이 블록 안에는 함수, const, static, typedef 가 옵니다", "only functions, const, static and typedef can go in this block"));
+        found = add(parser, Node::Invalid { token = parser.tokens[parser.at] });
+        parser.at++;
+    }
+
+    return(found);
+}
+
+// The first word, over a pub in front of it, is `word`.
+// pub 를 건너뛴 첫 단어가 word 인가.
+bool headIs(&Parser parser, &str word) {
+    usize at = isAt(parser, "pub") => afterPub(parser, parser.at) else parser.at;
+
+    return(parser.at < parser.tokens.len() && textOf(parser, parser.tokens[at]) == word);
+}
+
+// Looks ahead: does a macro call that stands as an item start here? name! { … }, or macro_rules! name { … }.
+// A call with ( ) at the top of a script is a statement, println!("…"), so only these two shapes count.
+// 미리 본다: 항목 자리의 매크로 호출이 여기서 시작하는가? 스크립트 맨 위의 ( ) 호출은 문장이므로 이 두
+// 모양만 친다.
+pub bool isMacroItem(&Parser parser) {
+    bool called = isKindAt(parser, Kind::Identifier) && nextText(parser) == "!";
+    usize after = parser.at + 2;
+    bool shaped = after < parser.tokens.len() && (textOf(parser, parser.tokens[after]) == "{" || parser.tokens[after].kind == Kind::Identifier);
+
+    return(called && shaped);
+}
+
+// Looks ahead: name!( … ); or name![ … ]; inside an impl, a trait or an extern block. (At the top of a
+// file the same is read as a statement, since a script may print with it; the bridge takes it as an item
+// in a file that has no statements to run.)
+// 미리 본다: impl, trait, extern 블록 안의 name!( … ); 나 name![ … ];. (파일 맨 바깥에서는 스크립트가 그것으로
+// 출력할 수 있어서 문장으로 읽고, 실행할 문장이 없는 파일이면 다리가 항목으로 받는다.)
+pub bool isCalledMacro(&Parser parser) {
+    bool called = isKindAt(parser, Kind::Identifier) && nextText(parser) == "!";
+    usize after = parser.at + 2;
+
+    return(called && after < parser.tokens.len() && (textOf(parser, parser.tokens[after]) in ["(", "["]));
+}
+
+// name! { … } or macro_rules! name { … } at the place of an item, kept as written: what is inside
+// belongs to the macro.
+// 항목 자리의 매크로 호출. 안쪽은 그 매크로의 것이라 쓴 그대로 둔다.
+pub NodeId macroItem(&mut Parser parser) {
+    usize first = parser.at;
+    mut usize last = parser.at;
+
+    parser.at += 2;
+
+    if(isKindAt(parser, Kind::Identifier)) {
+        parser.at++;
+    }
+
+    if(textAt(parser) in ["(", "[", "{"]) {
+        last = skipGroup(parser);
+    } else {
+        report(parser, words("매크로 호출에는 { 가 와야 합니다", "expected `{` after the macro name"));
+    }
+
+    if(isAt(parser, ";")) {
+        last = parser.at;
+        parser.at++;
+    }
+
+    return(add(parser, Node::Verbatim { first, last }));
+}
+
+// union Name { name: Type, … }: there is no form of ours for it yet, so it is kept as Rust writes it,
+// up to its closing } .
+// union 은 아직 우리 형태가 없어서, 닫는 } 까지 Rust 처럼 쓴 그대로 둔다.
+pub NodeId keptItem(&mut Parser parser) {
+    usize first = parser.at;
+    mut usize last = parser.at;
+
+    while(parser.at < parser.tokens.len() && isAt(parser, "{") == false) {
+        parser.at++;
+    }
+
+    if(isAt(parser, "{")) {
+        last = skipGroup(parser);
+    } else {
+        report(parser, words("{ 가 와야 합니다", "expected `{`"));
+    }
+
+    return(add(parser, Node::Verbatim { first, last }));
+}

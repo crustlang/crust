@@ -124,6 +124,10 @@ impl Annotatable {
             Annotatable::Item(node) if node.tokens.is_none() => rustc_parse::fake_token_stream_for_item(psess, node, None),
             Annotatable::AssocItem(node, _) if node.tokens.is_none() => rustc_parse::fake_token_stream_for_assoc_item(psess, node),
             Annotatable::ForeignItem(node) if node.tokens.is_none() => rustc_parse::fake_token_stream_for_foreign_item(psess, node),
+            // An item inside a function from a .crs file: a statement with no tokens.
+            Annotatable::Stmt(stmt) if let ast::StmtKind::Item(node) = &stmt.kind && node.tokens.is_none() => {
+                rustc_parse::fake_token_stream_for_item(psess, node, None)
+            }
             _ => self.to_tokens(),
         };
     }
