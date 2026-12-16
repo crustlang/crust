@@ -470,6 +470,53 @@ impl<'a> Bridge<'a> {
         return(self.made(ExprKind::TryBlock(block, None), whole));
     }
 
+    // () as a value: choose(()) holds one.
+    bool is_unit(&self, NodeId id) {
+        bool found = choose(&self.state.nodes[self.unwrapped(id)]) {
+                    Node::Tuple { auto items } => items.is_empty(),
+                    Node::Leaf { auto token } => self.text(*token) == "void",
+                    _ => false,
+                };
+
+        return(found);
+    }
+
+    // _ => { … }: an arm that takes anything, with no guard, whose body is a block.
+    bool lone_wild_arm(&self, NodeId id) {
+        bool found = choose(&self.state.nodes[id]) {
+                    Node::Arm { auto attributes, auto pattern, guard = None, auto body } =>
+                        attributes.is_empty() &&
+                        matches!(&self.state.nodes[*pattern], Node::PatternWild { .. }) &&
+                        matches!(&self.state.nodes[*body], Node::Block { .. }),
+                    _ => false,
+                };
+
+        return(found);
+    }
+
+    // The block of a value block. When all that is left of it is one if (its yields now its branches' tails),
+    // rustc gets that if alone, as Rust writes let x = if let … { a } else { b };
+    // 값 블록의 블록. 남은 것이 if 하나뿐이면(yield 는 갈래의 꼬리가 됐다) rustc 에는 그 if 만 넘긴다.
+    Box<ast::Expr> value_block(&self, NodeId arm) {
+        auto body = choose(&self.state.nodes[arm]) {
+                    Node::Arm { auto body, .. } => *body,
+                    _ => { return(self.psess.dcx().fatal("this is not an arm")); }
+                };
+        auto made = self.chosen_arm(body, Vec::new());
+        mut Option<Box<ast::Expr>> alone = None;
+        switch(&made.kind) {
+            ExprKind::Block(auto block, None) if block.stmts.len() == 1 => {
+                switch(&block.stmts[0].kind) {
+                    StmtKind::Expr(auto e) if matches!(e.kind, ExprKind::If(..)) => { alone = Some(e.clone()); }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+
+        return(alone.unwrap_or(made));
+    }
+
     // A choose arm: a value, or a block whose yield breaks out of it with the value.
     Box<ast::Expr> chosen_arm(&self, NodeId body, Vec<ast::Stmt> lets) {
         if(&self.state.nodes[body] is Node::Block {
@@ -4071,6 +4118,11 @@ impl<'a> Bridge<'a> {
                     Node::Switch {
                     auto value, auto arms
                     } => self.cases(*value, arms, false),
+                    // choose(()) { _ => { … } }: a value block, given to rustc as the block itself.
+                    // 값 블록. rustc 에는 블록 그대로 넘긴다.
+                    Node::Choose {
+                    auto value, auto arms
+                    } if arms.len() == 1 && self.is_unit(*value) && self.lone_wild_arm(arms[0]) => self.value_block(arms[0]),
                     Node::Choose {
                     auto value, auto arms
                     } => self.cases(*value, arms, true),
@@ -4494,6 +4546,24 @@ bool still_breaks(&mut ast::Block block, Ident label) {
         }
         _ => {}
     }
+    // An if … else chain last in the block whose branches each end in a yield to this block (or leave it): the
+    // yields become the branches' tails and the chain the block's tail, as Rust writes a value if.
+    // 블록 끝의 if … else 체인이 갈래마다 이 블록으로 yield 하면(또는 떠나면): yield 는 갈래의 꼬리, 체인은 블록의 꼬리.
+    auto last_if = block.stmts.last().is_some_and((auto s) -> choose(&s.kind) {
+                StmtKind::Semi(auto e) | StmtKind::Expr(auto e) => branches_yield(e, label),
+                _ => false,
+            });
+    if(last_if) {
+        auto last = block.stmts.last_mut().unwrap();
+        auto kind = std::mem::replace(&mut last.kind, StmtKind::Empty);
+        last.kind = choose(kind) {
+                StmtKind::Semi(mut auto e) | StmtKind::Expr(mut auto e) => {
+                tail_branches(&mut e, label);
+                yield StmtKind::Expr(e);
+            }
+                auto other => other,
+            };
+    }
     mut auto found = BreaksTo { label = label.name, found = false };
     rustc_ast::visit::walk_block(&mut found, &*block);
 
@@ -4519,6 +4589,74 @@ void ends_in_value(&mut ast::Block block) {
             }
         }
         None => {}
+    }
+}
+
+// Does every branch of this if … else chain end in a yield to the label, or leave (return, break, continue)?
+// 이 if … else 체인의 갈래가 모두 그 라벨로 yield 하거나 떠나는가.
+bool branches_yield(&ast::Expr e, Ident label) {
+    bool found = choose(&e.kind) {
+                ExprKind::If(_, auto then, Some(auto els)) => ends_yield(then, label) && choose(&els.kind) {
+                        ExprKind::If(..) => branches_yield(els, label),
+                        ExprKind::Block(auto block, None) => ends_yield(block, label),
+                        _ => false,
+                    },
+                _ => false,
+            };
+
+    return(found);
+}
+
+// Does the block end in a yield to the label, or leave?
+bool ends_yield(&ast::Block block, Ident label) {
+    bool found = block.stmts.last().is_some_and((auto s) -> choose(&s.kind) {
+                StmtKind::Semi(auto e) | StmtKind::Expr(auto e) => choose(&e.kind) {
+                        ExprKind::Break(Some(auto l), Some(_)) => l.ident.name == label.name,
+                        ExprKind::Ret(_) | ExprKind::Break(..) | ExprKind::Continue(_) => true,
+                        _ => false,
+                    },
+                _ => false,
+            });
+
+    return(found);
+}
+
+// Each branch's yield to the label becomes that branch's tail.
+// 갈래마다 그 라벨로 가는 yield 가 갈래의 꼬리가 된다.
+void tail_branches(&mut ast::Expr e, Ident label) {
+    switch(&mut e.kind) {
+        ExprKind::If(_, auto then, Some(auto els)) => {
+            tail_yield(then, label);
+            if(matches!(els.kind, ExprKind::If(..))) {
+                tail_branches(els, label);
+            } else {
+                switch(&mut els.kind) {
+                    ExprKind::Block(auto block, None) => { tail_yield(block, label); }
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+// break 'label v as the last statement becomes the tail v.
+void tail_yield(&mut ast::Block block, Ident label) {
+    auto ours = block.stmts.last().is_some_and((auto s) -> choose(&s.kind) {
+                StmtKind::Semi(auto e) | StmtKind::Expr(auto e) => matches!(&e.kind, ExprKind::Break(Some(l), Some(_)) if l.ident.name == label.name),
+                _ => false,
+            });
+    if(ours) {
+        auto last = block.stmts.pop().unwrap();
+        auto value = choose(last.kind) {
+                    StmtKind::Semi(auto e) | StmtKind::Expr(auto e) => choose(e.kind) {
+                            ExprKind::Break(_, Some(auto value)) => value,
+                            _ => { unreachable!(); }
+                        },
+                    _ => { unreachable!(); }
+                };
+        auto span = value.span;
+        block.stmts.push(ast::Stmt { id = DUMMY_NODE_ID, kind = StmtKind::Expr(value), span });
     }
 }
 

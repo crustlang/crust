@@ -90,6 +90,33 @@ pub(crate) bool value_if(&ast::Expr e) {
     return(found);
 }
 
+/// A match whose arms are tried one after another (a let in a guard, slice patterns).
+/// 갈래를 하나씩 차례로 해 보는 match.
+pub(crate) bool chain_match(&ast::Expr e) {
+    bool found = choose(&e.kind) {
+                ast::ExprKind::Match(_, auto arms, ast::MatchKind::Prefix) => needs_arm_chain(arms),
+                ast::ExprKind::Paren(auto inner) => chain_match(inner),
+                _ => false,
+            };
+
+    return(found);
+}
+
+/// An if with an else at the end of its chain, with or without a let in its tests: it gives a value.
+/// 체인 끝에 else 가 있는 if. 검사에 let 이 있든 없든 값을 낸다.
+pub(crate) bool if_value(&ast::Expr e) {
+    bool found = choose(&e.kind) {
+                ast::ExprKind::If(_, _, Some(auto els)) => choose(&els.kind) {
+                    ast::ExprKind::If(..) => if_value(els),
+                    _ => true,
+                },
+                ast::ExprKind::Paren(auto inner) => if_value(inner),
+                _ => false,
+            };
+
+    return(found);
+}
+
 /// The value of a block that holds nothing else, if it has one.
 /// 다른 것 없이 값 하나만 든 블록의 값.
 pub(crate) Option<&ast::Expr> lone_value(&ast::Block b) {
@@ -178,10 +205,8 @@ pub(crate) void hoistable<'e>(&'e ast::Expr e, bool top,
         Assign(auto lhs, auto rhs,
         _) if top && needs_sink(rhs) => { hoistable(lhs, false, out); }
         Block(_, None) | Repeat(..) => { out.push(e); }
-        If(..) if !is_simple_if(e) && !value_if(e) => { out.push(e); }
+        If(..) if !is_simple_if(e) && !if_value(e) => { out.push(e); }
         If(auto cond, ..) => { hoistable(cond, false, out); }
-        Match(_, auto arms,
-        _) if !top && needs_arm_chain(arms) => { out.push(e); }
         Match(auto scrutinee, ..) => { hoistable(scrutinee, false, out); }
         Binary(auto op, auto l,
         _) if matches!(op.node, ast::BinOpKind::And | ast::BinOpKind::Or) => {
@@ -529,12 +554,12 @@ impl<'a> State<'a> {
             // 값인 if(검사에 let 이 없는 것)는 통째로 간다. 그래야 갈래들이 서로 맞춰진다.
             If(auto cond, auto then,
             auto els) if sink == Sink::Drop ||
-                (!is_simple_if(e) && !value_if(e)) => {
+                (!is_simple_if(e) && !value_if(e) && !(if_value(e) && sink != Sink::Yield)) => {
             auto sink = (els.is_some() => sink else Sink::Drop);
             self.print_if_stmt(cond, then, els.as_deref(), sink);
         }
             Match(auto scrutinee, auto arms,
-            _) if needs_arm_chain(arms) => {
+            _) if needs_arm_chain(arms) && (sink == Sink::Drop || sink == Sink::Yield) => {
             self.print_arm_chain(scrutinee, arms, sink);
         }
             Match(auto scrutinee, auto arms,
@@ -790,15 +815,12 @@ impl<'a> State<'a> {
         return;
     }
         if(!value_if(e)) {
-        self.word("choose(");
-        self.print_expr(cond, FixupContext::default());
-        self.word(") { true => ");
-        self.print_sink_block(then, Sink::Yield);
-        self.word(" false => ");
-        switch(els) {
-            Some(auto els) => { self.print_braced_tail(els, Sink::Yield); }
-            None => { self.word("{}"); }
-        }
+        // With a let in its tests: a value block whose with chain yields in each branch. The bridge gives rustc the
+        // if itself (each yield its branch's tail).
+        // 검사에 let 이 있으면: 갈래마다 yield 하는 with 체인을 담은 값 블록. 다리는 rustc 에 if 그대로 넘긴다.
+        auto blk = block_of(thin_vec::thin_vec![stmt_of(ast::StmtKind::Expr(Box::new(e.clone())), e.span)], e.span);
+        self.word("choose(()) { _ => ");
+        self.print_sink_block(&blk, Sink::Yield);
         self.word(" }");
         return;
     }
@@ -824,6 +846,16 @@ impl<'a> State<'a> {
             _ => { self.print_expr(els, FixupContext::default()); }
         }
         self.pclose();
+    }
+
+    /// A value whose parts each give it with yield (a match tried arm after arm): a value block around it.
+    /// choose(()) { _ => { …; yield v; … } }
+    /// 부분마다 yield 로 값을 내는 값: 값 블록으로 감싼다.
+    pub(crate) void print_value_chain(&mut self, &ast::Expr e) {
+        auto blk = block_of(thin_vec::thin_vec![stmt_of(ast::StmtKind::Expr(Box::new(e.clone())), e.span)], e.span);
+        self.word("choose(()) { _ => ");
+        self.print_sink_block(&blk, Sink::Yield);
+        self.word(" }");
     }
 
     /// One branch of a value if: its lone value as it is, or a block. A value that leaves (return, break) is a
@@ -927,7 +959,7 @@ impl<'a> State<'a> {
             // let ptr = unsafe { …ptr… }: the old ptr is used inside, so the value is worked out
             // in a name of its own first, and the new ptr is made from it.
             require auto v = value {
-            if(needs_sink(v) && !is_unsafe_block(v) && !value_if(v) &&
+            if(needs_sink(v) && !is_unsafe_block(v) && !if_value(v) && !chain_match(v) &&
                 self.mentions(v,
                     ident.name.as_str())) {
             self.hoist_count += 1;
@@ -966,9 +998,14 @@ impl<'a> State<'a> {
                 self.print_unsafe_value(v);
                 self.word(";");
             }
-                Some(auto v) if value_if(v) => {
+                Some(auto v) if if_value(v) => {
                 self.word(" = ");
                 self.print_value_if(v);
+                self.word(";");
+            }
+                Some(auto v) if chain_match(v) => {
+                self.word(" = ");
+                self.print_value_chain(v);
                 self.word(";");
             }
                 Some(auto v) if needs_sink(v) => {

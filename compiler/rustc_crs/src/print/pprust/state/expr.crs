@@ -560,6 +560,10 @@ impl<'a> State<'a> {
             self.sink = Some(crs::Sink::Drop);
             self.print_block_with_attrs(blk, attrs, cb, ib);
         }
+            // Arms tried one after another cannot be a choose: a value block around the chain.
+            // 차례로 해 보는 갈래는 choose 가 될 수 없다. 체인을 값 블록으로 감싼다.
+            ast::ExprKind::Match(_, auto arms,
+            MatchKind::Prefix) if crs::needs_arm_chain(arms) => { self.print_value_chain(expr); }
             ast::ExprKind::Match(auto scrutinee, auto arms,
             MatchKind::Prefix) => { self.print_choose(scrutinee, arms); }
             ast::ExprKind::Match(auto expr, auto arms,
