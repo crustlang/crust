@@ -872,7 +872,9 @@ impl<'a> State<'a> {
         auto name)) => {
         self.word("require ");
         if(mutable) { self.word_nbsp("mut"); }
-        self.print_decl(None, (auto s) -> s.print_ident(name));
+        // The type of what is inside, when the let names it: Option<Ty<'tcx>> gives Ty<'tcx>.
+        // let 이 타입을 적었으면 안에 든 것의 타입: Option<Ty<'tcx>> 이면 Ty<'tcx>.
+        self.print_decl(inside_type(loc.ty.as_deref()), (auto s) -> s.print_ident(name));
         self.word(" = ");
         self.print_expr(init, FixupContext::default());
         self.word(" else ");
@@ -1005,6 +1007,10 @@ impl<'a> State<'a> {
                             pats.len() => Some(list),
                         _ => None,
                     };
+            if(types.is_none() && loc.ty.is_some() && value.is_some()) {
+                self.print_typed_pattern(loc, value);
+                return;
+            }
             self.popen();
             for((auto at, auto pat) in pats.iter().enumerate()) {
                 if(at > 0) { self.word_space(","); }
@@ -1027,6 +1033,7 @@ impl<'a> State<'a> {
         }
             // (auto a, auto b) = pair;  Point { auto x, auto y } = p;  every name carries its own mark.
             // 이름마다 제 표시를 단다.
+            _ if loc.ty.is_some() && value.is_some() => { self.print_typed_pattern(loc, value); }
             _ => {
             auto old = std::mem::replace(&mut self.marks, true);
             self.print_pat(&loc.pat);
@@ -1034,6 +1041,20 @@ impl<'a> State<'a> {
             self.print_let_value(value);
         }
         }
+    }
+
+    /// let PATTERN: TYPE = value; where the type cannot go on each name: the value goes into a name of that type
+    /// first, and the pattern takes that name apart. &mut (_, Vis) typed1 = v; (_, auto prev) = typed1;
+    /// 타입을 이름마다 달 수 없을 때: 그 타입의 이름에 값을 먼저 받고, 패턴은 그 이름을 나눈다.
+    void print_typed_pattern(&mut self, &ast::Local loc, Option<&ast::Expr> value) {
+        auto temp = self.new_name("typed");
+        self.print_decl(loc.ty.as_deref(), (auto s) -> s.word(temp.clone()));
+        self.print_let_value(value);
+        self.space_if_not_bol();
+        auto old = std::mem::replace(&mut self.marks, true);
+        self.print_pat(&loc.pat);
+        self.marks = old;
+        self.word(format!(" = {temp};"));
     }
 
     /// Does the source of this value hold the name as a word of its own (in macro calls too)?
@@ -1813,6 +1834,37 @@ bool is_place(&ast::Expr e) {
                 ast::ExprKind::Field(auto base, _) => is_place(base),
                 _ => false,
             });
+}
+
+/// What an Option<T> or a Result<T, E> holds: T. None for any other type.
+/// Option<T> 이나 Result<T, E> 가 담는 것: T.
+pub(crate) Option<&ast::Ty> inside_type(Option<&ast::Ty> ty) {
+    mut Option<&ast::Ty> found = None;
+    // (Kept to the forms the stage0 toolchain reads: compiler/rustc_crs is built by it.)
+    // (stage0 툴체인이 읽는 형태로만 쓴다. compiler/rustc_crs 는 그것으로 빌드된다.)
+    switch(ty.map((auto t) -> &t.kind)) {
+        Some(ast::TyKind::Path(None, auto path)) => {
+            switch(path.segments.last()) {
+                Some(auto last) if matches!(last.ident.name.as_str(), "Option" | "Result") => {
+                    switch(last.args.as_deref()) {
+                        Some(ast::GenericArgs::AngleBracketed(auto angle)) => {
+                            switch(angle.args.first()) {
+                                Some(ast::AngleBracketedArg::Arg(ast::GenericArg::Type(auto inner))) => {
+                                    found = Some(&**inner);
+                                }
+                                _ => {}
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+
+    return(found);
 }
 
 /// The names the lets of a guard make: if let Ok(val) = … && let Some(n) = … makes val and n.
