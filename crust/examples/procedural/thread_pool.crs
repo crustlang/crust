@@ -52,14 +52,18 @@ void main() {
 }
 
 // A worker: takes jobs out of the queue until it is empty, and sends each answer back.
+// require takes a job out; when the queue is empty, else breaks out of the loop. The lock is let go
+// at the end of that line, so the other workers can take jobs while this one counts.
 // 일꾼: 큐가 빌 때까지 일을 꺼내서, 답을 하나씩 돌려보낸다.
+// require 가 일을 하나 꺼내고, 큐가 비었으면 else 가 루프를 빠져나간다. 잠금은 그 줄이 끝날 때 풀리니,
+// 이 일꾼이 세는 동안 다른 일꾼들도 일을 꺼내 간다.
 void work(Queue queue, mpsc::Sender<(usize, u32)> back) {
     loop {
-        Option<Job> next = queue.lock().unwrap().pop_front();
-        switch(next) {
-            Some(Job job) => { back.send((job.index, count_primes(job.limit))).unwrap(); }
-            None => { break; }
+        require Job job = queue.lock().unwrap().pop_front() else {
+            break;
         }
+
+        back.send((job.index, count_primes(job.limit))).unwrap();
     }
 }
 

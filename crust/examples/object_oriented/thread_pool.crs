@@ -43,14 +43,18 @@ impl ThreadPool {
     }
 
     // A worker waits for tasks and runs them, until the pool closes the queue.
+    // require takes a task out; once the queue is closed, recv gives an error and else breaks out of the
+    // loop. The lock is let go at the end of that line, so it is not held while the task runs.
     // 일꾼은 일을 기다렸다가 돌린다. 풀이 큐를 닫을 때까지.
+    // require 가 일을 하나 꺼내고, 큐가 닫히면 recv 가 오류를 주어 else 가 루프를 빠져나간다. 잠금은 그 줄이
+    // 끝날 때 풀리니, 일이 도는 동안에는 잡고 있지 않다.
     void work(Arc<Mutex<mpsc::Receiver<Task>>> receiver) {
         loop {
-            Result<Task, mpsc::RecvError> next = receiver.lock().unwrap().recv();
-            switch(next) {
-                Ok(Task task) => { task(); }
-                Err(_) => { break; }
+            require Task task = receiver.lock().unwrap().recv() else {
+                break;
             }
+
+            task();
         }
     }
 }
