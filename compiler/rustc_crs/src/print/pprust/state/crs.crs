@@ -1543,8 +1543,11 @@ impl<'a> State<'a> {
             if(first) {
             // The names again, now for the body; those it never reads stay out.
             // 이제 몸통을 위해 이름을 다시 받는다. 몸통이 읽지 않는 이름은 뺀다.
+            // A name the guard makes again (if let Ok(val) = …) is the guard's in the body: it is not taken here.
+            // 가드가 다시 만드는 이름은 몸통에서 가드의 것이다. 여기서 받지 않는다.
+            Vec<rustc_span::Symbol> made = guard.as_ref().map((auto cond) -> guard_names(cond)).unwrap_or_default();
             Vec<rustc_span::Symbol> read = names.iter().copied().filter((auto name) ->
-                            block_mentions(&block, *name)).collect();
+                            block_mentions(&block, *name) && !made.contains(name)).collect();
             self.pattern_steps(&only_names(&arm.pat, &read), &value, &mut steps);
         }
             auto inner = sink_into(&block, &sink, label.as_ref(), self.value_fn);
@@ -1810,6 +1813,24 @@ bool is_place(&ast::Expr e) {
                 ast::ExprKind::Field(auto base, _) => is_place(base),
                 _ => false,
             });
+}
+
+/// The names the lets of a guard make: if let Ok(val) = … && let Some(n) = … makes val and n.
+/// 가드의 let 들이 만드는 이름들.
+Vec<rustc_span::Symbol> guard_names(&ast::Expr cond) {
+    mut Vec<&ast::Expr> parts = Vec::new();
+    flatten_and(cond, &mut parts);
+    mut Vec<rustc_span::Symbol> made = Vec::new();
+    for(auto part in parts) {
+        switch(&part.kind) {
+            ast::ExprKind::Let(auto pat, ..) => {
+                for((_, auto ident) in pattern_names(pat)) { made.push(ident.name); }
+            }
+            _ => {}
+        }
+    }
+
+    return(made);
 }
 
 /// Does a match need its arms tried one after another (a let in a guard)?

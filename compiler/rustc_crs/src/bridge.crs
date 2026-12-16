@@ -487,6 +487,7 @@ impl<'a> Bridge<'a> {
         self.labels.borrow_mut().pop();
         auto used = self.label_used.borrow_mut().pop().unwrap_or(true) &&
                 still_breaks(&mut block, label);
+        if(!used) { ends_in_value(&mut block); }
         label.span = block.span.shrink_to_lo();
         for((auto at, auto found) in lets.into_iter().enumerate()) {
             block.stmts.insert(at, found);
@@ -1013,13 +1014,21 @@ impl<'a> Bridge<'a> {
 
         return(choose((body, error)) {
                     (None,
-                    None) => pairs.iter().map(((auto pattern, auto value)) ->
-                                self.let_else(*pattern, *value,
-                                    otherwise.unwrap())).collect(),
+                    None) => pairs.iter().flat_map(((auto pattern, auto value)) ->
+                                {
+                                mut Vec<ast::Stmt> stmts = Vec::new();
+                                auto value = self.lent(*value, &mut stmts);
+                                stmts.push(self.let_else(*pattern, value, otherwise.unwrap()));
+                                return(stmts);
+                            }).collect(),
                     (None,
-                    Some(auto caught)) => pairs.iter().map(((auto pattern, auto value)) ->
-                                self.let_caught(*pattern, *value, *caught,
-                                    otherwise.unwrap())).collect(),
+                    Some(auto caught)) => pairs.iter().flat_map(((auto pattern, auto value)) ->
+                                {
+                                mut Vec<ast::Stmt> stmts = Vec::new();
+                                auto value = self.lent(*value, &mut stmts);
+                                stmts.push(self.let_caught(*pattern, value, *caught, otherwise.unwrap()));
+                                return(stmts);
+                            }).collect(),
                     (Some(auto run),
                     None) => vec![self.expr_stmt(self.if_present(&pairs, *run, *otherwise))],
                     (Some(auto run),
@@ -1036,20 +1045,52 @@ impl<'a> Bridge<'a> {
             });
     }
 
-    ast::Stmt let_else(&self, NodeId pattern, NodeId value,
+    // A value of require … else: &something is first let to a hidden name, as Rust's let Some(x) = &temp() else
+    // keeps temp to the end of the block. Inside Require::open(…) it would be dropped at the end of the statement.
+    // require … else 의 값. &무엇 은 먼저 숨은 이름에 let 으로 받는다. Rust 의 let-else 처럼 임시값이 블록 끝까지 산다.
+    Box<ast::Expr> lent(&self, NodeId value, &mut Vec<ast::Stmt> stmts) {
+        auto made = self.expr(value);
+        if(!(&self.state.nodes[self.unwrapped(value)] is Node::Borrow { .. })) { return(made); }
+        auto number = self.made_labels.get();
+        self.made_labels.set(number + 1);
+        auto span = made.span;
+        auto name = Ident::new(Symbol::intern(&format!("__crs_lent{number}")), span);
+        auto local = Box::new(ast::Local {
+                    id = DUMMY_NODE_ID,
+                    super_ = None,
+                    pat = Box::new(ast::Pat {
+                            id = DUMMY_NODE_ID,
+                            kind = PatKind::Ident(BindingMode::NONE, name, None),
+                            span,
+                        }),
+                    ty = None,
+                    kind = LocalKind::Init(made),
+                    span,
+                    colon_sp = None,
+                    attrs = AttrVec::new(),
+                    tokens = None,
+                });
+        stmts.push(ast::Stmt { id = DUMMY_NODE_ID, kind = StmtKind::Let(local), span });
+
+        return(self.made(ExprKind::Path(None, ast::Path::from_ident(name)), span));
+    }
+
+    ast::Stmt let_else(&self, NodeId pattern, Box<ast::Expr> value,
         NodeId otherwise) {
         auto pat = self.some_pat(self.pat(pattern), "option", "Option",
                 "Some");
         auto span = pat.span;
         auto ty = self.global_ty(&["core", "option", "Option"],
                 self.pattern_type(pattern), span);
-        auto init = self.opened(self.expr(value), span, None);
+        auto init = self.opened(value, span, None);
+        mut auto otherwise = self.block(otherwise);
+        ends_in_value(&mut otherwise);
         auto local = Box::new(ast::Local {
                     id = DUMMY_NODE_ID,
                     super_ = None,
                     pat,
                     ty = Some(ty),
-                    kind = LocalKind::InitElse(init, self.block(otherwise)),
+                    kind = LocalKind::InitElse(init, otherwise),
                     span,
                     colon_sp = None,
                     attrs = AttrVec::new(),
@@ -1063,7 +1104,7 @@ impl<'a> Bridge<'a> {
             });
     }
 
-    ast::Stmt let_caught(&self, NodeId pattern, NodeId value, NodeId caught,
+    ast::Stmt let_caught(&self, NodeId pattern, Box<ast::Expr> value, NodeId caught,
         NodeId otherwise) {
         auto pat = self.pat(pattern);
         auto span = pat.span;
@@ -1084,7 +1125,7 @@ impl<'a> Bridge<'a> {
                 is_placeholder = false,
             };
         auto failed = self.err_arm(caught, otherwise);
-        auto init = self.made(ExprKind::Match(self.expr(value),
+        auto init = self.made(ExprKind::Match(value,
                     ThinVec::from([ok, failed]), MatchKind::Prefix), span);
         auto local = Box::new(ast::Local {
                     id = DUMMY_NODE_ID,
@@ -1109,7 +1150,8 @@ impl<'a> Bridge<'a> {
     ast::Arm err_arm(&self, NodeId caught, NodeId otherwise) {
         auto pat = self.some_pat(self.pat(caught), "result", "Result", "Err");
         auto span = pat.span;
-        auto block = self.block_with_types(otherwise, caught);
+        mut auto block = self.block_with_types(otherwise, caught);
+        ends_in_value(&mut block);
         auto body = self.made(ExprKind::Block(block, None), span);
 
         return(ast::Arm {
@@ -2068,7 +2110,7 @@ impl<'a> Bridge<'a> {
         // for<'a> … : the lifetimes go on the condition.
         switch(&self.state.nodes[id]) {
         Node::ForLifetimes {
-        auto params, auto inner, ..
+        auto keyword, auto params, auto inner
         } => {
         mut auto found = self.where_predicate(*inner);
         switch(&mut found.kind) {
@@ -2078,6 +2120,9 @@ impl<'a> Bridge<'a> {
     }
         _ => {}
         }
+        // The condition starts at the for: rustc finds the binder <'a> from there.
+        // 조건은 for 에서 시작한다. rustc 는 거기서 <'a> 의 자리를 찾는다.
+        found.span = self.span(*keyword).to(found.span);
         return(found);
     }
         _ => {}
@@ -4454,6 +4499,28 @@ bool still_breaks(&mut ast::Block block, Ident label) {
     rustc_ast::visit::walk_block(&mut found, &*block);
 
     return(found.found);
+}
+
+// A block that must not come back: its last statement, an expression with a ;, is its tail instead, as Rust
+// writes it (else { outline(|| …) }). It then gets the type it must have (!), and nothing else changes: a
+// statement that does come back was an error before and is one still.
+// 돌아오면 안 되는 블록: 마지막 문장(; 가 붙은 식)을 꼬리로 넘긴다(Rust 가 쓰는 그대로). 그래야 가져야 할 타입(!)을 받는다.
+void ends_in_value(&mut ast::Block block) {
+    switch(block.stmts.last_mut()) {
+        Some(auto last) => {
+            switch(&last.kind) {
+                StmtKind::Semi(_) => {
+                    auto kind = std::mem::replace(&mut last.kind, StmtKind::Empty);
+                    last.kind = choose(kind) {
+                        StmtKind::Semi(auto e) => StmtKind::Expr(e),
+                        auto other => other,
+                    };
+                }
+                _ => {}
+            }
+        }
+        None => {}
+    }
 }
 
 // Looks for a break out to one label.

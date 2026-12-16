@@ -1,0 +1,41 @@
+// expect: 3 7|kept 2|got 5
+// A block that must not come back takes its last statement as its value, as Rust's tail: a generic call there
+// learns that it never comes back (outline::<R> gets R = !). And require … else on &something keeps the
+// borrowed temporary to the end of the block, as Rust's let … else does.
+// 돌아오면 안 되는 블록은 마지막 문장을 값으로 넘긴다. require … else 의 &임시값 은 블록 끝까지 산다.
+
+#[cold]
+R outline<F, R>(F f) where FnOnce() -> R F {
+    return(f());
+}
+
+(u32, u32) found(Option<(u32, u32)> pair) {
+    (u32 a, u32 b) = choose(pair) {
+        Some((auto a, auto b)) => (a, b),
+        _ => {
+            outline(() -> { panic!("missing"); });
+        }
+    };
+    return((a, b));
+}
+
+Option<Vec<u32>> made() { return(Some(Vec::from([1, 2]))); }
+
+usize kept() {
+    require auto list = &made() else { return(0); }
+    return(list.len());
+}
+
+u32 sure(Option<u32> n) {
+    require u32 v = n else {
+        outline(() -> { panic!("none"); });
+    }
+    return(v);
+}
+
+void main() {
+    (u32 a, u32 b) = found(Some((3, 7)));
+    println!("{a} {b}");
+    println!("kept {}", kept());
+    println!("got {}", sure(Some(5)));
+}
