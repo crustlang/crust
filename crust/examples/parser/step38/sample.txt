@@ -1,0 +1,11 @@
+use std::ffi::CStr;
+
+void main() {
+    &CStr name = c"crust";
+    i32 v = 5;
+    *const i32 seen = &raw const v;
+    mut i32 w = 1;
+    *mut i32 change = &raw mut w;
+    &i32 borrowed = &raw;
+    for(usize _ in 0..3) { }
+}

@@ -202,9 +202,10 @@ pub variant Node {
     // 제네릭 인자를 적은 경로나 메서드.
     Generic { NodeId object; Vec<NodeId> arguments; },
 
-    // &value or &mut value: a reference to the value.
-    // 값을 가리키는 참조.
-    Borrow { Token operator; bool mutable; NodeId operand; },
+    // &value or &mut value: a reference to the value. &raw const value and &raw mut value give a raw
+    // pointer to it, and no reference is made on the way, as in Rust.
+    // 값을 가리키는 참조. &raw const 값 과 &raw mut 값 은 Rust 처럼 참조를 거치지 않고 raw 포인터를 만든다.
+    Borrow { Token operator; bool raw; bool mutable; NodeId operand; },
 
     // [move] [ReturnType] (params) -> body: a function with no name, made where it is used. A parameter is
     // Type name, auto name or a pattern, marked as any new name is; the body is a value or a block. The type

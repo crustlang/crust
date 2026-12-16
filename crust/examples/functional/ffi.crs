@@ -2,11 +2,12 @@
 // The same C calls in functional style: no mut, no loop. Each C function is wrapped once in a small safe
 // function, and from then on it is used like any other: mapped over bytes, chained, handed along. qsort
 // would sort in place, so this one asks C's bsearch instead: it finds a value in a sorted array and gives
-// back a pointer, which becomes an Option.
+// back a pointer, which becomes an Option. c"crust" is a C string literal: the 0 at its end comes with it.
 // 같은 C 호출을 함수형으로. mut 도 루프도 없다. C 함수마다 작은 안전한 함수로 한 번 감싸고, 그다음부터는 여느
 // 함수처럼 쓴다: 바이트마다 map 하고, 잇고, 넘긴다. qsort 는 제자리에서 정렬하니, 여기서는 C 의 bsearch 를
-// 부른다. 정렬된 배열에서 값을 찾아 포인터를 돌려주고, 그것이 Option 이 된다.
-use std::ffi::{c_char, c_int, c_void, CString};
+// 부른다. 정렬된 배열에서 값을 찾아 포인터를 돌려주고, 그것이 Option 이 된다. c"crust" 는 C 문자열
+// 리터럴이다. 끝의 0 이 같이 붙어 온다.
+use std::ffi::{c_char, c_int, c_void, CStr};
 
 unsafe extern "C" {
     usize strlen(*const c_char text);
@@ -19,20 +20,20 @@ unsafe extern "C" {
 static i32 SORTED[6] = [1, 2, 3, 5, 8, 9];
 
 void main() {
-    CString name = CString::new("crust").unwrap();
-    CString digits = CString::new("123abc").unwrap();
-    String upper = name.as_bytes().iter().map((&u8 b) -> c_toupper(*b)).collect();
+    &CStr name = c"crust";
+    &CStr digits = c"123abc";
+    String upper = name.to_bytes().iter().map((&u8 b) -> c_toupper(*b)).collect();
     String shown = SORTED.iter().map((&i32 n) -> n.to_string()).collect::<Vec<String>>().join(" ");
     String place = c_find(&SORTED, 8).map((usize at) -> at.to_string()).unwrap_or(String::from("nowhere"));
 
-    println!("strlen(crust) = {}", c_strlen(&name));
+    println!("strlen(crust) = {}", c_strlen(name));
     println!("abs(-42) = {}", c_abs(-42));
-    println!("atoi(123abc) = {}", c_atoi(&digits));
+    println!("atoi(123abc) = {}", c_atoi(digits));
     println!("toupper(crust) = {upper}");
     println!("bsearch(8) in {shown}: at {place}");
 }
 
-usize c_strlen(&CString text) {
+usize c_strlen(&CStr text) {
     unsafe {
         return(strlen(text.as_ptr()));
     }
@@ -44,7 +45,7 @@ c_int c_abs(c_int n) {
     }
 }
 
-c_int c_atoi(&CString text) {
+c_int c_atoi(&CStr text) {
     unsafe {
         return(atoi(text.as_ptr()));
     }
@@ -60,13 +61,15 @@ char c_toupper(u8 b) {
 // from the start of the array is the place.
 // 정렬된 배열에서 key 가 있는 자리. bsearch 는 포인터나 null 을 주고, 배열 처음부터의 거리가 자리다.
 Option<usize> c_find(&[i32] sorted, i32 key) {
-    *mut c_void found = c_bsearch(&key, sorted);
+    *mut c_void found = c_bsearch(key, sorted);
     return((!found.is_null()).then(() -> (found as usize - sorted.as_ptr() as usize) / size_of::<i32>()));
 }
 
-*mut c_void c_bsearch(&i32 key, &[i32] sorted) {
+// &raw const key points at key without making a reference first.
+// &raw const key 는 참조를 먼저 만들지 않고 key 를 가리킨다.
+*mut c_void c_bsearch(i32 key, &[i32] sorted) {
     unsafe {
-        return(bsearch(key as *const i32 as *const c_void, sorted.as_ptr() as *const c_void, sorted.len(), size_of::<i32>(), by_value));
+        return(bsearch(&raw const key as *const c_void, sorted.as_ptr() as *const c_void, sorted.len(), size_of::<i32>(), by_value));
     }
 }
 

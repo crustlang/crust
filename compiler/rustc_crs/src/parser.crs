@@ -1995,17 +1995,23 @@ pub NodeId prefix(&mut Parser parser) {
 NodeId prefixed(&mut Parser parser) {
     Token operator = parser.tokens[parser.at];
     bool borrow = textOf(parser, operator) == "&";
-    bool mutable = borrow && nextText(parser) == "mut";
+    // raw is a keyword only right before const or mut, as in Rust: &raw alone borrows a value named raw.
+    // raw 는 Rust 처럼 const 나 mut 바로 앞에서만 키워드다. &raw 만 있으면 raw 라는 값을 빌린다.
+    &str after = (parser.at + 2 < parser.tokens.len()) => textOf(parser, parser.tokens[parser.at + 2]) else "";
+    bool raw = borrow && nextText(parser) == "raw" && (after in ["const", "mut"]);
+    bool mutable = raw => (after == "mut") else (borrow && nextText(parser) == "mut");
 
     parser.at++;
 
-    if(mutable) {
+    if(raw) {
+        parser.at += 2;
+    } else if(mutable) {
         parser.at++;
     }
 
     NodeId operand = prefix(parser);
 
-    return(borrow => add(parser, Node::Borrow { operator, mutable, operand }) else add(parser, Node::Prefix { operator, operand }));
+    return(borrow => add(parser, Node::Borrow { operator, raw, mutable, operand }) else add(parser, Node::Prefix { operator, operand }));
 }
 
 // An operand, and then whatever is hung on it, for as long as something is: list[i].size.max(4)(x)++
@@ -2303,7 +2309,7 @@ NodeId operand(&mut Parser parser, Token token) {
         Kind::Identifier if text == "switch" && nextText(parser) == "(" => switchAsValue(parser),
         Kind::Identifier if text == "match" => refusedMatch(parser, true),
         Kind::Punctuation if text in ["|", "||"] => barClosure(parser),
-        Kind::Identifier | Kind::Number | Kind::String | Kind::Char | Kind::Byte | Kind::ByteString | Kind::RawString => leaf(parser, token),
+        Kind::Identifier | Kind::Number | Kind::String | Kind::Char | Kind::Byte | Kind::ByteString | Kind::CString | Kind::RawString => leaf(parser, token),
         Kind::Punctuation if text == "(" && isClosureAt(parser, parser.at) => closure(parser),
         Kind::Punctuation if text == "(" => group(parser),
         Kind::Punctuation if text == "::" => rootPath(parser, token),

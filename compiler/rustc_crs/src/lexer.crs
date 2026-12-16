@@ -9,6 +9,7 @@
 //  stringLiteral()     reads on to the " that closes a string literal  (문자열 리터럴을 닫는 " 까지 읽는다)
 //  charOrLifetime()    tells a character literal from a lifetime       (문자 리터럴과 라이프타임을 가린다)
 //  byteLiteral()       b'x' and, with byteString(), b"text"            (바이트 리터럴과 바이트 문자열 리터럴)
+//  cString()           c"text": a string for C, with a zero at its end (C 문자열 리터럴. 끝에 0 이 붙는다)
 //  rawString()         $$ … $$ and $tag$ … $tag$: no escape sequences  (raw 문자열 리터럴. 이스케이프가 없다)
 //  lineComment()       from // to the end of the line                  (// 부터 줄 끝까지)
 //  blockComment()      reads on to the */ that closes a block comment  (블록 주석을 닫는 */ 까지 읽는다)
@@ -198,6 +199,7 @@ Token nextToken(&[u8] bytes, &mut Cursor cursor) {
         b'/' if second == b'*'          => docOrNot(blockComment(bytes, cursor), bytes, start, cursor),
         b'b' if second == b'\''         => byteLiteral(bytes, cursor),
         b'b' if second == b'"'          => byteString(bytes, cursor),
+        b'c' if second == b'"'          => cString(bytes, cursor),
         b'$'                            => rawString(bytes, cursor, start),
         b'r' if second == b'#' && isIdentifierStart(peekNext(bytes, cursor)) => rawIdentifier(bytes, cursor),
         b'0'..=b'9'                     => number(bytes, cursor, first),
@@ -391,6 +393,16 @@ Kind byteString(&[u8] bytes, &mut Cursor cursor) {
     step(bytes, cursor);
 
     return((stringLiteral(bytes, cursor) == Kind::String) => Kind::ByteString else Kind::Invalid);
+}
+
+// A C string literal: c"text". The prefix c is behind us and the cursor is on the opening " .
+// The rest is read as a string literal is.
+// C 문자열 리터럴: c"text". 접두사 c 는 이미 지났고 커서는 여는 " 위에 있다.
+// 나머지는 문자열 리터럴과 똑같이 읽는다.
+Kind cString(&[u8] bytes, &mut Cursor cursor) {
+    step(bytes, cursor);
+
+    return((stringLiteral(bytes, cursor) == Kind::String) => Kind::CString else Kind::Invalid);
 }
 
 // A raw string literal: $$ … $$ or $tag$ … $tag$. The first $ is behind us.

@@ -27,6 +27,9 @@ pub enum Kind {
     // A byte string literal, with its prefix and its quotes: b"text".
     // 접두사와 따옴표까지 포함한 바이트 문자열 리터럴.
     ByteString,
+    // A C string literal, with its prefix and its quotes: c"text". A zero byte is put on its end for C.
+    // 접두사와 따옴표까지 포함한 C 문자열 리터럴: c"text". C 를 위해 끝에 0 바이트가 붙는다.
+    CString,
     // A raw string literal, with its tags: $$text$$, $sql$text$sq$. Nothing in it is an escape sequence.
     // 태그까지 포함한 raw 문자열 리터럴. 그 안에는 이스케이 시퀀스가 없다.
     RawString,

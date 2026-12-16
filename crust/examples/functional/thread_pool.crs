@@ -23,7 +23,7 @@ void main() {
         // Every worker is started first, and only then are they joined: so they run side by side.
         // 일꾼을 모두 먼저 띄우고 나서 기다린다. 그래야 나란히 돈다.
         return((0..WORKERS)
-            .map((usize _id) -> scope.spawn(() -> worker(&queue)))
+            .map((usize _) -> scope.spawn(() -> worker(&queue)))
             .collect::<Vec<_>>()
             .into_iter()
             .flat_map((auto handle) -> handle.join().unwrap())

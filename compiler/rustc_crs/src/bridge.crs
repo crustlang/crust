@@ -447,7 +447,9 @@ impl<'a> Bridge<'a> {
             auto declared, auto name, auto shape, auto mutable,
             ..
             } => {
-            require auto found = declared {
+            // Type _ has no name to declare again. Rust has no type there either, so it is not checked.
+            // Type _ 는 다시 선언할 이름이 없다. Rust 도 그 자리에 타입이 없으니 검사하지 않는다.
+            require auto found = declared.as_ref().filter((auto _) -> self.text(*name) != "_") {
             auto ident = self.ident(*name);
             auto again = self.made(ExprKind::Path(None,
                         ast::Path::from_ident(ident)), ident.span);
@@ -3474,12 +3476,13 @@ impl<'a> Bridge<'a> {
                     auto operator, auto operand
                     } => self.prefix(*operator, *operand),
                     Node::Borrow {
-                    auto operator, auto mutable, auto operand
+                    auto operator, auto raw, auto mutable, auto operand
                     } => {
                     auto value = self.expr(*operand);
                     auto span = self.span(*operator).to(value.span);
                     auto changing = (*mutable => Mutability::Mut else Mutability::Not);
-                    yield self.made(ExprKind::AddrOf(BorrowKind::Ref, changing,
+                    auto kind = (*raw => BorrowKind::Raw else BorrowKind::Ref);
+                    yield self.made(ExprKind::AddrOf(kind, changing,
                             value), span);
                 }
                     Node::Postfix {
@@ -3887,6 +3890,8 @@ impl<'a> Bridge<'a> {
                     Kind::Byte => token::Lit::new(token::LitKind::Byte,
                         inner(2), None),
                     Kind::ByteString => token::Lit::new(token::LitKind::ByteStr,
+                        inner(2), None),
+                    Kind::CString => token::Lit::new(token::LitKind::CStr,
                         inner(2), None),
                     Kind::RawString => {
                     // $tag$ text $tag$: the text is raw; rustc only wants to know it is, not how it was written.

@@ -25,7 +25,7 @@ impl ThreadPool {
         (mpsc::Sender<Task> sender, mpsc::Receiver<Task> receiver) = mpsc::channel();
         Arc<Mutex<mpsc::Receiver<Task>>> shared = Arc::new(Mutex::new(receiver));
         Vec<thread::JoinHandle<void>> workers = (0..size)
-            .map((usize _id) -> {
+            .map((usize _) -> {
                 Arc<Mutex<mpsc::Receiver<Task>>> mine = Arc::clone(&shared);
                 return(thread::spawn(move () -> ThreadPool::work(mine)));
             })

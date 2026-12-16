@@ -29,7 +29,7 @@ void main() {
 
     (mpsc::Sender<(usize, u32)> sender, mpsc::Receiver<(usize, u32)> receiver) = mpsc::channel();
     mut Vec<thread::JoinHandle<void>> workers = Vec::new();
-    for(usize _worker in 0..WORKERS) {
+    for(usize _ in 0..WORKERS) {
         Queue mine = Arc::clone(&queue);
         mpsc::Sender<(usize, u32)> back = sender.clone();
         workers.push(thread::spawn(move () -> work(mine, back)));

@@ -1,0 +1,39 @@
+// expect: "hello" 6|5 2|raw 3|xxx|s
+// Three Rust forms for C work, written as Rust writes them: c"text" is a &CStr with a zero byte on its end,
+// &raw const v and &raw mut v give a raw pointer and make no reference on the way, and Type _ in a pattern
+// takes a place and names nothing (the type is not checked there; Rust has no type in that place).
+// C 와 일할 때 쓰는 Rust 형태 셋을 Rust 처럼 쓴다: c"text" 는 끝에 0 바이트가 붙은 &CStr, &raw const v 와
+// &raw mut v 는 참조를 거치지 않고 raw 포인터를 만든다. 패턴 안의 Type _ 는 자리만 차지하고 이름은 없다
+// (그 자리의 타입은 검사하지 않는다. Rust 에는 그 자리에 타입이 없다).
+use std::ffi::CStr;
+
+void main() {
+    &CStr text = c"hello";
+    println!("{:?} {}", text, text.to_bytes_with_nul().len());
+
+    i32 v = 5;
+    *const i32 seen = &raw const v;
+    mut i32 w = 1;
+    *mut i32 change = &raw mut w;
+    unsafe {
+        *change += 1;
+        println!("{} {}", *seen, w);
+    }
+
+    // raw is a keyword only before const or mut: &raw alone borrows a value named raw.
+    // raw 는 const 나 mut 앞에서만 키워드다. &raw 만 있으면 raw 라는 값을 빌린다.
+    i32 raw = 3;
+    &i32 borrowed = &raw;
+    println!("raw {}", borrowed);
+
+    for(usize _ in 0..3) {
+        print!("x");
+    }
+    println!();
+
+    Option<(i32, String)> pair = Some((1, String::from("s")));
+    switch(&pair) {
+        Some((i32 _, &String name)) => { println!("{name}"); }
+        None => {}
+    }
+}
