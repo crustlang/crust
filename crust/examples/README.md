@@ -36,10 +36,10 @@ lexer (`compiler/rustc_lexer`, written over into crust) is object oriented.
 ## The parser, step by step · 파서, 단계별로
 
 CRust's own parser, kept as it stood at the end of each step. Every step is a crate that builds with today's
-compiler and prints what it read from its `sample.txt`: `cd parser/step04 && cargo +crust run`. Step 36 is the
+compiler and prints what it read from its `sample.txt`: `cd parser/step04 && cargo +crust run`. Step 37 is the
 parser inside the compiler (`compiler/rustc_crs`), less its bridge to rustc.
 CRust 의 파서를 단계마다 끝난 모습 그대로 남겼습니다. 단계마다 지금 컴파일러로 빌드되는 크레이트이고, 제
-`sample.txt`를 읽은 결과를 찍습니다. 36단계가 컴파일러 안(`compiler/rustc_crs`)에 들어 있는 파서입니다.
+`sample.txt`를 읽은 결과를 찍습니다. 37단계가 컴파일러 안(`compiler/rustc_crs`)에 들어 있는 파서입니다.
 
 | step | added | 더한 것 |
 |---|---|---|
@@ -79,3 +79,4 @@ CRust 의 파서를 단계마다 끝난 모습 그대로 남겼습니다. 단계
 | 34 | slice patterns as Rust writes them, every new name marked ([auto first, .., auto last]); the converter keeps them instead of opening them into length tests and indexes | 슬라이스 패턴을 Rust 처럼, 새 이름마다 표시를 붙여서; 변환기는 길이 검사와 인덱스로 풀지 않고 그대로 옮긴다 |
 | 35 | every name carries its own mark: one auto over a whole pattern is an error, (auto a, auto b) = pair;, while(Some(auto item) = …); a statement may start with a pattern | 이름마다 제 표시: 앞의 auto 하나로 패턴을 덮는 꼴은 오류, 문장이 패턴으로 시작할 수 있다 |
 | 36 | struct update with three dots, Split { pred = p, ...*self }, as Rust's ..base means it; a type with no name, Vec<i32> _ = v.collect(); with these rayon comes over whole | 점 셋의 구조체 업데이트, 이름 없이 타입만 주는 선언; rayon 이 통째로 넘어온다 |
+| 37 | () in front of a function is an error, void main() { } (() stays fine elsewhere, Result<(), E>) | 함수 앞의 () 는 오류, void 로 쓴다 |

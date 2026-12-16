@@ -23,7 +23,7 @@ use crate::tree::{Node, NodeId, Problem, Text};
 use crate::generics::{genericParams, whereClause};
 use crate::items::{afterPub, alias, attributes, constant, enumeration, externBlock, implItem, isMacroItem, keptItem, macroItem, moduleItem, publicWord, structItem, traitItem};
 use crate::patterns::{hasBinding, headPattern, pattern, single};
-use crate::types::{isDeclaration, isFunction, isRequireList, isTypeFirst, isTypedClosure, qualifiedValue, typeList, typeNode};
+use crate::types::{isDeclaration, isFunction, isRequireList, isTypeFirst, isTypedClosure, qualifiedValue, typeList, typeNode, voidInFront};
 
 // What the parser holds while it works: the source and its tokens (both only looked at),
 // the place it is at, and what it has made so far. `half` is set while the parser stands on a >>
@@ -458,7 +458,11 @@ pub NodeId function(&mut Parser parser) {
         }
     }
 
+    usize first = parser.at;
     NodeId returns = typeNode(parser);
+
+    voidInFront(parser, first, returns);
+
     Token name = expectName(parser);
     Vec<NodeId> generics = genericParams(parser);
     Vec<NodeId> params = parameters(parser);
@@ -2367,7 +2371,11 @@ NodeId closure(&mut Parser parser) {
     }
 
     if(isAt(parser, "(") == false || isClosureAt(parser, parser.at) == false) {
-        returns = Some(typeNode(parser));
+        usize first = parser.at;
+        NodeId found = typeNode(parser);
+
+        voidInFront(parser, first, found);
+        returns = Some(found);
     }
 
     expect(parser, "(");

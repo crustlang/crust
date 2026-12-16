@@ -1,0 +1,7 @@
+() greet() { }
+() fn(u8) pick() { return(none); }
+void none(u8 b) { }
+void main() {
+    auto f = () (auto x) -> { };
+    Result<(), String> r = Ok(());
+}

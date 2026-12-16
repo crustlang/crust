@@ -594,13 +594,32 @@ Option<Look> skipPath(&Parser parser, Look start) {
 // ReturnType fn(Type, …) after it makes a function pointer type of it.
 // 타입을 읽고 노드를 세운다. 파서는 타입의 첫 토큰에 서 있다. 뒤에 fn(Type, …) 가 오면 함수 포인터 타입이 된다.
 pub NodeId typeNode(&mut Parser parser) {
+    usize first = parser.at;
     mut NodeId found = plainType(parser);
+
+    if(isAt(parser, "fn") && nextText(parser) == "(") {
+        voidInFront(parser, first, found);
+    }
 
     while(isAt(parser, "fn") && nextText(parser) == "(") {
         found = functionType(parser, found, false, None);
     }
 
     return(found);
+}
+
+// () where the type a function gives back stands, in front of it: written void there, as in C. Elsewhere ()
+// and void are both fine (Result<(), E>, Ok(())).
+// 함수가 돌려주는 타입 자리(앞)의 () 는 C 처럼 void 로 쓴다. 다른 자리에서는 () 와 void 둘 다 된다.
+pub void voidInFront(&mut Parser parser, usize first, NodeId returns) {
+    bool unit = choose(&parser.nodes[returns]) {
+        Node::TypeTuple { auto items } => items.is_empty(),
+        _ => false,
+    };
+
+    if(unit) {
+        reportFix(parser, first, first + 1, words("함수가 돌려주는 것이 없으면 앞에 void 를 씁니다", "a function that gives nothing back has void in front"), words("() 는 다른 자리(Result<(), E>, Ok(()))에서는 그대로 써도 됩니다", "() is fine anywhere else (Result<(), E>, Ok(()))"), Some(String::from("void")));
+    }
 }
 
 // fn(Type [name], …) after the type it gives back; the parser is at the fn.
