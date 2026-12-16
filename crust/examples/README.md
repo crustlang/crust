@@ -22,7 +22,7 @@ crust 는 스타일을 강요하지 않습니다. `styles/` 의 일은 저마다
 | task | C style | object style | functional style |
 |---|---|---|---|
 | a lexer: `x = 1 + 22 * (y - 3)` into tokens · 렉서 | `lexer_c_style.crs`: a struct handed to functions, a while over an index | `lexer_oop_style.crs`: methods, the lexer is an `Iterator`, a token shows itself (`Display`) | `lexer_functional_style.crs`: no `mut`, no loop; recursion, functions handed to functions |
-| a calculator: `2 * (3 + 4) * 5 = 70` · 계산기 | `calc_c_style.crs`: two stacks, numbers and operators, as old C books do | `calc_oop_style.crs`: a `Parser` object builds a tree, the tree works itself out (`eval`) | `calc_functional_style.crs`: every function gives back a value and where it stopped |
+| a calculator: `2 * (3 + 4) * 5 = 70` · 계산기 | `calc_c_style.crs`: two stacks, numbers and operators, as old C books do | `calc_oop_style.crs`: a `Parser` object builds a tree, the tree works itself out (`eval`) | `calc_functional_style.crs`: no `mut`, no loop; one function reads both levels, handed the operators and the reader below, and an operator turns into the function that does it |
 
 The compiler holds the first two for real: the crust parser (`compiler/rustc_crs`) is C style, and rustc's own lexer
 (`compiler/rustc_lexer`, written over into crust) is object style.

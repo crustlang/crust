@@ -1,9 +1,11 @@
 // expect: 1 + 2 * 3 = 7|(1 + 2) * 3 = 9|10 / 4 - 1 = 1|2 * (3 + 4) * 5 = 70
-// The same calculator in functional style: no mut and no loop. Every function takes the characters and where
-// to start, and gives back a value and where it stopped (Parsed); a run of + or * goes on by the function
-// calling itself.
-// 같은 계산기를 함수형으로. mut 도 루프도 없다. 함수마다 글자들과 시작할 자리를 받아, 값과 멈춘 자리(Parsed)를
-// 돌려준다. + 나 * 가 이어지면 함수가 자기를 다시 부른다.
+// The same calculator in functional style: no mut and no loop, and functions handed around as values.
+// Every reader takes the characters and where to start, and gives back a value and where it stopped (Parsed).
+// One function, chained(), reads both levels of the grammar: it is handed the operators of its level and
+// the reader of the level below. An operator turns into the function that does it.
+// 같은 계산기를 함수형으로. mut 도 루프도 없고, 함수를 값으로 주고받는다. 읽는 함수마다 글자들과 시작할 자리를
+// 받아, 값과 멈춘 자리(Parsed)를 돌려준다. chained() 하나가 문법의 두 층을 다 읽는다: 제 층의 연산자들과 아래
+// 층을 읽는 함수를 받는다. 연산자는 그 일을 하는 함수로 바뀐다.
 
 const &str SAMPLES[4] = ["1 + 2 * 3", "(1 + 2) * 3", "10 / 4 - 1", "2 * (3 + 4) * 5"];
 
@@ -11,8 +13,14 @@ const &str SAMPLES[4] = ["1 + 2 * 3", "(1 + 2) * 3", "10 / 4 - 1", "2 * (3 + 4) 
 // 값과 그 바로 뒤의 자리.
 typedef (i64, usize) Parsed;
 
+// What reads one level: the characters and where to start in, a value and where it stopped out.
+// 한 층을 읽는 것: 글자들과 시작할 자리를 받아, 값과 멈춘 자리를 낸다.
+typedef Parsed fn(&[char], usize) Reader;
+
 void main() {
-    SAMPLES.iter().map((auto text) -> format!("{text} = {}", calculate(text))).for_each((String line) -> println!("{line}"));
+    SAMPLES.iter()
+        .map((auto text) -> format!("{text} = {}", calculate(text)))
+        .for_each((String line) -> println!("{line}"));
 }
 
 i64 calculate(&str text) {
@@ -21,39 +29,31 @@ i64 calculate(&str text) {
     return(expression(&chars, 0).0);
 }
 
+// The two levels: terms joined by + and -, factors joined by * and /.
+// 두 층: + 와 - 로 이은 항들, * 와 / 로 이은 인수들.
 Parsed expression(&[char] chars, usize at) {
-    return(more_terms(chars, term(chars, at)));
-}
-
-// While a + or - follows, the next term is joined in.
-// + 나 - 가 이어지는 동안 다음 항을 붙인다.
-Parsed more_terms(&[char] chars, Parsed sofar) {
-    usize at = skip(chars, sofar.1);
-    Parsed found = choose(chars.get(at)) {
-        Some(auto operator) if *operator in ['+', '-'] => {
-            Parsed right = term(chars, at + 1);
-
-            yield more_terms(chars, (operate(*operator, sofar.0, right.0), right.1));
-        }
-        _ => sofar,
-    };
-
-    return(found);
+    return(chained(chars, at, ['+', '-'], term));
 }
 
 Parsed term(&[char] chars, usize at) {
-    return(more_factors(chars, factor(chars, at)));
+    return(chained(chars, at, ['*', '/'], factor));
 }
 
-// While a * or / follows, the next factor is joined in.
-// * 나 / 가 이어지는 동안 다음 인수를 붙인다.
-Parsed more_factors(&[char] chars, Parsed sofar) {
+// One level: what `next` reads, joined left to right by the operators of this level.
+// 한 층: next 가 읽은 것들을 이 층의 연산자로 왼쪽부터 잇는다.
+Parsed chained(&[char] chars, usize at, [char; 2] operators, Reader next) {
+    return(joined(chars, next(chars, at), operators, next));
+}
+
+// While an operator of this level follows, the next piece is read and joined in.
+// 이 층의 연산자가 이어지는 동안 다음 조각을 읽어 붙인다.
+Parsed joined(&[char] chars, Parsed sofar, [char; 2] operators, Reader next) {
     usize at = skip(chars, sofar.1);
     Parsed found = choose(chars.get(at)) {
-        Some(auto operator) if *operator in ['*', '/'] => {
-            Parsed right = factor(chars, at + 1);
+        Some(auto operator) if operators.contains(operator) => {
+            Parsed right = next(chars, at + 1);
 
-            yield more_factors(chars, (operate(*operator, sofar.0, right.0), right.1));
+            yield joined(chars, (operation(*operator)(sofar.0, right.0), right.1), operators, next);
         }
         _ => sofar,
     };
@@ -88,12 +88,14 @@ usize skip(&[char] chars, usize at) {
     return(at + chars[at..].iter().take_while((auto c) -> c.is_whitespace()).count());
 }
 
-i64 operate(char operator, i64 a, i64 b) {
-    i64 found = choose(operator) {
-        '+' => a + b,
-        '-' => a - b,
-        '*' => a * b,
-        _ => a / b,
+// The function an operator stands for.
+// 연산자가 뜻하는 함수.
+i64 fn(i64, i64) operation(char operator) {
+    i64 fn(i64, i64) found = choose(operator) {
+        '+' => (i64 a, i64 b) -> a + b,
+        '-' => (i64 a, i64 b) -> a - b,
+        '*' => (i64 a, i64 b) -> a * b,
+        _ => (i64 a, i64 b) -> a / b,
     };
 
     return(found);
