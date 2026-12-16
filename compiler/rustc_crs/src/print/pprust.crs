@@ -104,7 +104,7 @@ pub String to_string(impl FnOnce(&mut State<'_>) f) {
 /// Doc-comments can survive since they are represented in the AST.
 /// To pretty-print a crate including its comments, use [`print_crate`] instead.
 pub String crate_to_string_for_macros(&ast::Crate krate) {
-    return(State::to_string(|s|
+    return(State::to_string((auto s) ->
             {
             s.print_inner_attributes(&krate.attrs);
             for(auto item in &krate.items) { s.print_item(item); }

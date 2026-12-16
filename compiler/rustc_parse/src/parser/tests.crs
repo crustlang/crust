@@ -167,7 +167,7 @@ void test_harness(&str file_text, Vec<SpanLabel> span_labels,
 
 
 
-        ||
+        () ->
             {
             for(auto (theme,
                 expected_output) in [(OutputTheme::Ascii,
@@ -2157,13 +2157,13 @@ Span sp(u32 a, u32 b) {
 /// Parses a string, return an expression.
 Box<ast::Expr> string_to_expr(String source_str) {
     return(with_error_checking_parse(source_str, &ParseSess::new(),
-        |p| p.parse_expr()));
+        (auto p) -> p.parse_expr()));
 }
 
 /// Parses a string, returns an item.
 Option<Box<ast::Item>> string_to_item(String source_str) {
     return(with_error_checking_parse(source_str, &ParseSess::new(),
-        |p|
+        (auto p) ->
             {
             return(p.parse_item(ForceCollect::No, AllowConstBlockItems::Yes));
         }));
@@ -2172,11 +2172,11 @@ Option<Box<ast::Item>> string_to_item(String source_str) {
 #[test]
 void bad_path_expr_1() {
     // This should trigger error: expected identifier, found keyword `return`
-    create_default_session_globals_then(||
+    create_default_session_globals_then(() ->
             {
             with_expected_parse_error("::abc::def::return",
                 "expected identifier, found keyword `return`",
-                |p| p.parse_expr());
+                (auto p) -> p.parse_expr());
         });
 }
 
@@ -2185,7 +2185,7 @@ void bad_path_expr_1() {
 void string_to_tts_macro() {
     create_default_session_globals_then(
 
-        ||
+        () ->
             {
             auto stream = string_to_stream("macro_rules! zip (($a)=>($a))".to_string());
             auto tts = &stream.iter().collect::<Vec<_>>()[..];
@@ -2321,7 +2321,7 @@ void string_to_tts_1() {
         // EOF.
         // `Alone` because the `;` is followed by whitespace.
 
-        ||
+        () ->
             {
             auto tts = string_to_stream("fn a(b: i32) { b; }".to_string());
             auto expected = TokenStream::new(vec![
@@ -2374,7 +2374,7 @@ void string_to_tts_1() {
 void parse_use() {
     create_default_session_globals_then(
 
-        ||
+        () ->
             {
             auto use_s = "use foo::bar::baz;";
             auto vitem = string_to_item(use_s.to_string()).unwrap();
@@ -2391,7 +2391,7 @@ void parse_use() {
 void parse_extern_crate() {
     create_default_session_globals_then(
 
-        ||
+        () ->
             {
             auto ex_s = "extern crate foo;";
             auto vitem = string_to_item(ex_s.to_string()).unwrap();
@@ -2428,7 +2428,7 @@ Vec<Span> get_spans_of_pat_idents(&str src) {
 void span_of_self_arg_pat_idents_are_correct() {
     create_default_session_globals_then(
 
-        ||
+        () ->
             {
             auto srcs = ["impl z { fn a (&self, &myarg: i32) {} }",
                         "impl z { fn a (&mut self, &myarg: i32) {} }",
@@ -2452,7 +2452,7 @@ void span_of_self_arg_pat_idents_are_correct() {
 void parse_exprs() {
     create_default_session_globals_then(
         // just make sure that they parse....
-        ||
+        () ->
             {
             string_to_expr("3 + 4".to_string());
             string_to_expr("a::z.froob(b,&(987+3))".to_string());
@@ -2461,7 +2461,7 @@ void parse_exprs() {
 
 #[test]
 void attrs_fix_bug() {
-    create_default_session_globals_then(||
+    create_default_session_globals_then(() ->
             {
             string_to_item("pub fn mk_file_writer(path: &Path, flags: &[FileFlag])
                 -> Result<Box<Writer>, String> {
@@ -2484,21 +2484,21 @@ void crlf_doc_comments() {
 
 
 
-        ||
+        () ->
             {
             auto psess = ParseSess::new();
             auto name_1 = FileName::Custom("crlf_source_1".to_string());
             auto source = "/// doc comment\r\nfn foo() {}".to_string();
             auto item = parse_item_from_source_str(name_1, source,
                             &psess).unwrap().unwrap();
-            auto doc = item.attrs.iter().filter_map(|at|
+            auto doc = item.attrs.iter().filter_map((auto at) ->
                                 at.doc_str()).next().unwrap();
             assert_eq!(doc.as_str(), " doc comment");
             auto name_2 = FileName::Custom("crlf_source_2".to_string());
             auto source = "/// doc comment\r\n/// line 2\r\nfn foo() {}".to_string();
             auto item = parse_item_from_source_str(name_2, source,
                             &psess).unwrap().unwrap();
-            auto docs = item.attrs.iter().filter_map(|at|
+            auto docs = item.attrs.iter().filter_map((auto at) ->
                             at.doc_str()).collect::<Vec<_>>();
             &[_] b = &[Symbol::intern(" doc comment"),
                             Symbol::intern(" line 2")];
@@ -2507,7 +2507,7 @@ void crlf_doc_comments() {
             auto source = "/** doc comment\r\n *  with CRLF */\r\nfn foo() {}".to_string();
             auto item = parse_item_from_source_str(name_3, source,
                             &psess).unwrap().unwrap();
-            auto doc = item.attrs.iter().filter_map(|at|
+            auto doc = item.attrs.iter().filter_map((auto at) ->
                                 at.doc_str()).next().unwrap();
             assert_eq!(doc.as_str(), " doc comment\n *  with CRLF ");
         });
@@ -2525,7 +2525,7 @@ void ttdelim_span() {
     create_default_session_globals_then(
 
 
-        ||
+        () ->
             {
             auto psess = ParseSess::new();
             auto expr = parse_expr_from_source_str(filename(psess.source_map(),
@@ -2547,7 +2547,7 @@ void look(&Parser<'_> p, usize dist, rustc_ast::token::TokenKind kind) {
     // Do the `assert_eq` outside the closure so that `track_caller` works.
     // (`#![feature(closure_track_caller)]` + `#[track_caller]` on the closure
     // doesn't give the line number in the test below if the assertion fails.)
-    auto tok = p.look_ahead(dist, |tok| *tok);
+    auto tok = p.look_ahead(dist, (auto tok) -> *tok);
     assert_eq!(kind, tok.kind);
 }
 
@@ -2567,7 +2567,7 @@ void look_ahead() {
         // Move one past the `;`, i.e. past the end of the token stream.
 
         // Bumping after Eof is idempotent.
-        ||
+        () ->
             {
             auto sym_f = sym::character('f');
             auto sym_x = sym::character('x');
@@ -2633,7 +2633,7 @@ void look_ahead_non_outermost_stream() {
         // Move forward to the `fn`, which is not within the outermost token
         // stream (because it's inside the `mod { ... }`).
         // Any lookahead past the end of the token stream returns `Eof`.
-        ||
+        () ->
             {
             auto sym_f = sym::character('f');
             auto sym_x = sym::character('x');
@@ -2674,7 +2674,7 @@ void debug_lookahead() {
         // Move forward to the second `x`.
 
         // Move two past the final token (the `;`).
-        ||
+        () ->
             {
             auto psess = ParseSess::new();
             mut auto p = string_to_parser(&psess,
@@ -2888,7 +2888,7 @@ void debug_lookahead() {
 void out_of_line_mod() {
     create_default_session_globals_then(
 
-        ||
+        () ->
             {
             auto psess = ParseSess::new();
             auto item = parse_item_from_source_str(filename(psess.source_map(),

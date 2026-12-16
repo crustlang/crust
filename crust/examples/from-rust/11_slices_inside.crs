@@ -50,7 +50,7 @@ void main() {
      auto slice5 = [3, 5, 9]; auto low = slice5[0];
         auto high = slice5[slice5.len() - 1];
     Vec<u32> sums = [1, 2,
-                            3].array_windows::<2>().map(|slice6|
+                            3].array_windows::<2>().map((auto slice6) ->
                         {
                          auto a = slice6[0]; auto b = slice6[1];
                         return(a + b);

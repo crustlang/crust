@@ -583,11 +583,21 @@ impl<'a> State<'a> {
             self.print_closure_binder(binder);
             self.print_constness(*constness);
             self.print_movability(*movability);
-            coroutine_marker.map(|coroutine_marker|
+            coroutine_marker.map((auto coroutine_marker) ->
                     self.print_coroutine_marker(coroutine_marker));
             self.print_capture_clause(*capture_clause);
 
+            // [ReturnType] (params) -> body: the type it gives back stands in front, as for a function.
+            // 돌려주는 타입은 함수처럼 앞에 선다.
+            switch(&fn_decl.output) {
+                ast::FnRetTy::Ty(auto ty) => {
+                    self.print_type(ty);
+                    self.nbsp();
+                }
+                _ => {}
+            }
             self.print_fn_params_and_ret(fn_decl, true);
+            self.word(" ->");
             self.space();
             self.print_closure_body(body);
         }

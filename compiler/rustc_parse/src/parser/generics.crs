@@ -219,7 +219,7 @@ impl<'a> Parser<'a> {
                             // Check for trailing attributes and stop parsing.
 
                             // We just ate the comma, so no need to capture the trailing token.
-                            |this, attrs|
+                            (auto this, auto attrs) ->
                                 {
                                 if(this.eat_keyword_noexpect(kw::SelfUpper)) {
                                 this.dcx().emit_err(UnexpectedSelfInGenericParameters {
@@ -235,7 +235,7 @@ impl<'a> Parser<'a> {
                                                 this.parse_lt_param_bounds()) else (None, ThinVec::new()));
                                     if(this.check_noexpect(&token::Eq) &&
                                         this.look_ahead(1,
-                                            |t|
+                                            (auto t) ->
                                                 t.is_lifetime())) {
                                     auto lo = this.token.span;
                                     this.bump();
@@ -397,7 +397,7 @@ impl<'a> Parser<'a> {
     /// where T : Trait<U, V> + 'b, 'a : 'b
     /// ```
     pub(super) PResult<'a, WhereClause> parse_where_clause(&mut self) {
-        return(self.parse_where_clause_common(None).map(|(clause, _)|
+        return(self.parse_where_clause_common(None).map(((auto clause, _)) ->
                 clause));
     }
 
@@ -466,7 +466,7 @@ impl<'a> Parser<'a> {
             auto predicate = self.collect_tokens(None, attrs,
                         ForceCollect::No,
                         // Bounds starting with a colon are mandatory, but possibly empty.
-                        |this, attrs|
+                        (auto this, auto attrs) ->
                             {
                             for(auto attr in &attrs) {
                                 self.psess.gated_spans.gate(sym::where_clause_attrs,
@@ -475,7 +475,7 @@ impl<'a> Parser<'a> {
                             auto hoisted8;
                                 if(this.check_lifetime() &&
                                     this.look_ahead(1,
-                                        |t|
+                                        (auto t) ->
                                             !t.is_like_plus())) {
                                 auto lifetime = this.expect_lifetime();
                                 this.expect(exp!(Colon))?;
@@ -516,7 +516,7 @@ impl<'a> Parser<'a> {
                                 }
                                 hoisted8 = None;
                             } auto kind = hoisted8;
-                            auto predicate = kind.map(|kind|
+                            auto predicate = kind.map((auto kind) ->
                                         ast::WherePredicate {
                                             attrs,
                                             kind,
@@ -588,7 +588,7 @@ impl<'a> Parser<'a> {
                         span = where_sp,
                         name = struct_name.span,
                         body = body_sp,
-                        sugg = map.span_to_snippet(body_sp).ok().map(|body|
+                        sugg = map.span_to_snippet(body_sp).ok().map((auto body) ->
                                 {
                                 return(WhereClauseBeforeTupleStructBodySugg {
                                     left = body_insertion_point.shrink_to_hi(),
@@ -682,15 +682,15 @@ impl<'a> Parser<'a> {
         // we disambiguate it in favor of generics (`impl<T> ::absolute::Path<T> { ... }`)
         // because this is what almost always expected in practice, qualified paths in impls
         // (`impl <Type>::AssocTy { ... }`) aren't even allowed by type checker at the moment.
-        return(self.look_ahead(start, |t| t == &token::Lt) &&
+        return(self.look_ahead(start, (auto t) -> t == &token::Lt) &&
             (self.look_ahead(start + 1,
-                            |t| t == &token::Pound || t == &token::Gt) ||
+                            (auto t) -> t == &token::Pound || t == &token::Gt) ||
                         self.look_ahead(start + 1,
-                                |t| t.is_lifetime() || t.is_ident()) &&
+                                (auto t) -> t.is_lifetime() || t.is_ident()) &&
                             self.look_ahead(start + 2,
                                 // Recovery-only branch -- this could be removed,
                                 // since it only affects diagnostics currently.
-                                |t|
+                                (auto t) ->
                                     {
                                     return(matches!(t.kind, token::Gt | token::Comma | token::Colon | token::Eq)
                                         || t.kind == token::Question);

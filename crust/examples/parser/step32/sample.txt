@@ -1,0 +1,11 @@
+void main() {
+    Vec<i32> doubled = numbers.iter().map((auto x) -> x * 2).collect();
+    auto add = (i32 a, i32 b) -> a + b;
+    auto answer = () -> 42;
+    auto shifted = move (auto x) -> x + offset;
+    auto parse = Result<i32, Error> (String raw) -> {
+        i32 parsed = raw.trim().parse()?;
+        return(Ok(parsed * 10));
+    };
+    auto old = |x| x + 1;
+}

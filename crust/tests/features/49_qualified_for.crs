@@ -15,7 +15,7 @@ void main() {
     Vec<u32> list = vec![1, 2, 3];
     println!("{}", copied(&list).len());
     println!("{}", copied(&list).iter().sum::<u32>());
-    println!("{}", joined(|s| s.to_string()));
+    println!("{}", joined((auto s) -> s.to_string()));
     usize n = counted(list);
     if(n != 3) {
         println!("bad");

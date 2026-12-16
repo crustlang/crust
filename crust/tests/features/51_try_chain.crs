@@ -11,7 +11,7 @@ Option<u32> valueOf(&Outer outer) {
 }
 
 Result<u32, String> doubled(&str text) {
-    u32 n = text.trim().parse().map_err(|_| "bad".to_string())?;
+    u32 n = text.trim().parse().map_err((_) -> "bad".to_string())?;
 
     return(Ok(n * 2));
 }

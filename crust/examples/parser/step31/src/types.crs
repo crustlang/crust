@@ -264,7 +264,7 @@ Option<Look> skipParams(&Parser parser, Look start) {
     mut bool more = textIn(parser, start) != ")";
 
     while(more) {
-        end = end.and_then(|look| skipType(parser, look));
+        end = end.and_then((auto look) -> skipType(parser, look));
 
         switch(end) {
             Some(auto after) => {
@@ -285,7 +285,7 @@ Option<Look> skipParams(&Parser parser, Look start) {
         }
     }
 
-    return(end.and_then(|look| closeIn(parser, look, ")")));
+    return(end.and_then((auto look) -> closeIn(parser, look, ")")));
 }
 
 // One type with no fn after it. A lifetime counts as one too: it stands among generic arguments.
@@ -416,7 +416,7 @@ Option<Look> skipQualifiedFunction(&Parser parser, Look start) {
         }
     }
 
-    return(skipPlainType(parser, look).and_then(|after| (textIn(parser, after) == "fn" && textIn(parser, past(after)) == "(") => skipParams(parser, past(past(after))) else None));
+    return(skipPlainType(parser, look).and_then((auto after) -> (textIn(parser, after) == "fn" && textIn(parser, past(after)) == "(") => skipParams(parser, past(past(after))) else None));
 }
 
 // One bound, with the ? of ?Sized in front of it when it has one.

@@ -41,7 +41,7 @@ impl Player {
 // Generics: what a type must have comes first, then its name.
 // 제네릭: 갖춰야 할 것이 먼저, 이름이 나중.
 String describeAll<Describe T>(&[T] items) {
-    Vec<String> parts = items.iter().map(|item| item.describe()).collect();
+    Vec<String> parts = items.iter().map((auto item) -> item.describe()).collect();
 
     return(parts.join(", "));
 }
@@ -143,7 +143,7 @@ void main() {
 
     // A closure writes a type in front of a name too, when it writes one.
     // 클로저도 타입을 적을 때는 이름 앞에 적는다.
-    auto twice = |u32 n| n * 2;
+    auto twice = (u32 n) -> n * 2;
 
     println!("{}", twice(21));
     println!("{:?} {}", sum("2", "3"), parsed("x"));

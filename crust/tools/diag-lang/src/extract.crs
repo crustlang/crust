@@ -36,7 +36,7 @@ Result<void, crate::Failure> sources(&Path folder, &mut Vec<PathBuf> files) {
 
         if(path.is_dir()) {
             sources(&path, files)?;
-        } else if(path.extension().is_some_and(|e| e == "rs" || e == "crs")) {
+        } else if(path.extension().is_some_and((auto e) -> e == "rs" || e == "crs")) {
             files.push(path);
         }
     }
@@ -64,7 +64,7 @@ void messages(&str text, &mut BTreeSet<String> found) {
 // msg!( must not be the end of a longer name, such as some_msg!( .
 // msg!( 가 더 긴 이름의 끝(some_msg!( 같은)이면 안 된다.
 bool starts_word(&str text, usize at) {
-    return(!text[..at].ends_with(|char c| c.is_alphanumeric() || c == '_'));
+    return(!text[..at].ends_with((char c) -> c.is_alphanumeric() || c == '_'));
 }
 
 // The string that starts at `at`, after any spaces; None when something else stands there.
@@ -183,7 +183,7 @@ Option<String> raw(&str text) {
 
     if(body.starts_with('"')) {
         String close = format!("\"{}", "#".repeat(hashes));
-        found = body[1..].find(close.as_str()).map(|usize end| body[1..1 + end].to_string());
+        found = body[1..].find(close.as_str()).map((usize end) -> body[1..1 + end].to_string());
     }
 
     return(found);

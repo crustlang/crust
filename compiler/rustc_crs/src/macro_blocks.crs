@@ -38,9 +38,9 @@ pub void keep_blocks() { KEEPING.set(true); }
 // 블록 훅이 읽을 때마다 부른다. 여러 번 넘겨진 블록은 한 번만 적는다.
 pub(crate) void note_block(BytePos lo, BytePos hi, &ast::Block block) {
     if(KEEPING.get()) {
-    SEEN.with_borrow_mut(|seen|
+    SEEN.with_borrow_mut((auto seen) ->
             {
-            if(seen.iter().any(|found| found.lo == lo && found.hi == hi) ==
+            if(seen.iter().any((auto found) -> found.lo == lo && found.hi == hi) ==
                 false) {
             seen.push(Seen { lo, hi, block = Box::new(block.clone()) });
         }
@@ -100,7 +100,7 @@ impl Swapper<'_> {
     Option<TokenStream> rust_for(&mut self, &TokenStream inner) {
         auto lo = inner.iter().next()?.span().lo();
         auto hi = inner.iter().last()?.span().hi();
-        auto found = self.seen.iter().find(|found|
+        auto found = self.seen.iter().find((auto found) ->
                         found.lo == lo && found.hi == hi)?;
         // Blocks inside this one, in macros of their own, are swapped first.
         // 이 블록 안의 매크로에 든 블록부터 바꾼다.
@@ -121,7 +121,7 @@ impl Swapper<'_> {
                         text, None)) {
                     Ok(auto stream) => Some(stream),
                     Err(auto errors) => {
-                    errors.into_iter().for_each(|error| error.cancel());
+                    errors.into_iter().for_each((auto error) -> error.cancel());
                     yield None;
                 }
                 });

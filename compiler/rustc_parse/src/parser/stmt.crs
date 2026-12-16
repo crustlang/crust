@@ -85,12 +85,12 @@ impl<'a> Parser<'a> {
         auto lo = self.token.span;
 
         require mut auto stmt = self.eat_metavar_seq(MetaVarKind::Stmt,
-            |this|
+            (auto this) ->
                 {
                 return(this.parse_stmt_without_recovery(false,
                     ForceCollect::Yes, false));
             }) {
-        stmt.visit_attrs(|stmt_attrs|
+        stmt.visit_attrs((auto stmt_attrs) ->
                 { attrs.prepend_to_nt_inner(stmt_attrs); });
         return(Ok(stmt));
     }
@@ -111,7 +111,7 @@ impl<'a> Parser<'a> {
                 self.is_keyword_ahead(1,
                     &[kw::Let])) {
             hoisted1 = self.collect_tokens(None, attrs, force_collect,
-                    |this, attrs|
+                    (auto this, auto attrs) ->
                         {
                         auto super_span = this.token.span;
                         this.expect_keyword(exp!(Super))?;
@@ -125,7 +125,7 @@ impl<'a> Parser<'a> {
                     })?;
         } else if(self.token.is_keyword(kw::Let)) {
             hoisted1 = self.collect_tokens(None, attrs, force_collect,
-                    |this, attrs|
+                    (auto this, auto attrs) ->
                         {
                         this.expect_keyword(exp!(Let))?;
                         auto local = this.parse_local(None, attrs)?;
@@ -164,7 +164,7 @@ impl<'a> Parser<'a> {
             // the things within `StmtKind`.)
             auto stmt = self.collect_tokens(Some(pre_attr_pos),
                     AttrWrapper::empty(), force_collect,
-                    |this, _empty_attrs|
+                    (auto this, auto _empty_attrs) ->
                         {
                         return(Ok((this.parse_stmt_path_start(lo, attrs)?,
                                 Trailing::No, UsePreAttrPos::Yes)));
@@ -180,7 +180,7 @@ impl<'a> Parser<'a> {
                 require auto item = self.parse_item_common(attrs.clone(), // FIXME: unwanted clone of attrs
                         false, true,
                         FnParseMode {
-                            req_name = |_, _| true,
+                            req_name = (_, _) -> true,
                             context = FnContext::Free,
                             req_body = true,
                             allow_const_params = true,
@@ -204,7 +204,7 @@ impl<'a> Parser<'a> {
                     auto restrictions = (force_full_expr => Restrictions::empty() else Restrictions::STMT_EXPR);
                     auto e = self.collect_tokens(Some(pre_attr_pos),
                                 AttrWrapper::empty(), force_collect,
-                                |this, _empty_attrs|
+                                (auto this, auto _empty_attrs) ->
                                     {
                                     (auto expr,
                                         _) = this.parse_expr_res_after_attrs(restrictions, attrs)?;
@@ -234,7 +234,7 @@ impl<'a> Parser<'a> {
 
 
                     // `DUMMY_SP` will get overwritten later in this function
-                    |this, attrs|
+                    (auto this, auto attrs) ->
                         {
                         auto path = this.parse_path(PathStyle::Expr)?;
                         if(this.eat(exp!(Bang))) {
@@ -251,7 +251,7 @@ impl<'a> Parser<'a> {
                             expr = this.mk_expr(lo.to(hi), ExprKind::Path(None, path));
                         }
                         auto expr = this.with_res(Restrictions::STMT_EXPR,
-                                    |this|
+                                    (auto this) ->
                                         {
                                         return(this.parse_expr_dot_or_call_with(attrs, expr, lo));
                                     })?;
@@ -265,7 +265,7 @@ impl<'a> Parser<'a> {
         // outer attributes do not apply to this part of the expression.
         (auto expr,
             _) = self.with_res(Restrictions::STMT_EXPR,
-                    |this|
+                    (auto this) ->
                         {
                         return(this.parse_expr_assoc_rest(Bound::Unbounded, true,
                             expr));
@@ -347,7 +347,7 @@ impl<'a> Parser<'a> {
         ForceCollect force_collect) {
         auto stmt = self.collect_tokens(None, attrs, force_collect,
                     // FIXME - maybe capture semicolon in recovery?
-                    |this, attrs|
+                    (auto this, auto attrs) ->
                         {
                         auto local = this.parse_local(None, attrs)?;
                         return(Ok((this.mk_stmt(lo.to(this.prev_token.span),
@@ -368,7 +368,7 @@ impl<'a> Parser<'a> {
 
         if(self.token.is_keyword(kw::Const) &&
             self.look_ahead(1,
-                |t|
+                (auto t) ->
                     t.is_ident())) {
         self.dcx().emit_err(diagnostics::ConstLetMutuallyExclusive {
                 span = lo.to(self.token.span),
@@ -395,7 +395,7 @@ impl<'a> Parser<'a> {
                     format!(
                             "while parsing the type for {}",
                             pat.descr()
-                                .map_or_else(|| "the binding".to_string(), |n| format!("`{n}`"))
+                                .map_or_else(() -> "the binding".to_string(), (auto n) -> format!("`{n}`"))
                         ));
                 // we use noexpect here because we don't actually expect Eq to be here
                 // but we are still checking for it in order to be able to handle it if
@@ -418,7 +418,7 @@ impl<'a> Parser<'a> {
             auto colon_sp) = hoisted4;
 
         auto init_wrapped = self.tree_look_ahead(2,
-                    |tree|
+                    (auto tree) ->
                         choose(tree) {
                                 TokenTree::Token(auto tok, _) => tok.is_keyword(kw::Else),
                                 TokenTree::Delimited(..) => false,
@@ -628,7 +628,7 @@ impl<'a> Parser<'a> {
             //     `if 1 1 + 1 {` being suggested as  `if { 1 } 1 + 1 {`
             //                                            +   +
             Ok(_) if (!self.token.is_keyword(kw::Else) &&
-                        self.look_ahead(1, |t| t == &token::OpenBrace)) ||
+                        self.look_ahead(1, (auto t) -> t == &token::OpenBrace)) ||
                 do_not_suggest_help => {}
             // Do not suggest `if foo println!("") {;}` (as would be seen in test for #46836).
             Ok(Stmt { kind = StmtKind::Empty, .. }) => {}
@@ -843,7 +843,7 @@ impl<'a> Parser<'a> {
         Box<Block>)> parse_block_common(&mut self, Span lo,
         BlockCheckMode blk_mode, Option<Span> loop_header) {
         require auto block = self.eat_metavar_seq(MetaVarKind::Block,
-            |this|
+            (auto this) ->
                 this.parse_block()) { return(Ok((AttrVec::new(), block))); }
 
         // A block from a .crs file, met again inside what a macro handed back, is read by the .crs parser.
@@ -885,8 +885,8 @@ impl<'a> Parser<'a> {
         auto file = self.psess.source_map().lookup_source_file(first.lo());
         auto written = choose(&file.name) {
                     rustc_span::FileName::Real(auto real) => {
-                    yield real.local_path().is_some_and(|path|
-                            path.extension().is_some_and(|ext| ext == "crs"));
+                    yield real.local_path().is_some_and((auto path) ->
+                            path.extension().is_some_and((auto ext) -> ext == "crs"));
                 }
                     _ => false,
                 };
@@ -938,7 +938,7 @@ impl<'a> Parser<'a> {
                         // expression for Pythonistas and we can suggest so.
                         if(self.prev_token.is_integer_lit() && self.may_recover() &&
                             self.look_ahead(1,
-                                |token|
+                                (auto token) ->
                                     token.is_integer_lit())) {
                         // FIXME(hkmatsumoto): Might be better to trigger
                         // this only when parsing an index expression.
@@ -1021,7 +1021,7 @@ impl<'a> Parser<'a> {
             auto let_else) = choose(self.parse_block()) {
                     Ok(auto block) => {
                     mut auto idents = vec![];
-                    pat.walk(&mut |&ast::Pat pat|
+                    pat.walk(&mut (&ast::Pat pat) ->
                                 {
                                 switch(pat.kind) {
                                 ast::PatKind::Ident(_, auto ident,
@@ -1116,7 +1116,7 @@ impl<'a> Parser<'a> {
         return;
     }
         if(self.look_ahead(1,
-            |t|
+            (auto t) ->
                 [token::Semi, token::Question,
                             token::Dot].contains(&t.kind))) {
         err.span_suggestion_verbose(self.prev_token.span.between(self.token.span),
@@ -1124,7 +1124,7 @@ impl<'a> Parser<'a> {
             Applicability::MaybeIncorrect);
     }
         if(self.look_ahead(1,
-            |t|
+            (auto t) ->
                 t.kind ==
                     token::OpenParen)) {
         err.span_suggestion_verbose(self.prev_token.span.between(self.token.span),
@@ -1166,7 +1166,7 @@ impl<'a> Parser<'a> {
             // declarative macro, it may have come from a "full" expression context, and lack
             // these parentheses. So we lift the `STMT_EXPR` restriction to ensure the statement
             // will reparse successfully.
-            |this|
+            (auto this) ->
                 {
                 return(this.parse_stmt_without_recovery(false,
                     ForceCollect::No, true));
@@ -1234,10 +1234,10 @@ impl<'a> Parser<'a> {
                                 1) {
                             auto segment = &slice10[0];
                             if(self.look_ahead(1,
-                                |t|
+                                (auto t) ->
                                     {
                                     return(t.is_metavar_block() || t.kind == token::OpenBrace ||
-                                        t.non_raw_ident().is_some_and(|ident|
+                                        t.non_raw_ident().is_some_and((auto ident) ->
                                                 {
                                                 return(matches!(ident.name, kw::For | kw::Loop | kw::While));
                                             }));
@@ -1274,7 +1274,7 @@ impl<'a> Parser<'a> {
                     auto res = self.check_mistyped_turbofish_with_multiple_type_params(e,
                             expr);
 
-                    replace_with_err = Some((recover.no(self) => res? else res.unwrap_or_else(|mut auto e|
+                    replace_with_err = Some((recover.no(self) => res? else res.unwrap_or_else((mut auto e) ->
                                     {
                                     self.recover_missing_dot(&mut e);
                                     auto guar = e.emit_err();
@@ -1304,7 +1304,7 @@ impl<'a> Parser<'a> {
                 LocalKind::InitElse(auto expr,
                 _) => {
                 self.check_mistyped_turbofish_with_multiple_type_params(e,
-                            expr).map_err(|mut auto e|
+                            expr).map_err((mut auto e) ->
                             {
                             self.recover_missing_dot(&mut e);
                             self.recover_missing_let_else(&mut e, &local.pat,
@@ -1320,8 +1320,8 @@ impl<'a> Parser<'a> {
                     format!(
                                         "while parsing the type for {}",
                                         local.pat.descr().map_or_else(
-                                            || "the binding".to_string(),
-                                            |n| format!("`{n}`")
+                                            () -> "the binding".to_string(),
+                                            (auto n) -> format!("`{n}`")
                                         )
                                     ));
                 auto suggest_eq;

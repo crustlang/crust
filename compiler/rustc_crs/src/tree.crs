@@ -201,10 +201,13 @@ pub variant Node {
     // 값을 가리키는 참조.
     Borrow { Token operator; bool mutable; NodeId operand; },
 
-    // [move] |params| body: a function with no name, made where it is used. A parameter is a name, or
-    // Type name, or a pattern; the body is a value or a block.
-    // 이름 없는 함수. 매개변수는 이름, Type name, 또는 패턴이다. 몸통은 값이나 블록이다.
-    Closure { bool moving; Vec<NodeId> params; NodeId body; },
+    // [move] [ReturnType] (params) -> body: a function with no name, made where it is used. A parameter is
+    // Type name, auto name or a pattern, marked as any new name is; the body is a value or a block. The type
+    // it gives back stands in front when it is written, as in front of a function.
+    // Tokens first..=last are its head, from the move (or the first token) to the -> .
+    // 이름 없는 함수. 매개변수는 Type name, auto name, 또는 패턴이고 새 이름처럼 표시가 붙는다. 몸통은 값이나
+    // 블록이다. 돌려주는 타입은 적을 때 함수처럼 앞에 선다. first..=last 토큰이 그 머리(move 나 첫 토큰부터 -> 까지)다.
+    Closure { bool moving; Option<NodeId> returns; Vec<NodeId> params; NodeId body; usize first; usize last; },
 
     // &self, &mut self, self, mut self: the value a method is called on.
     // 메서드가 불린 값.

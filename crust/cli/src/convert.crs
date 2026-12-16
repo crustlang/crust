@@ -28,7 +28,7 @@ pub ExitCode convert(&[String] files) {
 // 파일 하나. 끝(확장자)을 보고 방향을 정한다.
 bool convertOne(&str file) {
     &Path path = Path::new(file);
-    String ending = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_string();
+    String ending = path.extension().and_then((auto e) -> e.to_str()).unwrap_or("").to_string();
     mut bool done = false;
 
     switch(ending.as_str()) {

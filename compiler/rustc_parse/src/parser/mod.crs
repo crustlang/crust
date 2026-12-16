@@ -409,12 +409,12 @@ impl<'a> Parser<'a> {
     PResult<'a,
         Recovered> expect_one_of(&mut self, &[ExpTokenPair] edible,
         &[ExpTokenPair] inedible) {
-        if(edible.iter().any(|exp|
+        if(edible.iter().any((auto exp) ->
                 exp.tok ==
                     self.token.kind)) {
         self.bump();
         return(Ok(Recovered::No));
-    } else if(inedible.iter().any(|exp|
+    } else if(inedible.iter().any((auto exp) ->
                 exp.tok ==
                     self.token.kind)) {
         // leave it in the input
@@ -425,7 +425,7 @@ impl<'a> Parser<'a> {
         FatalError.raise();
     } else {
         return(self.expected_one_of_not_found(edible,
-                inedible).map(|error_guaranteed|
+                inedible).map((auto error_guaranteed) ->
                 Recovered::Yes(error_guaranteed)));
     }
     }
@@ -631,7 +631,7 @@ impl<'a> Parser<'a> {
     /// Consume a sequence produced by a metavar expansion, if present.
     pub Option<T> eat_metavar_seq<T>(&mut self, MetaVarKind mv_kind,
         impl FnMut(&mut Parser<'a>) -> PResult<'a, T> f) {
-        return(self.eat_metavar_seq_with_matcher(|mvk| mvk == mv_kind, f));
+        return(self.eat_metavar_seq_with_matcher((auto mvk) -> mvk == mv_kind, f));
     }
 
     /// A slightly more general form of `eat_metavar_seq`, for use with the
@@ -647,7 +647,7 @@ impl<'a> Parser<'a> {
         // Recovery is disabled when parsing macro arguments, so it must
         // also be disabled when reparsing pasted macro arguments,
         // otherwise we get inconsistent results (e.g. #137874).
-        auto res = self.with_recovery(Recovery::Forbidden, |this| f(this));
+        auto res = self.with_recovery(Recovery::Forbidden, (auto this) -> f(this));
 
         auto res = choose(res) {
                     Ok(auto res) => res,
@@ -680,7 +680,7 @@ impl<'a> Parser<'a> {
     /// Is the given keyword `kw` followed by a non-reserved identifier?
     bool is_kw_followed_by_ident(&self, Symbol kw) {
         return(self.token.is_keyword(kw) &&
-            self.look_ahead(1, |t| t.is_non_reserved_ident()));
+            self.look_ahead(1, (auto t) -> t.is_non_reserved_ident()));
     }
 
     #[inline]
@@ -708,7 +708,7 @@ impl<'a> Parser<'a> {
         auto is_mcg_arg = self.check_or_expected(self.token.can_begin_const_arg(),
                 TokenType::Const);
         auto is_mgca_arg = self.is_keyword_ahead(0, &[kw::Const]) &&
-                self.look_ahead(1, |t| *t == token::OpenBrace);
+                self.look_ahead(1, (auto t) -> *t == token::OpenBrace);
         return(is_mcg_arg || is_mgca_arg);
     }
 
@@ -718,7 +718,7 @@ impl<'a> Parser<'a> {
 
         return(self.is_keyword_ahead(0, &[kw::Const]) &&
             self.look_ahead(1,
-                |t|
+                (auto t) ->
                     choose(t.uninterpolate().kind) {
                             token::Ident(kw::Move | kw::Use | kw::Static,
                             IdentKind::Normal | IdentKind::ForcedKeyword) | token::OrOr
@@ -730,7 +730,7 @@ impl<'a> Parser<'a> {
     bool check_inline_const(&self, usize dist) {
         return(self.is_keyword_ahead(dist, &[kw::Const]) &&
             self.look_ahead(dist + 1,
-                |t|
+                (auto t) ->
                     choose(&t.kind) {
                             token::OpenBrace => true,
                             token::OpenInvisible(InvisibleOrigin::MetaVar(MetaVarKind::Block)) => true,
@@ -827,8 +827,8 @@ impl<'a> Parser<'a> {
     /// Checks if the next token is contained within `closes`, and returns `true` if so.
     bool expect_any_with_type(&mut self, &[ExpTokenPair] closes_expected,
         &[&TokenKind] closes_not_expected) {
-        return(closes_expected.iter().any(|&close| self.check(close)) ||
-            closes_not_expected.iter().any(|k| self.check_noexpect(k)));
+        return(closes_expected.iter().any((&auto close) -> self.check(close)) ||
+            closes_not_expected.iter().any((auto k) -> self.check_noexpect(k)));
     }
 
     /// Parses a sequence until the specified delimiters. The function
@@ -1186,7 +1186,7 @@ impl<'a> Parser<'a> {
     /// Returns whether any of the given keywords are `dist` tokens ahead of the current one.
     pub(crate) bool is_keyword_ahead(&self, usize dist, &[Symbol] kws) {
         return(self.look_ahead(dist,
-            |t| kws.iter().any(|&kw| t.is_keyword(kw))));
+            (auto t) -> kws.iter().any((&auto kw) -> t.is_keyword(kw))));
     }
 
     /// Parses optional coroutine marker: `async`/`gen`/`async gen`.
@@ -1208,7 +1208,7 @@ impl<'a> Parser<'a> {
                 case)) {
         hoisted2 = Some((CoroutineKind::Gen, span));
     } else { hoisted2 = None; }
-        return(hoisted2.map(|(kind, span)| CoroutineMarker::new(kind, span)));
+        return(hoisted2.map(((auto kind, auto span)) -> CoroutineMarker::new(kind, span)));
     }
 
     /// Parses fn unsafety: `unsafe`, `safe` or nothing.
@@ -1239,7 +1239,7 @@ impl<'a> Parser<'a> {
         // Avoid const blocks and const closures to be parsed as const items
         return(((self.check_const_closure() == is_closure) &&
                     !self.look_ahead(1,
-                            |t| *t == token::OpenBrace || t.is_metavar_block()) &&
+                            (auto t) -> *t == token::OpenBrace || t.is_metavar_block()) &&
                 self.eat_keyword_case(exp!(Const),
                     case) => Const::Yes(self.prev_token_uninterpolated_span()) else Const::No));
     }
@@ -1336,7 +1336,7 @@ impl<'a> Parser<'a> {
                     self.check(exp!(OpenBracket)) ||
                 self.check(exp!(OpenBrace));
 
-        return(delimited.then(||
+        return(delimited.then(() ->
                 {
                 (auto dspan, auto delim, auto tokens) = choose(self.parse_token_tree()) { TokenTree::Delimited(auto dspan,
                     _, auto delim,
@@ -1432,7 +1432,7 @@ impl<'a> Parser<'a> {
     pub PResult<'a,
         Visibility> parse_visibility(&mut self, FollowedByType fbt) {
         require auto vis = self.eat_metavar_seq(MetaVarKind::Vis,
-            |this|
+            (auto this) ->
                 this.parse_visibility(FollowedByType::Yes)) {
         return(Ok(vis));
     }
@@ -1469,7 +1469,7 @@ impl<'a> Parser<'a> {
                     span = lo.to(self.prev_token.span),
                     kind = vis,
                 }));
-    } else if(self.look_ahead(2, |t| t == &token::CloseParen) &&
+    } else if(self.look_ahead(2, (auto t) -> t == &token::CloseParen) &&
             self.is_keyword_ahead(1,
                 &[kw::Crate, kw::Super,
                             kw::SelfLower])) {
@@ -1566,7 +1566,7 @@ impl<'a> Parser<'a> {
             };
         auto span = lo.to(self.prev_token.span);
         return(Ok((restriction, span, span)));
-    } else if(self.look_ahead(1, |t| t == &token::CloseParen) &&
+    } else if(self.look_ahead(1, (auto t) -> t == &token::CloseParen) &&
             self.is_keyword_ahead(0,
                 &[kw::Crate, kw::Super,
                             kw::SelfLower])) {
@@ -1640,7 +1640,7 @@ impl<'a> Parser<'a> {
         // `ForceCollect::Yes`
         return(self.collect_tokens(None, AttrWrapper::empty(),
             ForceCollect::Yes,
-            |this, _empty_attrs|
+            (auto this, auto _empty_attrs) ->
                 {
                 return(Ok((f(this)?, Trailing::No, UsePreAttrPos::No)));
             }));
@@ -1652,7 +1652,7 @@ impl<'a> Parser<'a> {
         if(self.check(exp!(PathSep))) {
         if(self.may_recover() &&
             self.look_ahead(1,
-                |t|
+                (auto t) ->
                     t.kind ==
                         token::Colon)) {
         debug_assert!(!self.look_ahead(1, &looker), "Looker must not match on colon");
@@ -1663,7 +1663,7 @@ impl<'a> Parser<'a> {
 
     /// `::{` or `::*`
     bool is_import_coupler(&mut self) {
-        return(self.check_path_sep_and_look_ahead(|t|
+        return(self.check_path_sep_and_look_ahead((auto t) ->
                 matches!(t.kind, token::OpenBrace | token::Star)));
     }
 
@@ -1679,19 +1679,19 @@ impl<'a> Parser<'a> {
             // some fields are interesting for certain values, as they relate to macro parsing
 
             // imply there's "more to know" than this view
-            move |f|
+            move (auto f) ->
                 {
                 mut auto dbg_fmt = f.debug_struct("Parser");
                 dbg_fmt.field("prev_token", &self.prev_token);
                 mut auto tokens = vec![];
                 for(auto i in 0..lookahead) {
-                    auto tok = self.look_ahead(i, |tok| tok.kind);
+                    auto tok = self.look_ahead(i, (auto tok) -> tok.kind);
                     auto is_eof = tok == TokenKind::Eof;
                     tokens.push(tok);
                     if(is_eof) { break; }
                 }
                 dbg_fmt.field_with("tokens",
-                    |field| field.debug_list().entries(tokens).finish());
+                    (auto field) -> field.debug_list().entries(tokens).finish());
                 dbg_fmt.field("approx_token_stream_pos",
                     &self.num_bump_calls);
                 require auto subparser = self.subparser_name {
@@ -1721,7 +1721,7 @@ impl<'a> Parser<'a> {
                 token::NtIdent(auto ident, _) |
                 token::NtLifetime(auto ident, _) => ident.span,
                 token::OpenInvisible(InvisibleOrigin::MetaVar(_)) => self.look_ahead(1,
-                    |t| t.span),
+                    (auto t) -> t.span),
                 _ => self.token.span,
             });
     }
@@ -1732,7 +1732,7 @@ impl<'a> Parser<'a> {
                 token::NtIdent(auto ident, _) |
                 token::NtLifetime(auto ident, _) => ident.span,
                 token::OpenInvisible(InvisibleOrigin::MetaVar(_)) => self.look_ahead(0,
-                    |t| t.span),
+                    (auto t) -> t.span),
                 _ => self.prev_token.span,
             });
     }

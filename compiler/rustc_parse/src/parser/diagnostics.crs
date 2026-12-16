@@ -147,8 +147,8 @@ impl AttemptLocalParseRecovery {
 /// This is a specialized version of [`Symbol::find_similar`] that constructs an error when a
 /// candidate is found.
 Option<MisspelledKw> find_similar_kw(Ident lookup, &[Symbol] candidates) {
-    return(lookup.name.find_similar(candidates).map(|(similar_kw,
-                is_incorrect_case)|
+    return(lookup.name.find_similar(candidates).map(((auto similar_kw,
+                auto is_incorrect_case)) ->
             MisspelledKw {
                 similar_kw = similar_kw.to_string(),
                 is_incorrect_case,
@@ -220,7 +220,7 @@ impl<'a> Parser<'a> {
         auto suggest_raw; switch(self.token.ident()) {
             Some((auto ident,
             IdentKind::Normal)) if ident.is_raw_guess() && self.look_ahead(1,
-                |t|
+                (auto t) ->
                     valid_follow.contains(&t.kind)) => {
             recovered_ident = Some((ident, IdentKind::Raw));
 
@@ -255,7 +255,7 @@ impl<'a> Parser<'a> {
         auto help_cannot_start_number = self.is_lit_bad_ident().map(
 
 
-                |(len, valid_portion)|
+                ((auto len, auto valid_portion)) ->
                     {
                     (auto invalid,
                         auto valid) = self.token.span.split_at(len as u32);
@@ -291,7 +291,7 @@ impl<'a> Parser<'a> {
                     Ok(auto generics) => {
                     {
                     if(!self.look_ahead(1,
-                            |t|
+                            (auto t) ->
                                 *t ==
                                     token::Lt)) {
                     switch(self.psess.source_map().span_to_snippet(generics.span)) {
@@ -368,9 +368,9 @@ impl<'a> Parser<'a> {
         String tokens_to_string(&[TokenType] tokens) {
             mut auto i = tokens.iter();
             // This might be a sign we need a connect method on `Iterator`.
-            auto b = i.next().map_or_else(String::new, |t| t.to_string());
+            auto b = i.next().map_or_else(String::new, (auto t) -> t.to_string());
             return(i.enumerate().fold(b,
-                |mut auto b, (i, a)|
+                (mut auto b, (auto i, auto a)) ->
                     {
                     if(tokens.len() > 2 &&
                         i ==
@@ -390,7 +390,7 @@ impl<'a> Parser<'a> {
             self.expected_token_types.insert(exp.token_type);
         }
         mut Vec<_> expected = self.expected_token_types.iter().collect();
-        expected.sort_by_cached_key(|x| x.to_string());
+        expected.sort_by_cached_key((auto x) -> x.to_string());
         expected.dedup();
 
         auto sm = self.psess.source_map();
@@ -425,7 +425,7 @@ impl<'a> Parser<'a> {
         //         ^
         // https://github.com/rust-lang/rust/issues/72253
     } else if(self.look_ahead(1,
-                |t|
+                (auto t) ->
                     {
                     return(t == &token::CloseBrace ||
                         t.can_begin_expr() && *t != token::Colon);
@@ -448,7 +448,7 @@ impl<'a> Parser<'a> {
         return(Ok(guar));
     } else if(self.look_ahead(0,
                 // Avoid triggering with too many trailing `#` in raw string.
-                |t|
+                (auto t) ->
                     {
                     return(t == &token::CloseBrace ||
                             ((t.can_begin_expr() || t.can_begin_item()) &&
@@ -523,9 +523,9 @@ impl<'a> Parser<'a> {
 
         // Look for usages of '=>' where '>=' was probably intended
         if(self.token == token::FatArrow &&
-                expected.iter().any(|tok|
+                expected.iter().any((auto tok) ->
                         matches!(tok, TokenType::Operator | TokenType::Le)) &&
-            !expected.iter().any(|tok|
+            !expected.iter().any((auto tok) ->
                         matches!(tok, TokenType::FatArrow | TokenType::CloseBrace))) {
         err.span_suggestion_verbose(self.token.span,
             "you might have meant to write a \"greater than or equal to\" comparison",
@@ -707,8 +707,8 @@ impl<'a> Parser<'a> {
         auto curr_ident = choose(self.token.ident()) { Some((auto curr_ident,
             _)) => curr_ident, _ => { return; } };
         &[TokenType] expected_token_types = expected.len().checked_sub(10).map_or(&expected,
-                |index| &expected[index..]);
-        Vec<Symbol> expected_keywords = expected_token_types.iter().filter_map(|token|
+                (auto index) -> &expected[index..]);
+        Vec<Symbol> expected_keywords = expected_token_types.iter().filter_map((auto token) ->
                         token.is_keyword()).collect();
 
         // When there are a few keywords in the last ten elements of `self.expected_token_types`
@@ -736,7 +736,7 @@ impl<'a> Parser<'a> {
         // so that it gets generated only when the diagnostic needs it.
         // Also, it is unlikely that this list is generated multiple times because the
         // parser halts after execution hits this path.
-        auto all_keywords = used_keywords(|| prev_ident.span.edition());
+        auto all_keywords = used_keywords(() -> prev_ident.span.edition());
 
         // Otherwise, check the previous token with all the keywords as possible candidates.
         // This handles code like `Struct Human;` and `While a < b {}`.
@@ -798,7 +798,7 @@ impl<'a> Parser<'a> {
             ));
         if(self.token == token::Pound &&
             self.look_ahead(1,
-                |t|
+                (auto t) ->
                     *t ==
                         token::OpenBracket)) {
         // We have
@@ -950,7 +950,7 @@ impl<'a> Parser<'a> {
         BlockCheckMode s, token::Token maybe_struct_name) {
         if(self.token.is_ident() &&
             self.look_ahead(1,
-                |t|
+                (auto t) ->
                     t ==
                         &token::Colon)) {
         // We might be having a struct literal where people forgot to include the path:
@@ -1060,7 +1060,7 @@ impl<'a> Parser<'a> {
     /// passes through any errors encountered. Used for error recovery.
     pub(super) void eat_to_tokens(&mut self, &[ExpTokenPair] closes) {
         switch(self.parse_seq_to_before_tokens(closes, &[], SeqSep::none(),
-            |p| Ok(p.parse_token_tree()))) {
+            (auto p) -> Ok(p.parse_token_tree()))) {
         Err(auto err) => { err.cancel(); }
         _ => {}
         }
@@ -1104,7 +1104,7 @@ impl<'a> Parser<'a> {
         // have already been parsed):
         //
         // `x.foo::<u32>>>(3)`
-        auto parsed_angle_bracket_args = segment.args.as_ref().is_some_and(|args|
+        auto parsed_angle_bracket_args = segment.args.as_ref().is_some_and((auto args) ->
                     args.is_angle_bracketed());
 
         debug!(
@@ -1128,7 +1128,7 @@ impl<'a> Parser<'a> {
         mut auto number_of_shr = 0;
         mut auto number_of_gt = 0;
         while(self.look_ahead(position,
-                |t|
+                (auto t) ->
                     {
                     trace!("check_trailing_angle_brackets: t={:?}", t);
                     if(*t ==
@@ -1154,10 +1154,10 @@ impl<'a> Parser<'a> {
         // Finally, double check that we have our end token as otherwise this is the
         // second case.
         if(self.look_ahead(position,
-            |t|
+            (auto t) ->
                 {
                 trace!("check_trailing_angle_brackets: t={:?}", t);
-                return(end.iter().any(|exp| exp.tok == t.kind));
+                return(end.iter().any((auto exp) -> exp.tok == t.kind));
             })) {
         // Eat from where we started until the end token so that parsing can continue
         // as if we didn't have those extra angle brackets.
@@ -1242,7 +1242,7 @@ impl<'a> Parser<'a> {
                 auto x = self.parse_seq_to_before_end(exp!(Gt),
                         SeqSep::trailing_allowed(exp!(Comma)),
                         // If we didn't eat a generic arg, then we should error.
-                        |p|
+                        (auto p) ->
                             choose(p.parse_generic_arg(None)?) {
                                     Some(auto arg) => Ok(arg),
                                     None => p.unexpected_any(),
@@ -1337,9 +1337,9 @@ impl<'a> Parser<'a> {
                     (BinOpKind::Ge,
                     AssocOp::Binary(BinOpKind::Gt |
                     BinOpKind::Ge)) => {
-                    auto expr_to_str = |&Expr e|
+                    auto expr_to_str = (&Expr e) ->
                             {
-                            return(self.span_to_snippet(e.span).unwrap_or_else(|_|
+                            return(self.span_to_snippet(e.span).unwrap_or_else((_) ->
                                     pprust::expr_to_string(e)));
                         };
                     err.chaining_sugg =
@@ -1431,7 +1431,7 @@ impl<'a> Parser<'a> {
             "check_no_chained_comparison: {:?} is not comparison",
             outer_op.node,
         );
-        auto mk_err_expr = |&Self this, span, guar|
+        auto mk_err_expr = (&Self this, auto span, auto guar) ->
                 Ok(Some(this.mk_expr(span, ExprKind::Err(guar))));
 
         switch(&inner_op.kind) {
@@ -1646,7 +1646,7 @@ impl<'a> Parser<'a> {
         auto colon = self.prev_token.span;
         switch(self.parse_expr()) {
             Ok(auto expr) => {
-            auto sugg = cond.map(|cond|
+            auto sugg = cond.map((auto cond) ->
                         TernaryOperatorSuggestion {
                             before_cond = cond.shrink_to_lo(),
                             question,
@@ -1831,15 +1831,15 @@ impl<'a> Parser<'a> {
     }
 
     pub(super) bool recover_colon_as_semi(&mut self) {
-        auto line_idx = |Span span|
+        auto line_idx = (Span span) ->
                 {
-                return(self.psess.source_map().span_to_lines(span).ok().and_then(|lines|
+                return(self.psess.source_map().span_to_lines(span).ok().and_then((auto lines) ->
                         Some(lines.lines.get(0)?.line_index)));
             };
 
         if(self.may_recover() && self.token == token::Colon &&
             self.look_ahead(1,
-                |next|
+                (auto next) ->
                     line_idx(self.token.span) <
                         line_idx(next.span))) {
         self.dcx().emit_err(ColonAsSemi { span = self.token.span });
@@ -1887,7 +1887,7 @@ impl<'a> Parser<'a> {
                         // This needs to be handled separately from the next arm to avoid
                         // interpreting `await { <expr> }?` as `<expr>?.await`.
                         self.parse_expr_block(None, self.token.span,
-                            BlockCheckMode::Default) else self.parse_expr()).map_err(|mut auto err|
+                            BlockCheckMode::Default) else self.parse_expr()).map_err((mut auto err) ->
                         {
                         err.span_label(await_sp,
                             format!("while parsing this incorrect await expression"));
@@ -1915,7 +1915,7 @@ impl<'a> Parser<'a> {
     pub(super) void recover_from_await_method_call(&mut self) {
         if(self.token == token::OpenParen &&
             self.look_ahead(1,
-                |t|
+                (auto t) ->
                     t ==
                         &token::CloseParen)) {
         // future.await()
@@ -1932,7 +1932,7 @@ impl<'a> Parser<'a> {
     pub(super) void recover_from_use(&mut self) {
         if(self.token == token::OpenParen &&
             self.look_ahead(1,
-                |t|
+                (auto t) ->
                     t ==
                         &token::CloseParen)) {
         // var.use()
@@ -1948,9 +1948,9 @@ impl<'a> Parser<'a> {
     pub(super) PResult<'a, Box<Expr>> try_macro_suggestion(&mut self) {
         auto is_try = self.token.is_keyword(kw::Try);
         auto is_questionmark = self.look_ahead(1,
-                |t| t == &token::Bang); //check for !
+                (auto t) -> t == &token::Bang); //check for !
         auto is_open = self.look_ahead(2,
-                |t| t == &token::OpenParen); //check for (
+                (auto t) -> t == &token::OpenParen); //check for (
 
         if(is_try && is_questionmark &&
             is_open) {
@@ -2007,7 +2007,7 @@ impl<'a> Parser<'a> {
             auto bounds,
             ..
             } => {
-            switch(bounds.iter().filter_map(|bound|
+            switch(bounds.iter().filter_map((auto bound) ->
                             choose(bound) {
                                     ast::GenericBound::Trait(auto poly) => Some(poly),
                                     _ => None,
@@ -2121,7 +2121,7 @@ impl<'a> Parser<'a> {
         auto kind)) if (ident.name == kw::SelfLower ||
                 !token::ident_of_kind_is_reserved(ident,
                         kind)) && self.look_ahead(1,
-            |t|
+            (auto t) ->
                 *t == token::Comma ||
                     *t ==
                         token::CloseParen) => {
@@ -2139,8 +2139,8 @@ impl<'a> Parser<'a> {
                 (self.token == token::Comma || self.token == token::Lt ||
                         self.token ==
                             token::CloseParen)) {
-            auto maybe_emit_anon_params_note = |&mut Self this,
-                    &mut Diag<'_> err|
+            auto maybe_emit_anon_params_note = (&mut Self this,
+                    &mut Diag<'_> err) ->
                     {
                     auto ed = this.token.span.with_neighbor(this.prev_token.span).edition();
                     if(matches!(fn_parse_mode.context, crate::parser::FnContext::Trait)
@@ -2390,7 +2390,7 @@ impl<'a> Parser<'a> {
             // Not using `FxHashMap` due to `token::TokenKind: !Eq + !Hash`.
             &[(token::TokenKind, i64)] modifier) {
         while(acc > 0) {
-            switch(modifier.iter().find(|(t, _)| self.token == *t)) {
+            switch(modifier.iter().find(((auto t, _)) -> self.token == *t)) {
             Some((_, auto val)) => { acc += *val; }
             _ => {}
             }
@@ -2595,7 +2595,7 @@ impl<'a> Parser<'a> {
         auto is_op_or_dot = AssocOp::from_token(&self.token).and_then(
                         // Don't recover from `foo::<bar = baz>`, because this could be an attempt to
                         // assign a value to a defaulted generic parameter.
-                        |op|
+                        (auto op) ->
                             {
                             if(op is AssocOp::Binary(BinOpKind::Gt | BinOpKind::Lt |
                             BinOpKind::Shr | BinOpKind::Ge) | AssocOp::Assign |
@@ -2613,7 +2613,7 @@ impl<'a> Parser<'a> {
     }
         auto snapshot = self.create_snapshot_for_diagnostic();
         if(is_op_or_dot) { self.bump(); }
-        switch((|| self.parse_expr_res(Restrictions::CONST_EXPR))()) {
+        switch((() -> self.parse_expr_res(Restrictions::CONST_EXPR))()) {
             Ok(auto expr) => {
             // Find a mistake like `MyTrait<Assoc == S::Assoc>`.
             if(snapshot.token ==
@@ -2660,7 +2660,7 @@ impl<'a> Parser<'a> {
     /// [ty]: token::Token::can_begin_type
     pub(crate) Option<Box<ast::Expr>> recover_unbraced_const_arg_that_can_begin_ty(&mut self,
         mut SnapshotParser<'a> snapshot) {
-        switch((|| snapshot.parse_expr_res(Restrictions::CONST_EXPR))()) {
+        switch((() -> snapshot.parse_expr_res(Restrictions::CONST_EXPR))()) {
             auto slice16 => {
             switch(slice16) {
                 // Since we don't know the exact reason why we failed to parse the type or the
@@ -2795,7 +2795,7 @@ impl<'a> Parser<'a> {
                 }
                 if(show_sugg) {
                 err.span_suggestion_verbose(colon_span.until(self.look_ahead(1,
-                            |t| t.span)), "maybe write a path separator here", "::",
+                            (auto t) -> t.span)), "maybe write a path separator here", "::",
                     Applicability::MaybeIncorrect);
             } else {
                 first_pat =
@@ -2834,9 +2834,9 @@ impl<'a> Parser<'a> {
         Option<Span> loop_header) {
         // Check for `'a : {`
         if(!(self.check_lifetime() &&
-                        self.look_ahead(1, |t| *t == token::Colon) &&
+                        self.look_ahead(1, (auto t) -> *t == token::Colon) &&
                     self.look_ahead(2,
-                        |t| *t == token::OpenBrace))) { return(false); }
+                        (auto t) -> *t == token::OpenBrace))) { return(false); }
         auto label = self.eat_label().expect("just checked if a label exists");
         self.bump(); // eat `:`
         auto span = label.ident.span.to(self.prev_token.span);
@@ -2900,7 +2900,7 @@ impl<'a> Parser<'a> {
             Applicability::MachineApplicable);
         if(rt is CommaRecoveryMode::EitherTupleOrPipe) {
         err.multipart_suggestion("...or a vertical bar to match on alternatives",
-            comma_spans.into_iter().map(|span|
+            comma_spans.into_iter().map((auto span) ->
                         (span, " |".to_string())).collect(),
             Applicability::MachineApplicable);
     }
@@ -2911,9 +2911,9 @@ impl<'a> Parser<'a> {
         ()> maybe_recover_bounds_doubled_colon(&mut self, &Ty ty) {
         (auto qself, auto path) = choose(&ty.kind) { TyKind::Path(auto qself,
             auto path) => (qself, path), _ => { return(Ok(())); } };
-        auto qself_position = qself.as_ref().map(|qself| qself.position);
+        auto qself_position = qself.as_ref().map((auto qself) -> qself.position);
         for(auto (i, segments) in path.segments.windows(2).enumerate()) {
-            if(qself_position.is_some_and(|pos| i < pos)) { continue; }
+            if(qself_position.is_some_and((auto pos) -> i < pos)) { continue; }
             if(segments.len() ==
                 2) {
             auto a = &segments[0];
@@ -2956,11 +2956,11 @@ impl<'a> Parser<'a> {
         &TokenKind short_kind) {
         return((long_kind == short_kind => 
             // For conflict marker chars like `%` and `\`.
-            (0..7).all(|i| self.look_ahead(i, |tok| tok == long_kind)) else 
+            (0..7).all((auto i) -> self.look_ahead(i, (auto tok) -> tok == long_kind)) else 
             // For conflict marker chars like `<` and `|`.
-            (0..3).all(|i| self.look_ahead(i, |tok| tok == long_kind)) &&
+            (0..3).all((auto i) -> self.look_ahead(i, (auto tok) -> tok == long_kind)) &&
                 self.look_ahead(3,
-                    |tok| tok == short_kind || tok == long_kind)));
+                    (auto tok) -> tok == short_kind || tok == long_kind)));
     }
 
     Option<(Span,
@@ -3073,7 +3073,7 @@ impl<'a> Parser<'a> {
         return(self.with_recovery(super::Recovery::Forbidden,
 
 
-            |snapshot|
+            (auto snapshot) ->
                 {
                 snapshot.bump();
                 auto lo = snapshot.token.span.shrink_to_lo();
@@ -3095,7 +3095,7 @@ impl<'a> Parser<'a> {
                         span = lo,
                     });
                 origin_error.cancel();
-                auto params = args.iter().map(|arg|
+                auto params = args.iter().map((auto arg) ->
                                     snapshot.span_to_snippet(arg.span()).unwrap()).collect::<Vec<_>>().join(", ");
                 new_error.subdiagnostic(SuggestIntroduceTypeParameter {
                         span = path_span,

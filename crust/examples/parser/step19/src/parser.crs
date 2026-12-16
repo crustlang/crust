@@ -584,7 +584,7 @@ NodeId unpackOr(&mut Parser parser) {
     } else if(isAt(parser, "auto")) {
         found = unpack(parser);
     } else if(isAt(parser, "(")) {
-        found = tryUnpack(parser).unwrap_or_else(|| expression(parser, ASSIGNMENT));
+        found = tryUnpack(parser).unwrap_or_else(() -> expression(parser, ASSIGNMENT));
     } else {
         found = expression(parser, ASSIGNMENT);
     }
@@ -1171,7 +1171,7 @@ pub NodeId initial(&mut Parser parser) {
 NodeId bracedValue(&mut Parser parser) {
     usize start = parser.at;
     Vec<NodeId> items = namedList(parser);
-    bool named = items.iter().any(|&NodeId item| parser.nodes[*item] is Node::Named { value = Some(_), .. });
+    bool named = items.iter().any((&NodeId item) -> parser.nodes[*item] is Node::Named { value = Some(_), .. });
     bool trailing = textOf(parser, parser.tokens[parser.at - 2]) == ",";
 
     if(named == false && (items.len() > 1 || trailing)) {

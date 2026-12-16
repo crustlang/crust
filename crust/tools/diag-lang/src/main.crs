@@ -30,8 +30,8 @@ Result<void, Failure> main() {
             extract::run(&args[1], &args[2])?;
         }
         "translate" => {
-            &str picked = args.get(3).map(|s| s.as_str()).unwrap_or("ko,zh,ja");
-            Vec<String> langs = picked.split(',').map(|s| s.trim().to_string()).collect();
+            &str picked = args.get(3).map((auto s) -> s.as_str()).unwrap_or("ko,zh,ja");
+            Vec<String> langs = picked.split(',').map((auto s) -> s.trim().to_string()).collect();
 
             table::translate(&args[1], &args[2], &langs)?;
         }

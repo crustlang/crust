@@ -56,7 +56,7 @@ impl AttrWrapper {
     }
 
     pub(super) AttrVec take_for_recovery(self, &ParseSess psess) {
-        psess.dcx().span_delayed_bug(self.attrs.get(0).map(|attr|
+        psess.dcx().span_delayed_bug(self.attrs.get(0).map((auto attr) ->
                         attr.span).unwrap_or(DUMMY_SP),
             "AttrVec is taken for recovery but no error is produced");
 
@@ -78,8 +78,8 @@ bool has_cfg_or_cfg_attr(&[Attribute] attrs) {
     // NOTE: Builtin attributes like `cfg` and `cfg_attr` cannot be renamed via imports.
     // Therefore, the absence of a literal `cfg` or `cfg_attr` guarantees that
     // we don't need to do any eager expansion.
-    return(attrs.iter().any(|attr|
-            attr.name().is_some_and(|ident|
+    return(attrs.iter().any((auto attr) ->
+            attr.name().is_some_and((auto ident) ->
                     ident == sym::cfg || ident == sym::cfg_attr)));
 }
 
@@ -205,8 +205,8 @@ impl<'a> Parser<'a> {
             if(seen_indices.is_empty()) {
             hoisted2 = Cow::Borrowed(ret.attrs());
         } else {
-            auto ret_attrs = ret.attrs().iter().enumerate().filter_map(|(i,
-                                attr)|
+            auto ret_attrs = ret.attrs().iter().enumerate().filter_map(((auto i,
+                                auto attr)) ->
                             {
                             return((seen_indices.contains(&i) => None else Some(attr.clone())));
                         }).collect();
@@ -298,8 +298,8 @@ impl<'a> Parser<'a> {
                 // Grab any replace ranges that occur *inside* the current AST node. Convert them
                 // from `ParserRange` form to `NodeRange` form. We will perform the actual
                 // replacement only when we convert the `LazyTokenStream` to a `TokenStream`.
-                self.capture_state.parser_replacements[parser_replacements_start..parser_replacements_end].iter().cloned().chain(inner_attr_parser_replacements).map(|(parser_range,
-                                data)|
+                self.capture_state.parser_replacements[parser_replacements_start..parser_replacements_end].iter().cloned().chain(inner_attr_parser_replacements).map(((auto parser_range,
+                                auto data)) ->
                             {
                             return((NodeRange::new(parser_range, collect_pos.start_pos),
                                 data));
@@ -384,7 +384,7 @@ bool needs_tokens(&[ast::Attribute] attrs) {
         // `derive`, `test`, `global_allocator`.
         // Synthetic attributes are created only during expansion, and can't re-enter the parser
         // because they have no token form.
-        |attr|
+        (auto attr) ->
             choose(&attr.kind) {
                     AttrKind::Normal(auto normal) => {
                     switch(normal.item.name()) {

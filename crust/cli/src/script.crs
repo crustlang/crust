@@ -78,9 +78,9 @@ pub ExitCode run(&[String] args) {
 // ~/.cache/crust/scripts, or the same under XDG_CACHE_HOME.
 Option<PathBuf> cacheRoot() {
     Option<PathBuf> base = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")));
+        .or_else(() -> std::env::var_os("HOME").map((auto home) -> PathBuf::from(home).join(".cache")));
 
-    return(base.map(|found| found.join("crust/scripts")));
+    return(base.map((auto found) -> found.join("crust/scripts")));
 }
 
 // The name of the hidden crate: the script's own name and a number made from its whole path, so two
@@ -100,7 +100,7 @@ String tagOf(&Path script) {
 }
 
 String stemOf(&Path script) {
-    return(script.file_stem().map(|found| found.to_string_lossy().to_string()).unwrap_or_default());
+    return(script.file_stem().map((auto found) -> found.to_string_lossy().to_string()).unwrap_or_default());
 }
 
 // A letter that may stand in a crate's name.
@@ -311,9 +311,9 @@ void clearOthers(&Path folder, &Path source) {
 // 는 저장소보다 네 단 아래에 있다.
 String macrosLine() {
     Option<PathBuf> macros = std::env::current_exe().ok()
-        .and_then(|exe| std::fs::canonicalize(exe).ok())
-        .and_then(|exe| exe.ancestors().nth(4).map(|repo| repo.join("macros")))
-        .filter(|found| found.join("Cargo.toml").is_file());
+        .and_then((auto exe) -> std::fs::canonicalize(exe).ok())
+        .and_then((auto exe) -> exe.ancestors().nth(4).map((auto repo) -> repo.join("macros")))
+        .filter((auto found) -> found.join("Cargo.toml").is_file());
 
     return(choose(macros) {
         Some(PathBuf found) => format!("xen-macros = {{ path = \"{}\" }}\n", found.display()),
@@ -338,7 +338,7 @@ String withoutShebang(&str text) {
 }
 
 bool kept(&Path path, &str text) {
-    bool same = std::fs::read_to_string(path).is_ok_and(|old| old == text);
+    bool same = std::fs::read_to_string(path).is_ok_and((auto old) -> old == text);
     mut bool fine = true;
 
     if(same == false) {
@@ -358,13 +358,13 @@ bool kept(&Path path, &str text) {
 bool fresh(&Path made, &Path script) {
     Option<SystemTime> built = changed(made);
     Option<SystemTime> written = changed(script);
-    Option<SystemTime> tool = std::env::current_exe().ok().and_then(|exe| changed(&exe));
+    Option<SystemTime> tool = std::env::current_exe().ok().and_then((auto exe) -> changed(&exe));
 
     return(built.is_some() && built > written && built > tool);
 }
 
 Option<SystemTime> changed(&Path path) {
-    return(std::fs::metadata(path).and_then(|found| found.modified()).ok());
+    return(std::fs::metadata(path).and_then((auto found) -> found.modified()).ok());
 }
 
 // Builds the hidden crate from inside its folder, then comes back to where the script was called.

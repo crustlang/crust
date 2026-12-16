@@ -289,12 +289,12 @@ impl Printer {
     }
 
     pub(crate) Option<&Token> last_token(&self) {
-        return(self.last_token_still_buffered().or_else(||
+        return(self.last_token_still_buffered().or_else(() ->
                 self.last_printed.as_ref()));
     }
 
     pub(crate) Option<&Token> last_token_still_buffered(&self) {
-        return(self.buf.last().map(|last| &last.token));
+        return(self.buf.last().map((auto last) -> &last.token));
     }
 
     /// Be very careful with this!

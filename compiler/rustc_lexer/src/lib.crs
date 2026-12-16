@@ -347,8 +347,8 @@ pub Option<usize> strip_shebang(&str input) {
     // Ok, this is a shebang but if the next non-whitespace token is `[`,
     // then it may be valid Rust code, so consider it Rust code.
     auto next_non_whitespace_token = tokenize(input_tail,
-                    FrontmatterAllowed::No).map(|tok|
-                    tok.kind).find(|tok|
+                    FrontmatterAllowed::No).map((auto tok) ->
+                    tok.kind).find((auto tok) ->
                 {
                 return(!matches!(
                     tok,
@@ -374,7 +374,7 @@ pub Result<(), RawStrError> validate_raw_str(&str input, u32 prefix_len) {
     mut auto cursor = Cursor::new(input, FrontmatterAllowed::No);
     // Move past the leading `r` or `br`.
     for(auto _ in 0..prefix_len) { cursor.bump().unwrap(); }
-    return(cursor.raw_double_quoted_string(prefix_len).map(|_| ()));
+    return(cursor.raw_double_quoted_string(prefix_len).map((_) -> ()));
 }
 
 /// Creates an iterator that produces tokens from the input string.
@@ -386,7 +386,7 @@ pub Result<(), RawStrError> validate_raw_str(&str input, u32 prefix_len) {
 pub impl Iterator<Item =
     Token> tokenize(&str input, FrontmatterAllowed frontmatter_allowed) {
     mut auto cursor = Cursor::new(input, frontmatter_allowed);
-    return(std::iter::from_fn(move ||
+    return(std::iter::from_fn(move () ->
             {
             auto token = cursor.advance_token();
             return((token.kind != TokenKind::Eof => Some(token) else None));
@@ -645,13 +645,13 @@ impl<'a> Cursor<'a> {
                         },
 
                     // Byte literal, byte string literal, raw byte string literal or identifier.
-                    'b' => self.c_or_byte_string(|terminated|
-                            ByteStr { terminated }, |n_hashes| RawByteStr { n_hashes },
-                        Some(|terminated| Byte { terminated })),
+                    'b' => self.c_or_byte_string((auto terminated) ->
+                            ByteStr { terminated }, (auto n_hashes) -> RawByteStr { n_hashes },
+                        Some((auto terminated) -> Byte { terminated })),
 
                     // c-string literal, raw c-string literal or identifier.
-                    'c' => self.c_or_byte_string(|terminated|
-                            CStr { terminated }, |n_hashes| RawCStr { n_hashes }, None),
+                    'c' => self.c_or_byte_string((auto terminated) ->
+                            CStr { terminated }, (auto n_hashes) -> RawCStr { n_hashes }, None),
 
                     // Identifier (this should be checked after other variant that can
                     // start as identifier).
@@ -733,7 +733,7 @@ impl<'a> Cursor<'a> {
     TokenKind frontmatter(&mut self, bool has_invalid_preceding_whitespace) {
         debug_assert_eq!('-', self.prev());
         auto pos = self.pos_within_token();
-        self.eat_while(|c| c == '-');
+        self.eat_while((auto c) -> c == '-');
 
         // one `-` is eaten by the caller.
         auto length_opening = self.pos_within_token() - pos + 1;
@@ -741,16 +741,16 @@ impl<'a> Cursor<'a> {
         // must be ensured by the caller
         debug_assert!(length_opening >= 3);
         // whitespace between the opening and the infostring.
-        self.eat_while(|ch| ch != '\n' && is_horizontal_whitespace(ch));
+        self.eat_while((auto ch) -> ch != '\n' && is_horizontal_whitespace(ch));
 
         // copied from `eat_identifier`, but allows `-` and `.` in infostring to allow something like
         // `---Cargo.toml` as a valid opener
         if(is_id_start(self.first())) {
         self.bump();
-        self.eat_while(|c| is_id_continue(c) || c == '-' || c == '.');
+        self.eat_while((auto c) -> is_id_continue(c) || c == '-' || c == '.');
     }
 
-        self.eat_while(|ch| ch != '\n' && is_horizontal_whitespace(ch));
+        self.eat_while((auto ch) -> ch != '\n' && is_horizontal_whitespace(ch));
         auto invalid_infostring = self.first() != '\n';
 
         mut auto found = false;
@@ -780,11 +780,11 @@ impl<'a> Cursor<'a> {
                             // n.b. only in the case where there are dashes, we move the index to the line where
                             // the dashes start as we eat to include that line. For other cases those are Rust code
                             // and not included in the frontmatter.
-                            |x|
+                            (auto x) ->
                                 x +
-                                    1).or_else(||
-                            rest.find("\nuse ")).or_else(||
-                        rest.find("\n//!")).or_else(|| rest.find("\n#!["));
+                                    1).or_else(() ->
+                            rest.find("\nuse ")).or_else(() ->
+                        rest.find("\n//!")).or_else(() -> rest.find("\n#!["));
 
         if(potential_closing.is_none()) {
         // a less fortunate recovery if all else fails which finds any dashes preceded by whitespace
@@ -792,7 +792,7 @@ impl<'a> Cursor<'a> {
         mut auto base_index = 0;
         while(auto Some(closing) = rest.find("---")) {
             auto preceding_chars_start = rest[..closing].rfind("\n").map_or(0,
-                    |i| i + 1);
+                    (auto i) -> i + 1);
             if(rest[preceding_chars_start..closing].chars().all(is_horizontal_whitespace)) {
             // candidate found
             potential_closing = Some(closing + base_index);
@@ -807,7 +807,7 @@ impl<'a> Cursor<'a> {
         self.eat_until(b'\n');
     } else {
         // eat everything. this will get reported as an unclosed frontmatter.
-        self.eat_while(|_| true);
+        self.eat_while((_) -> true);
     }
     }
 
@@ -890,7 +890,7 @@ impl<'a> Cursor<'a> {
 
     TokenKind invalid_ident(&mut self) {
         // Start is already eaten, eat the rest of identifier.
-        self.eat_while(|c| is_id_continue(c) || is_emoji(c));
+        self.eat_while((auto c) -> is_id_continue(c) || is_emoji(c));
         // An invalid identifier followed by '#' or '"' or '\'' could be
         // interpreted as an invalid literal prefix. We don't bother doing that
         // because the treatment of invalid identifiers and invalid prefixes

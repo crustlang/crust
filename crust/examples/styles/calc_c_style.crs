@@ -39,7 +39,7 @@ i64 calculate(&str text) {
                 }
                 calc.operators.pop();
             } else if(c in ['+', '-', '*', '/']) {
-                while(calc.operators.last().is_some_and(|top| rank(*top) >= rank(c))) {
+                while(calc.operators.last().is_some_and((auto top) -> rank(*top) >= rank(c))) {
                     apply(&mut calc);
                 }
                 calc.operators.push(c);

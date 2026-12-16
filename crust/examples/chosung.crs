@@ -27,7 +27,7 @@ String initials(&str word) {
 // The words whose initials start with the query.
 // 첫소리가 query 로 시작하는 낱말들.
 Vec<&'a str> search<'a>(&[&'a str] words, &str query) {
-    return(words.iter().copied().filter(|word| initials(word).starts_with(query)).collect());
+    return(words.iter().copied().filter((auto word) -> initials(word).starts_with(query)).collect());
 }
 
 void main() {

@@ -748,7 +748,7 @@ NodeId unpackOr(&mut Parser parser) {
     } else if(isAt(parser, "auto")) {
         found = unpack(parser);
     } else if(isAt(parser, "(")) {
-        found = tryUnpack(parser).unwrap_or_else(|| expression(parser, ASSIGNMENT));
+        found = tryUnpack(parser).unwrap_or_else(() -> expression(parser, ASSIGNMENT));
     } else {
         found = expression(parser, ASSIGNMENT);
     }
@@ -1373,7 +1373,7 @@ pub NodeId initial(&mut Parser parser) {
 NodeId bracedValue(&mut Parser parser) {
     usize start = parser.at;
     Vec<NodeId> items = namedList(parser);
-    bool named = items.iter().any(|&NodeId item| parser.nodes[*item] is Node::Named { value = Some(_), .. });
+    bool named = items.iter().any((&NodeId item) -> parser.nodes[*item] is Node::Named { value = Some(_), .. });
     bool trailing = textOf(parser, parser.tokens[parser.at - 2]) == ",";
 
     if(named == false && (items.len() > 1 || trailing)) {
@@ -1594,15 +1594,15 @@ Option<String> letFix(&Parser parser, usize first, usize last) {
     }
 
     Option<usize> equal = findOutside(parser, at, last, &["="]);
-    usize before = equal.map(|usize found| found - 1).unwrap_or(last);
+    usize before = equal.map((usize found) -> found - 1).unwrap_or(last);
     Option<usize> colon = findOutside(parser, at, before, &[":"]);
-    String name = sourceOf(parser, at, colon.map(|usize found| found - 1).unwrap_or(before));
-    String declared = colon.map(|usize found| sourceOf(parser, found + 1, before)).unwrap_or("auto".to_string());
+    String name = sourceOf(parser, at, colon.map((usize found) -> found - 1).unwrap_or(before));
+    String declared = colon.map((usize found) -> sourceOf(parser, found + 1, before)).unwrap_or("auto".to_string());
     bool lone = equal.is_none() && colon.is_none();
     bool otherwise = findOutside(parser, at, last, &["else"]).is_some();
 
     if(at <= last && lone == false && otherwise == false && name.is_empty() == false) {
-        String value = equal.map(|usize found| format!(" = {}", sourceOf(parser, found + 1, last))).unwrap_or(String::new());
+        String value = equal.map((usize found) -> format!(" = {}", sourceOf(parser, found + 1, last))).unwrap_or(String::new());
 
         fix = Some(format!("{mark}{declared} {name}{value}"));
     }
@@ -1624,7 +1624,7 @@ Vec<Stretch> piecesOf(&Parser parser, usize first, usize last) {
     mut usize start = first;
 
     while(start <= last) {
-        usize end = findOutside(parser, start, last, &[","]).map(|usize found| found - 1).unwrap_or(last);
+        usize end = findOutside(parser, start, last, &[","]).map((usize found) -> found - 1).unwrap_or(last);
 
         if(end >= start) {
             pieces.push(Stretch { first = start, last = end });
@@ -1671,13 +1671,13 @@ Option<String> functionFix(&Parser parser, usize first, usize last) {
 
     if(first + 1 <= last && at <= last && textOf(parser, parser.tokens[at]) == "(") {
         usize close = closingOf(parser, at, last);
-        Vec<String> params = piecesOf(parser, at + 1, close - 1).into_iter().map(|Stretch piece| parameterFix(parser, piece)).collect();
+        Vec<String> params = piecesOf(parser, at + 1, close - 1).into_iter().map((Stretch piece) -> parameterFix(parser, piece)).collect();
         mut String result = "void".to_string();
         mut usize next = close + 1;
         mut String rest = String::new();
 
         if(next <= last && textOf(parser, parser.tokens[next]) == "->") {
-            usize end = findOutside(parser, next + 1, last, &["where"]).map(|usize found| found - 1).unwrap_or(last);
+            usize end = findOutside(parser, next + 1, last, &["where"]).map((usize found) -> found - 1).unwrap_or(last);
 
             result = sourceOf(parser, next + 1, end);
             next = end + 1;

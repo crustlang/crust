@@ -47,7 +47,7 @@ impl Lexer {
     String run<Fn(char) -> bool T>(&mut self, T test) {
         mut String found = String::new();
 
-        while(self.current().is_some_and(|char c| test(c))) {
+        while(self.current().is_some_and((char c) -> test(c))) {
             found.push(self.chars[self.at]);
             self.at++;
         }
@@ -62,12 +62,12 @@ impl Iterator for Lexer {
     typedef Token Item;
 
     Option<Token> next(&mut self) {
-        self.run(|char c| c.is_whitespace());
+        self.run((char c) -> c.is_whitespace());
 
         Option<Token> found = choose(self.current()) {
             None => None,
-            Some(auto c) if c.is_ascii_digit() => Some(Token::Number(self.run(|char d| d.is_ascii_digit()).parse().unwrap_or(0))),
-            Some(auto c) if c.is_alphabetic() => Some(Token::Name(self.run(|char d| d.is_alphanumeric()))),
+            Some(auto c) if c.is_ascii_digit() => Some(Token::Number(self.run((char d) -> d.is_ascii_digit()).parse().unwrap_or(0))),
+            Some(auto c) if c.is_alphabetic() => Some(Token::Name(self.run((char d) -> d.is_alphanumeric()))),
             Some(auto c) => {
                 self.at++;
                 yield Some(Token::Symbol(c));

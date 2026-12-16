@@ -42,5 +42,5 @@ impl<Clone T> Wrap<T> {
 }
 
 void main() {
-    println!("{} {} {} {} {} {} {} {}", first(1), picked(&2), summed(vec![1, 2, 3]), applied(|u32 n| n * 2, 4), counted([1, 2, 3]), both("a", "b"), head("x"), Wrap { value = String::from("ab") }.got());
+    println!("{} {} {} {} {} {} {} {}", first(1), picked(&2), summed(vec![1, 2, 3]), applied((u32 n) -> n * 2, 4), counted([1, 2, 3]), both("a", "b"), head("x"), Wrap { value = String::from("ab") }.got());
 }

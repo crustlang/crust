@@ -143,7 +143,7 @@ impl<'a> Parser<'a> {
     bool recover_colon_before_qpath_proj(&mut self) {
         if(!self.check_noexpect(&TokenKind::Colon) ||
             self.look_ahead(1,
-                |t| !t.is_non_reserved_ident())) { return(false); }
+                (auto t) -> !t.is_non_reserved_ident())) { return(false); }
 
         self.bump(); // colon
 
@@ -172,7 +172,7 @@ impl<'a> Parser<'a> {
     pub(super) PResult<'a,
         Path> parse_path_inner(&mut self, PathStyle style,
         Option<&Generics> ty_generics) {
-        auto reject_generics_if_mod_style = |&Parser<'_> parser, Path path|
+        auto reject_generics_if_mod_style = (&Parser<'_> parser, Path path) ->
                 {
                 // Ensure generic arguments don't end up in attribute paths, such as:
                 //
@@ -183,14 +183,14 @@ impl<'a> Parser<'a> {
                 //     m!(inline<u8>); //~ ERROR: unexpected generic arguments in path
                 //
                 if(style == PathStyle::Mod &&
-                    path.segments.iter().any(|segment|
+                    path.segments.iter().any((auto segment) ->
                             segment.args.is_some())) {
-                auto span = path.segments.iter().filter_map(|segment|
-                                    segment.args.as_ref()).map(|arg|
+                auto span = path.segments.iter().filter_map((auto segment) ->
+                                    segment.args.as_ref()).map((auto arg) ->
                                 arg.span()).collect::<Vec<_>>();
                 parser.dcx().emit_err(diagnostics::GenericsInPath { span });
                 // Ignore these arguments to prevent unexpected behaviors.
-                auto segments = path.segments.iter().map(|segment|
+                auto segments = path.segments.iter().map((auto segment) ->
                                 PathSegment {
                                     ident = segment.ident,
                                     id = segment.id,
@@ -203,7 +203,7 @@ impl<'a> Parser<'a> {
             };
 
         require auto path = self.eat_metavar_seq(MetaVarKind::Path,
-            |this|
+            (auto this) ->
                 this.parse_path(PathStyle::Type)) {
         return(Ok(reject_generics_if_mod_style(self, path)));
     }
@@ -213,7 +213,7 @@ impl<'a> Parser<'a> {
         require auto path = self.eat_metavar_seq(MetaVarKind::Ty {
                 is_path = true,
             },
-            |this|
+            (auto this) ->
                 {
                 return(this.parse_path(PathStyle::Type));
             }) { return(Ok(reject_generics_if_mod_style(self, path))); }
@@ -276,13 +276,13 @@ impl<'a> Parser<'a> {
             if(self.may_recover() && style == PathStyle::Expr &&  // (!)
                     self.token == token::Colon &&
                 self.look_ahead(1,
-                    |token|
+                    (auto token) ->
                         token.is_non_reserved_ident())) {
             // Emit a special error message for `a::b:c` to help users
             // otherwise, `a: c` might have meant to introduce a new binding
             if(self.token.span.lo() == self.prev_token.span.hi() &&
                 self.look_ahead(1,
-                    |token|
+                    (auto token) ->
                         self.token.span.hi() ==
                             token.span.lo())) {
             self.bump(); // bump past the colon
@@ -327,11 +327,11 @@ impl<'a> Parser<'a> {
         &mut Option<Span> path_span) {
         auto ident = self.parse_path_segment_ident()?;
         chain_span(path_span, self.prev_token.span);
-        auto is_args_start = |&Token token|
+        auto is_args_start = (&Token token) ->
                 {
                 return(matches!(token.kind, token::Lt | token::Shl | token::OpenParen | token::LArrow));
             };
-        auto check_args_start = |&mut Self this|
+        auto check_args_start = (&mut Self this) ->
                 {
                 this.expected_token_types.insert(TokenType::Lt);
                 this.expected_token_types.insert(TokenType::OpenParen);
@@ -340,13 +340,13 @@ impl<'a> Parser<'a> {
 
         // A lifetime followed by `>` or `,` can never start a valid expression, so `<` here
         // must be the start of generic arguments with a missing `::`.
-        auto is_missing_turbofish_for_lifetime = |&mut Self this|
+        auto is_missing_turbofish_for_lifetime = (&mut Self this) ->
                 {
                 return(this.token == token::Lt && this.may_recover() &&
                             style == PathStyle::Expr &&
-                        this.look_ahead(1, |t| t.is_lifetime()) &&
+                        this.look_ahead(1, (auto t) -> t.is_lifetime()) &&
                     this.look_ahead(2,
-                        |t| matches!(t.kind, token::Gt | token::Comma)));
+                        (auto t) -> matches!(t.kind, token::Gt | token::Comma)));
             };
 
         auto hoisted2;
@@ -381,11 +381,11 @@ impl<'a> Parser<'a> {
             self.expect_gt().map_err(
                     // Try to recover a `:` into a `::`
                     // Attempt to find places where a missing `>` might belong.
-                    |mut auto err|
+                    (mut auto err) ->
                         {
                         if(self.token == token::Colon &&
                             self.look_ahead(1,
-                                |token|
+                                (auto token) ->
                                     token.is_non_reserved_ident())) {
                         err.cancel();
                         err =
@@ -394,7 +394,7 @@ impl<'a> Parser<'a> {
                                     suggestion = self.prev_token.span.shrink_to_hi(),
                                 });
                     } else {
-                            require auto arg = args.iter().rev().find(|arg|
+                            require auto arg = args.iter().rev().find((auto arg) ->
                                     !matches!(arg, AngleBracketedArg::Constraint(_))) {
                             err.span_suggestion_verbose(arg.span().shrink_to_hi(),
                                 "you might have meant to end the type parameters here", ">",
@@ -408,7 +408,7 @@ impl<'a> Parser<'a> {
         } else if(self.token == token::OpenParen &&
                 // FIXME(return_type_notation): Could also recover `...` here.
                 self.look_ahead(1,
-                    |t|
+                    (auto t) ->
                         *t ==
                             token::DotDot)) {
             self.bump(); // (
@@ -450,11 +450,11 @@ impl<'a> Parser<'a> {
             mut auto first_param = true;
             auto parse_params_result = self.parse_paren_comma_seq(
                     // Inside parenthesized type arguments, we want types only, not names.
-                    |p|
+                    (auto p) ->
                         {
                         auto mode = FnParseMode {
                                 context = FnContext::ParenthesizedArgumentList,
-                                req_name = |_, _| false,
+                                req_name = (_, _) -> false,
                                 req_body = false,
                                 allow_const_params = false,
                             };
@@ -549,8 +549,8 @@ impl<'a> Parser<'a> {
         {
             switch(style) {
                 PathStyle::Expr => {
-                switch(self.parse_paren_comma_seq(|p|
-                                p.parse_expr()).map_err(|error| error.cancel())) {
+                switch(self.parse_paren_comma_seq((auto p) ->
+                                p.parse_expr()).map_err((auto error) -> error.cancel())) {
                     Ok(_) => { goto matched4; }
                     _ => {}
                 }
@@ -559,11 +559,11 @@ impl<'a> Parser<'a> {
             }
             switch(style) {
                 PathStyle::Pat => {
-                switch(self.parse_paren_comma_seq(|p|
+                switch(self.parse_paren_comma_seq((auto p) ->
                                 {
                                 return(p.parse_pat_allow_top_guard(None, RecoverComma::No,
                                     RecoverColon::No, CommaRecoveryMode::LikelyTuple));
-                            }).map_err(|error| error.cancel())) {
+                            }).map_err((auto error) -> error.cancel())) {
                     Ok(_) => { goto matched4; }
                     _ => {}
                 }
@@ -672,7 +672,7 @@ impl<'a> Parser<'a> {
 
         auto is_first_invocation = style == PathStyle::Expr;
         // Take a snapshot before attempting to parse - we can restore this later.
-        auto snapshot = is_first_invocation.then(|| self.clone());
+        auto snapshot = is_first_invocation.then(() -> self.clone());
 
         self.angle_bracket_nesting += 1;
         debug!("parse_generic_args_with_leading_angle_bracket_recovery: (snapshotting)");
@@ -700,7 +700,7 @@ impl<'a> Parser<'a> {
 
             // Eat the unmatched angle brackets.
             auto all_angle_brackets = (0..snapshot.unmatched_angle_bracket_count).fold(true,
-                    |a, _| a && self.eat_lt());
+                    (auto a, _) -> a && self.eat_lt());
 
             if(!all_angle_brackets) {
             // If there are other tokens in between the extraneous `<`s, we cannot simply
@@ -751,7 +751,7 @@ impl<'a> Parser<'a> {
             if(!self.eat(exp!(Comma))) {
             if(self.check_noexpect(&TokenKind::Semi) &&
                 self.look_ahead(1,
-                    |t|
+                    (auto t) ->
                         t.is_ident() ||
                             t.is_lifetime())) {
             // Add `>` to the list of expected tokens.
@@ -840,7 +840,7 @@ impl<'a> Parser<'a> {
             if(self.prev_token.is_ident() &&
                 (self.token.is_ident() ||
                         self.look_ahead(1,
-                            |token|
+                            (auto token) ->
                                 token.is_ident()))) {
             self.check(exp!(Colon));
             self.check(exp!(Eq));
@@ -877,7 +877,7 @@ impl<'a> Parser<'a> {
                                 lifetime = lt.ident,
                                 binding_label = span,
                                 colon_sugg = gen_args.map_or(ident.span,
-                                        |args| args.span()).between(lt.ident.span),
+                                        (auto args) -> args.span()).between(lt.ident.span),
                             });
                     yield self.mk_ty(lt.ident.span,
                             ast::TyKind::Err(guar)).into();
@@ -982,7 +982,7 @@ impl<'a> Parser<'a> {
     pub(super) PResult<'a,
         Box<Expr>> parse_unambiguous_unbraced_const_arg(&mut self) {
         auto start = self.token.span;
-        auto expr = self.parse_expr_res(Restrictions::CONST_EXPR).map_err(|mut auto err|
+        auto expr = self.parse_expr_res(Restrictions::CONST_EXPR).map_err((mut auto err) ->
                         {
                         err.span_label(start.shrink_to_lo(),
                             "while parsing a const generic argument starting here");
@@ -1012,7 +1012,7 @@ impl<'a> Parser<'a> {
         auto hoisted7;
             if(self.check_lifetime() &&
                 self.look_ahead(1,
-                    |t|
+                    (auto t) ->
                         !t.is_like_plus())) {
             // Parse lifetime argument.
             hoisted7 = GenericArg::Lifetime(self.expect_lifetime());
@@ -1138,5 +1138,5 @@ impl<'a> Parser<'a> {
 
 /// Chains `span` into `node_span`.
 void chain_span(&mut Option<Span> node_span, Span span) {
-    *node_span = Some(node_span.map_or(span, |s| s.to(span)));
+    *node_span = Some(node_span.map_or(span, (auto s) -> s.to(span)));
 }

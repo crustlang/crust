@@ -3852,12 +3852,12 @@ impl Subdiagnostic for HiddenUnicodeCodepointsDiagSub {
             auto spans
             } => {
             diag.multipart_suggestion_with_style(msg!("if their presence wasn't intentional, you can remove them"),
-                spans.iter().map(|(_, span)|
+                spans.iter().map(((_, auto span)) ->
                             (*span, "".to_string())).collect(),
                 Applicability::MachineApplicable,
                 SuggestionStyle::HideCodeAlways);
             diag.multipart_suggestion(msg!("if you want to keep them but make them visible in your source code, you can escape them"),
-                spans.into_iter().map(|(c, span)|
+                spans.into_iter().map(((auto c, auto span)) ->
                             {
                             auto c = format!("{c:?}");
                             return((span, c[1..c.len() - 1].to_string()));
@@ -3870,7 +3870,7 @@ impl Subdiagnostic for HiddenUnicodeCodepointsDiagSub {
             // should do the same here to provide the same good suggestions as we do for
             // literals above.
             diag.arg("escaped",
-                spans.into_iter().map(|(c, _)|
+                spans.into_iter().map(((auto c, _)) ->
                                 format!("{c:?}")).collect::<Vec<String>>().join(", "));
             diag.note(msg!("if their presence wasn't intentional, you can remove them"));
             if(is_doc_comment) {

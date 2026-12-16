@@ -145,7 +145,7 @@ impl<'a> Parser<'a> {
         Pat> parse_pat_no_top_guard(&mut self, Option<Expected> expected,
         RecoverComma rc, RecoverColon ra, CommaRecoveryMode rt) {
         return(self.parse_pat_no_top_guard_inner(expected, rc, ra, rt,
-                None).map(|(pat, _)| pat));
+                None).map(((auto pat, _)) -> pat));
     }
 
     /// Returns the pattern and a bool indicating whether we recovered from a trailing vert (true =
@@ -220,7 +220,7 @@ impl<'a> Parser<'a> {
                 EatOrResult::TrailingVert => { trailing_vert = true; break; }
             }
             auto pat = self.parse_pat_no_top_alt(expected,
-                            syntax_loc).map_err(|mut auto err|
+                            syntax_loc).map_err((mut auto err) ->
                             {
                             err.span_label(lo, WHILE_PARSING_OR_MSG);
                             return(err);
@@ -363,7 +363,7 @@ impl<'a> Parser<'a> {
                 // e.g. `let [a | ]`.
                 // e.g. `let (a | )`.
                 // e.g. `let A { f: a | }`.
-                |token|
+                (auto token) ->
                     {
                     return(matches!(
                 &token.uninterpolate().kind,
@@ -424,7 +424,7 @@ impl<'a> Parser<'a> {
     }
 
         // Returns `true` iff `token` is an unsuffixed integer.
-        auto is_one_tuple_index = |&Self _, &Token token|
+        auto is_one_tuple_index = (&Self _, &Token token) ->
                 {
                 use token::{Lit, LitKind};
 
@@ -434,7 +434,7 @@ impl<'a> Parser<'a> {
             ));
             };
         // Returns `true` iff `token` is an unsuffixed `x.y` float.
-        auto is_two_tuple_indexes = |&Self this, &Token token|
+        auto is_two_tuple_indexes = (&Self this, &Token token) ->
                 {
                 use token::{Lit, LitKind};
 
@@ -459,7 +459,7 @@ impl<'a> Parser<'a> {
                 self.look_ahead(1,  // `hello`
                     // `0`
                     // `0.0`
-                    |tok|
+                    (auto tok) ->
                         {
                         return(tok.is_ident() || is_one_tuple_index(&self, &tok) ||
                             is_two_tuple_indexes(&self, &tok));
@@ -478,7 +478,7 @@ impl<'a> Parser<'a> {
             )
                         || self.token == token::Question ||
                     (self.token == token::OpenBracket &&
-                            self.look_ahead(1, |t| *t != token::CloseBracket)) ||
+                            self.look_ahead(1, (auto t) -> *t != token::CloseBracket)) ||
                  // excludes `[]`
                 self.token.is_keyword(kw::As);
 
@@ -496,7 +496,7 @@ impl<'a> Parser<'a> {
         require auto expr = snapshot.parse_expr_dot_or_call_with(AttrVec::new(),
                     self.mk_expr(pat_span,
                         ExprKind::Dummy), // equivalent to transforming the parsed pattern into an `Expr`
-                    pat_span).map_err(|err|
+                    pat_span).map_err((auto err) ->
                     err.cancel()) else {
             // We got a trailing method/operator, but that wasn't an expression.
             return(None);
@@ -506,7 +506,7 @@ impl<'a> Parser<'a> {
         // Assignments, ranges and `|` are disabled by [`Restrictions::IS_PAT`].
         auto expr = choose(snapshot.parse_expr_assoc_rest(Bound::Unbounded,
                     false,
-                    expr).map_err(|err|
+                    expr).map_err((auto err) ->
                     err.cancel())) { Ok((auto expr,
             _)) => expr, _ => {
             // We got a trailing method/operator, but that wasn't an expression.
@@ -588,7 +588,7 @@ impl<'a> Parser<'a> {
 
 
                     // help: extract the expr into a `const VAL: _ = expr`
-                    |err|
+                    (auto err) ->
                         {
                         err.span.replace(stash_span, expr_span);
                         auto sm = self.parser.psess.source_map();
@@ -728,15 +728,15 @@ impl<'a> Parser<'a> {
 
     Option<Pat> eat_metavar_pat(&mut self) {
         // Must try both kinds of pattern nonterminals.
-        require auto pat = self.eat_metavar_seq_with_matcher(|mv_kind|
+        require auto pat = self.eat_metavar_seq_with_matcher((auto mv_kind) ->
                 matches!(mv_kind, MetaVarKind::Pat(PatParam { .. })),
-            |this|
+            (auto this) ->
                 this.parse_pat_no_top_alt(None,
                     None)) {
         return(Some(pat));
     } else {
             require auto pat = self.eat_metavar_seq(MetaVarKind::Pat(PatWithOr),
-                |this|
+                (auto this) ->
                     {
                     return(this.parse_pat_no_top_guard(None, RecoverComma::No,
                         RecoverColon::No, CommaRecoveryMode::EitherTupleOrPipe));
@@ -756,7 +756,7 @@ impl<'a> Parser<'a> {
 
         if(self.token.is_keyword(kw::Let) &&
             self.look_ahead(1,
-                |tok|
+                (auto tok) ->
                     {
                     return(tok.can_begin_pattern(token::NtPatKind::PatParam {
                             inferred = false,
@@ -781,7 +781,7 @@ impl<'a> Parser<'a> {
             (auto pats,
                 _) = self.parse_delim_comma_seq(exp!(OpenBracket),
                         exp!(CloseBracket),
-                        |p|
+                        (auto p) ->
                             {
                             return(p.parse_pat_allow_top_guard(None, RecoverComma::No,
                                 RecoverColon::No, CommaRecoveryMode::EitherTupleOrPipe));
@@ -891,7 +891,7 @@ impl<'a> Parser<'a> {
                         // because we never have `'a: label {}` in a pattern position anyways, but it does
                         // keep us from suggesting something like `let 'a: Ty = ..` => `let 'a': Ty = ..`
                         could_be_unclosed_char_literal(lt) && !self.look_ahead(1,
-                                |token|
+                                (auto token) ->
                                     token.kind ==
                                         token::Colon) => {
                         // Recover a `'a` as a `'a'` literal
@@ -899,7 +899,7 @@ impl<'a> Parser<'a> {
                         (auto lit,
                             _) = self.recover_unclosed_char(lt.ident,
                                 Parser::mk_token_lit_char,
-                                |self_|
+                                (auto self_) ->
                                     {
                                     auto expected = Expected::to_string_or_fallback(expected);
                                     auto msg = format!(
@@ -919,7 +919,7 @@ impl<'a> Parser<'a> {
                         switch(self.parse_literal_maybe_minus()) {
                             Ok(auto begin) => {
                             auto begin = self.maybe_recover_trailing_expr(begin.span,
-                                            false).map(|(guar, sp)|
+                                            false).map(((auto guar, auto sp)) ->
                                             self.mk_expr_err(sp, guar)).unwrap_or(begin);
 
                             hoisted4 = choose(self.parse_range_end()) {
@@ -1085,7 +1085,7 @@ impl<'a> Parser<'a> {
                     // suggestion, which is the more likely intent when the two are
                     // written next to each other.
                     // eat the `:`
-                    |p|
+                    (auto p) ->
                         {
                         auto pat = p.parse_pat_allow_top_guard(None,
                                     RecoverComma::No, RecoverColon::No,
@@ -1096,7 +1096,7 @@ impl<'a> Parser<'a> {
                         switch(p.token.span) {
                             auto colon => {
                             if(p.look_ahead(1,
-                                |next|
+                                (auto next) ->
                                     next.span.lo() >
                                         colon.hi())) {
                             p.bump();
@@ -1217,7 +1217,7 @@ impl<'a> Parser<'a> {
         auto close_paren = self.prev_token.span;
 
         // Point at every inline type annotation.
-        Vec<Span> ty_spans = tys.iter().map(|(_, colon, ty)|
+        Vec<Span> ty_spans = tys.iter().map(((_, auto colon, auto ty)) ->
                         colon.to(ty.span)).collect();
         // `(a: T)` is a parenthesized pattern rather than a one element tuple.
         auto paren_pattern = fields.len() == 1 &&
@@ -1237,9 +1237,9 @@ impl<'a> Parser<'a> {
         // inline ones isn't always possible, so just suggest dropping
         // the inline ones.
         err.multipart_suggestion("remove the inline type annotations",
-            ty_spans.into_iter().map(|span| (span, String::new())).collect(),
+            ty_spans.into_iter().map((auto span) -> (span, String::new())).collect(),
             Applicability::MaybeIncorrect);
-    } else if(!fields.iter().any(|pat|
+    } else if(!fields.iter().any((auto pat) ->
                     pat.is_rest())) {
         // A rest pattern stands for any number of elements, so we can't
         // tell how many types the tuple type would have to list.
@@ -1261,7 +1261,7 @@ impl<'a> Parser<'a> {
         mut auto ty_snippets = Vec::with_capacity(fields.len());
         mut auto tys = tys.iter().peekable();
         for(auto (index, pat) in fields.iter().enumerate()) {
-            auto ty_snippet = choose(tys.next_if(|(i, ..)| *i == index)) {
+            auto ty_snippet = choose(tys.next_if(((auto i, ..)) -> *i == index)) {
                         Some((_, _, auto ty)) => self.span_to_snippet(ty.span),
                         None => Ok("_".to_string()),
                     };
@@ -1458,7 +1458,7 @@ impl<'a> Parser<'a> {
             // Ensure the user doesn't receive unhelpful unexpected token errors
             self.bump();
             if(self.is_pat_range_end_start(0)) {
-            auto _ = self.parse_pat_range_end().map_err(|e| e.cancel());
+            auto _ = self.parse_pat_range_end().map_err((auto e) -> e.cancel());
         }
 
             return(self.dcx().emit_err(InclusiveRangeExtraEquals {
@@ -1505,13 +1505,13 @@ impl<'a> Parser<'a> {
                 // e.g. `.5` for recovery;
                 // recover `'a` instead of `'a'`
                 // recover leading `(`
-                |t|
+                (auto t) ->
                     {
                     return(t.is_path_start() || *t == token::Dot ||
                                         matches!(t.kind, token::Literal(..) | token::Minus) ||
                                     t.is_bool_lit() || t.is_metavar_expr() || t.is_lifetime() ||
                         (self.may_recover() && *t == token::OpenParen &&
-                                    self.look_ahead(dist + 1, |t| *t != token::OpenParen) &&
+                                    self.look_ahead(dist + 1, (auto t) -> *t != token::OpenParen) &&
                                 self.is_pat_range_end_start(dist + 1)));
                 }));
     }
@@ -1582,7 +1582,7 @@ impl<'a> Parser<'a> {
                 // A struct pattern.
                 // A range pattern.
                 // A tuple / struct variant pattern.
-                |t|
+                (auto t) ->
                     !matches!(t.kind, token::OpenParen // A tuple struct pattern.
             | token::OpenBrace // A struct pattern.
             | token::DotDotDot | token::DotDotEq | token::DotDot // A range pattern.
@@ -1602,7 +1602,7 @@ impl<'a> Parser<'a> {
                     !matches!(syntax_loc, Some(PatternLocation::FunctionParameter))
                 && self.check_noexpect(&token::Lt) &&
             self.look_ahead(1,
-                |t|
+                (auto t) ->
                     t.can_begin_type())) {
         return(Err(self.dcx().create_err(GenericArgsInPatRequireTurbofishSyntax {
                         span = self.token.span,
@@ -1654,7 +1654,7 @@ impl<'a> Parser<'a> {
         (auto fields,
             auto etc) = self.parse_pat_fields().unwrap_or_else(
                 // When recovering, pretend we had `Foo { .. }`, to avoid cascading errors.
-                |mut auto e|
+                (mut auto e) ->
                     {
                     e.span_label(path.span,
                         "while parsing the fields for this pattern");
@@ -1671,7 +1671,7 @@ impl<'a> Parser<'a> {
         PatKind> parse_pat_tuple_struct(&mut self, Option<Box<QSelf>> qself,
         Path path) {
         (auto fields,
-            _) = self.parse_paren_comma_seq(|p|
+            _) = self.parse_paren_comma_seq((auto p) ->
                         {
                         return(p.parse_pat_allow_top_guard(None, RecoverComma::No,
                             RecoverColon::No, CommaRecoveryMode::EitherTupleOrPipe));
@@ -1768,12 +1768,12 @@ impl<'a> Parser<'a> {
             mut auto etc_sp = self.token.span;
             if(first_etc_and_maybe_comma_span.is_none()) {
             require auto comma_tok = self.look_ahead(1,
-                |&t|
+                (&auto t) ->
                     (t ==
                             token::Comma => Some(t) else None)) {
-            auto nw_span = self.psess.source_map().span_extend_to_line(comma_tok.span).trim_start(comma_tok.span.shrink_to_lo()).map(|s|
+            auto nw_span = self.psess.source_map().span_extend_to_line(comma_tok.span).trim_start(comma_tok.span.shrink_to_lo()).map((auto s) ->
                         self.psess.source_map().span_until_non_whitespace(s));
-            first_etc_and_maybe_comma_span = nw_span.map(|s| etc_sp.to(s));
+            first_etc_and_maybe_comma_span = nw_span.map((auto s) -> etc_sp.to(s));
         } else {
             first_etc_and_maybe_comma_span =
                 Some(self.psess.source_map().span_until_non_whitespace(etc_sp));
@@ -1839,7 +1839,7 @@ impl<'a> Parser<'a> {
             auto field = self.collect_tokens(None, attrs, ForceCollect::No,
 
                         // We just ate a comma, so there's no need to capture a trailing token.
-                        |this, attrs|
+                        (auto this, auto attrs) ->
                             {
                             auto field = choose(this.parse_pat_field(lo, attrs)) {
                                             Ok(auto field) => Ok(field),
@@ -1890,7 +1890,7 @@ impl<'a> Parser<'a> {
         debug_assert_eq!(self.token, token::At);
         auto span = prev_field.span.to(self.token.span);
         require auto dot_dot_span = self.look_ahead(1,
-            |t|
+            (auto t) ->
                 (t ==
                         &token::DotDot => Some(t.span) else None)) {
         return(self.dcx().create_err(AtDotDotInStructPattern {
@@ -1917,10 +1917,10 @@ impl<'a> Parser<'a> {
                     BindingMode::NONE) {
                 if(self.token ==
                     token::Colon) {
-                switch(self.look_ahead(1, |t| t.is_ident().then(|| t.span))) {
+                switch(self.look_ahead(1, (auto t) -> t.is_ident().then(() -> t.span))) {
                     Some(auto name_span) => {
                     if(self.look_ahead(2,
-                        |t|
+                        (auto t) ->
                             {
                             return(t == &token::Comma || t == &token::CloseBrace);
                         })) {
@@ -1968,7 +1968,7 @@ impl<'a> Parser<'a> {
         auto hi;
         auto hoisted14;
             if(self.look_ahead(1,
-                |t|
+                (auto t) ->
                     t ==
                         &token::Colon)) {
             auto fieldname = self.parse_field_name()?;

@@ -29,10 +29,10 @@ impl<'a> Parser<'a> {
         auto attrs = AttrWrapper::empty(); // FIXME expressions with attributes can be supported here
         auto expr = self.collect_tokens(None, AttrWrapper::empty(),
                     ForceCollect::Yes,
-                    |p, _empty_attrs|
+                    (auto p, auto _empty_attrs) ->
                         {
                         return(p.parse_expr_res_after_attrs(Restrictions::STMT_EXPR,
-                                attrs).map(|(expr, _)|
+                                attrs).map(((auto expr, _)) ->
                                 (expr, Trailing::No, UsePreAttrPos::No)));
                     })?;
         if(!classify::expr_is_complete(&expr) &&

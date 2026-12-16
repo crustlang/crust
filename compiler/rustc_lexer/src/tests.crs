@@ -124,7 +124,7 @@ void test_valid_shebang() {
 void check_lexing(&str src, FrontmatterAllowed frontmatter_allowed,
     Expect expect) {
     String actual = tokenize(src,
-                    frontmatter_allowed).map(|token|
+                    frontmatter_allowed).map((auto token) ->
                     format!("{:?}\n", token)).collect();
     expect.assert_eq(&actual);
 }

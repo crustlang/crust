@@ -23,7 +23,7 @@ use crate::tree::{Node, NodeId, Problem, Text};
 use crate::generics::{genericParams, whereClause};
 use crate::items::{afterPub, alias, attributes, constant, enumeration, externBlock, implItem, isMacroItem, keptItem, macroItem, moduleItem, publicWord, structItem, traitItem};
 use crate::patterns::{hasBinding, headPattern, pattern, single};
-use crate::types::{isDeclaration, isFunction, isRequireList, isTypeFirst, qualifiedValue, typeList, typeNode};
+use crate::types::{isDeclaration, isFunction, isRequireList, isTypeFirst, isTypedClosure, qualifiedValue, typeList, typeNode};
 
 // What the parser holds while it works: the source and its tokens (both only looked at),
 // the place it is at, and what it has made so far. `half` is set while the parser stands on a >>
@@ -771,7 +771,7 @@ NodeId unpackOr(&mut Parser parser) {
     } else if(isAt(parser, "auto")) {
         found = unpack(parser);
     } else if(isAt(parser, "(")) {
-        found = tryUnpack(parser).unwrap_or_else(|| expression(parser, ASSIGNMENT));
+        found = tryUnpack(parser).unwrap_or_else(() -> expression(parser, ASSIGNMENT));
     } else {
         found = expression(parser, ASSIGNMENT);
     }
@@ -1396,7 +1396,7 @@ pub NodeId initial(&mut Parser parser) {
 NodeId bracedValue(&mut Parser parser) {
     usize start = parser.at;
     Vec<NodeId> items = namedList(parser);
-    bool named = items.iter().any(|&NodeId item| parser.nodes[*item] is Node::Named { value = Some(_), .. });
+    bool named = items.iter().any((&NodeId item) -> parser.nodes[*item] is Node::Named { value = Some(_), .. });
     bool trailing = textOf(parser, parser.tokens[parser.at - 2]) == ",";
 
     if(named == false && (items.len() > 1 || trailing)) {
@@ -1637,15 +1637,15 @@ Option<String> letFix(&Parser parser, usize first, usize last) {
     }
 
     Option<usize> equal = findOutside(parser, at, last, &["="]);
-    usize before = equal.map(|usize found| found - 1).unwrap_or(last);
+    usize before = equal.map((usize found) -> found - 1).unwrap_or(last);
     Option<usize> colon = findOutside(parser, at, before, &[":"]);
-    String name = sourceOf(parser, at, colon.map(|usize found| found - 1).unwrap_or(before));
-    String declared = colon.map(|usize found| sourceOf(parser, found + 1, before)).unwrap_or("auto".to_string());
+    String name = sourceOf(parser, at, colon.map((usize found) -> found - 1).unwrap_or(before));
+    String declared = colon.map((usize found) -> sourceOf(parser, found + 1, before)).unwrap_or("auto".to_string());
     bool lone = equal.is_none() && colon.is_none();
     bool otherwise = findOutside(parser, at, last, &["else"]).is_some();
 
     if(at <= last && lone == false && otherwise == false && name.is_empty() == false) {
-        String value = equal.map(|usize found| format!(" = {}", sourceOf(parser, found + 1, last))).unwrap_or(String::new());
+        String value = equal.map((usize found) -> format!(" = {}", sourceOf(parser, found + 1, last))).unwrap_or(String::new());
 
         fix = Some(format!("{mark}{declared} {name}{value}"));
     }
@@ -1667,7 +1667,7 @@ Vec<Stretch> piecesOf(&Parser parser, usize first, usize last) {
     mut usize start = first;
 
     while(start <= last) {
-        usize end = findOutside(parser, start, last, &[","]).map(|usize found| found - 1).unwrap_or(last);
+        usize end = findOutside(parser, start, last, &[","]).map((usize found) -> found - 1).unwrap_or(last);
 
         if(end >= start) {
             pieces.push(Stretch { first = start, last = end });
@@ -1714,13 +1714,13 @@ Option<String> functionFix(&Parser parser, usize first, usize last) {
 
     if(first + 1 <= last && at <= last && textOf(parser, parser.tokens[at]) == "(") {
         usize close = closingOf(parser, at, last);
-        Vec<String> params = piecesOf(parser, at + 1, close - 1).into_iter().map(|Stretch piece| parameterFix(parser, piece)).collect();
+        Vec<String> params = piecesOf(parser, at + 1, close - 1).into_iter().map((Stretch piece) -> parameterFix(parser, piece)).collect();
         mut String result = "void".to_string();
         mut usize next = close + 1;
         mut String rest = String::new();
 
         if(next <= last && textOf(parser, parser.tokens[next]) == "->") {
-            usize end = findOutside(parser, next + 1, last, &["where"]).map(|usize found| found - 1).unwrap_or(last);
+            usize end = findOutside(parser, next + 1, last, &["where"]).map((usize found) -> found - 1).unwrap_or(last);
 
             result = sourceOf(parser, next + 1, end);
             next = end + 1;
@@ -1863,8 +1863,18 @@ pub NodeId prefix(&mut Parser parser) {
 
     bool operator = textAt(parser) in ["-", "!", "&", "*"];
     bool range = textAt(parser) in ["..", "..="];
+    NodeId found;
 
-    return(range => openStart(parser) else (operator => prefixed(parser) else postfix(parser)));
+    // i32 (String raw) -> { … }: a closure that names what it gives back. The type stands first, so it is
+    // looked for before & or * could be read as operators.
+    // 돌려주는 타입을 적은 클로저. 타입이 맨 앞에 서니 & 나 * 를 연산자로 읽기 전에 찾는다.
+    if(isTypedClosure(parser)) {
+        found = closure(parser);
+    } else {
+        found = range => openStart(parser) else (operator => prefixed(parser) else postfix(parser));
+    }
+
+    return(found);
 }
 
 NodeId prefixed(&mut Parser parser) {
@@ -2170,13 +2180,15 @@ NodeId operand(&mut Parser parser, Token token) {
 
     return(choose(token.kind) {
         Kind::Identifier if text == "choose" && nextText(parser) == "(" => chooseExpression(parser),
-        Kind::Identifier if text == "move" && (nextText(parser) in ["|", "||"]) => closure(parser),
+        Kind::Identifier if text == "move" && (nextText(parser) in ["|", "||"]) => barClosure(parser),
+        Kind::Identifier if text == "move" => closure(parser),
         Kind::Identifier if text == "unsafe" && nextText(parser) == "{" => unsafeBlock(parser),
         Kind::Identifier if text == "async" && (nextText(parser) in ["{", "move"]) => asyncBlock(parser),
         Kind::Identifier if text == "switch" && nextText(parser) == "(" => switchAsValue(parser),
         Kind::Identifier if text == "match" => refusedMatch(parser, true),
-        Kind::Punctuation if text in ["|", "||"] => closure(parser),
+        Kind::Punctuation if text in ["|", "||"] => barClosure(parser),
         Kind::Identifier | Kind::Number | Kind::String | Kind::Char | Kind::Byte | Kind::ByteString | Kind::RawString => leaf(parser, token),
+        Kind::Punctuation if text == "(" && isClosureAt(parser, parser.at) => closure(parser),
         Kind::Punctuation if text == "(" => group(parser),
         Kind::Punctuation if text == "::" => rootPath(parser, token),
         Kind::Punctuation if text == "<" => qualifiedValue(parser),
@@ -2205,17 +2217,208 @@ NodeId switchAsValue(&mut Parser parser) {
     return(switchStatement(parser));
 }
 
-// [move] |params| body: the parser is at the move or at the first | . A parameter's type, when it is
-// written, stands in front of its name, as everywhere: |i32 a, &Mob b|. A plain name is new here.
-// 파서는 move 나 첫 | 에 서 있다. 매개변수의 타입은 적을 때 다른 곳처럼 이름 앞에 온다. 표시 없는 이름은
-// 여기서 새로 생긴다.
+// Looks ahead, at a ( : does the ) that closes it have a -> right after it? Then a closure starts here,
+// (auto x) -> x + 1, and not a value in parentheses. The brackets inside are counted.
+// 미리 본다: ( 를 닫는 ) 바로 뒤에 -> 가 있는가? 그러면 괄호 친 값이 아니라 클로저가 여기서 시작한다.
+pub bool isClosureAt(&Parser parser, usize start) {
+    mut usize at = start + 1;
+    mut usize depth = 1;
+
+    while(depth > 0 && at < parser.tokens.len()) {
+        &str text = textOf(parser, parser.tokens[at]);
+
+        if(text in ["(", "[", "{"]) {
+            depth++;
+        } else if(text in [")", "]", "}"]) {
+            depth--;
+        }
+
+        at++;
+    }
+
+    return(depth == 0 && at < parser.tokens.len() && textOf(parser, parser.tokens[at]) == "->");
+}
+
+// [move] [ReturnType] (params) -> body: the parser is at the move, the type or the ( . Every parameter
+// carries its mark, Type name or auto name, as any new name does: (i32 a, &Mob b) -> …, (auto x) -> … .
+// The type it gives back stands in front, as in front of a function: i32 (String raw) -> { … }.
+// 파서는 move, 타입, ( 중 하나에 서 있다. 매개변수마다 새 이름처럼 표시(Type name, auto name)가 붙는다.
+// 돌려주는 타입은 함수 앞에서처럼 앞에 선다.
 NodeId closure(&mut Parser parser) {
+    usize first = parser.at;
+    bool moving = isAt(parser, "move");
+    mut Vec<NodeId> params = Vec::new();
+    mut Option<NodeId> returns = None;
+
+    if(moving) {
+        parser.at++;
+    }
+
+    if(isAt(parser, "(") == false || isClosureAt(parser, parser.at) == false) {
+        returns = Some(typeNode(parser));
+    }
+
+    expect(parser, "(");
+
+    while(parser.at < parser.tokens.len() && isAt(parser, ")") == false) {
+        usize before = parser.at;
+
+        params.push(single(parser));
+
+        if(isAt(parser, ",")) {
+            parser.at++;
+        } else if(isAt(parser, ")") == false) {
+            report(parser, words(", 나 ) 가 와야 합니다", "expected `,` or `)`"));
+
+            if(parser.at == before) {
+                parser.at++;
+            }
+        }
+    }
+
+    expect(parser, ")");
+
+    usize last = parser.at;
+
+    expect(parser, "->");
+
+    NodeId body = closureBody(parser);
+
+    return(add(parser, Node::Closure { moving, returns, params, body, first, last }));
+}
+
+// The head of a bar closure written the way of this language: the move kept, the bars turned into
+// ( ) -> , and auto put in front of every plain name the parameters make. What stands between the
+// tokens is kept as written.
+// | | 클로저의 머리를 이 언어로 쓴 것. move 는 두고, 막대는 ( ) -> 로, 매개변수가 만드는 표시 없는 이름마다
+// 앞에 auto 를 붙인다. 토큰 사이의 글은 쓴 그대로 둔다.
+String barFix(&Parser parser, usize first, usize open, usize last, Option<String> returned) {
+    mut String found = (first != open) => String::from("move ") else String::new();
+
+    switch(returned) {
+        Some(auto text) => {
+            found.push_str(&text);
+            found.push_str(" ");
+        }
+        None => {}
+    }
+
+    found.push_str("(");
+
+    if(textOf(parser, parser.tokens[open]) == "|") {
+        mut usize start = open + 1;
+        mut usize depth = 0;
+
+        for(usize at in open + 1..=last) {
+            &str text = (at < last) => textOf(parser, parser.tokens[at]) else "";
+
+            if(text in ["(", "[", "{", "<"]) {
+                depth++;
+            } else if(text in [")", "]", "}", ">"]) {
+                depth = depth.saturating_sub(1);
+            } else if(text == ">>") {
+                depth = depth.saturating_sub(2);
+            }
+
+            // One parameter ends at a comma of its own level, or at the closing bar.
+            // 매개변수 하나는 제 높이의 쉼표나 닫는 막대에서 끝난다.
+            if(at == last || (text == "," && depth == 0)) {
+                if(start < at) {
+                    found.push_str(&barParam(parser, start, at));
+                }
+
+                if(at < last) {
+                    found.push_str(&parser.source[parser.tokens[at].start..parser.tokens[at + 1].start]);
+                }
+
+                start = at + 1;
+            }
+        }
+    }
+
+    found.push_str(") ->");
+
+    return(found);
+}
+
+// One parameter of a bar closure, tokens start..end, written the way of this language: a: i32 → i32 a,
+// mut a: i32 → mut i32 a; otherwise auto goes in front of each plain name it makes.
+// | | 클로저의 매개변수 하나(start..end 토큰)를 이 언어로 쓴 것. a: i32 → i32 a, mut a: i32 → mut i32 a.
+// 그 밖에는 만드는 표시 없는 이름마다 앞에 auto 를 붙인다.
+String barParam(&Parser parser, usize start, usize end) {
+    mut String found = String::new();
+    bool mutable = textOf(parser, parser.tokens[start]) == "mut";
+    usize name = mutable => start + 1 else start;
+
+    if(name + 2 < end && parser.tokens[name].kind == Kind::Identifier && textOf(parser, parser.tokens[name + 1]) == ":") {
+        &str mark = mutable => "mut " else "";
+
+        found = format!("{mark}{} {}", sourceOf(parser, name + 2, end - 1), textOf(parser, parser.tokens[name]));
+    } else {
+        for(usize at in start..end) {
+            Token token = parser.tokens[at];
+
+            if(at > start) {
+                found.push_str(&parser.source[parser.tokens[at - 1].end..token.start]);
+            }
+
+            if(isBareName(parser, at, start, end)) {
+                found.push_str("auto ");
+            }
+
+            found.push_str(textOf(parser, token));
+        }
+    }
+
+    return(found);
+}
+
+// Is the token at `at`, among the parameters start..end of a bar closure, a plain name the parameters
+// make? A small name that no type stands in front of, with the end of a pattern after it (so not a type
+// such as i32, nor a path).
+// | | 클로저의 매개변수(start..end) 가운데 at 의 토큰이 매개변수가 만드는 표시 없는 이름인가? 앞에 타입이 없고
+// 뒤에 패턴의 끝이 오는 소문자 이름(그래서 i32 같은 타입도, 경로도 아니다).
+bool isBareName(&Parser parser, usize at, usize start, usize end) {
+    Token token = parser.tokens[at];
+    &str text = textOf(parser, token);
+    char lead = text.chars().next().unwrap_or('A');
+    bool small = (lead in ['a'..='z']) || (lead == '_' && text.len() > 1);
+    bool word = text in ["auto", "mut", "ref", "true", "false", "self"];
+    bool before = at == start || (textOf(parser, parser.tokens[at - 1]) in [",", "(", "&", "&&", "[", "{", "mut"]);
+    bool after = at + 1 >= end || (textOf(parser, parser.tokens[at + 1]) in [",", ")", "]", "}", "@"]);
+
+    return(token.kind == Kind::Identifier && small && word == false && before && after);
+}
+
+// The body of a closure: a value, or a block. A value at the end of the closure's own block goes out with
+// return, even inside a choose arm.
+// 클로저의 몸통: 값, 또는 블록. 클로저 블록 끝의 값은 choose 갈래 안이라도 return 으로 낸다.
+NodeId closureBody(&mut Parser parser) {
+    usize arms = parser.arms;
+
+    parser.arms = 0;
+
+    NodeId body = isAt(parser, "{") => block(parser) else expression(parser, ABOVE_ASSIGNMENT);
+
+    parser.arms = arms;
+
+    return(body);
+}
+
+// [move] |params| body, the Rust form: an error. It is read on all the same, and the fix writes its head
+// the way of this language: |x, (a, b)| → (auto x, (auto a, auto b)) ->, || → () -> .
+// The parser is at the move or at the first | .
+// Rust 형태: 에러다. 그래도 끝까지 읽고, 고친 모양은 머리를 이 언어의 방식으로 쓴다. 파서는 move 나 첫 | 에 서 있다.
+NodeId barClosure(&mut Parser parser) {
+    usize first = parser.at;
     bool moving = isAt(parser, "move");
     mut Vec<NodeId> params = Vec::new();
 
     if(moving) {
         parser.at++;
     }
+
+    usize open = parser.at;
 
     if(isAt(parser, "||")) {
         parser.at++;
@@ -2228,15 +2431,11 @@ NodeId closure(&mut Parser parser) {
 
             params.push(single(parser));
 
+            // a: i32, the Rust order: stepped over, the fix of the whole head turns it round.
+            // Rust 순서의 a: i32. 건너뛰고, 머리 전체의 고친 모양이 순서를 바꾼다.
             if(isAt(parser, ":")) {
-                usize colon = parser.at;
-
                 parser.at++;
                 typeNode(parser);
-
-                String fix = format!("{} {}", sourceOf(parser, colon + 1, parser.at - 1), sourceOf(parser, before, colon - 1));
-
-                reportFix(parser, before, parser.at - 1, words("클로저 매개변수의 타입(closure parameter type)을 이름 뒤에 썼습니다", "the closure parameter's type comes after its name"), words("타입은 이름 앞에 씁니다", "write the type in front of the name"), Some(fix));
             }
 
             if(isAt(parser, ",")) {
@@ -2254,34 +2453,26 @@ NodeId closure(&mut Parser parser) {
         expect(parser, "|");
     }
 
+    usize last = parser.at - 1;
+    mut usize end = last;
+    mut Option<String> returned = None;
+
+    // |a: i32| -> i32 { … }: the type it gives back goes in front, i32 (i32 a) -> { … }.
+    // 돌려주는 타입은 앞으로 간다.
     if(isAt(parser, "->")) {
         usize arrow = parser.at;
 
         parser.at++;
         typeNode(parser);
-        reportFix(parser, arrow, parser.at - 1, words("클로저의 반환 타입(closure return type)은 적지 않습니다", "a closure does not take a return type"), words("지우세요. 타입이 필요하면 매개변수 이름 앞에 씁니다: |i32 a|", "take it out; if a type is needed, write it in front of the parameter name: |i32 a|"), Some(String::new()));
-
-        // What is taken out runs up to the next token, so no double space is left behind.
-        // 지우는 범위를 다음 토큰까지 늘려 빈칸이 둘 남지 않게 한다.
-        if(parser.at < parser.tokens.len()) {
-            usize next = parser.tokens[parser.at].start;
-            usize count = parser.problems.len();
-
-            parser.problems[count - 1].end = next;
-        }
+        end = parser.at - 1;
+        returned = Some(sourceOf(parser, arrow + 1, end));
     }
 
-    // A value at the end of the closure's own block goes out with return, even inside a choose arm.
-    // 클로저 블록 끝의 값은 choose 갈래 안이라도 return 으로 낸다.
-    usize arms = parser.arms;
+    reportFix(parser, first, end, words("클로저(closure)는 (매개변수) -> 몸통 으로 씁니다", "a closure is written (params) -> body"), words("매개변수에는 새 이름처럼 표시를 붙이고, 돌려주는 타입은 앞에 씁니다: i32 (auto x) -> { … }", "mark each parameter as any new name, and write the type it gives back in front: i32 (auto x) -> { … }"), Some(barFix(parser, first, open, last, returned)));
 
-    parser.arms = 0;
+    NodeId body = closureBody(parser);
 
-    NodeId body = isAt(parser, "{") => block(parser) else expression(parser, ABOVE_ASSIGNMENT);
-
-    parser.arms = arms;
-
-    return(add(parser, Node::Closure { moving, params, body }));
+    return(add(parser, Node::Closure { moving, returns = None, params, body, first, last }));
 }
 
 NodeId leaf(&mut Parser parser, Token token) {

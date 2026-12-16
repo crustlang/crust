@@ -85,7 +85,7 @@ Vec<String> split_block_comment_into_lines(&str text, CharPos col) {
     mut Vec<String> res = vec![];
     mut auto lines = text.lines();
     // just push the first line
-    res.extend(lines.next().map(|it| it.to_string()));
+    res.extend(lines.next().map((auto it) -> it.to_string()));
     // for other lines, strip common whitespace prefix
     for(auto line in lines) {
         res.push(trim_whitespace_prefix(line, col).to_string());
@@ -203,7 +203,7 @@ impl<'a> Comments<'a> {
         if(cmnt.style != CommentStyle::Trailing) { return(None); }
         auto span_line = self.sm.lookup_char_pos(span.hi());
         auto comment_line = self.sm.lookup_char_pos(cmnt.pos);
-        auto next = next_pos.unwrap_or_else(|| cmnt.pos + BytePos(1));
+        auto next = next_pos.unwrap_or_else(() -> cmnt.pos + BytePos(1));
         if(span.hi() < cmnt.pos && cmnt.pos < next &&
             span_line.line ==
                 comment_line.line) { return(Some(self.next().unwrap())); }
@@ -279,7 +279,7 @@ void print_crate_inner<'a>(&mut State<'a> s, &ast::Crate krate,
     s.maybe_print_shebang();
 
     if(is_expanded &&
-        !krate.attrs.iter().any(|attr|
+        !krate.attrs.iter().any((auto attr) ->
                     attr.has_name(sym::no_core))) {
     // We need to print `#![no_std]` (and its feature gate) so that
     // compiling pretty-printed source won't inject libstd again.
@@ -566,11 +566,11 @@ pub trait PrintState<'a>: std::ops::Deref<Target = pp::Printer> +
     }
 
     Option<&'b Comment> peek_comment<'b>(&'b self) where 'a: 'b {
-        return(self.comments().and_then(|c| c.peek()));
+        return(self.comments().and_then((auto c) -> c.peek()));
     }
 
     Option<Comment> next_comment(&mut self) {
-        return(self.comments_mut().and_then(|c| c.next()));
+        return(self.comments_mut().and_then((auto c) -> c.next()));
     }
 
     void maybe_print_trailing_comment(&mut self, rustc_span::Span span,
@@ -611,7 +611,7 @@ pub trait PrintState<'a>: std::ops::Deref<Target = pp::Printer> +
         // Isolated, starts with #! and doesn't continue with `[`
         // See [rustc_lexer::strip_shebang] and [gather_comments] from pprust/state.rs for details
         if(cmnt.style == CommentStyle::Isolated &&
-            cmnt.lines.first().is_some_and(|l|
+            cmnt.lines.first().is_some_and((auto l) ->
                     l.starts_with("#!"))) {
         auto cmnt = self.next_comment().unwrap();
         self.print_comment(cmnt);
@@ -820,7 +820,7 @@ pub trait PrintState<'a>: std::ops::Deref<Target = pp::Printer> +
         Option<Spacing> open_spacing, &TokenStream tts,
         bool convert_dollar_crate, Span span) {
         auto cb = (delim ==
-                        tk::Delimiter::Brace).then(|| self.cbox(INDENT_UNIT));
+                        tk::Delimiter::Brace).then(() -> self.cbox(INDENT_UNIT));
         switch(header) {
             Some(MacHeader::Path(auto path)) => {
                 self.print_path(path, false, 0);
@@ -1070,55 +1070,55 @@ pub trait PrintState<'a>: std::ops::Deref<Target = pp::Printer> +
     }
 
     String ty_to_string(&self, &ast::Ty ty) {
-        return(Self::to_string(|s| s.print_type(ty)));
+        return(Self::to_string((auto s) -> s.print_type(ty)));
     }
 
     String pat_to_string(&self, &ast::Pat pat) {
-        return(Self::to_string(|s| s.print_pat(pat)));
+        return(Self::to_string((auto s) -> s.print_pat(pat)));
     }
 
     String expr_to_string(&self, &ast::Expr e) {
-        return(Self::to_string(|s| s.print_expr(e, FixupContext::default())));
+        return(Self::to_string((auto s) -> s.print_expr(e, FixupContext::default())));
     }
 
     String meta_item_lit_to_string(&self, &ast::MetaItemLit lit) {
-        return(Self::to_string(|s| s.print_meta_item_lit(lit)));
+        return(Self::to_string((auto s) -> s.print_meta_item_lit(lit)));
     }
 
     String stmt_to_string(&self, &ast::Stmt stmt) {
-        return(Self::to_string(|s| s.print_stmt(stmt)));
+        return(Self::to_string((auto s) -> s.print_stmt(stmt)));
     }
 
     String item_to_string(&self, &ast::Item i) {
-        return(Self::to_string(|s| s.print_item(i)));
+        return(Self::to_string((auto s) -> s.print_item(i)));
     }
 
     String assoc_item_to_string(&self, &ast::AssocItem i) {
-        return(Self::to_string(|s| s.print_assoc_item(i)));
+        return(Self::to_string((auto s) -> s.print_assoc_item(i)));
     }
 
     String foreign_item_to_string(&self, &ast::ForeignItem i) {
-        return(Self::to_string(|s| s.print_foreign_item(i)));
+        return(Self::to_string((auto s) -> s.print_foreign_item(i)));
     }
 
     String path_to_string(&self, &ast::Path p) {
-        return(Self::to_string(|s| s.print_path(p, false, 0)));
+        return(Self::to_string((auto s) -> s.print_path(p, false, 0)));
     }
 
     String vis_to_string(&self, &ast::Visibility v) {
-        return(Self::to_string(|s| s.print_visibility(v)));
+        return(Self::to_string((auto s) -> s.print_visibility(v)));
     }
 
     String impl_restriction_to_string(&self, &ast::ImplRestriction r) {
-        return(Self::to_string(|s| s.print_impl_restriction(r)));
+        return(Self::to_string((auto s) -> s.print_impl_restriction(r)));
     }
 
     String mut_restriction_to_string(&self, &ast::MutRestriction r) {
-        return(Self::to_string(|s| s.print_mut_restriction(r)));
+        return(Self::to_string((auto s) -> s.print_mut_restriction(r)));
     }
 
     String block_to_string(&self, &ast::Block blk) {
-        return(Self::to_string(|s|
+        return(Self::to_string((auto s) ->
                 {
                 (auto cb, auto ib) = s.head("");
                 return(s.print_block(blk, cb, ib));
@@ -1126,11 +1126,11 @@ pub trait PrintState<'a>: std::ops::Deref<Target = pp::Printer> +
     }
 
     String attr_item_to_string(&self, &ast::AttrItem ai) {
-        return(Self::to_string(|s| s.print_attr_item(ai, ai.path.span)));
+        return(Self::to_string((auto s) -> s.print_attr_item(ai, ai.path.span)));
     }
 
     String tts_to_string(&self, &TokenStream tokens) {
-        return(Self::to_string(|s| s.print_tts(tokens, false)));
+        return(Self::to_string((auto s) -> s.print_tts(tokens, false)));
     }
 
     String to_string(impl FnOnce(&mut State<'_>) f) {
@@ -1159,7 +1159,7 @@ impl<'a> PrintState<'a> for State<'a> {
             ast::GenericArgs::AngleBracketed(auto data) => {
             self.word("<");
             self.commasep(Inconsistent, &data.args,
-                |s, arg|
+                (auto s, auto arg) ->
                     choose(arg) {
                             ast::AngleBracketedArg::Arg(auto a) => s.print_generic_arg(a),
                             ast::AngleBracketedArg::Constraint(auto c) => s.print_assoc_item_constraint(c),
@@ -1170,7 +1170,7 @@ impl<'a> PrintState<'a> for State<'a> {
             ast::GenericArgs::Parenthesized(auto data) => {
             self.word("(");
             self.commasep(Inconsistent, &data.inputs,
-                |s, param| s.print_param(param, false));
+                (auto s, auto param) -> s.print_param(param, false));
             self.word(")");
             self.print_fn_ret_ty(&data.output);
         }
@@ -1221,7 +1221,7 @@ impl<'a> State<'a> {
 
     void commasep_exprs(&mut self, Breaks b, &[Box<ast::Expr>] exprs) {
         self.commasep_cmnt(b, exprs,
-            |s, e| s.print_expr(e, FixupContext::default()), |e| e.span);
+            (auto s, auto e) -> s.print_expr(e, FixupContext::default()), (auto e) -> e.span);
     }
 
     pub void print_opt_lifetime(&mut self, &Option<ast::Lifetime> lifetime) {
@@ -1234,7 +1234,7 @@ impl<'a> State<'a> {
         if(!fields.is_empty()) {
         self.space();
         self.commasep(Consistent, fields,
-            |s, field| { s.print_ident(*field); });
+            (auto s, auto field) -> { s.print_ident(*field); });
         self.space();
     }
 
@@ -1366,7 +1366,7 @@ impl<'a> State<'a> {
             ast::TyKind::Never => { self.word("noreturn"); }
             ast::TyKind::Tup(auto elts) => {
             self.popen();
-            self.commasep(Inconsistent, elts, |s, ty| s.print_type(ty));
+            self.commasep(Inconsistent, elts, (auto s, auto ty) -> s.print_type(ty));
             if(elts.len() == 1) { self.word(","); }
             self.pclose();
         }
@@ -1553,7 +1553,7 @@ impl<'a> State<'a> {
             }
                 ast::ExprKind::Assign(auto lhs, auto rhs,
                 _) if crs::needs_sink(rhs) => {
-                auto place = Self::to_string(|s|
+                auto place = Self::to_string((auto s) ->
                             s.print_expr(lhs, FixupContext::default()));
                 self.print_tail(rhs, Sink::Assign(place));
             }
@@ -1604,8 +1604,8 @@ impl<'a> State<'a> {
         // A tail with attributes is printed from a copy without them (the attributes go in front). The
         // copies are made here, before the loop, so the values hoisted out of them are found by address.
         // 속성 달린 마지막 값은 속성을 뺀 복사본으로 쓴다. 꺼내 둔 값을 주소로 찾으니 복사는 여기서 한 번만 한다.
-        Vec<Option<ast::Expr>> plains = blk.stmts.iter().enumerate().map(|(i,
-                            st)|
+        Vec<Option<ast::Expr>> plains = blk.stmts.iter().enumerate().map(((auto i,
+                            auto st)) ->
                         choose(&st.kind) {
                                 ast::StmtKind::Expr(auto e) if i >= tails &&
                                     !e.attrs.is_empty() => {
@@ -1724,7 +1724,7 @@ impl<'a> State<'a> {
         auto needs_reorder;
             {
             mut auto seen_explicit = false;
-            needs_reorder = asm.operands.iter().any(|(op, _)|
+            needs_reorder = asm.operands.iter().any(((auto op, _)) ->
                     {
                     if(is_explicit_reg(op)) {
                     seen_explicit = true;
@@ -1735,7 +1735,7 @@ impl<'a> State<'a> {
 
         if(!needs_reorder) {
         auto template = InlineAsmTemplatePiece::to_string(&asm.template);
-        auto operands = asm.operands.iter().map(|(op, _)| op).collect();
+        auto operands = asm.operands.iter().map(((auto op, _)) -> op).collect();
         return((template, operands));
     }
 
@@ -1755,7 +1755,7 @@ impl<'a> State<'a> {
 
         // Remap template placeholder indices and reuse the existing Display
         // impl to build the template string.
-        auto remapped = asm.template.iter().map(|piece|
+        auto remapped = asm.template.iter().map((auto piece) ->
                         choose(piece) {
                                 InlineAsmTemplatePiece::Placeholder {
                                 auto operand_idx, auto modifier, auto span
@@ -1769,7 +1769,7 @@ impl<'a> State<'a> {
                                 auto other => other.clone(),
                             }).collect::<Vec<_>>();
         auto template = InlineAsmTemplatePiece::to_string(&remapped);
-        auto operands = order.iter().map(|&idx|
+        auto operands = order.iter().map((&auto idx) ->
                         &asm.operands[idx].0).collect();
         return((template, operands));
     }
@@ -1795,13 +1795,13 @@ impl<'a> State<'a> {
 
         self.popen();
         self.commasep(Consistent, &args,
-            |s, arg|
+            (auto s, auto arg) ->
                 choose(arg) {
                         AsmArg::Template(auto template) => s.print_string(template,
                             ast::StrStyle::Cooked),
                         AsmArg::Operand(auto op) => {
-                        auto print_reg_or_class = |&mut Self s,
-                                &InlineAsmRegOrRegClass r|
+                        auto print_reg_or_class = (&mut Self s,
+                                &InlineAsmRegOrRegClass r) ->
                                 choose(r) {
                                         InlineAsmRegOrRegClass::Reg(auto r) => s.print_symbol(*r,
                                             ast::StrStyle::Cooked),
@@ -1895,7 +1895,7 @@ impl<'a> State<'a> {
                         s.word("options");
                         s.popen();
                         s.commasep(Inconsistent, &opts.human_readable_names(),
-                            |s, &opt| { s.word(opt); });
+                            (auto s, &auto opt) -> { s.word(opt); });
                         s.pclose();
                     }
                     });
@@ -1990,11 +1990,11 @@ impl<'a> State<'a> {
             self.print_qpath(path, qself, true);
         } else { self.print_path(path, true, 0); }
             self.popen();
-            self.commasep(Inconsistent, elts, |s, p| s.print_pat(p));
+            self.commasep(Inconsistent, elts, (auto s, auto p) -> s.print_pat(p));
             self.pclose();
         }
             PatKind::Or(auto pats) => {
-            self.strsep("|", true, Inconsistent, pats, |s, p| s.print_pat(p));
+            self.strsep("|", true, Inconsistent, pats, (auto s, auto p) -> s.print_pat(p));
         }
             PatKind::Path(None,
             auto path) => { self.print_path(path, true, 0); }
@@ -2011,7 +2011,7 @@ impl<'a> State<'a> {
                     *etc == ast::PatFieldsRest::None;
             if(!empty) { self.space(); }
             self.commasep_cmnt(Consistent, fields,
-                |s, f|
+                (auto s, auto f) ->
                     {
                     auto cb = s.cbox(INDENT_UNIT);
                     if(!f.is_shorthand) {
@@ -2021,7 +2021,7 @@ impl<'a> State<'a> {
                 }
                     s.print_pat(&f.pat);
                     s.end(cb);
-                }, |f| f.pat.span);
+                }, (auto f) -> f.pat.span);
             if(etc is ast::PatFieldsRest::Rest(_) |
             ast::PatFieldsRest::Recovered(_)) {
             if(!fields.is_empty()) { self.word_space(","); }
@@ -2035,7 +2035,7 @@ impl<'a> State<'a> {
         }
             PatKind::Tuple(auto elts) => {
             self.popen();
-            self.commasep(Inconsistent, elts, |s, p| s.print_pat(p));
+            self.commasep(Inconsistent, elts, (auto s, auto p) -> s.print_pat(p));
             if(elts.len() == 1) { self.word(","); }
             self.pclose();
         }
@@ -2098,7 +2098,7 @@ impl<'a> State<'a> {
         }
             PatKind::Slice(auto elts) => {
             self.word("[");
-            self.commasep(Inconsistent, elts, |s, p| s.print_pat(p));
+            self.commasep(Inconsistent, elts, (auto s, auto p) -> s.print_pat(p));
             self.word("]");
         }
             PatKind::Rest => { self.word(".."); }
@@ -2179,7 +2179,7 @@ impl<'a> State<'a> {
                 self.word("use");
                 self.word("<");
                 self.commasep(Inconsistent, args,
-                    |s, arg|
+                    (auto s, auto arg) ->
                         choose(arg) {
                                 ast::PreciseCapturingArg::Arg(auto p,
                                 _) => s.print_path(p, false, 0),
@@ -2217,7 +2217,7 @@ impl<'a> State<'a> {
         self.word("<");
 
         self.commasep(Inconsistent, generic_params,
-            |s, param|
+            (auto s, auto param) ->
                 {
                 s.print_outer_attributes_inline(&param.attrs);
                 switch(&param.kind) {
@@ -2287,7 +2287,10 @@ impl<'a> State<'a> {
 
         auto old = std::mem::replace(&mut self.marks, false);
         switch(input.ty.kind) {
+            // (auto x) -> … : a closure's parameter with no type carries auto, as any new name does.
+            // 타입 없는 클로저 매개변수는 새 이름처럼 auto 를 단다.
             ast::TyKind::Infer if is_closure => {
+                self.marks = true;
                 self.print_pat(&input.pat);
             }
             _ => {
@@ -2359,7 +2362,7 @@ impl<'a> State<'a> {
 
     void print_fn_header_info(&mut self, ast::FnHeader header) {
         self.print_constness(header.constness);
-        header.coroutine_marker.map(|coroutine_marker|
+        header.coroutine_marker.map((auto coroutine_marker) ->
                 self.print_coroutine_marker(coroutine_marker));
         self.print_safety(header.safety);
 
@@ -2478,7 +2481,7 @@ impl<'a> State<'a> {
             self.print_path(&item.path, false, 0);
             self.popen();
             self.commasep(Consistent, items,
-                |s, i| s.print_meta_list_item(i));
+                (auto s, auto i) -> s.print_meta_list_item(i));
             self.pclose();
         }
         }
@@ -2492,30 +2495,30 @@ impl<'a> State<'a> {
     }
 
     pub(crate) String bounds_to_string(&self, &[ast::GenericBound] bounds) {
-        return(Self::to_string(|s| s.print_type_bounds(bounds)));
+        return(Self::to_string((auto s) -> s.print_type_bounds(bounds)));
     }
 
     pub(crate) String where_bound_predicate_to_string(&self,
         &ast::WhereBoundPredicate where_bound_predicate) {
-        return(Self::to_string(|s|
+        return(Self::to_string((auto s) ->
                 s.print_where_bound_predicate(where_bound_predicate)));
     }
 
     pub(crate) String tt_to_string(&self, &TokenTree tt) {
-        return(Self::to_string(|s| { s.print_tt(tt, false); }));
+        return(Self::to_string((auto s) -> { s.print_tt(tt, false); }));
     }
 
     pub(crate) String path_segment_to_string(&self, &ast::PathSegment p) {
-        return(Self::to_string(|s| s.print_path_segment(p, false)));
+        return(Self::to_string((auto s) -> s.print_path_segment(p, false)));
     }
 
     pub(crate) String meta_list_item_to_string(&self,
         &ast::MetaItemInner li) {
-        return(Self::to_string(|s| s.print_meta_list_item(li)));
+        return(Self::to_string((auto s) -> s.print_meta_list_item(li)));
     }
 
     pub(crate) String attribute_to_string(&self, &ast::Attribute attr) {
-        return(Self::to_string(|s| s.print_attribute(attr)));
+        return(Self::to_string((auto s) -> s.print_attribute(attr)));
     }
 }
 
@@ -2524,7 +2527,7 @@ impl<'a> State<'a> {
 bool is_plain_path(&ast::Ty ty) {
     return(choose(&ty.kind) {
                 ast::TyKind::Path(None,
-                auto path) => path.segments.iter().all(|segment|
+                auto path) => path.segments.iter().all((auto segment) ->
                         segment.args.is_none()),
                 _ => false,
             });
@@ -2539,7 +2542,7 @@ bool is_plain_path(&ast::Ty ty) {
 usize first_tail(&[ast::Stmt] stmts) {
     mut usize at = stmts.len();
 
-    if(stmts.last().is_some_and(|st| st.kind is ast::StmtKind::Expr(_))) {
+    if(stmts.last().is_some_and((auto st) -> st.kind is ast::StmtKind::Expr(_))) {
         at -= 1;
         while(at > 0 && marked_value(&stmts[at - 1])) {
             at -= 1;

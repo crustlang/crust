@@ -126,7 +126,7 @@ pub(crate) Option<(bool, Ident)> require_binding(&ast::Pat pat) {
 
 pub(crate) bool pattern_binds(&ast::Pat pat) {
     mut auto found = false;
-    pat.walk(&mut |p|
+    pat.walk(&mut (auto p) ->
                 {
                 switch(&p.kind) {
                 PatKind::Ident(_, auto ident,
@@ -165,7 +165,7 @@ pub(crate) void hoistable<'e>(&'e ast::Expr e, bool top,
         Struct(auto se) if !top &&
             matches!(se.rest, ast::StructRest::Base(_)) => { out.push(e); }
         Struct(auto se) => {
-        Vec<&'e ast::Expr> fields = se.fields.iter().filter(|field| !matches!(field.expr.kind, Repeat(..))).map(|field| &*field.expr).collect();
+        Vec<&'e ast::Expr> fields = se.fields.iter().filter((auto field) -> !matches!(field.expr.kind, Repeat(..))).map((auto field) -> &*field.expr).collect();
 
         ordered(fields, out);
     }
@@ -178,15 +178,15 @@ pub(crate) void hoistable<'e>(&'e ast::Expr e, bool top,
         // Worked out left to right: the order has to stay.
         // 왼쪽부터 계산되는 자리: 순서가 그대로 남아야 한다.
         Array(auto items) | Tup(auto items) => {
-            ordered(items.iter().map(|item| &**item).collect(), out);
+            ordered(items.iter().map((auto item) -> &**item).collect(), out);
         }
         Call(auto callee, auto args) => {
             hoistable(callee, false, out);
-            ordered(args.iter().map(|arg| &**arg).collect(), out);
+            ordered(args.iter().map((auto arg) -> &**arg).collect(), out);
         }
         MethodCall(auto call) => {
             hoistable(&call.receiver, false, out);
-            ordered(call.args.iter().map(|arg| &**arg).collect(), out);
+            ordered(call.args.iter().map((auto arg) -> &**arg).collect(), out);
         }
         Binary(_, auto left, auto right) => {
             ordered(vec![&**left, &**right], out);
@@ -211,13 +211,13 @@ void ordered<'e>(Vec<&'e ast::Expr> values, &mut Vec<&'e ast::Expr> out) {
         each.push(one);
     }
 
-    Option<usize> last = each.iter().rposition(|one| !one.is_empty());
+    Option<usize> last = each.iter().rposition((auto one) -> !one.is_empty());
 
     for(auto (at, one) in each.into_iter().enumerate()) {
-        bool taken = one.iter().any(|found| std::ptr::eq(*found, values[at]));
+        bool taken = one.iter().any((auto found) -> std::ptr::eq(*found, values[at]));
 
         out.extend(one);
-        if(!taken && last.is_some_and(|end| at < end) && !only_reads(values[at])) {
+        if(!taken && last.is_some_and((auto end) -> at < end) && !only_reads(values[at])) {
             out.push(values[at]);
         }
     }
@@ -291,7 +291,7 @@ impl<'a> State<'a> {
         }
         self.word(text);
         // The comments inside went out with the text: skip over them.
-        while(auto Some(found) = self.comments.as_ref().and_then(|c|
+        while(auto Some(found) = self.comments.as_ref().and_then((auto c) ->
                     c.peek())) {
             if(found.pos >= span.hi()) { break; }
             self.comments.as_mut().unwrap().next();
@@ -354,8 +354,8 @@ impl<'a> State<'a> {
     pub(crate) Option<String> hoisted_name(&self, &ast::Expr e) {
         auto key = e as *const ast::Expr;
 
-        return(self.hoisted.iter().find(|(k, _)|
-                        *k == key).map(|(_, n)| n.clone()));
+        return(self.hoisted.iter().find(((auto k, _)) ->
+                        *k == key).map(((_, auto n)) -> n.clone()));
     }
 
     /// Works out, before a statement, the values found by `hoistable`:
@@ -541,9 +541,9 @@ impl<'a> State<'a> {
         &ast::Block then, Option<&ast::Expr> els, Sink sink) {
         mut auto parts = Vec::new();
         flatten_and(cond, &mut parts);
-        auto lets = parts.iter().filter(|part|
+        auto lets = parts.iter().filter((auto part) ->
                         matches!(part.kind, ast::ExprKind::Let(..))).count();
-        auto sliced = parts.iter().any(|part|
+        auto sliced = parts.iter().any((auto part) ->
                     matches!(&part.kind, ast::ExprKind::Let(pat, ..) if has_slice(pat)));
         auto tangled = lets > 1 ||
                     (lets == 1 &&
@@ -783,7 +783,7 @@ impl<'a> State<'a> {
                     held = name_expr(&name, value.span);
                 }
                 self.pattern_steps_by(&loc.pat, &held, &mut steps, true);
-                if(steps.iter().all(|step| matches!(step, Step::Hold(..) | Step::Decl(..) | Step::Cond(..)))) {
+                if(steps.iter().all((auto step) -> matches!(step, Step::Hold(..) | Step::Decl(..) | Step::Cond(..)))) {
                     auto span = loc.span;
                     for(auto step in steps) {
                         // The length test is left out: the pattern cannot fail, the compiler saw to it.
@@ -807,7 +807,7 @@ impl<'a> State<'a> {
         auto name)) => {
         self.word("require ");
         if(mutable) { self.word_nbsp("mut"); }
-        self.print_decl(None, |s| s.print_ident(name));
+        self.print_decl(None, (auto s) -> s.print_ident(name));
         self.word(" = ");
         self.print_expr(init, FixupContext::default());
         self.word(" else ");
@@ -821,7 +821,7 @@ impl<'a> State<'a> {
     }
         _ => {}
         }
-        auto value = init.map(|(e, _)| e);
+        auto value = init.map(((auto e, _)) -> e);
         // (auto a, auto b) = match … { … }: a value that needs statements goes into a name of its own first,
         // and the pattern takes that name apart.
         // 문장이 필요한 값은 먼저 이름 하나에 받고, 패턴은 그 이름을 나눈다.
@@ -855,14 +855,14 @@ impl<'a> State<'a> {
             self.print_tail(v, Sink::Assign(temp.clone()));
             self.space_if_not_bol();
             if(m.is_mut()) { self.word_nbsp("mut"); }
-            self.print_decl(loc.ty.as_deref(), |s| s.print_ident(*ident));
+            self.print_decl(loc.ty.as_deref(), (auto s) -> s.print_ident(*ident));
             self.word(format!(" = {temp};"));
             return;
         }
         }
             if(m.is_mut()) { self.word_nbsp("mut"); }
             auto repeat = matches!(value.map(|v| &v.kind), Some(ast::ExprKind::Repeat(..)));
-            switch((loc.ty.as_deref(), value.map(|v| &v.kind))) {
+            switch((loc.ty.as_deref(), value.map((auto v) -> &v.kind))) {
                 (None,
                 Some(ast::ExprKind::Repeat(_,
                 auto size))) => {
@@ -873,7 +873,7 @@ impl<'a> State<'a> {
                 self.word("]");
             }
                 (auto ty,
-                _) => { self.print_decl(ty, |s| s.print_ident(*ident)); }
+                _) => { self.print_decl(ty, (auto s) -> s.print_ident(*ident)); }
             }
             auto array = repeat ||
                     matches!(loc.ty.as_deref().map(|t| &t.kind), Some(ast::TyKind::Array(..)));
@@ -897,9 +897,9 @@ impl<'a> State<'a> {
             // declared on its own: mut auto path; auto path_span;
             // 지금 만들고 값은 나중에 하나씩 받는 이름들. 하나씩 따로 선언한다.
             PatKind::Tuple(auto pats) if value.is_none() &&
-                pats.iter().all(|pat|
+                pats.iter().all((auto pat) ->
                         matches!(&pat.kind, PatKind::Ident(BindingMode(ByRef::No, _), ident, None) if is_binding_name(*ident))) => {
-            auto types = choose(loc.ty.as_deref().map(|t| &t.kind)) {
+            auto types = choose(loc.ty.as_deref().map((auto t) -> &t.kind)) {
                         Some(ast::TyKind::Tup(auto list)) if list.len() ==
                             pats.len() => Some(list),
                         _ => None,
@@ -909,13 +909,13 @@ impl<'a> State<'a> {
                     auto m), auto ident, _) => (m, ident), _ => { continue; } };
                 if(at > 0) { self.space_if_not_bol(); }
                 if(m.is_mut()) { self.word_nbsp("mut"); }
-                self.print_decl(types.map(|list| &*list[at]),
-                    |s| s.print_ident(*ident));
+                self.print_decl(types.map((auto list) -> &*list[at]),
+                    (auto s) -> s.print_ident(*ident));
                 self.word(";");
             }
         }
             PatKind::Tuple(auto pats) => {
-            auto types = choose(loc.ty.as_deref().map(|t| &t.kind)) {
+            auto types = choose(loc.ty.as_deref().map((auto t) -> &t.kind)) {
                         Some(ast::TyKind::Tup(auto list)) if list.len() ==
                             pats.len() => Some(list),
                         _ => None,
@@ -928,7 +928,7 @@ impl<'a> State<'a> {
                     None),
                     Some(auto list)) => {
                     if(m.is_mut()) { self.word_nbsp("mut"); }
-                    self.print_decl(Some(&list[at]), |s| s.print_ident(*ident));
+                    self.print_decl(Some(&list[at]), (auto s) -> s.print_ident(*ident));
                 }
                     _ => {
                     auto old = std::mem::replace(&mut self.marks, true);
@@ -957,10 +957,10 @@ impl<'a> State<'a> {
         require auto text = comments.sm.span_to_snippet(e.span) else {
             return(true);
         }
-        auto word = |Option<char> c|
-                c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+        auto word = (Option<char> c) ->
+                c.is_some_and((auto c) -> c.is_alphanumeric() || c == '_');
 
-        return(text.match_indices(name).any(|(at, _)|
+        return(text.match_indices(name).any(((auto at, _)) ->
                     {
                     return(!word(text[..at].chars().last()) &&
                         !word(text[at + name.len()..].chars().next()));
@@ -1020,7 +1020,7 @@ impl<'a> State<'a> {
             _ => { rest.push(part); }
         }
     }
-    if(rest.iter().any(|p| has_let(p)) ||
+    if(rest.iter().any((auto p) -> has_let(p)) ||
         lets.len() >
             1) {
     // Too tangled for one switch: left as it is.
@@ -1041,14 +1041,14 @@ void flatten_and<'e>(&'e ast::Expr e, &mut Vec<&'e ast::Expr> out) {
 
 /// panic!, unreachable!, todo!, unimplemented!: they never come back.
 bool diverges(&ast::MacCall mac) {
-    auto name = mac.path.segments.last().map(|s|
+    auto name = mac.path.segments.last().map((auto s) ->
                     s.ident.name.as_str().to_string()).unwrap_or_default();
 
     return(matches!(name.as_str(), "panic" | "unreachable" | "todo" | "unimplemented"));
 }
 
 bool arms_simple(&[ast::Arm] arms) {
-    return(arms.iter().all(|arm|
+    return(arms.iter().all((auto arm) ->
                 choose(&arm.body) {
                         Some(auto body) => !needs_sink(body) && !leaves(body) &&
                             !is_statement_like(body),
@@ -1206,7 +1206,7 @@ bool breaks_with_value(&ast::Block body, Option<&ast::Label> label) {
         }
     }
     mut auto found = Found {
-            label = label.map(|found| found.ident.name),
+            label = label.map((auto found) -> found.ident.name),
             depth = 0,
             found = false,
         };
@@ -1218,7 +1218,7 @@ bool breaks_with_value(&ast::Block body, Option<&ast::Label> label) {
 /// 슬라이스 패턴 매개변수를 받는 클로저인가.
 pub(crate) bool closure_has_slice(&ast::Expr expr) {
     return(choose(&expr.kind) {
-                ast::ExprKind::Closure(auto closure) => closure.fn_decl.inputs.iter().any(|param| has_slice(&param.pat)),
+                ast::ExprKind::Closure(auto closure) => closure.fn_decl.inputs.iter().any((auto param) -> has_slice(&param.pat)),
                 _ => false,
             });
 }
@@ -1234,8 +1234,8 @@ pub(crate) Option<ast::Expr> tangled_while(&ast::Expr expr) {
     } };
     mut Vec<&ast::Expr> parts = Vec::new();
     flatten_and(test, &mut parts);
-    auto lets = parts.iter().filter(|part| matches!(part.kind, ast::ExprKind::Let(..))).count();
-    auto sliced = parts.iter().any(|part| matches!(&part.kind, ast::ExprKind::Let(pat, ..) if has_slice(pat)));
+    auto lets = parts.iter().filter((auto part) -> matches!(part.kind, ast::ExprKind::Let(..))).count();
+    auto sliced = parts.iter().any((auto part) -> matches!(&part.kind, ast::ExprKind::Let(pat, ..) if has_slice(pat)));
     if(lets == 0 || (parts.len() == 1 && sliced == false)) {
         return(None);
     }
@@ -1279,7 +1279,7 @@ ast::Stmt stmt_of(ast::StmtKind kind, rustc_span::Span span) {
 /// 패턴이 만드는 이름들. 차례대로, mut 인지와 함께.
 Vec<(bool, Ident)> pattern_names(&ast::Pat pat) {
     mut auto names = Vec::new();
-    pat.walk(&mut |p|
+    pat.walk(&mut (auto p) ->
                 {
                 switch(&p.kind) {
                 PatKind::Ident(BindingMode(_, auto m), auto ident,
@@ -1307,7 +1307,7 @@ impl<'a> State<'a> {
         // | 의 갈래마다 같은 이름이 나온다. 한 번씩만 센다.
         mut auto names = pattern_names(pat);
         mut auto seen = Vec::new();
-        names.retain(|(_, ident)|
+        names.retain(((_, auto ident)) ->
                 {
                     if(seen.contains(&ident.name)) {
                     return(false);
@@ -1319,11 +1319,11 @@ impl<'a> State<'a> {
         // arm after arm, its names taken out as a tuple.
         // 슬라이스 패턴은 choose 갈래에 못 선다. 같은 뜻의 match 로 만들어 갈래를 차례로 연다.
         auto span = init.span;
-        thin_vec::ThinVec<Box<ast::Expr>> given = names.iter().map(|(_,
-                            ident)|
+        thin_vec::ThinVec<Box<ast::Expr>> given = names.iter().map(((_,
+                            auto ident)) ->
                         Box::new(name_expr(ident.name.as_str(), span))).collect();
-        thin_vec::ThinVec<ast::Pat> declared = names.iter().map(|(mutable,
-                            ident)|
+        thin_vec::ThinVec<ast::Pat> declared = names.iter().map(((auto mutable,
+                            auto ident)) ->
                         {
                         auto m = (*mutable => ast::Mutability::Mut else ast::Mutability::Not);
                         return(ast::Pat {
@@ -1343,7 +1343,7 @@ impl<'a> State<'a> {
                         kind = PatKind::Tuple(declared),
                         span,
                     }));
-        auto arm = |ast::Pat pat, ast::Expr body|
+        auto arm = (ast::Pat pat, ast::Expr body) ->
                 ast::Arm {
                     attrs = ast::AttrVec::new(),
                     pat = Box::new(pat),
@@ -1382,9 +1382,9 @@ impl<'a> State<'a> {
         self.word(" }");
         return;
     }
-        Vec<String> declared = names.iter().map(|(mutable, ident)|
+        Vec<String> declared = names.iter().map(((auto mutable, auto ident)) ->
                         format!("{}auto {}", if *mutable { "mut " } else { "" }, ident.name)).collect();
-        Vec<String> given = names.iter().map(|(_, ident)|
+        Vec<String> given = names.iter().map(((_, auto ident)) ->
                         ident.name.to_string()).collect();
         if(names.len() ==
             1) {
@@ -1412,13 +1412,13 @@ impl<'a> State<'a> {
     pub(crate) void print_let_chain(&mut self, &[&ast::Expr] parts,
         &ast::Block then, Option<&ast::Expr> els, Sink sink) {
         auto span = then.span;
-        Vec<Part> owned = parts.iter().map(|part|
+        Vec<Part> owned = parts.iter().map((auto part) ->
                         choose(&part.kind) {
                                 ast::ExprKind::Let(auto pat, auto scrutinee,
                                 ..) => Part::Let((**pat).clone(), (**scrutinee).clone()),
                                 _ => Part::Cond((*part).clone()),
                             }).collect();
-        auto many = owned.iter().any(|part|
+        auto many = owned.iter().any((auto part) ->
                     matches!(part, Part::Let(pat, _) if alternatives_of(pat).len() > 1));
         auto skip = (els.is_some() || many) &&
                 matches!(sink, Sink::Drop | Sink::Assign(_));
@@ -1443,7 +1443,7 @@ impl<'a> State<'a> {
     thin_vec::ThinVec<ast::Stmt> chain_stmts(&mut self, &[Part] parts,
         &ast::Block then, &Sink sink, Option<&ast::Label> label,
         rustc_span::Span span) {
-        auto split = parts.iter().position(|part|
+        auto split = parts.iter().position((auto part) ->
                     matches!(part, Part::Let(pat, value) if alternatives_of(pat).len() > 1 && !is_place(value)));
         switch(split) {
             Some(auto at) => {
@@ -1474,9 +1474,9 @@ impl<'a> State<'a> {
                 auto value) => {
                 auto found = alternatives_of(pat);
                 ways =
-                    ways.into_iter().flat_map(|way|
+                    ways.into_iter().flat_map((auto way) ->
                                 {
-                                return(found.iter().map(move |alternative|
+                                return(found.iter().map(move (auto alternative) ->
                                         {
                                         mut auto next = way.clone();
                                         next.push(Part::Let(alternative.clone(), value.clone()));
@@ -1531,8 +1531,8 @@ impl<'a> State<'a> {
         mut auto caught = false;
         // [a] | [b, c] => body: one arm for each alternative, each with the same body.
         // 슬라이스가 든 | 갈래는 갈래마다 하나씩, 몸통은 똑같이.
-        Vec<ast::Arm> arms = arms.iter().flat_map(|arm|
-                        alternatives_of(&arm.pat).into_iter().map(move |pat|
+        Vec<ast::Arm> arms = arms.iter().flat_map((auto arm) ->
+                        alternatives_of(&arm.pat).into_iter().map(move (auto pat) ->
                                 {
                                     mut ast::Arm updated2 = arm.clone();
                                     updated2.pat = Box::new(pat);
@@ -1568,10 +1568,10 @@ impl<'a> State<'a> {
             // span.lo: those read the same through it. (n > 5 would not, and n is most often a copy.)
             // 이름이 bounds.as_slice() 나 span.lo 처럼만 쓰일 때만 참조를 거쳐 먼저 본다. 그런 쓰임은 참조를
             // 거쳐도 똑같이 읽힌다(n > 5 는 아니다. 그런 n 은 대개 복사되는 값이다).
-            auto first = arm.guard.as_ref().is_some_and(|guard|
+            auto first = arm.guard.as_ref().is_some_and((auto guard) ->
                         !names.is_empty() && !has_slice(&arm.pat) &&
                             only_reads_through(&guard.cond, &names));
-            mut auto guard = arm.guard.as_ref().map(|found|
+            mut auto guard = arm.guard.as_ref().map((auto found) ->
                         found.cond.clone());
             {
             if(first) {
@@ -1586,7 +1586,7 @@ impl<'a> State<'a> {
                 // 따로 붙인 이름(이름_ref)으로 받고, cond 는 * 로 읽는다.
                 if(mentions(cond,
                     &names)) {
-                Vec<rustc_span::Symbol> read = names.iter().copied().filter(|name|
+                Vec<rustc_span::Symbol> read = names.iter().copied().filter((auto name) ->
                                 mentions(cond, &[*name])).collect();
                 read_through(cond, &names);
                 auto seen = seen_names(&only_names(&arm.pat, &read));
@@ -1611,7 +1611,7 @@ impl<'a> State<'a> {
             if(first) {
             // The names again, now for the body; those it never reads stay out.
             // 이제 몸통을 위해 이름을 다시 받는다. 몸통이 읽지 않는 이름은 뺀다.
-            Vec<rustc_span::Symbol> read = names.iter().copied().filter(|name|
+            Vec<rustc_span::Symbol> read = names.iter().copied().filter((auto name) ->
                             block_mentions(&block, *name)).collect();
             self.pattern_steps_by(&only_names(&arm.pat, &read), &value,
                 &mut steps, by_value);
@@ -1771,8 +1771,8 @@ impl<'a> State<'a> {
             return;
         } };
         auto span = pat.span;
-        auto rest = items.iter().position(|item| is_rest(item));
-        auto fixed = items.len() - rest.map(|_| 1).unwrap_or(0);
+        auto rest = items.iter().position((auto item) -> is_rest(item));
+        auto fixed = items.len() - rest.map((_) -> 1).unwrap_or(0);
         auto len = method0(value.clone(), "len", span);
         if(!(rest.is_some() &&
                     fixed ==
@@ -1983,7 +1983,7 @@ Box<ast::Block> nest(Vec<Step> steps, ast::Block inner,
                                 kind = PatKind::Wild,
                                 span,
                             });
-                    auto arm = |Box<ast::Pat> pat, Box<ast::Block> body|
+                    auto arm = (Box<ast::Pat> pat, Box<ast::Block> body) ->
                             ast::Arm {
                                 attrs = ast::AttrVec::new(),
                                 pat,
@@ -2049,7 +2049,7 @@ ast::Block sink_into(&ast::Block then, &Sink sink,
     _ => {}
     }
 }
-    auto gone = inner.stmts.last().is_some_and(|last|
+    auto gone = inner.stmts.last().is_some_and((auto last) ->
                 choose(&last.kind) {
                         ast::StmtKind::Expr(auto e) |
                         ast::StmtKind::Semi(auto e) => leaves(e) ||
@@ -2088,7 +2088,7 @@ void settle(&mut thin_vec::ThinVec<ast::Stmt> stmts) {
 bool has_slice(&ast::Pat pat) {
     return(choose(&pat.kind) {
                 PatKind::Slice(..) => true,
-                PatKind::Or(auto alternatives) => alternatives.iter().any(|alternative|
+                PatKind::Or(auto alternatives) => alternatives.iter().any((auto alternative) ->
                         has_slice(alternative)),
                 PatKind::Paren(auto inner) => has_slice(inner),
                 // trait_segs @ [.., last]: a name for the whole slice, with a slice pattern inside.
@@ -2097,9 +2097,9 @@ bool has_slice(&ast::Pat pat) {
                 // Anything else behind a & (an | there) is left as written: the steps could not open it.
                 PatKind::Ref(auto inner, ..) => is_slice_root(inner) || (is_container(inner) && has_slice(inner)),
                 // (No, [param, ..]), Some([first]), PlaceRef { projection: [], .. }: a slice inside.
-                PatKind::Tuple(auto items) | PatKind::TupleStruct(_, _, auto items) => items.iter().any(|item|
+                PatKind::Tuple(auto items) | PatKind::TupleStruct(_, _, auto items) => items.iter().any((auto item) ->
                         has_slice(item)),
-                PatKind::Struct(_, _, auto fields, _) => fields.iter().any(|field|
+                PatKind::Struct(_, _, auto fields, _) => fields.iter().any((auto field) ->
                         has_slice(&field.pat)),
                 _ => false,
             });
@@ -2171,9 +2171,9 @@ bool is_place(&ast::Expr e) {
 /// Does a match need its arms tried one after another (a slice pattern, or a let in a guard)?
 /// match 의 갈래를 차례로 시험해야 하는가(슬라이스 패턴이나 가드 안의 let).
 pub(crate) bool needs_arm_chain(&[ast::Arm] arms) {
-    return(arms.iter().any(|arm|
+    return(arms.iter().any((auto arm) ->
                 has_slice(&arm.pat) ||
-                    arm.guard.as_ref().is_some_and(|guard|
+                    arm.guard.as_ref().is_some_and((auto guard) ->
                             has_let(&guard.cond))));
 }
 
@@ -2332,7 +2332,7 @@ impl<'a> State<'a> {
     /// 값을 내는 라벨 블록으로 가는 break 'a v.
     pub(crate) bool print_value_break(&mut self, &ast::Label label,
         &ast::Expr value) {
-        auto sink = choose(self.label_sinks.iter().rev().find(|(name, _)|
+        auto sink = choose(self.label_sinks.iter().rev().find(((auto name, _)) ->
                         *name ==
                             label.ident.name).cloned()) { Some((_,
             auto sink)) => sink, _ => { return(false); } };
@@ -2368,7 +2368,7 @@ impl<'a> State<'a> {
         mut auto plain = e.clone();
         auto label = choose(&plain.kind) {
                     ast::ExprKind::Loop(_, auto label,
-                    _) => label.as_ref().map(|found| found.ident.name),
+                    _) => label.as_ref().map((auto found) -> found.ident.name),
                     _ => None,
                 };
         mut auto breaks = ValueBreaks { label, depth = 0, sink };
@@ -2454,7 +2454,7 @@ ast::Expr deref_of(ast::Expr value) {
 /// 패턴이 만드는 새 이름들(None 이나 상수는 빼고).
 Vec<rustc_span::Symbol> binding_names(&ast::Pat pat) {
     mut auto names = Vec::new();
-    pat.walk(&mut |found|
+    pat.walk(&mut (auto found) ->
                 {
                 switch(&found.kind) {
                 PatKind::Ident(_, auto ident,
@@ -2518,20 +2518,20 @@ ast::Pat without_names(&ast::Pat pat) {
 /// Does the if let or match `e` make a new name called `name` (one that would hide it inside)?
 /// if let 이나 match 가 name 과 같은 새 이름을 만드는가(안쪽에서 그것을 가린다)?
 bool shadows(&ast::Expr e, &str name) {
-    auto named = |&ast::Pat pat|
-            binding_names(pat).iter().any(|found| found.as_str() == name);
+    auto named = (&ast::Pat pat) ->
+            binding_names(pat).iter().any((auto found) -> found.as_str() == name);
     return(choose(&e.kind) {
                 ast::ExprKind::If(auto cond, _,
                 auto els) => {
                 mut auto parts = Vec::new();
                 flatten_and(cond, &mut parts);
-                auto here = parts.iter().any(|part|
+                auto here = parts.iter().any((auto part) ->
                             matches!(&part.kind, ast::ExprKind::Let(pat, ..) if named(pat)));
                 yield here ||
-                    els.as_ref().is_some_and(|other| shadows(other, name));
+                    els.as_ref().is_some_and((auto other) -> shadows(other, name));
             }
                 ast::ExprKind::Match(_, auto arms,
-                _) => arms.iter().any(|arm| named(&arm.pat)),
+                _) => arms.iter().any((auto arm) -> named(&arm.pat)),
                 ast::ExprKind::Paren(auto inner) => shadows(inner, name),
                 _ => false,
             });
@@ -2601,7 +2601,7 @@ void read_through(&mut ast::Expr e, &[rustc_span::Symbol] names) {
                         names,
                     }, scrutinee);
             auto made_again = binding_names(pat);
-            names.retain(|name| !made_again.contains(name));
+            names.retain((auto name) -> !made_again.contains(name));
         }
             _ => {
                 rustc_ast::mut_visit::MutVisitor::visit_expr(&mut Through {

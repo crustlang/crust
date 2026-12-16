@@ -10,7 +10,7 @@ void main() {
     println!("{}", kind('x'));
     println!("{}", kind('z'));
     &str word = "crust";
-    if(word.chars().all(|char c| c ~in ['0'..='9'])) { println!("digit-free"); }
+    if(word.chars().all((char c) -> c ~in ['0'..='9'])) { println!("digit-free"); }
     u32 n = 42;
     if(n ~in [0..=9, 100..=999]) { println!("range out"); }
     // It binds as in does: tighter than == and &&.

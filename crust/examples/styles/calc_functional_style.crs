@@ -12,7 +12,7 @@ const &str SAMPLES[4] = ["1 + 2 * 3", "(1 + 2) * 3", "10 / 4 - 1", "2 * (3 + 4) 
 typedef (i64, usize) Parsed;
 
 void main() {
-    SAMPLES.iter().map(|text| format!("{text} = {}", calculate(text))).for_each(|String line| println!("{line}"));
+    SAMPLES.iter().map((auto text) -> format!("{text} = {}", calculate(text))).for_each((String line) -> println!("{line}"));
 }
 
 i64 calculate(&str text) {
@@ -78,14 +78,14 @@ Parsed factor(&[char] chars, usize at) {
 }
 
 Parsed number(&[char] chars, usize at) {
-    usize length = chars[at..].iter().take_while(|c| c.is_ascii_digit()).count();
+    usize length = chars[at..].iter().take_while((auto c) -> c.is_ascii_digit()).count();
     String digits = chars[at..at + length].iter().collect();
 
     return((digits.parse().unwrap_or(0), at + length));
 }
 
 usize skip(&[char] chars, usize at) {
-    return(at + chars[at..].iter().take_while(|c| c.is_whitespace()).count());
+    return(at + chars[at..].iter().take_while((auto c) -> c.is_whitespace()).count());
 }
 
 i64 operate(char operator, i64 a, i64 b) {

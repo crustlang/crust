@@ -23,7 +23,7 @@ void main() {
     println!("{p.x:>5}");
     println!("{{braces}} {names.len()}");
     println!("{}", format!("{names[0]}, {names[1]}"));
-    println!("{} of {names.len()}", names.iter().filter(|n| n.len() == 3).count());
+    println!("{} of {names.len()}", names.iter().filter((auto n) -> n.len() == 3).count());
 
     mut String out = String::new();
     write!(out, "{names[0]} says {}", "hi").unwrap();

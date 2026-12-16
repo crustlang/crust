@@ -37,7 +37,7 @@ impl AsmAttrVec {
         auto attrs = p.parse_outer_attributes()?;
 
         return(p.collect_tokens(None, attrs, ForceCollect::No,
-            |_, attrs|
+            (_, auto attrs) ->
                 {
                 return(Ok((Self(attrs), Trailing::No, UsePreAttrPos::No)));
             }));
@@ -259,7 +259,7 @@ pub PResult<'a,
         auto hoisted2;
             if(p.token.is_ident() &&
                 p.look_ahead(1,
-                    |t|
+                    (auto t) ->
                         *t ==
                             token::Eq)) {
             (auto ident, _) = p.token.ident().unwrap();
@@ -376,7 +376,7 @@ PResult<'a, Vec<(Symbol, Span)>> parse_clobber_abi<'a>(&mut Parser<'a> p) {
             new_abis.push((str_lit.symbol_unescaped, str_lit.span));
         }
             Err(auto opt_lit) => {
-            auto span = opt_lit.map_or(p.token.span, |lit| lit.span);
+            auto span = opt_lit.map_or(p.token.span, (auto lit) -> lit.span);
             return(Err(p.dcx().create_err(diagnostics::AsmExpectedStringLiteral {
                             span,
                         })));

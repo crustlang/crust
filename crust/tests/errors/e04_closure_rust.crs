@@ -1,5 +1,5 @@
 // error: 클로저
-// fix: auto f = |i32 a|
+// fix: auto f = i32 (i32 a) -> {
 void main() {
     auto f = |a: i32| -> i32 { return(a); };
 }

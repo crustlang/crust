@@ -23,7 +23,7 @@ std::io::Result<void> main() {
     // 많은 것부터. 수가 같으면 알파벳 순서.
     mut Vec<(String, u32)> sorted = counts.into_iter().collect();
 
-    sorted.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    sorted.sort_by((auto a, auto b) -> b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
 
     for(auto (word, n) in sorted.iter().take(3)) {
         println!("{word} {n}");

@@ -15,7 +15,7 @@ variant DelegationKind<'a> {
 }
 
 String visibility_qualified(&ast::Visibility vis, &str s) {
-    return(format!("{}{}", State::to_string(|s| s.print_visibility(vis)), s));
+    return(format!("{}{}", State::to_string((auto s) -> s.print_visibility(vis)), s));
 }
 
 impl<'a> State<'a> {
@@ -89,7 +89,7 @@ impl<'a> State<'a> {
                 };
         self.word_space(leading);
         self.print_decl(Some(ty),
-            |s|
+            (auto s) ->
                 {
                 s.print_ident(ident);
                 s.print_generic_params(&generics.params);
@@ -117,7 +117,7 @@ impl<'a> State<'a> {
             // typedef u8 Line[80];
             Some(auto ty) => {
                 self.print_decl(Some(ty),
-                    |s|
+                    (auto s) ->
                         {
                         s.print_ident(ident);
                         s.print_generic_params(&generics.params);
@@ -223,7 +223,7 @@ impl<'a> State<'a> {
             ast::ItemKind::Mod(auto safety, auto ident,
             auto mod_kind) => {
             (auto cb,
-                auto ib) = self.head(Self::to_string(|s|
+                auto ib) = self.head(Self::to_string((auto s) ->
                             {
                             s.print_visibility(&item.vis);
                             s.print_safety(*safety);
@@ -250,7 +250,7 @@ impl<'a> State<'a> {
         }
             ast::ItemKind::ForeignMod(auto nmod) => {
             (auto cb,
-                auto ib) = self.head(Self::to_string(|s|
+                auto ib) = self.head(Self::to_string((auto s) ->
                             { s.print_safety(nmod.safety); s.word("extern"); }));
             require auto abi = nmod.abi {
             self.print_token_literal(abi.as_token_lit(), abi.span);
@@ -316,7 +316,7 @@ impl<'a> State<'a> {
             (auto cb, auto ib) = self.head("");
             self.print_visibility(&item.vis);
 
-            auto impl_generics = |&mut Self this|
+            auto impl_generics = (&mut Self this) ->
                     {
                     this.word("impl");
 
@@ -411,7 +411,7 @@ impl<'a> State<'a> {
             ast::ItemKind::MacroDef(auto ident,
             auto macro_def) if !self.print_verbatim(item.span) => {
             self.print_mac_def(macro_def, &ident, item.span,
-                |state| { return(state.print_visibility(&item.vis)); });
+                (auto state) -> { return(state.print_visibility(&item.vis)); });
         }
             ast::ItemKind::MacroDef(..) => {}
             ast::ItemKind::Delegation(auto deleg) => {
@@ -437,12 +437,12 @@ impl<'a> State<'a> {
         &ast::Generics generics, Ident ident, rustc_span::Span span,
         &ast::Visibility visibility, &[ast::Attribute] attrs) {
         // enum is a list of names that compare and copy; anything else is a variant.
-        String derives = attrs.iter().map(|a|
+        String derives = attrs.iter().map((auto a) ->
                         self.attribute_to_string(a)).collect();
-        auto plain = enum_definition.variants.iter().all(|v|
+        auto plain = enum_definition.variants.iter().all((auto v) ->
                     matches!(v.data, ast::VariantData::Unit(..)));
         auto copies = ["Clone", "Copy", "PartialEq",
-                            "Eq"].iter().all(|d| derives.contains(d));
+                            "Eq"].iter().all((auto d) -> derives.contains(d));
         auto word = (plain && copies => "enum" else "variant");
         (auto cb,
             auto ib) = self.head(visibility_qualified(visibility, word));
@@ -472,7 +472,7 @@ impl<'a> State<'a> {
             auto path, auto shorthand,
             ..
             } => {
-            auto path = Self::to_string(|s| s.print_path(path, false, 0));
+            auto path = Self::to_string((auto s) -> s.print_path(path, false, 0));
             if(*shorthand &&
                 (path == "crate" || path == "self" ||
                         path ==
@@ -491,7 +491,7 @@ impl<'a> State<'a> {
             auto path, auto shorthand,
             ..
             } => {
-            auto path = Self::to_string(|s| s.print_path(path, false, 0));
+            auto path = Self::to_string((auto s) -> s.print_path(path, false, 0));
             if(*shorthand) {
             self.word_nbsp(format!("impl({path})"));
         } else { self.word_nbsp(format!("impl(in {path})")); }
@@ -507,7 +507,7 @@ impl<'a> State<'a> {
             auto path, auto shorthand,
             ..
             } => {
-            auto path = Self::to_string(|s| s.print_path(path, false, 0));
+            auto path = Self::to_string((auto s) -> s.print_path(path, false, 0));
             if(*shorthand) {
             self.word_nbsp(format!("mut({path})"));
         } else { self.word_nbsp(format!("mut(in {path})")); }
@@ -533,7 +533,7 @@ impl<'a> State<'a> {
             if(struct_def is ast::VariantData::Tuple(..)) {
             self.popen();
             self.commasep(Inconsistent, struct_def.fields(),
-                |s, field|
+                (auto s, auto field) ->
                     {
                     s.maybe_print_comment(field.span.lo());
                     s.print_outer_attributes(&field.attrs);
@@ -569,7 +569,7 @@ impl<'a> State<'a> {
                 if(crs) {
                 // Type name; or Type name = default; (Rust's field default values)
                 self.print_decl(Some(&field.ty),
-                    |s| s.print_ident(field.ident.unwrap()));
+                    (auto s) -> s.print_ident(field.ident.unwrap()));
                 require auto found = field.default_value() {
                 self.word(" = ");
                 self.print_expr(&found.value, FixupContext::default());
@@ -660,7 +660,7 @@ impl<'a> State<'a> {
     void print_delegation(&mut self, &[ast::Attribute] attrs,
         &ast::Visibility vis, &Option<Box<ast::QSelf>> qself, &ast::Path path,
         DelegationKind<'_> kind, &Option<Box<ast::Block>> body) {
-        auto body_cb_ib = body.as_ref().map(|body| (body, self.head("")));
+        auto body_cb_ib = body.as_ref().map((auto body) -> (body, self.head("")));
         self.print_visibility(vis);
         self.word_nbsp("reuse");
 
@@ -712,7 +712,7 @@ impl<'a> State<'a> {
 
         require auto eii_impl = eii_impl { self.print_eii_impl(eii_impl); }
 
-        auto body_cb_ib = body.as_ref().map(|body| (body, self.head("")));
+        auto body_cb_ib = body.as_ref().map((auto body) -> (body, self.head("")));
 
         self.print_visibility(vis);
         self.print_defaultness(*defaultness);
@@ -795,20 +795,20 @@ impl<'a> State<'a> {
         self.print_generic_params(&generics.params);
         self.word("(");
         self.commasep(Inconsistent, &decl.inputs,
-            |s, param| s.print_param(param, false));
+            (auto s, auto param) -> s.print_param(param, false));
         self.word(")");
         self.print_where_clause(&generics.where_clause);
     }
 
     pub(crate) void print_fn_params_and_ret(&mut self, &ast::FnDecl decl,
         bool is_closure) {
-        (auto open, auto close) = (is_closure => ("|", "|") else ("(", ")"));
-        self.word(open);
+        // A closure's parameters stand in ( ) as a function's do; the type it gives back stands in front of
+        // them (see the closure in expr.rs), so none is written after.
+        // 클로저의 매개변수도 함수처럼 ( ) 안에 선다. 돌려주는 타입은 그 앞에 서므로(expr.rs) 뒤에는 쓰지 않는다.
+        self.word("(");
         self.commasep(Inconsistent, &decl.inputs,
-            |s, param| s.print_param(param, is_closure));
-        self.word(close);
-        // A closure takes no return type in this language: |a| -> bool { … } is written |a| { … }.
-        // 이 언어의 클로저는 반환 타입을 적지 않는다.
+            (auto s, auto param) -> s.print_param(param, is_closure));
+        self.word(")");
         if(!is_closure) { self.print_fn_ret_ty(&decl.output); }
     }
 
@@ -897,7 +897,7 @@ impl<'a> State<'a> {
                     if(slice2.len() ==
                         1) {
                     auto item = &slice2[0];
-                    if(!item.inner.prefix.segments.first().is_some_and(|seg|
+                    if(!item.inner.prefix.segments.first().is_some_and((auto seg) ->
                                 seg.ident.name ==
                                     rustc_span::symbol::kw::SelfLower)) {
                     self.print_use_tree(&item.inner);

@@ -13,7 +13,7 @@
 // the parser takes it in two halves.
 // 렉서는 >> 를 토큰 하나(시프트 연산자)로 자른다. Vec<Vec<u8>> 에서는 그것이 < 둘을 한꺼번에 닫으므로,
 // 파서가 반씩 나눠 가져간다.
-use crate::parser::{add, current, expect, expression, isAt, isKindAt, nextText, report, reportFix, sourceOf, textAt, textOf, words, ABOVE_ASSIGNMENT, ABOVE_COMPARISON, Parser};
+use crate::parser::{add, current, expect, isClosureAt, expression, isAt, isKindAt, nextText, report, reportFix, sourceOf, textAt, textOf, words, ABOVE_ASSIGNMENT, ABOVE_COMPARISON, Parser};
 use crate::token::{Kind, Token};
 use crate::generics::{boundList, genericParams};
 use crate::items::afterPub;
@@ -234,6 +234,18 @@ pub bool isNameLast(&Parser parser) {
     return(isKindAt(parser, Kind::Identifier) && (textIn(parser, after) in [";", "where"]));
 }
 
+// Looks ahead: a type, then ( … ) -> ? Then a closure that names what it gives back starts here:
+// i32 (String raw) -> { … }. A move may stand first.
+// 미리 본다: 타입 다음 ( … ) -> 인가? 그러면 돌려주는 타입을 적은 클로저가 여기서 시작한다. 앞에 move 가 설 수 있다.
+pub bool isTypedClosure(&Parser parser) {
+    usize start = isAt(parser, "move") => parser.at + 1 else parser.at;
+
+    return(choose(skipType(parser, Look { at = start, half = false })) {
+        Some(auto after) => after.half == false && textIn(parser, after) == "(" && isClosureAt(parser, after.at),
+        None => false,
+    });
+}
+
 // Looks over the type that starts at `look`, and hands back the place right after it.
 // None when no type starts there. It follows the same shapes as typeNode() but builds nothing.
 // A function pointer type may follow: bool fn(u8), and one after another: bool fn(u8) fn(bool).
@@ -264,7 +276,7 @@ Option<Look> skipParams(&Parser parser, Look start) {
     mut bool more = textIn(parser, start) != ")";
 
     while(more) {
-        end = end.and_then(|look| skipType(parser, look));
+        end = end.and_then((auto look) -> skipType(parser, look));
 
         switch(end) {
             Some(auto after) => {
@@ -285,7 +297,7 @@ Option<Look> skipParams(&Parser parser, Look start) {
         }
     }
 
-    return(end.and_then(|look| closeIn(parser, look, ")")));
+    return(end.and_then((auto look) -> closeIn(parser, look, ")")));
 }
 
 // One type with no fn after it. A lifetime counts as one too: it stands among generic arguments.
@@ -416,7 +428,7 @@ Option<Look> skipQualifiedFunction(&Parser parser, Look start) {
         }
     }
 
-    return(skipPlainType(parser, look).and_then(|after| (textIn(parser, after) == "fn" && textIn(parser, past(after)) == "(") => skipParams(parser, past(past(after))) else None));
+    return(skipPlainType(parser, look).and_then((auto after) -> (textIn(parser, after) == "fn" && textIn(parser, past(after)) == "(") => skipParams(parser, past(past(after))) else None));
 }
 
 // One bound, with the ? of ?Sized in front of it when it has one.

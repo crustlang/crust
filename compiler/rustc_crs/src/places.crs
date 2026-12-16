@@ -64,7 +64,7 @@ Option<String> formatter_before(&[TokenTree] trees, usize at) {
     if(at >= 2 && is_token(&trees[at - 1], TokenKind::Bang)) {
         switch(&trees[at - 2]) {
             TokenTree::Token(auto token, _) => {
-                String name = token.ident().map(|pair| pair.0.name.to_string()).unwrap_or_default();
+                String name = token.ident().map((auto pair) -> pair.0.name.to_string()).unwrap_or_default();
 
                 if(FORMATTERS.contains(&name.as_str())) {
                     found = Some(name);
@@ -123,7 +123,7 @@ Option<usize> format_string_at(&[TokenTree] trees, usize place) {
 // Puts the rewritten string in place and adds `, __crs_placeN = (expression)` for each wide place.
 // 고친 문자열을 제자리에 넣고, 넓은 자리마다 `, __crs_placeN = (식)` 을 덧붙인다.
 void widen_at(&ParseSess psess, &mut Vec<TokenTree> trees, usize at) {
-    Option<(String, Vec<Wide>)> found = string_text(&trees[at]).and_then(|text| rewritten(text.as_str()));
+    Option<(String, Vec<Wide>)> found = string_text(&trees[at]).and_then((auto text) -> rewritten(text.as_str()));
     bool exact = is_exact(&trees[at]);
 
     switch(found) {
@@ -132,7 +132,7 @@ void widen_at(&ParseSess psess, &mut Vec<TokenTree> trees, usize at) {
             token::Lit lit = token::Lit::new(token::LitKind::Str, escape_string_symbol(Symbol::intern(&pair.0)), None);
 
             trees[at] = TokenTree::token_alone(TokenKind::Literal(lit), span);
-            if(trees.last().is_some_and(|tree| is_comma(tree)) == false) {
+            if(trees.last().is_some_and((auto tree) -> is_comma(tree)) == false) {
                 trees.push(TokenTree::token_alone(TokenKind::Comma, span));
             }
             for(auto (n, wide) in pair.1.iter().enumerate()) {
@@ -257,7 +257,7 @@ Option<(String, Vec<Wide>)> rewritten(&str text) {
             switch(closing(&chars, at)) {
                 Some(usize end) => {
                     String field = chars[at..end].iter().collect();
-                    usize start = chars[..at].iter().map(|&char c| c.len_utf8()).sum::<usize>();
+                    usize start = chars[..at].iter().map((&char c) -> c.len_utf8()).sum::<usize>();
 
                     out.push_str(&place(&field, start, &mut wides));
                     at = end + 1;
@@ -285,7 +285,7 @@ String place(&str field, usize start, &mut Vec<Wide> wides) {
     mut String out = format!("{{{field}}}");
 
     if(is_wide(expression)) {
-        String tail = colon.map(|usize c| format!(":{}", &field[c + 1..])).unwrap_or_default();
+        String tail = colon.map((usize c) -> format!(":{}", &field[c + 1..])).unwrap_or_default();
 
         out = format!("{{__crs_place{}{tail}}}", wides.len());
         wides.push(Wide { expression = expression.to_string(), start = start + lead });
@@ -297,9 +297,9 @@ String place(&str field, usize start, &mut Vec<Wide> wides) {
 // Wide: anything but nothing, a number or a plain name. self counts as wide, since Rust does not take it.
 // 넓은 자리: 비었거나 숫자거나 이름 하나가 아닌 것. self 는 Rust 가 받지 않으니 넓은 자리로 친다.
 bool is_wide(&str expression) {
-    bool name = expression.chars().next().is_some_and(|char c| c.is_alphabetic() || c == '_')
-        && expression.chars().all(|char c| c.is_alphanumeric() || c == '_');
-    bool number = expression.chars().all(|char c| c.is_ascii_digit());
+    bool name = expression.chars().next().is_some_and((char c) -> c.is_alphabetic() || c == '_')
+        && expression.chars().all((char c) -> c.is_alphanumeric() || c == '_');
+    bool number = expression.chars().all((char c) -> c.is_ascii_digit());
 
     return(expression == "self" || !(name || number));
 }

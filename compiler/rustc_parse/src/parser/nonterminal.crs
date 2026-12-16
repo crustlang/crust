@@ -150,9 +150,9 @@ impl<'a> Parser<'a> {
             NonterminalKind::Block => {
             // While a block *expression* may have attributes (e.g. `#[my_attr] { ... }`),
             // the ':block' matcher does not support them
-            return(Ok(ParseNtResult::Block(self.collect_tokens_no_attrs(|this|
+            return(Ok(ParseNtResult::Block(self.collect_tokens_no_attrs((auto this) ->
                                 {
-                                return(this.parse_block().map(|block|
+                                return(this.parse_block().map((auto block) ->
                                         WithTokens::new(block)));
                             })?)));
         }
@@ -167,7 +167,7 @@ impl<'a> Parser<'a> {
                 }
             }
             NonterminalKind::Pat(auto pat_kind) => {
-                return(Ok(ParseNtResult::Pat(self.collect_tokens_no_attrs(|this|
+                return(Ok(ParseNtResult::Pat(self.collect_tokens_no_attrs((auto this) ->
                                     {
                                     return(choose(pat_kind) {
                                                 PatParam {
@@ -176,7 +176,7 @@ impl<'a> Parser<'a> {
                                                 PatWithOr => this.parse_pat_no_top_guard(None,
                                                     RecoverComma::No, RecoverColon::No,
                                                     CommaRecoveryMode::EitherTupleOrPipe),
-                                            }.map(|pat| WithTokens::new(Box::new(pat))));
+                                            }.map((auto pat) -> WithTokens::new(Box::new(pat))));
                                 })?, pat_kind)));
             }
             NonterminalKind::Expr(auto expr_kind) => {
@@ -185,13 +185,13 @@ impl<'a> Parser<'a> {
         }
             NonterminalKind::Literal => {
             // The `:literal` matcher does not support attributes.
-            return(Ok(ParseNtResult::Literal(self.collect_tokens_no_attrs(|this|
+            return(Ok(ParseNtResult::Literal(self.collect_tokens_no_attrs((auto this) ->
                                 this.parse_literal_maybe_minus())?)));
         }
             NonterminalKind::Ty => {
-                return(Ok(ParseNtResult::Ty(self.collect_tokens_no_attrs(|this|
+                return(Ok(ParseNtResult::Ty(self.collect_tokens_no_attrs((auto this) ->
                                     {
-                                    return(this.parse_ty_no_question_mark_recover().map(|ty|
+                                    return(this.parse_ty_no_question_mark_recover().map((auto ty) ->
                                             WithTokens::new(ty)));
                                 })?)));
             }
@@ -212,20 +212,20 @@ impl<'a> Parser<'a> {
             }
         }
             NonterminalKind::Path => {
-            return(Ok(ParseNtResult::Path(self.collect_tokens_no_attrs(|this|
+            return(Ok(ParseNtResult::Path(self.collect_tokens_no_attrs((auto this) ->
                                 {
-                                return(this.parse_path(PathStyle::Type).map(|path|
+                                return(this.parse_path(PathStyle::Type).map((auto path) ->
                                         WithTokens::new(Box::new(path))));
                             })?)));
         }
             NonterminalKind::Meta => {
-                return(Ok(ParseNtResult::Meta(self.parse_attr_item(ForceCollect::Yes)?.map(|item|
+                return(Ok(ParseNtResult::Meta(self.parse_attr_item(ForceCollect::Yes)?.map((auto item) ->
                                 Box::new(item)))));
             }
             NonterminalKind::Vis => {
-            return(Ok(ParseNtResult::Vis(self.collect_tokens_no_attrs(|this|
+            return(Ok(ParseNtResult::Vis(self.collect_tokens_no_attrs((auto this) ->
                                 {
-                                return(this.parse_visibility(FollowedByType::Yes).map(|vis|
+                                return(this.parse_visibility(FollowedByType::Yes).map((auto vis) ->
                                         WithTokens::new(Box::new(vis))));
                             })?)));
         }
@@ -256,5 +256,5 @@ impl<'a> Parser<'a> {
 /// The token is an identifier, but not `_`.
 /// We prohibit passing `_` to macros expecting `ident` for now.
 Option<(Ident, token::IdentKind)> get_macro_ident(&Token token) {
-    return(token.ident().filter(|(ident, _)| ident.name != kw::Underscore));
+    return(token.ident().filter(((auto ident, _)) -> ident.name != kw::Underscore));
 }

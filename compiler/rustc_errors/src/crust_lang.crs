@@ -20,7 +20,7 @@ static OnceLock<FxHashMap<String, String>> TABLE = OnceLock::new();
 pub(crate) Option<&'static str> translated(&str message) {
     &'static FxHashMap<String, String> table = TABLE.get_or_init(load);
 
-    return(table.get(message).map(|found| found.as_str()));
+    return(table.get(message).map((auto found) -> found.as_str()));
 }
 
 // The table of the reader's language; empty for English or a language without a table. A table that does
@@ -40,11 +40,11 @@ FxHashMap<String, String> load() {
 // The first two letters of CRUST_LANG, or of the system's language when it is not set.
 // CRUST_LANG 의 앞 두 글자, 없으면 시스템 언어의 앞 두 글자.
 Option<String> language() {
-    auto read = |&str name| std::env::var(name).ok().filter(|value| !value.is_empty());
+    auto read = (&str name) -> std::env::var(name).ok().filter((auto value) -> !value.is_empty());
     Option<String> found = read("CRUST_LANG")
-        .or_else(|| read("LC_ALL"))
-        .or_else(|| read("LC_MESSAGES"))
-        .or_else(|| read("LANG"));
+        .or_else(() -> read("LC_ALL"))
+        .or_else(() -> read("LC_MESSAGES"))
+        .or_else(() -> read("LANG"));
 
-    return(found.map(|value| value.chars().take(2).collect()));
+    return(found.map((auto value) -> value.chars().take(2).collect()));
 }

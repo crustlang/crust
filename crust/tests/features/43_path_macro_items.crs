@@ -11,6 +11,6 @@ mod inner {
 }
 
 void main() {
-    println!("{}", COUNT.with(|c| c.get()));
+    println!("{}", COUNT.with((auto c) -> c.get()));
     println!("{}", inner::five());
 }

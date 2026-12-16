@@ -30,8 +30,8 @@ impl<'a> Parser<'a> {
         _ => { err.remove_plus = Some(lo); }
         }
         self.bump(); // `+`
-        auto _ = self.parse_expr_prefix_common(lo).map(|(_, expr)|
-                        expr).map_err(|err| err.emit());
+        auto _ = self.parse_expr_prefix_common(lo).map(((_, auto expr)) ->
+                        expr).map_err((auto err) -> err.emit());
         return(Err(self.dcx().create_err(err)));
     }
 
@@ -40,7 +40,7 @@ impl<'a> Parser<'a> {
             self.look_ahead(1,
                 // These tokens can start an expression after `!`, but
                 // can't continue an expression after an ident
-                |&token::Token t|
+                (&token::Token t) ->
                     choose(t.uninterpolate().kind) {
                             token::Ident(auto name,
                             auto kind) => token::ident_can_begin_expr(name, t.span,
@@ -53,7 +53,7 @@ impl<'a> Parser<'a> {
     /// Recover from alphabetic logic operator `not` as found in e.g., Python.
     pub(super) PResult<'a,
         (Span, ExprKind)> recover_from_alpha_logic_un_op(&mut self, Span lo) {
-        auto negated_token = self.look_ahead(1, |t| *t);
+        auto negated_token = self.look_ahead(1, (auto t) -> *t);
 
         auto sub_diag = (negated_token.is_numeric_lit() => diagnostics::NotAsNegationOperatorSub::SuggestNotBitwise else (negated_token.is_bool_lit() => diagnostics::NotAsNegationOperatorSub::SuggestNotLogical else diagnostics::NotAsNegationOperatorSub::SuggestNotDefault));
         self.dcx().emit_err(
@@ -270,7 +270,7 @@ impl<'a> Parser<'a> {
         Box<Expr>> recover_from_prefix_inc_op(&mut self, AttrWrapper attrs) {
         auto starts_stmt = self.prev_token == token::Semi ||
                 self.prev_token == token::CloseBrace;
-        auto pre_span = self.token.span.to(self.look_ahead(1, |t| t.span));
+        auto pre_span = self.token.span.to(self.look_ahead(1, (auto t) -> t.span));
         // Eat both `+`s.
         self.bump();
         self.bump();
@@ -306,7 +306,7 @@ impl<'a> Parser<'a> {
         (token::Minus,
         token::Minus) if self.prev_token.span.hi() ==
             self.token.span.lo() && !self.look_ahead(1,
-                |tok|
+                (auto tok) ->
                     tok.can_begin_expr()) => {
         auto op_span = self.prev_token.span.to(self.token.span);
         self.bump(); // eat the second `-`
@@ -389,9 +389,9 @@ impl<'a> Parser<'a> {
     /// Recover from array expressions as found in C like `{0, 1, 2, 3}`.
     pub(super) Option<Box<Expr>> recover_from_c_array(&mut self, Span lo) {
         if(!self.may_recover() || self.token.kind != token::OpenBrace ||
-                    self.look_ahead(1, |t| !matches!(t.kind, token::Literal(_)))
-                || self.look_ahead(2, |t| t != &token::Comma) ||
-            self.look_ahead(3, |t| !t.can_begin_expr())) { return(None); }
+                    self.look_ahead(1, (auto t) -> !matches!(t.kind, token::Literal(_)))
+                || self.look_ahead(2, (auto t) -> t != &token::Comma) ||
+            self.look_ahead(3, (auto t) -> !t.can_begin_expr())) { return(None); }
 
         mut auto snapshot = self.create_snapshot_for_diagnostic();
         switch(snapshot.parse_expr_array_or_repeat(exp!(CloseBrace))) {
@@ -425,14 +425,14 @@ impl<'a> Parser<'a> {
         mut auto snapshot = self.create_snapshot_for_diagnostic();
         snapshot.bump();
         switch(snapshot.parse_seq_to_before_end(exp!(CloseBracket),
-                SeqSep::trailing_allowed(exp!(Comma)), |p| p.parse_expr())) {
+                SeqSep::trailing_allowed(exp!(Comma)), (auto p) -> p.parse_expr())) {
             Ok(_) if 
             // When the close delim is `)`, `token.kind` is expected to be `token::CloseParen`,
             // but the actual `token.kind` is `token::CloseBracket`. This is because the
             // `token.kind` of the close delim is treated as the same as that of the open delim
             // in `TokenTreesReader::parse_token_tree`, even if the delimiters of them are
             // different. Therefore, `token.kind` should not be compared here.
-            snapshot.span_to_snippet(snapshot.token.span).is_ok_and(|snippet|
+            snapshot.span_to_snippet(snapshot.token.span).is_ok_and((auto snippet) ->
                     snippet ==
                         "]") => {
             // FIXME: This is way to assertive for a diagnostic with so many false positives!

@@ -1,0 +1,35 @@
+// expect: 2 4 6|5|42|13|30 -|2|(1, 'b')|3
+// A closure is (params) -> body: every parameter carries its mark, Type name or auto name, as any new
+// name does. The type it gives back, when it is written, stands in front, as in front of a function.
+// move stands first. The body is a value or a block.
+// 클로저는 (매개변수) -> 몸통 이다. 매개변수마다 새 이름처럼 표시(Type name, auto name)가 붙는다. 돌려주는
+// 타입은 적을 때 함수처럼 앞에 선다. move 는 맨 앞에 선다. 몸통은 값이나 블록이다.
+use std::num::ParseIntError;
+
+void main() {
+    Vec<i32> doubled = vec![1, 2, 3].into_iter().map((auto x) -> x * 2).collect();
+    println!("{} {} {}", doubled[0], doubled[1], doubled[2]);
+
+    auto add = (i32 a, i32 b) -> a + b;
+    println!("{}", add(2, 3));
+
+    auto answer = () -> 42;
+    println!("{}", answer());
+
+    i32 offset = 10;
+    auto shifted = move (auto x) -> x + offset;
+    println!("{}", shifted(3));
+
+    auto parse = Result<i32, ParseIntError> (&str raw) -> {
+        i32 parsed = raw.trim().parse()?;
+        return(Ok(parsed * 10));
+    };
+    println!("{} {}", parse(" 3 ").unwrap(), parse("x").map_or("-", (auto _n) -> "?"));
+
+    Vec<(usize, char)> found = "abc".chars().enumerate().filter((&(usize at, auto _c)) -> at % 2 == 1).collect();
+    println!("{}", found[0].0 + 1);
+    println!("{:?}", found.into_iter().map(((usize at, char c)) -> (at, c)).next().unwrap());
+
+    auto count = i32 (&[u8] bytes) -> { return(bytes.len() as i32); };
+    println!("{}", count(b"abc"));
+}

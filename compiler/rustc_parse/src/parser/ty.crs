@@ -128,7 +128,7 @@ impl<'a> Parser<'a> {
         // Recover a trailing `= EXPR` if present.
         if(self.may_recover() && self.check_noexpect(&token::Eq) &&
             self.look_ahead(1,
-                |tok|
+                (auto tok) ->
                     tok.can_begin_expr())) {
         auto snapshot = self.create_snapshot_for_diagnostic();
         self.bump();
@@ -234,9 +234,9 @@ impl<'a> Parser<'a> {
         RecoverQuestionMark recover_question_mark) {
         auto allow_qpath_recovery = recover_qpath == RecoverQPath::Yes;
         maybe_recover_from_interpolated_ty_qpath!(self, allow_qpath_recovery);
-        require auto ty = self.eat_metavar_seq_with_matcher(|mv_kind|
+        require auto ty = self.eat_metavar_seq_with_matcher((auto mv_kind) ->
                 matches!(mv_kind, MetaVarKind::Ty { .. }),
-            |this|
+            (auto this) ->
                 this.parse_ty_no_question_mark_recover()) { return(Ok(ty)); }
 
         self.recover_from_outer_attributes("types")?;
@@ -333,7 +333,7 @@ impl<'a> Parser<'a> {
         } else if((self.token.is_keyword(kw::Const) ||
                         self.token.is_keyword(kw::Mut)) &&
                 self.look_ahead(1,
-                    |t|
+                    (auto t) ->
                         *t ==
                             token::Star)) {
             hoisted1 = self.parse_ty_c_style_pointer()?;
@@ -356,7 +356,7 @@ impl<'a> Parser<'a> {
             }
         } else if(self.check_keyword(exp!(Unsafe)) &&
                 self.look_ahead(1,
-                    |tok|
+                    (auto tok) ->
                         tok.kind ==
                             token::Lt)) {
             hoisted1 = self.parse_unsafe_binder_ty()?;
@@ -427,7 +427,7 @@ impl<'a> Parser<'a> {
         AllowPlus allow_plus) {
         mut auto inside_has_trailing_plus = false;
         (auto ts,
-            auto trailing_comma) = self.parse_paren_comma_seq(|p|
+            auto trailing_comma) = self.parse_paren_comma_seq((auto p) ->
                         {
                         auto ty = p.parse_ty()?;
                         inside_has_trailing_plus = p.prev_token == TokenKind::Plus;
@@ -514,7 +514,7 @@ impl<'a> Parser<'a> {
         // A lifetime only begins a bare trait object type if it is followed by `+`!
         if(self.token.is_lifetime() &&
             !self.look_ahead(1,
-                    |t|
+                    (auto t) ->
                         t.is_like_plus())) {
         // In Rust 2021 and beyond, we assume that the user didn't intend to write a bare trait
         // object type with a leading lifetime bound since that seems very unlikely given the
@@ -617,7 +617,7 @@ impl<'a> Parser<'a> {
 
     /// Parses a raw pointer type: `*[const | mut] $type`.
     PResult<'a, TyKind> parse_ty_ptr(&mut self) {
-        auto mutbl = self.parse_mut_or_const().unwrap_or_else(||
+        auto mutbl = self.parse_mut_or_const().unwrap_or_else(() ->
                     {
                     auto span = self.prev_token.span;
                     self.dcx().emit_err(ExpectedMutOrConstInRawPointerType {
@@ -711,7 +711,7 @@ impl<'a> Parser<'a> {
 
     PResult<'a, TyKind> parse_borrowed_pointee(&mut self) {
         auto and_span = self.prev_token.span;
-        mut auto opt_lifetime = self.check_lifetime().then(||
+        mut auto opt_lifetime = self.check_lifetime().then(() ->
                     self.expect_lifetime());
         (auto pinned, mut auto mutbl) = self.parse_pin_and_mut();
         if(self.token.is_lifetime() && mutbl == Mutability::Mut &&
@@ -722,7 +722,7 @@ impl<'a> Parser<'a> {
         // If there *is* a plus next though, handling the error later provides better suggestions
         // (like adding parentheses)
         if(!self.look_ahead(1,
-                |t|
+                (auto t) ->
                     t.is_like_plus())) {
         auto lifetime_span = self.token.span;
         auto span = and_span.to(lifetime_span);
@@ -742,10 +742,10 @@ impl<'a> Parser<'a> {
     }
     } else if(self.token.is_keyword(kw::Dyn) && mutbl == Mutability::Not &&
             self.look_ahead(1,
-                |t|
+                (auto t) ->
                     t.is_keyword(kw::Mut))) {
         // We have `&dyn mut ...`, which is invalid and should be `&mut dyn ...`.
-        auto span = and_span.to(self.look_ahead(1, |t| t.span));
+        auto span = and_span.to(self.look_ahead(1, (auto t) -> t.span));
         self.dcx().emit_err(DynAfterMut { span });
 
         // Recovery
@@ -792,10 +792,10 @@ impl<'a> Parser<'a> {
 
     PResult<'a, Option<TyKind>> parse_ty_internal_syntax(&mut self, Span lo) {
         return(self.parse_internal_syntax(lo,
-                |name|
+                (auto name) ->
                     {
                     return(Some(choose(name) {
-                                kw::FieldOf => |this|
+                                kw::FieldOf => (auto this) ->
                                     {
                                     auto container = this.parse_ty()?;
                                     this.expect(exp!(Comma))?;
@@ -819,26 +819,26 @@ impl<'a> Parser<'a> {
                                                     field)));
                                     }
                                         auto ref auto fields = *slice4;
-                                        return(Err(this.dcx().struct_span_err(fields.iter().map(|f|
+                                        return(Err(this.dcx().struct_span_err(fields.iter().map((auto f) ->
                                                                 f.span).collect::<Vec<_>>(),
                                                     "`field_of` only supports a single field or a variant with a field")));
                                     }
                                     }
                                 },
-                                kw::Gca => |this| Ok(TyKind::Gca(this.parse_expr()?)),
+                                kw::Gca => (auto this) -> Ok(TyKind::Gca(this.parse_expr()?)),
                                 kw::PatternType => Self::parse_pat_ty,
-                                kw::ViewType => |this|
+                                kw::ViewType => (auto this) ->
                                     {
                                     auto ty = this.parse_ty()?;
                                     this.expect(exp!(Dot))?;
                                     (auto fields,
                                         _) = this.parse_delim_comma_seq(exp!(OpenBrace),
-                                                exp!(CloseBrace), |p| { return(p.parse_field_name()); })?;
+                                                exp!(CloseBrace), (auto p) -> { return(p.parse_field_name()); })?;
                                     return(Ok(ast::TyKind::View(ty, fields)));
                                 },
                                 _ => { return(None); }
                             }));
-                }).map(|node| node.map(|(_, kind)| kind)));
+                }).map((auto node) -> node.map(((_, auto kind)) -> kind)));
     }
 
     PResult<'a, TyKind> parse_pat_ty(&mut self) {
@@ -865,13 +865,13 @@ impl<'a> Parser<'a> {
     ast::TyPat pat_to_ty_pat(&self, ast::Pat pat) {
         auto kind = choose(pat.kind) {
                     ast::PatKind::Range(auto start, auto end,
-                    auto include_end) => TyPatKind::Range(start.map(|value|
+                    auto include_end) => TyPatKind::Range(start.map((auto value) ->
                                 Box::new(ast::AnonConst { id = DUMMY_NODE_ID, value })),
-                        end.map(|value|
+                        end.map((auto value) ->
                                 Box::new(ast::AnonConst { id = DUMMY_NODE_ID, value })),
                         include_end),
                     ast::PatKind::Or(auto variants) => {
-                    yield TyPatKind::Or(variants.into_iter().map(|pat|
+                    yield TyPatKind::Or(variants.into_iter().map((auto pat) ->
                                     self.pat_to_ty_pat(pat)).collect());
                 }
                     ast::PatKind::Err(auto guar) => TyPatKind::Err(guar),
@@ -914,7 +914,7 @@ impl<'a> Parser<'a> {
                 param_insertion_point)?;
     }
         auto mode = crate::parser::FnParseMode {
-                req_name = |_, _| false,
+                req_name = (_, _) -> false,
                 context = FnContext::FunctionPtrType,
                 req_body = false,
                 allow_const_params = false,
@@ -941,11 +941,11 @@ impl<'a> Parser<'a> {
         auto generics = self.parse_generics()?;
         auto arity = generics.params.len();
 
-        mut ThinVec<_> lifetimes = generics.params.into_iter().filter(|param|
+        mut ThinVec<_> lifetimes = generics.params.into_iter().filter((auto param) ->
                         matches!(param.kind, ast::GenericParamKind::Lifetime)).collect();
         auto sugg;
             if(!lifetimes.is_empty()) {
-            auto snippet = lifetimes.iter().map(|param|
+            auto snippet = lifetimes.iter().map((auto param) ->
                                 param.ident.as_str()).intersperse(", ").collect();
 
             auto hoisted6;
@@ -974,7 +974,7 @@ impl<'a> Parser<'a> {
     PResult<'a, TyKind> parse_impl_ty(&mut self, &mut bool impl_dyn_multi) {
         // If we encounter a type like `impl 'a Sized`, suggest `impl 'a + Sized`.
         if(self.token.is_lifetime()) {
-        switch(self.look_ahead(1, |t| t.non_reserved_ident())) {
+        switch(self.look_ahead(1, (auto t) -> t.non_reserved_ident())) {
             Some(auto ident) => {
             self.dcx().emit_err(diagnostics::MissingPlusBounds {
                     span = self.token.span,
@@ -1009,7 +1009,7 @@ impl<'a> Parser<'a> {
             _) = self.parse_seq_to_before_tokens(&[exp!(Gt)],
                     &[&TokenKind::Ge, &TokenKind::Shr, &TokenKind::Shr],
                     SeqSep::trailing_allowed(exp!(Comma)),
-                    |self_|
+                    (auto self_) ->
                         {
                         if(self_.check_keyword(exp!(SelfUpper))) {
                         self_.bump();
@@ -1038,7 +1038,7 @@ impl<'a> Parser<'a> {
         return(self.token.is_keyword(kw::Dyn) &&
             (self.token_uninterpolated_span().at_least_rust_2018() ||
                     self.look_ahead(1,
-                        |&t| can_begin_dyn_bound_in_rust_2015(t))));
+                        (&auto t) -> can_begin_dyn_bound_in_rust_2015(t))));
     }
 
     /// Parse a `dyn`-prefixed trait object type.
@@ -1134,8 +1134,8 @@ impl<'a> Parser<'a> {
 
     bool can_begin_maybe_const_bound(&mut self) {
         return(self.check(exp!(OpenBracket)) &&
-                self.look_ahead(1, |t| t.is_keyword(kw::Const)) &&
-            self.look_ahead(2, |t| *t == token::CloseBracket));
+                self.look_ahead(1, (auto t) -> t.is_keyword(kw::Const)) &&
+            self.look_ahead(2, (auto t) -> *t == token::CloseBracket));
     }
 
     /// Parse a bound.
@@ -1393,7 +1393,7 @@ impl<'a> Parser<'a> {
             {
             if(self.token.is_keyword(kw::Fn) &&
                 self.look_ahead(1,
-                    |t|
+                    (auto t) ->
                         *t ==
                             TokenKind::OpenParen)) {
             switch(self.recover_path_from_fn()) {
@@ -1520,7 +1520,7 @@ impl<'a> Parser<'a> {
         auto args_lo = self.token.span;
         auto snapshot = self.create_snapshot_for_diagnostic();
         auto mode = FnParseMode {
-                req_name = |_, _| false,
+                req_name = (_, _) -> false,
                 context = FnContext::Free,
                 req_body = false,
                 allow_const_params = false,
@@ -1593,7 +1593,7 @@ impl<'a> Parser<'a> {
             ast::GenericArgs::AngleBracketed(ast::AngleBracketedArgs {
             span = _, auto args
             }) => {
-            lifetimes = args.into_iter().filter_map(|arg|
+            lifetimes = args.into_iter().filter_map((auto arg) ->
                         {
                         {
                         switch(arg) {
@@ -1621,7 +1621,7 @@ impl<'a> Parser<'a> {
         // Parse `(T, U) -> R`.
         auto inputs_lo = self.token.span;
         auto mode = FnParseMode {
-                req_name = |_, _| false,
+                req_name = (_, _) -> false,
                 context = FnContext::Free,
                 req_body = false,
                 allow_const_params = false,
@@ -1674,7 +1674,7 @@ impl<'a> Parser<'a> {
             };
 
         // Convert parsed `<'a>` in `Fn<'a>` into `for<'a>`.
-        mut auto generic_params = lifetimes.iter().map(|lt|
+        mut auto generic_params = lifetimes.iter().map((auto lt) ->
                         GenericParam {
                             id = lt.id,
                             ident = lt.ident,
@@ -1689,7 +1689,7 @@ impl<'a> Parser<'a> {
         auto generic_args_span = generic_args.span();
         auto snippet = format!(
             "for<{}> ",
-            lifetimes.iter().map(|lt| lt.ident.as_str()).intersperse(", ").collect::<String>(),
+            lifetimes.iter().map((auto lt) -> lt.ident.as_str()).intersperse(", ").collect::<String>(),
         );
         auto before_fn_path = fn_path.span.shrink_to_lo();
         self.dcx().struct_span_err(generic_args_span,

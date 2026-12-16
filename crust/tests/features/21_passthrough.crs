@@ -17,5 +17,5 @@ void main() {
         first = bits.parts[0];
     }
 
-    println!("{} {} {}", id.0, twice!(4), COUNT.with(|&Cell<u32> c| c.get()) + first as u32);
+    println!("{} {} {}", id.0, twice!(4), COUNT.with((&Cell<u32> c) -> c.get()) + first as u32);
 }

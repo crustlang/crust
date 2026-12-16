@@ -19,7 +19,7 @@ void main() {
         auto _all = [hoisted1, hoisted2, hoisted3];
     }
 
-    auto report = |&[u32] list|
+    auto report = (&[u32] list) ->
             {
                 {
                 if(list.len() >=

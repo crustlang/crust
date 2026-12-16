@@ -43,12 +43,12 @@ impl<'a> Parser<'a> {
         loop {
             auto hoisted1;
                 if(self.check(exp!(Pound))) {
-                auto prev_outer_attr_sp = outer_attrs.last().map(|&Attribute attr|
+                auto prev_outer_attr_sp = outer_attrs.last().map((&Attribute attr) ->
                             attr.span);
 
                 auto inner_error_reason = (just_parsed_doc_comment => Some(InnerAttrForbiddenReason::AfterOuterDocComment {
                                 prev_doc_comment_span = prev_outer_attr_sp.unwrap(),
-                            }) else prev_outer_attr_sp.map(|prev_outer_attr_sp|
+                            }) else prev_outer_attr_sp.map((auto prev_outer_attr_sp) ->
                                 {
                                 return(InnerAttrForbiddenReason::AfterOuterAttribute {
                                     prev_outer_attr_sp,
@@ -129,7 +129,7 @@ impl<'a> Parser<'a> {
 
             // Emit error if inner attribute is encountered and forbidden.
 
-            |this|
+            (auto this) ->
                 {
                 auto pound_hi = this.token.span.hi();
                 assert!(this.eat(exp!(Pound)), "parse_attribute called in non-attribute position");
@@ -188,7 +188,7 @@ impl<'a> Parser<'a> {
         }
         switch(snapshot.parse_item_common(AttrWrapper::empty(), true, false,
                 FnParseMode {
-                    req_name = |_, _| true,
+                    req_name = (_, _) -> true,
                     context = FnContext::Free,
                     req_body = true,
                     allow_const_params = true,
@@ -281,13 +281,13 @@ impl<'a> Parser<'a> {
     pub PResult<'a,
         WithTokens<ast::AttrItem>> parse_attr_item(&mut self,
         ForceCollect force_collect) {
-        require auto item = self.eat_metavar_seq_with_matcher(|mv_kind|
+        require auto item = self.eat_metavar_seq_with_matcher((auto mv_kind) ->
                 matches!(mv_kind, MetaVarKind::Meta { .. }),
-            |this| this.parse_attr_item(force_collect)) { return(Ok(item)); }
+            (auto this) -> this.parse_attr_item(force_collect)) { return(Ok(item)); }
 
         // Attr items don't have attributes.
         return(self.collect_tokens(None, AttrWrapper::empty(), force_collect,
-            |this, _empty_attrs|
+            (auto this, auto _empty_attrs) ->
                 {
                 auto lo = this.token.span;
                 auto is_unsafe = this.eat_keyword(exp!(Unsafe));
@@ -323,7 +323,7 @@ impl<'a> Parser<'a> {
             auto hoisted2;
                 if(self.check(exp!(Pound)) &&
                     self.look_ahead(1,
-                        |t|
+                        (auto t) ->
                             t ==
                                 &token::Bang)) {
                 hoisted2 = Some(self.parse_attribute(InnerAttrPolicy::Permitted)?);
@@ -397,7 +397,7 @@ impl<'a> Parser<'a> {
         auto attr_item = self.eat_metavar_seq(MetaVarKind::Meta {
                             has_meta_form = true,
                         },
-                        |this|
+                        (auto this) ->
                             {
                             return(this.parse_attr_item(ForceCollect::No));
                         }).unwrap().node;
@@ -427,7 +427,7 @@ impl<'a> Parser<'a> {
         hoisted3 = ast::MetaItemKind::NameValue(self.parse_unsuffixed_meta_item_lit()?);
     } else if(self.check(exp!(OpenParen))) {
         (auto list,
-            _) = self.parse_paren_comma_seq(|p| p.parse_meta_item_inner())?;
+            _) = self.parse_paren_comma_seq((auto p) -> p.parse_meta_item_inner())?;
         hoisted3 = ast::MetaItemKind::List(list);
     } else { hoisted3 = ast::MetaItemKind::Word; }
         return(Ok(hoisted3));
@@ -493,7 +493,7 @@ impl<'a> Parser<'a> {
         auto attrs = attrs.take_for_recovery(self.psess);
         auto span = attrs.first().unwrap().span.to(attrs.last().unwrap().span);
 
-        auto subject = (attrs.iter().all(|attr|
+        auto subject = (attrs.iter().all((auto attr) ->
                         matches!(attr.kind, ast::AttrKind::DocComment(..))) => "doc comments" else "attributes");
         self.dcx().struct_span_err(span,
                         format!("{subject} cannot be applied to {target}")).with_span_label(span,

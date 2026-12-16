@@ -566,9 +566,9 @@ void show(&Parser parser, NodeId id, usize depth) {
             xprintln!("{indent}Lifetime {text}");
         }
         Node::TypeFunction { auto returns, auto params, auto names, auto unchecked, auto abi } => {
-            String named = names.iter().map(|found| found.map(|token| textOf(parser, token)).unwrap_or("_")).collect::<Vec<&str>>().join(", ");
+            String named = names.iter().map((auto found) -> found.map((auto token) -> textOf(parser, token)).unwrap_or("_")).collect::<Vec<&str>>().join(", ");
             &str risky = *unchecked => "unsafe " else "";
-            String called = abi.map(|token| format!("{} ", textOf(parser, token))).unwrap_or_default();
+            String called = abi.map((auto token) -> format!("{} ", textOf(parser, token))).unwrap_or_default();
 
             xprintln!("{indent}Type {risky}{called}fn ({named})");
             show(parser, *returns, depth + 1);

@@ -35,7 +35,7 @@ pub Result<void, crate::Failure> translate(&str messages, &str folder, &[String]
         tables.push(load(folder, lang)?);
     }
 
-    Vec<String> left = all.iter().filter(|m| tables.iter().any(|t| !t.contains_key(m.as_str()))).cloned().collect();
+    Vec<String> left = all.iter().filter((auto m) -> tables.iter().any((auto t) -> !t.contains_key(m.as_str()))).cloned().collect();
 
     println!("{} messages, {} left to translate into {}", all.len(), left.len(), langs.join(", "));
 
@@ -64,8 +64,8 @@ pub Result<void, crate::Failure> translate(&str messages, &str folder, &[String]
 // The rules with the languages asked for filled in.
 // 고른 언어를 채워 넣은 규칙.
 String rules(&[String] langs) {
-    Vec<String> fields = langs.iter().map(|lang| format!("\"{lang}\": \"...\"")).collect();
-    Vec<String> names = langs.iter().map(|lang| format!("{lang} is {}.", name(lang))).collect();
+    Vec<String> fields = langs.iter().map((auto lang) -> format!("\"{lang}\": \"...\"")).collect();
+    Vec<String> names = langs.iter().map((auto lang) -> format!("{lang} is {}.", name(lang))).collect();
 
     return(RULES.replace("LANGS", &fields.join(", ")).replace("NAMES", &names.join(" ")));
 }
@@ -85,13 +85,13 @@ String rules(&[String] langs) {
 // 한 무리의 묶음을 한꺼번에 보낸다. 묶음마다 스레드 하나, 답이 다 올 때까지 기다린다.
 Vec<Result<Value, String>> ask_all(&str system, &[String] group) {
     Vec<String> requests = group.chunks(BATCH).map(request).collect();
-    Vec<Result<Value, String>> answers = std::thread::scope(|scope| {
+    Vec<Result<Value, String>> answers = std::thread::scope((auto scope) -> {
         auto handles = requests
             .iter()
-            .map(|text| scope.spawn(move || crate::ask::answer(system, text).map_err(|e| e.to_string())))
+            .map((auto text) -> scope.spawn(move () -> crate::ask::answer(system, text).map_err((auto e) -> e.to_string())))
             .collect::<Vec<_>>();
 
-        return(handles.into_iter().map(|h| h.join().unwrap_or(Err("the thread broke down".to_string()))).collect());
+        return(handles.into_iter().map((auto h) -> h.join().unwrap_or(Err("the thread broke down".to_string()))).collect());
     });
 
     return(answers);
@@ -159,7 +159,7 @@ usize keep(&[String] chunk, &Value answer, &[String] langs, &mut [Map<String, Va
 // A translation fits when every language is there and keeps the shape of the original.
 // 번역이 맞으려면 고른 언어가 다 있고 원문의 모양을 지켜야 한다.
 bool fits(&str original, &Value item, &[String] langs) {
-    return(langs.iter().all(|lang| item[lang.as_str()].as_str().is_some_and(|text| same_shape(original, text))));
+    return(langs.iter().all((auto lang) -> item[lang.as_str()].as_str().is_some_and((auto text) -> same_shape(original, text))));
 }
 
 // The same {$name} places, and as many { , } and -> (select expressions) as the original. An original may
@@ -181,7 +181,7 @@ Vec<String> names(&str text) {
 
     for(auto (at, _) in text.match_indices("{$")) {
         &str rest = &text[at + 2..];
-        usize end = rest.find(|char c| !(c.is_alphanumeric() || c == '_')).unwrap_or(rest.len());
+        usize end = rest.find((char c) -> !(c.is_alphanumeric() || c == '_')).unwrap_or(rest.len());
 
         found.push(rest[..end].to_string());
     }

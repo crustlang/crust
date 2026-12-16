@@ -165,7 +165,7 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
     DiagCtxtHandle<'psess> dcx(&self) { return(self.psess.dcx()); }
 
     Span mk_sp(&self, BytePos lo, BytePos hi) {
-        return(self.override_span.unwrap_or_else(||
+        return(self.override_span.unwrap_or_else(() ->
                 Span::with_root_ctxt(lo, hi)));
     }
 
@@ -349,7 +349,7 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
                         if(
                         // Do not recover an identifier with emoji if the codepoint is a confusable
                         // with a recoverable substitution token, like `➖`.
-                        !UNICODE_ARRAY.iter().any(|&(c, _, _)|
+                        !UNICODE_ARRAY.iter().any((&(auto c, _, _)) ->
                                     {
                                     auto sym = self.str_from(start);
                                     return(sym.chars().count() == 1 &&
@@ -472,7 +472,7 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
                             name.chars().skip(1).next(),
                             Some(c) if c.is_ascii_digit()
                         );
-                        if(name.chars().any(|c|
+                        if(name.chars().any((auto c) ->
                                 !c.is_ascii() &&
                                     c.is_emoji_char())) {
                         self.psess.bad_unicode_identifiers.borrow_mut().entry(lifetime_name).or_default().push(span);
@@ -775,7 +775,7 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
                     }
                         self.nbsp_is_whitespace = true;
                     }
-                        auto repeats = it.take_while(|c1| *c1 == c).count();
+                        auto repeats = it.take_while((auto c1) -> *c1 == c).count();
                         // FIXME: the lexer could be used to turn the ASCII version of unicode
                         // homoglyphs, instead of keeping a table in `check_for_substitution`into the
                         // token. Ideally, this should be inside `rustc_lexer`. However, we should
@@ -842,11 +842,11 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
         auto content = content.to_string();
         self.psess.dyn_buffer_lint(TEXT_DIRECTION_CODEPOINT_IN_COMMENT, span,
             ast::CRATE_NODE_ID,
-            move |dcx, level|
+            move (auto dcx, auto level) ->
                 {
-                Vec<_> spans = content.char_indices().filter_map(|(i, c)|
+                Vec<_> spans = content.char_indices().filter_map(((auto i, auto c)) ->
                                 {
-                                return(TEXT_FLOW_CONTROL_CHARS.contains(&c).then(||
+                                return(TEXT_FLOW_CONTROL_CHARS.contains(&c).then(() ->
                                         {
                                         auto lo = span.lo() + BytePos(2 + i as u32);
                                         return((c,
@@ -854,13 +854,13 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
                                                     BytePos(c.len_utf8() as u32))));
                                     }));
                             }).collect();
-                auto characters = spans.iter().map(|&(c, span)|
+                auto characters = spans.iter().map((&(auto c, auto span)) ->
                                 crate::diagnostics::UnicodeCharNoteSub {
                                     span,
                                     c_debug = format!("{c:?}"),
                                 }).collect();
                 auto suggestions = (!spans.is_empty()).then_some(crate::diagnostics::UnicodeTextFlowSuggestion {
-                            spans = spans.iter().map(|(_c, span)| *span).collect(),
+                            spans = spans.iter().map(((auto _c, auto span)) -> *span).collect(),
                         });
                 return(crate::diagnostics::UnicodeTextFlow {
                         comment_span = span,
@@ -906,9 +906,9 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
         u32 padding, bool point_at_inner_spans, bool is_doc_comment,
         &str label) {
         // Obtain the `Span`s for each of the forbidden chars.
-        Vec<_> spans = text.char_indices().filter_map(|(i, c)|
+        Vec<_> spans = text.char_indices().filter_map(((auto i, auto c)) ->
                         {
-                        return(TEXT_FLOW_CONTROL_CHARS.contains(&c).then(||
+                        return(TEXT_FLOW_CONTROL_CHARS.contains(&c).then(() ->
                                 {
                                 auto lo = span.lo() + BytePos(i as u32 + padding);
                                 return((c,
@@ -954,7 +954,7 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
                 BytePos(len_opening as u32);
         if(has_invalid_preceding_whitespace) {
         auto line_start = BytePos(s[..real_start].rfind("\n").map_or(0,
-                        |i| i as u32 + 1)) + start;
+                        (auto i) -> i as u32 + 1)) + start;
         auto span = self.mk_sp(line_start, frontmatter_opening_end_pos);
         auto label_span = self.mk_sp(line_start, frontmatter_opening_pos);
         self.dcx().emit_err(crate::diagnostics::FrontmatterInvalidOpeningPrecedingWhitespace {
@@ -972,7 +972,7 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
             });
     }
 
-        auto last_line_start = real_s.rfind('\n').map_or(line_end, |i| i + 1);
+        auto last_line_start = real_s.rfind('\n').map_or(line_end, (auto i) -> i + 1);
 
         auto content = &real_s[line_end..last_line_start];
         require auto cr_offset = content.find('\r') {
@@ -1051,7 +1051,7 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
         CommentKind comment_kind, DocStyle doc_style) {
         if(content.contains('\r')) {
         for(auto (idx,
-            _) in content.char_indices().filter(|&(_, c)| c == '\r')) {
+            _) in content.char_indices().filter((&(_, auto c)) -> c == '\r')) {
             auto span = self.mk_sp(content_start + BytePos(idx as u32),
                     content_start + BytePos(idx as u32 + 1));
             auto block = matches!(comment_kind, CommentKind::Block);
@@ -1329,7 +1329,7 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
                 '/')) if current_char ==
                     '*' => {
                 last_nested_block_comment_idxs =
-                    nested_block_comment_open_idxs.pop().map(|open_idx|
+                    nested_block_comment_open_idxs.pop().map((auto open_idx) ->
                             (open_idx, idx));
             }
                 _ => {}
@@ -1512,7 +1512,7 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
         auto content_end = end - BytePos(postfix_len);
         auto lit_content = self.str_from_to(content_start, content_end);
         check_for_errors(lit_content, mode,
-            |range, err|
+            (auto range, auto err) ->
                 {
                 auto span_with_quotes = self.mk_sp(start, end);
                 (auto start,

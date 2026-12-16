@@ -106,7 +106,7 @@ impl Parser {
     i64 number(&mut self) {
         mut i64 value = 0;
 
-        while(self.peek().is_some_and(|char c| c.is_ascii_digit())) {
+        while(self.peek().is_some_and((char c) -> c.is_ascii_digit())) {
             value = value * 10 + i64::from(self.chars[self.at].to_digit(10).unwrap_or(0));
             self.at++;
         }
@@ -117,7 +117,7 @@ impl Parser {
     // The next character after any spaces.
     // 빈칸을 건너뛴 다음 글자.
     Option<char> peek(&mut self) {
-        while(self.chars.get(self.at).is_some_and(|c| c.is_whitespace())) {
+        while(self.chars.get(self.at).is_some_and((auto c) -> c.is_whitespace())) {
             self.at++;
         }
 

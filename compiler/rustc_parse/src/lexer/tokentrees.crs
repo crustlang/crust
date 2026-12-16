@@ -155,8 +155,8 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
             // fn foo() {
             //     bar(baz(
             // }  // Incorrect delimiter but matches the earlier `{`
-            close_spacing = (!self.diag_info.open_delimiters.iter().any(|&(d,
-                                _)| d == close_delim) => self.bump_minimal() else 
+            close_spacing = (!self.diag_info.open_delimiters.iter().any((&(auto d,
+                                _)) -> d == close_delim) => self.bump_minimal() else 
                 // The choice of value here doesn't matter.
                 Spacing::Alone);
         }

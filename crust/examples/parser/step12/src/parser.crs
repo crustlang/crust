@@ -429,7 +429,7 @@ NodeId unpackOr(&mut Parser parser) {
     } else if(isAt(parser, "auto")) {
         found = unpack(parser);
     } else if(isAt(parser, "(")) {
-        found = tryUnpack(parser).unwrap_or_else(|| expression(parser, ASSIGNMENT));
+        found = tryUnpack(parser).unwrap_or_else(() -> expression(parser, ASSIGNMENT));
     } else {
         found = expression(parser, ASSIGNMENT);
     }

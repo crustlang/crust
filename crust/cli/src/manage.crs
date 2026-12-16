@@ -52,7 +52,7 @@ pub bool builtQuietly() {
 }
 
 bool quiet() {
-    return(Command::new("cargo").args(["build", "--quiet"]).status().is_ok_and(|status| status.success()));
+    return(Command::new("cargo").args(["build", "--quiet"]).status().is_ok_and((auto status) -> status.success()));
 }
 
 // cargo command rest…, with cargo's own exit code.
@@ -71,12 +71,12 @@ ExitCode cargo(&str command, &[String] rest) {
 // 크레이트는 cargo 가 만든다(이름 규칙을 알고 git 도 차려 준다). 그다음 cargo 가 쓴 Rust 파일을 .crs 로
 // 바꾸고 Cargo.toml 이 그것을 가리키게 한다.
 ExitCode create(&[String] rest) {
-    require &String name = rest.iter().find(|word| word.starts_with('-') == false) else {
+    require &String name = rest.iter().find((auto word) -> word.starts_with('-') == false) else {
         eprintln!("{}", say("쓰는 법: Crust new <이름> [--lib]", "usage: Crust new <name> [--lib]"));
         return(ExitCode::from(2));
     }
 
-    bool made = Command::new("cargo").arg("new").args(rest).status().is_ok_and(|status| status.success());
+    bool made = Command::new("cargo").arg("new").args(rest).status().is_ok_and((auto status) -> status.success());
     &Path folder = Path::new(name);
     mut ExitCode code = ExitCode::FAILURE;
 
@@ -111,8 +111,8 @@ bool settled(&Path folder) {
 // Cargo.toml 의 첫 name = "…" 줄에 적힌 이름.
 String packageName(&str manifest) {
     return(manifest.lines()
-        .find(|line| line.trim_start().starts_with("name"))
-        .and_then(|line| line.split('"').nth(1))
+        .find((auto line) -> line.trim_start().starts_with("name"))
+        .and_then((auto line) -> line.split('"').nth(1))
         .unwrap_or("main")
         .to_string());
 }
