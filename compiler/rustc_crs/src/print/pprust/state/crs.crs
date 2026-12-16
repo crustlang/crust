@@ -543,11 +543,9 @@ impl<'a> State<'a> {
         flatten_and(cond, &mut parts);
         auto lets = parts.iter().filter((auto part) ->
                         matches!(part.kind, ast::ExprKind::Let(..))).count();
-        auto sliced = parts.iter().any((auto part) ->
-                    matches!(&part.kind, ast::ExprKind::Let(pat, ..) if has_slice(pat)));
         auto tangled = lets > 1 ||
                     (lets == 1 &&
-                            !matches!(parts[0].kind, ast::ExprKind::Let(..))) || sliced;
+                            !matches!(parts[0].kind, ast::ExprKind::Let(..)));
         if(tangled) { self.print_let_chain(&parts, then, els, sink); return; }
         (auto lets, auto rest) = split_lets(cond);
         switch(lets.as_slice()) {
@@ -764,41 +762,6 @@ impl<'a> State<'a> {
     /// let 은 선언이 된다.
     pub(crate) void print_crs_let(&mut self, &ast::Local loc) {
         auto init = loc.kind.init_else_opt();
-        // let [first, .., last] = values; : a slice pattern that cannot fail, opened into its items, taken
-        // as values as the pattern takes them (an array is moved apart):
-        //   auto first = values[0]; auto last = values[values.len() - 1];
-        // An item that cannot be copied out this way stops the compiler instead of changing what the code does.
-        // 실패할 수 없는 슬라이스 패턴은 원소들로 편다. 패턴처럼 값으로 받는다(배열을 나눠 옮긴다). 이렇게 꺼낼 수
-        // 없는 원소는 뜻을 바꾸는 대신 컴파일러가 멈춘다.
-        switch(init) {
-            Some((auto value, None)) if has_slice(&loc.pat) => {
-                mut Vec<Step> steps = Vec::new();
-                (auto kept, _) = behind_deref(value);
-                auto held;
-                    if(is_place(kept)) {
-                    held = value.clone();
-                } else {
-                    auto name = self.new_name("slice");
-                    steps.push(Step::Hold(name.clone(), value.clone()));
-                    held = name_expr(&name, value.span);
-                }
-                self.pattern_steps_by(&loc.pat, &held, &mut steps, true);
-                if(steps.iter().all((auto step) -> matches!(step, Step::Hold(..) | Step::Decl(..) | Step::Cond(..)))) {
-                    auto span = loc.span;
-                    for(auto step in steps) {
-                        // The length test is left out: the pattern cannot fail, the compiler saw to it.
-                        // 길이 검사는 뺀다. 이 패턴은 실패할 수 없다(컴파일러가 확인했다).
-                        switch(step) {
-                            Step::Hold(auto name, auto held) => { self.print_stmt(&let_stmt(name_pat(&name, span), held, span)); }
-                            Step::Decl(auto pat, auto taken) => { self.print_stmt(&let_stmt(*pat, taken, span)); }
-                            _ => {}
-                        }
-                    }
-                    return;
-                }
-            }
-            _ => {}
-        }
         switch(init) {
         Some((auto init,
         Some(auto els))) => {
@@ -1214,20 +1177,11 @@ bool breaks_with_value(&ast::Block body, Option<&ast::Label> label) {
     return(found.found);
 }
 
-/// Does this closure take a parameter with a slice pattern, |&[a, b]| a + b?
-/// 슬라이스 패턴 매개변수를 받는 클로저인가.
-pub(crate) bool closure_has_slice(&ast::Expr expr) {
-    return(choose(&expr.kind) {
-                ast::ExprKind::Closure(auto closure) => closure.fn_decl.inputs.iter().any((auto param) -> has_slice(&param.pat)),
-                _ => false,
-            });
-}
-
-/// A while whose test is a let chain (or a let with a slice pattern), as a loop that tries the test each
+/// A while whose test is a let chain, as a loop that tries the test each
 /// round; the if in it is then written the way an if with a let chain is:
 ///   while c && let P = v { … }  →  loop { if c && let P = v { …; continue; } break; }
 /// None for any other while.
-/// 조건이 let 체인(이나 슬라이스 패턴의 let)인 while 을, 매번 조건을 시험하는 loop 로. 다른 while 은 None.
+/// 조건이 let 체인인 while 을, 매번 조건을 시험하는 loop 로. 다른 while 은 None.
 pub(crate) Option<ast::Expr> tangled_while(&ast::Expr expr) {
     (auto test, auto body, auto label) = choose(&expr.kind) { ast::ExprKind::While(auto test, auto body, auto label) => (test, body, label), _ => {
         return(None);
@@ -1235,8 +1189,7 @@ pub(crate) Option<ast::Expr> tangled_while(&ast::Expr expr) {
     mut Vec<&ast::Expr> parts = Vec::new();
     flatten_and(test, &mut parts);
     auto lets = parts.iter().filter((auto part) -> matches!(part.kind, ast::ExprKind::Let(..))).count();
-    auto sliced = parts.iter().any((auto part) -> matches!(&part.kind, ast::ExprKind::Let(pat, ..) if has_slice(pat)));
-    if(lets == 0 || (parts.len() == 1 && sliced == false)) {
+    if(lets == 0 || parts.len() == 1) {
         return(None);
     }
     auto span = expr.span;
@@ -1313,63 +1266,6 @@ impl<'a> State<'a> {
                     return(false);
                 } else { seen.push(ident.name); return(true); }
                 });
-        if(has_slice(pat) &&
-            !names.is_empty()) {
-        // A slice pattern cannot stand in a choose arm: the same thing as a match, which is opened
-        // arm after arm, its names taken out as a tuple.
-        // 슬라이스 패턴은 choose 갈래에 못 선다. 같은 뜻의 match 로 만들어 갈래를 차례로 연다.
-        auto span = init.span;
-        thin_vec::ThinVec<Box<ast::Expr>> given = names.iter().map(((_,
-                            auto ident)) ->
-                        Box::new(name_expr(ident.name.as_str(), span))).collect();
-        thin_vec::ThinVec<ast::Pat> declared = names.iter().map(((auto mutable,
-                            auto ident)) ->
-                        {
-                        auto m = (*mutable => ast::Mutability::Mut else ast::Mutability::Not);
-                        return(ast::Pat {
-                            id = ast::DUMMY_NODE_ID,
-                            kind = PatKind::Ident(BindingMode(ByRef::No, m), *ident,
-                                None),
-                            span,
-                        });
-                    }).collect();
-        (auto value,
-            auto target) = (names.len() ==
-                    1 => (*given[0].clone(),
-                    declared[0].clone()) else (made(ast::ExprKind::Tup(given),
-                        span),
-                    ast::Pat {
-                        id = ast::DUMMY_NODE_ID,
-                        kind = PatKind::Tuple(declared),
-                        span,
-                    }));
-        auto arm = (ast::Pat pat, ast::Expr body) ->
-                ast::Arm {
-                    attrs = ast::AttrVec::new(),
-                    pat = Box::new(pat),
-                    guard = None,
-                    body = Some(Box::new(body)),
-                    span,
-                    id = ast::DUMMY_NODE_ID,
-                    is_placeholder = false,
-                };
-        auto wild = ast::Pat {
-                id = ast::DUMMY_NODE_ID,
-                kind = PatKind::Wild,
-                span,
-            };
-        auto otherwise = made(ast::ExprKind::Block(Box::new(els.clone()),
-                    None), span);
-        auto test = made(ast::ExprKind::Match(Box::new(init.clone()),
-                    thin_vec::thin_vec![arm(pat.clone(), value), arm(wild, otherwise)],
-                    ast::MatchKind::Prefix), span);
-        auto local = choose(let_stmt(target, test,
-                    span).kind) { ast::StmtKind::Let(auto local) => local, _ => {
-            return;
-        } };
-        self.print_crs_let(&local);
-        return;
-    }
         if(names.is_empty()) {
         self.word("switch(");
         self.print_expr(init, FixupContext::default());
@@ -1418,9 +1314,7 @@ impl<'a> State<'a> {
                                 ..) => Part::Let((**pat).clone(), (**scrutinee).clone()),
                                 _ => Part::Cond((*part).clone()),
                             }).collect();
-        auto many = owned.iter().any((auto part) ->
-                    matches!(part, Part::Let(pat, _) if alternatives_of(pat).len() > 1));
-        auto skip = (els.is_some() || many) &&
+        auto skip = els.is_some() &&
                 matches!(sink, Sink::Drop | Sink::Assign(_));
         auto label = (skip => Some(self.new_label("matched",
                         span)) else None);
@@ -1431,64 +1325,17 @@ impl<'a> State<'a> {
         // 검사들 다음에 else 가 블록의 마지막 값으로 sink 를 받는다.
         settle(&mut stmts);
         stmts.push(stmt_of(ast::StmtKind::Expr(Box::new(els.clone())), span));
-    } else { if(many) { settle(&mut stmts); } }
+    }
         self.print_steps_block(stmts, (els.is_some() => sink else Sink::Drop),
             label.as_ref(), span);
     }
 
-    /// The tests of a let chain and the body. let [a] | [b, c] = v makes one chain for each alternative,
-    /// tried in turn; what stands before it, and v itself, are worked out once for all of them.
-    /// let 체인의 검사들과 몸통. 슬라이스가 든 | 는 갈래마다 체인 하나씩 차례로 시험한다. 그 앞의 조건과
-    /// 값 v 는 모든 갈래를 위해 한 번만 계산한다.
+    /// The tests of a let chain and the body.
+    /// let 체인의 검사들과 몸통.
     thin_vec::ThinVec<ast::Stmt> chain_stmts(&mut self, &[Part] parts,
         &ast::Block then, &Sink sink, Option<&ast::Label> label,
         rustc_span::Span span) {
-        auto split = parts.iter().position((auto part) ->
-                    matches!(part, Part::Let(pat, value) if alternatives_of(pat).len() > 1 && !is_place(value)));
-        switch(split) {
-            Some(auto at) => {
-            switch(&parts[at]) {
-                Part::Let(auto pat,
-                auto value) => {
-                mut auto steps = Vec::new();
-                for(auto part in &parts[..at]) {
-                    self.owned_part_steps(part, &mut steps);
-                }
-                auto name = self.new_name("value");
-                steps.push(Step::Hold(name.clone(), value.clone()));
-                mut auto rest = vec![Part::Let(pat.clone(), name_expr(&name, value.span))];
-                rest.extend(parts[at + 1..].iter().cloned());
-                auto inner = self.chain_stmts(&rest, then, sink, label, span);
-                return(nest(steps, *block_of(inner, span),
-                                span).stmts.clone());
-            }
-                _ => {}
-            }
-        }
-            _ => {}
-        }
-        mut Vec<Vec<Part>> ways = vec![Vec::new()];
-        for(auto part in parts) {
-            switch(part) {
-                Part::Let(auto pat,
-                auto value) => {
-                auto found = alternatives_of(pat);
-                ways =
-                    ways.into_iter().flat_map((auto way) ->
-                                {
-                                return(found.iter().map(move (auto alternative) ->
-                                        {
-                                        mut auto next = way.clone();
-                                        next.push(Part::Let(alternative.clone(), value.clone()));
-                                        return(next);
-                                    }));
-                            }).collect();
-            }
-                Part::Cond(_) => {
-                for(auto way in ways.iter_mut()) { way.push(part.clone()); }
-            }
-            }
-        }
+        mut Vec<Vec<Part>> ways = vec![parts.to_vec()];
         mut thin_vec::ThinVec<ast::Stmt> stmts = thin_vec::ThinVec::new();
         for(auto way in ways) {
             mut auto steps = Vec::new();
@@ -1529,16 +1376,6 @@ impl<'a> State<'a> {
         auto value = (by_value => deref_of(value) else value);
         mut thin_vec::ThinVec<ast::Stmt> stmts = thin_vec::ThinVec::new();
         mut auto caught = false;
-        // [a] | [b, c] => body: one arm for each alternative, each with the same body.
-        // 슬라이스가 든 | 갈래는 갈래마다 하나씩, 몸통은 똑같이.
-        Vec<ast::Arm> arms = arms.iter().flat_map((auto arm) ->
-                        alternatives_of(&arm.pat).into_iter().map(move (auto pat) ->
-                                {
-                                    mut ast::Arm updated2 = arm.clone();
-                                    updated2.pat = Box::new(pat);
-                                    return(updated2);
-                                })).collect();
-        auto arms = arms.as_slice();
         for(auto (at, arm) in arms.iter().enumerate()) {
             require auto body = &arm.body else { continue; }
             auto block = choose(&body.kind) {
@@ -1562,14 +1399,12 @@ impl<'a> State<'a> {
         }
             mut auto steps = Vec::new();
             auto names = binding_names(&arm.pat);
-            // A slice pattern's names are references or copies already: nothing moves before the guard.
-            // 슬라이스 패턴의 이름은 이미 참조나 복사본이다. 가드 전에 옮겨 가는 것이 없다.
             // The names go through a reference first only where cond uses them as bounds.as_slice() or
             // span.lo: those read the same through it. (n > 5 would not, and n is most often a copy.)
             // 이름이 bounds.as_slice() 나 span.lo 처럼만 쓰일 때만 참조를 거쳐 먼저 본다. 그런 쓰임은 참조를
             // 거쳐도 똑같이 읽힌다(n > 5 는 아니다. 그런 n 은 대개 복사되는 값이다).
             auto first = arm.guard.as_ref().is_some_and((auto guard) ->
-                        !names.is_empty() && !has_slice(&arm.pat) &&
+                        !names.is_empty() &&
                             only_reads_through(&guard.cond, &names));
             mut auto guard = arm.guard.as_ref().map((auto found) ->
                         found.cond.clone());
@@ -1590,18 +1425,17 @@ impl<'a> State<'a> {
                                 mentions(cond, &[*name])).collect();
                 read_through(cond, &names);
                 auto seen = seen_names(&only_names(&arm.pat, &read));
-                self.pattern_steps_by(&seen,
-                    &addr_of(value.clone(), false, span), &mut steps, false);
+                self.pattern_steps(&seen,
+                    &addr_of(value.clone(), false, span), &mut steps);
             } else {
-                self.pattern_steps_by(&without_names(&arm.pat), &value,
-                    &mut steps, by_value);
+                self.pattern_steps(&without_names(&arm.pat), &value, &mut steps);
             }
                 goto matched3;
             }
                 _ => {}
             }
         }
-            { self.pattern_steps_by(&arm.pat, &value, &mut steps, by_value); }
+            { self.pattern_steps(&arm.pat, &value, &mut steps); }
         } matched3:
             require auto cond = &guard {
             mut auto parts = Vec::new();
@@ -1613,8 +1447,7 @@ impl<'a> State<'a> {
             // 이제 몸통을 위해 이름을 다시 받는다. 몸통이 읽지 않는 이름은 뺀다.
             Vec<rustc_span::Symbol> read = names.iter().copied().filter((auto name) ->
                             block_mentions(&block, *name)).collect();
-            self.pattern_steps_by(&only_names(&arm.pat, &read), &value,
-                &mut steps, by_value);
+            self.pattern_steps(&only_names(&arm.pat, &read), &value, &mut steps);
         }
             auto inner = sink_into(&block, &sink, label.as_ref());
             stmts.extend(nest(steps, inner, span).stmts.iter().cloned());
@@ -1669,89 +1502,17 @@ impl<'a> State<'a> {
         }
     }
 
-    /// let pat = scrutinee as steps: a slice opens into its length and items (the value held first when
-    /// it is not a place), anything else is a switch.
-    /// let 패턴 = 값 을 단계로. 슬라이스는 길이와 원소로 펴고, 그 밖은 switch 다.
+    /// let pat = scrutinee as a step: a switch.
+    /// let 패턴 = 값 을 단계로: switch 다.
     void let_steps(&mut self, &ast::Pat pat, &ast::Expr scrutinee,
         &mut Vec<Step> steps) {
-        if(has_slice(pat)) {
-        (auto kept, auto by_value) = behind_deref(scrutinee);
-        auto value;
-            if(is_place(kept)) {
-            value = kept.clone();
-        } else {
-            auto name = self.new_name("slice");
-            steps.push(Step::Hold(name.clone(), kept.clone()));
-            value = name_expr(&name, scrutinee.span);
-        }
-        auto value = (by_value => deref_of(value) else value);
-        self.pattern_steps_by(pat, &value, steps, by_value);
-    } else {
         steps.push(Step::Match(Box::new(pat.clone()), scrutinee.clone()));
     }
-    }
 
-    /// The steps that test `pat` against `value`. A slice pattern opens into its length and its items:
-    ///   [a, .., b]  →  if(v.len() >= 2) { auto a = &v[0]; auto b = &v[v.len() - 1]; … }
-    /// value 를 pat 으로 시험하는 단계들. 슬라이스 패턴은 길이와 원소들로 편다.
+    /// The steps that test `pat` against `value`: a name takes the value, a shape is a switch.
+    /// value 를 pat 으로 시험하는 단계들: 이름은 값을 받고, 모양은 switch 다.
     void pattern_steps(&mut self, &ast::Pat pat, &ast::Expr value,
         &mut Vec<Step> steps) {
-        self.pattern_steps_by(pat, value, steps, false);
-    }
-
-    /// by_value: the items are taken as they are (under an explicit &[…]), not as references.
-    /// by_value: 원소를 참조가 아니라 그대로 받는다(&[…] 아래에서).
-    void pattern_steps_by(&mut self, &ast::Pat pat, &ast::Expr value,
-        &mut Vec<Step> steps, bool by_value) {
-        switch(&pat.kind) {
-            PatKind::Paren(auto inner) => {
-                self.pattern_steps_by(inner, value, steps, by_value);
-                return;
-            }
-            _ => {}
-        }
-        // A slice inside a tuple, a case or a struct, (No, [param, ..]) or Some([first]): the shape is
-        // tested with a new name where the slice stands, and that name is opened as a slice after it.
-        // 튜플, 케이스, 구조체 안의 슬라이스: 슬라이스 자리에 새 이름을 두고 모양을 시험한 뒤, 그 이름을 슬라이스로 편다.
-        if(is_container(pat) && has_slice(pat)) {
-            mut Vec<(String, ast::Pat)> inner = Vec::new();
-            auto shape = self.slices_named(pat, &mut inner);
-            steps.push(Step::Match(Box::new(shape), value.clone()));
-            for((auto name, auto sub) in inner.iter()) {
-                self.pattern_steps_by(sub, &name_expr(name, sub.span), steps, false);
-            }
-            return;
-        }
-        switch(&pat.kind) {
-        PatKind::Ref(auto inner,
-        ..) => {
-        if(is_slice_root(inner)) {
-        self.pattern_steps_by(inner, value, steps, true);
-        return;
-    }
-    }
-        _ => {}
-        }
-        // name @ [ … ]: the name takes the whole slice, then the slice pattern is opened as usual.
-        // 이름 @ [ … ] : 이름은 슬라이스 전체를 받고, 안쪽 슬라이스 패턴은 늘 하던 대로 편다.
-        switch(&pat.kind) {
-        PatKind::Ident(BindingMode(_, auto mutbl), auto ident,
-        Some(auto sub)) => {
-        if(has_slice(sub)) {
-        auto whole = ast::Pat {
-                id = ast::DUMMY_NODE_ID,
-                kind = PatKind::Ident(BindingMode(ByRef::No, *mutbl), *ident,
-                    None),
-                span = pat.span,
-            };
-        steps.push(Step::Decl(Box::new(whole), value.clone()));
-        self.pattern_steps_by(sub, value, steps, by_value);
-        return;
-    }
-    }
-        _ => {}
-        }
-        auto items = choose(&pat.kind) { PatKind::Slice(auto items) => items, _ => {
             if(!is_catch_all(pat) ||
                 matches!(pat.kind, PatKind::Ident(..))) {
             switch(&pat.kind) {
@@ -1768,152 +1529,6 @@ impl<'a> State<'a> {
                 }
             }
         }
-            return;
-        } };
-        auto span = pat.span;
-        auto rest = items.iter().position((auto item) -> is_rest(item));
-        auto fixed = items.len() - rest.map((_) -> 1).unwrap_or(0);
-        auto len = method0(value.clone(), "len", span);
-        if(!(rest.is_some() &&
-                    fixed ==
-                        0)) {
-        auto op = (rest.is_some() => ast::BinOpKind::Ge else ast::BinOpKind::Eq);
-        steps.push(Step::Cond(binary(op, len.clone(), int_lit(fixed, span),
-                    span)));
-    }
-        for(auto (at, item) in items.iter().enumerate()) {
-            auto place = choose(rest) {
-                        Some(auto found) if at >
-                            found => {
-                        auto back = binary(ast::BinOpKind::Sub, len.clone(),
-                                int_lit(items.len() - at, span), span);
-                        yield index(value.clone(), back, span);
-                    }
-                        _ => index(value.clone(), int_lit(at, span), span),
-                    };
-            switch(&item.kind) {
-                PatKind::Wild | PatKind::Rest => {}
-                // name @ .. : the part in the middle.
-                PatKind::Ident(auto mode, auto ident,
-                Some(auto sub)) if matches!(sub.kind, PatKind::Rest) => {
-                auto after = items.len() - at - 1;
-                auto end = (after ==
-                            0 => None else Some(Box::new(binary(ast::BinOpKind::Sub,
-                                    len.clone(), int_lit(after, span), span))));
-                auto range = made(ast::ExprKind::Range(Some(Box::new(int_lit(at,
-                                        span))), end, ast::RangeLimits::HalfOpen), span);
-                // Taken as values, the middle stays unsized and the compiler stops, as moving it out cannot be
-                // written; ref rest @ .. and the plain case take a reference.
-                // 값으로 받으면 가운데는 크기를 몰라 컴파일러가 멈춘다(옮겨 꺼내는 것은 쓸 수 없다).
-                auto part = ((by_value && matches!(mode.0, ByRef::No)) => index(value.clone(), range, span) else addr_of(index(value.clone(), range, span), false,
-                        span));
-                auto plain = ast::Pat {
-                        id = ast::DUMMY_NODE_ID,
-                        kind = PatKind::Ident(BindingMode(ByRef::No, mode.1),
-                            *ident, None),
-                        span,
-                    };
-                steps.push(Step::Decl(Box::new(plain), part));
-            }
-                PatKind::Ident(BindingMode(auto by_ref, auto mutbl),
-                auto ident,
-                None) if is_binding_name(*ident) => {
-                // A plain name takes a reference to its item, as the slice pattern did; ref mut a &mut.
-                // 이름은 원소의 참조를 받는다. ref mut 면 &mut.
-                (auto taken,
-                    auto mutable) = choose(by_ref) {
-                            ByRef::Yes(_,
-                            auto m) => (addr_of(place, m.is_mut(), span),
-                                ast::Mutability::Not),
-                            ByRef::No if mutbl.is_mut() => (place,
-                                ast::Mutability::Mut),
-                            ByRef::No if by_value => (place, ast::Mutability::Not),
-                            ByRef::No => (addr_of(place, false, span),
-                                ast::Mutability::Not),
-                        };
-                auto plain = ast::Pat {
-                        id = ast::DUMMY_NODE_ID,
-                        kind = PatKind::Ident(BindingMode(ByRef::No, mutable),
-                            *ident, None),
-                        span,
-                    };
-                steps.push(Step::Decl(Box::new(plain), taken));
-            }
-                _ if by_value => {
-                    self.pattern_steps_by(item, &place, steps, true);
-                }
-                _ => {
-                    self.pattern_steps(item, &addr_of(place, false, span),
-                        steps);
-                }
-            }
-        }
-    }
-
-    /// |&[a, b]| a + b as a closure that takes a name and opens it in its body:
-    ///   |slice1| { auto a = slice1[0]; auto b = slice1[1]; return(a + b); }
-    /// 슬라이스 패턴 매개변수는 이름으로 받고, 몸통에서 그 이름을 편다.
-    pub(crate) ast::Expr closure_unsliced(&mut self, &ast::Expr expr) {
-        mut auto found = expr.clone();
-        auto span = expr.span;
-        switch(&mut found.kind) {
-            ast::ExprKind::Closure(auto closure) => {
-                mut thin_vec::ThinVec<ast::Stmt> stmts = thin_vec::ThinVec::new();
-                for(auto param in closure.fn_decl.inputs.iter_mut()) {
-                    if(has_slice(&param.pat)) {
-                        auto name = self.new_name("slice");
-                        auto opened = (*param.pat).clone();
-                        param.pat = Box::new(name_pat(&name, param.pat.span));
-                        stmts.push(let_stmt(opened, name_expr(&name, span), span));
-                    }
-                }
-                stmts.push(stmt_of(ast::StmtKind::Expr(closure.body.clone()), span));
-                closure.body = Box::new(made(ast::ExprKind::Block(block_of(stmts, span), None), span));
-            }
-            _ => {}
-        }
-        return(found);
-    }
-
-    /// `pat` with a new name in place of each slice inside it (in a tuple, a case or a struct, however deep);
-    /// each name and the slice pattern it stands for go into `inner`.
-    /// pat 안의 슬라이스마다(튜플, 케이스, 구조체 안, 얼마나 깊든) 그 자리에 새 이름을 둔 것. 이름과 그 슬라이스
-    /// 패턴은 inner 에 들어간다.
-    ast::Pat slices_named(&mut self, &ast::Pat pat, &mut Vec<(String, ast::Pat)> inner) {
-        mut auto shape = pat.clone();
-        switch(&mut shape.kind) {
-            PatKind::Tuple(auto items) | PatKind::TupleStruct(_, _, auto items) => {
-                for(auto item in items.iter_mut()) {
-                    *item = self.slice_named(item, inner);
-                }
-            }
-            PatKind::Struct(_, _, auto fields, _) => {
-                for(auto field in fields.iter_mut()) {
-                    field.pat = Box::new(self.slice_named(&field.pat, inner));
-                }
-            }
-            PatKind::Ref(auto pointed, ..) => {
-                *pointed = Box::new(self.slices_named(pointed, inner));
-            }
-            _ => {}
-        }
-        return(shape);
-    }
-
-    /// One part of a shape: kept when no slice is in it, opened further when it is a shape itself, else named.
-    /// 모양의 한 부분. 슬라이스가 없으면 그대로, 모양이면 더 들어가고, 아니면 이름을 붙인다.
-    ast::Pat slice_named(&mut self, &ast::Pat item, &mut Vec<(String, ast::Pat)> inner) {
-        ast::Pat found;
-        if(has_slice(item) == false) {
-            found = item.clone();
-        } else if(is_container(item)) {
-            found = self.slices_named(item, inner);
-        } else {
-            auto name = self.new_name("slice");
-            found = name_pat(&name, item.span);
-            inner.push((name, item.clone()));
-        }
-        return(found);
     }
 
     /// The statements of a chain or of a match, as a block (with its label after it when it has one).
@@ -1957,9 +1572,6 @@ variant Step {
 
     /// auto name = value;
     Decl(Box<ast::Pat>, ast::Expr),
-
-    /// switch(value) { auto name => { … } }: like Decl, but what the value borrows lives on.
-    Hold(String, ast::Expr),
 }
 
 /// The steps one inside the other, around the innermost block.
@@ -2007,12 +1619,6 @@ Box<ast::Block> nest(Vec<Step> steps, ast::Block inner,
                     mut auto stmts = thin_vec::thin_vec![let_stmt(*pat, value, span)];
                     stmts.extend(body.stmts.iter().cloned());
                     yield block_of(stmts, span);
-                }
-                    Step::Hold(auto name,
-                    auto value) => {
-                    auto inner = made(ast::ExprKind::Block(body, None), span);
-                    yield block_of(thin_vec::thin_vec![stmt_of(ast::StmtKind::Expr(Box::new(hold(&name, value, inner, span))), span)],
-                        span);
                 }
                 };
     }
@@ -2085,66 +1691,6 @@ void settle(&mut thin_vec::ThinVec<ast::Stmt> stmts) {
 }
 }
 
-bool has_slice(&ast::Pat pat) {
-    return(choose(&pat.kind) {
-                PatKind::Slice(..) => true,
-                PatKind::Or(auto alternatives) => alternatives.iter().any((auto alternative) ->
-                        has_slice(alternative)),
-                PatKind::Paren(auto inner) => has_slice(inner),
-                // trait_segs @ [.., last]: a name for the whole slice, with a slice pattern inside.
-                PatKind::Ident(_, _, Some(auto sub)) => has_slice(sub),
-                // &[ch]: the slice behind a reference, its items taken by value; &(a, [b]): a shape behind one.
-                // Anything else behind a & (an | there) is left as written: the steps could not open it.
-                PatKind::Ref(auto inner, ..) => is_slice_root(inner) || (is_container(inner) && has_slice(inner)),
-                // (No, [param, ..]), Some([first]), PlaceRef { projection: [], .. }: a slice inside.
-                PatKind::Tuple(auto items) | PatKind::TupleStruct(_, _, auto items) => items.iter().any((auto item) ->
-                        has_slice(item)),
-                PatKind::Struct(_, _, auto fields, _) => fields.iter().any((auto field) ->
-                        has_slice(&field.pat)),
-                _ => false,
-            });
-}
-
-/// A slice pattern itself, maybe under a name, parentheses or a &: what the steps open into a length and items.
-/// 슬라이스 패턴 자체. 이름, 괄호, & 아래에 있을 수 있다. 단계가 길이와 원소로 펴는 것.
-bool is_slice_root(&ast::Pat pat) {
-    return(choose(&pat.kind) {
-                PatKind::Slice(..) => true,
-                PatKind::Paren(auto inner) | PatKind::Ref(auto inner, ..) => is_slice_root(inner),
-                PatKind::Ident(_, _, Some(auto sub)) => is_slice_root(sub),
-                _ => false,
-            });
-}
-
-/// A tuple, a case or a struct pattern, maybe behind a &: a shape whose parts are patterns of their own.
-/// 튜플, 케이스, 구조체 패턴(& 뒤에 있을 수 있다): 부분이 저마다 패턴인 모양.
-bool is_container(&ast::Pat pat) {
-    return(choose(&pat.kind) {
-                PatKind::Tuple(..) | PatKind::TupleStruct(..) | PatKind::Struct(..) => true,
-                PatKind::Ref(auto inner, ..) => is_container(inner),
-                _ => false,
-            });
-}
-
-/// [a] | [b, c] with a slice in it, as its alternatives (or the pattern alone).
-/// 슬라이스가 든 | 패턴은 그 갈래들로, 아니면 패턴 하나로.
-Vec<ast::Pat> alternatives_of(&ast::Pat pat) {
-    return(choose(&pat.kind) {
-                PatKind::Or(auto found) if has_slice(pat) => found.iter().cloned().collect(),
-                PatKind::Paren(auto inner) if has_slice(inner) => alternatives_of(inner),
-                _ => vec![pat.clone()],
-            });
-}
-
-bool is_rest(&ast::Pat pat) {
-    return(choose(&pat.kind) {
-                PatKind::Rest => true,
-                PatKind::Ident(_, _,
-                Some(auto sub)) => matches!(sub.kind, PatKind::Rest),
-                _ => false,
-            });
-}
-
 bool is_catch_all(&ast::Pat pat) {
     return(choose(&pat.kind) {
                 PatKind::Wild => true,
@@ -2168,11 +1714,10 @@ bool is_place(&ast::Expr e) {
             });
 }
 
-/// Does a match need its arms tried one after another (a slice pattern, or a let in a guard)?
-/// match 의 갈래를 차례로 시험해야 하는가(슬라이스 패턴이나 가드 안의 let).
+/// Does a match need its arms tried one after another (a let in a guard)?
+/// match 의 갈래를 차례로 시험해야 하는가(가드 안의 let).
 pub(crate) bool needs_arm_chain(&[ast::Arm] arms) {
     return(arms.iter().any((auto arm) ->
-                has_slice(&arm.pat) ||
                     arm.guard.as_ref().is_some_and((auto guard) ->
                             has_let(&guard.cond))));
 }
@@ -2205,37 +1750,6 @@ ast::Stmt let_stmt(ast::Pat pat, ast::Expr value, rustc_span::Span span) {
             tokens = None,
         };
     return(stmt_of(ast::StmtKind::Let(Box::new(local)), span));
-}
-
-ast::Expr method0(ast::Expr receiver, &str name, rustc_span::Span span) {
-    auto call = ast::MethodCall {
-            seg = ast::PathSegment::from_ident(Ident::from_str_and_span(name,
-                    span)),
-            receiver = Box::new(receiver),
-            args = thin_vec::ThinVec::new(),
-            span,
-        };
-    return(made(ast::ExprKind::MethodCall(Box::new(call)), span));
-}
-
-ast::Expr binary(ast::BinOpKind op, ast::Expr left, ast::Expr right,
-    rustc_span::Span span) {
-    return(made(ast::ExprKind::Binary(rustc_span::respan(span, op),
-                Box::new(left), Box::new(right)), span));
-}
-
-ast::Expr int_lit(usize n, rustc_span::Span span) {
-    auto lit = rustc_ast::token::Lit {
-            kind = rustc_ast::token::LitKind::Integer,
-            symbol = rustc_span::Symbol::intern(&n.to_string()),
-            suffix = None,
-        };
-    return(made(ast::ExprKind::Lit(lit), span));
-}
-
-ast::Expr index(ast::Expr base, ast::Expr at, rustc_span::Span span) {
-    return(made(ast::ExprKind::Index(Box::new(base), Box::new(at), span),
-            span));
 }
 
 ast::Expr addr_of(ast::Expr e, bool mutable, rustc_span::Span span) {

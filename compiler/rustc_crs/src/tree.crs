@@ -337,6 +337,11 @@ pub variant Node {
     // Some(…), Kind::Pair(…, …), or (…, …) with no path.
     // 경로 없는 (…, …) 도 여기다.
     PatternTuple { Option<NodeId> path; Vec<NodeId> items; },
+    // [auto first, .., auto last]: an array or a slice taken apart, as a tuple is. The names carry their marks,
+    // so it never reads as an index; .. stands for the items left out, auto middle @ .. names them.
+    // 배열이나 슬라이스를 튜플처럼 푼다. 이름마다 표시가 붙어 인덱스로 읽히지 않는다. .. 는 빠진 원소들이고
+    // auto middle @ .. 는 그것에 이름을 붙인다.
+    PatternSlice { Vec<NodeId> items; },
     // Node::Leaf { auto token }, Line { from = Point a, .. }
     PatternStruct { NodeId path; Vec<NodeId> fields; bool rest; },
     // A field in a struct pattern: name = pattern, or a binding that takes the field's own name.

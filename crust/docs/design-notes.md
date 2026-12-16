@@ -1406,6 +1406,12 @@ choose State next = self.state {
   `Tree::Line { from = Point a, to = auto b }`(다른 이름으로 받기). variant를 정의할 때의
   `Line { Point from; Point to; }`와 모양이 닮았다.
 - 표시가 없는 것은 견주는 것이다. `Tree::Leaf(LIMIT)`, `Some(0..=9)`, `Tree::Nothing`, `_`.
+- 배열과 슬라이스도 Rust처럼 푼다(2026-12-16): `[auto first, .., auto last] => …`, `[] => …`, `Some([auto one])`,
+  `[auto a, auto b] = pair;`, 클로저 `(&[auto a, auto b]) -> …`. 이름마다 표시가 붙으니 `xs[i]` 같은 인덱스로
+  읽히지 않는다. 12-15에 "C 눈에 인덱스로 읽힌다"고 빼고 변환기가 `len()`과 `xs[0]`으로 풀어 쓰게 했으나, 풀어 쓴
+  것은 옮겨 꺼내기·빌리기·drop 순서를 Rust와 똑같이 맞추지 못했다(왕복 시험과 itertools가 찾았다). 다시 넣은 까닭은
+  표시 규칙이 굳어 인덱스와 헷갈릴 일이 없어졌기 때문이다. 길이 검사가 패턴 안에 숨는 것은 `Some(_)`이 태그 검사를
+  품는 것과 같은 것으로 본다.
 - 가드는 꺼낸 이름을 쓸 수 있다: `Tree::Leaf(u32 n) if n > 100 => …`.
 - Rust로는 패턴에 이름만 남기고(`State::Verb(verb)`), 몸통 맨 앞에 `let verb: u8 = verb;`를 넣는다.
   `for (u32 n in list)`가 하는 것과 같다. `패턴 => 값,`으로 쓴 `choose` 갈래는 블록으로 바뀐다.

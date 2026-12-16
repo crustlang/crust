@@ -472,7 +472,7 @@ impl<'a> Bridge<'a> {
         }
             Node::PatternTuple { auto items, .. } | Node::PatternOr {
             auto items
-            } => {
+            } | Node::PatternSlice { auto items } => {
             for(auto item in items.iter()) {
                 self.typed_bindings(*item, lets);
             }
@@ -1470,6 +1470,17 @@ impl<'a> Bridge<'a> {
                             yield (PatKind::Expr(value), span);
                         }
                         },
+                    // [auto first, .., auto last]  →  [first, .., last]
+                    Node::PatternSlice {
+                    auto items
+                    } => {
+                    ThinVec<ast::Pat> items = items.iter().map((auto item) ->
+                                    *self.pat(*item)).collect();
+                    auto span = items.first().map((auto item) ->
+                                    item.span.to(items.last().map((auto last) -> last.span).unwrap_or(item.span))).unwrap_or(Span::with_root_ctxt(self.base,
+                                self.base));
+                    yield (PatKind::Slice(items), span);
+                }
                     Node::PatternTuple {
                     auto path, auto items
                     } => {

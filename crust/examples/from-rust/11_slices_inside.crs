@@ -1,60 +1,29 @@
 // 안쪽의 슬라이스 패턴과 let 체인 while · Slice patterns inside, and a while with a let chain
-// 튜플이나 Some(…) 안에 든 슬라이스 패턴도 길이 검사와 인덱스로 풉니다. 그 자리에는 잠깐 이름을 받아 둡니다. let 과 클로저 매개변수의 슬라이스는 값으로 꺼냅니다. 조건에 let 이 섞인 while 은 매번 조건을 시험하는 loop 가 됩니다.
-// A slice pattern inside a tuple or a Some(…) is opened into a length test and indexes too, with a name taken for it on the way. The slices of a let and of a closure parameter take their items as values. A while whose test mixes in a let becomes a loop that tries the test each round.
+// 튜플이나 Some(…) 안에 든 슬라이스 패턴도, let 과 클로저 매개변수의 슬라이스 패턴도 Rust 처럼 그대로 쓰고 이름마다 auto 가 붙습니다. 조건에 let 이 섞인 while 은 매번 조건을 시험하는 loop 가 됩니다.
+// A slice pattern inside a tuple or a Some(…), and the slice patterns of a let and of a closure parameter, are written as Rust writes them, every name marked with auto. A while whose test mixes in a let becomes a loop that tries the test each round.
 
 String describe(bool first, &[&str] names) {
-    switch((first, names)) {
-        auto slice1 => {
-        switch(slice1) {
-            (true,
-            auto slice2) => {
-            if(slice2.len() >=
-                1) {
-            auto name = &slice2[0];
-            return(format!("first {name}"));
-        }
-        }
-            _ => {}
-        }
-        switch(slice1) {
-            (false,
-            auto slice3) => {
-            if(slice3.len() >=
-                1) {
-            auto name = &slice3[slice3.len() - 1];
-            return(format!("last {name}"));
-        }
-        }
-            _ => {}
-        }
-        return("none".to_string());
-    }
-    }
+    return(choose((first, names)) {
+            (true, [auto name, ..]) => format!("first {name}"),
+            (false, [.., auto name]) => format!("last {name}"),
+            _ => "none".to_string(),
+        });
 }
 
 u32 only(Option<&[u32]> found) {
-    {
-    switch(found) {
-        Some(auto slice4) => {
-        if(slice4.len() == 1) { auto one = &slice4[0]; return(*one); }
-    }
-        _ => {}
-    }
-    return(0);
-}
+    return(choose(found) {
+            Some([auto one]) => *one,
+            _ => 0,
+        });
 }
 
 void main() {
     println!("{} / {}", describe(true, &["a", "b"]), describe(false, &["a", "b"]));
     println!("{} {}", only(Some(&[7])), only(Some(&[1, 2])));
-     auto slice5 = [3, 5, 9]; auto low = slice5[0];
-        auto high = slice5[slice5.len() - 1];
+    auto [low, .., high] = [3, 5, 9];
     Vec<u32> sums = [1, 2,
-                            3].array_windows::<2>().map((auto slice6) ->
-                        {
-                         auto a = slice6[0]; auto b = slice6[1];
-                        return(a + b);
-                    }).collect();
+                            3].array_windows::<2>().map((&[auto a, auto b]) ->
+                    a + b).collect();
     println!("{low} {high} {sums:?}");
 
     mut auto stack = vec![1, 2, 3];

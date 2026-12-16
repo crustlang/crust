@@ -1,8 +1,6 @@
-// 슬라이스 패턴 → 길이 검사와 인덱스 · Slice patterns become length checks and indexing
-// [first, .., last] 같은 슬라이스 패턴은 crust 에 없습니다. C 눈에는 [ ] 가 인덱스로 읽히고, 길이 검사가 숨어 있기 때문입니다.
-// 변환기는 len() 검사와 list[0], list[list.len() - 1] 로 풀어 씁니다.
-// Slice patterns such as [first, .., last] are not in crust: to a C eye [ ] reads as an index, and the length check hides.
-// The converter writes them out as len() checks and list[0], list[list.len() - 1].
+// 슬라이스 패턴 → 이름마다 auto · Slice patterns keep their shape, every name marked
+// [first, .., last] 같은 슬라이스 패턴은 Rust 처럼 씁니다. 다른 패턴처럼 새 이름마다 auto 가 붙어서 [auto first, .., auto last] 가 됩니다. 이름에 표시가 있으니 인덱스로 읽히지 않습니다.
+// Slice patterns such as [first, .., last] are written as Rust writes them. As in any pattern, every new name carries auto: [auto first, .., auto last]. With the names marked it never reads as an index.
 
 fn ends(list: &[u32]) -> String {
     match list {

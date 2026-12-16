@@ -778,7 +778,7 @@ void tailValue(&mut Parser parser, usize first) {
 }
 
 // A declaration, a value taken apart into new names, or an expression.
-//   i32 hp = 3;   (usize at, &str text) = pair;   auto (a, b) = pair;   hp = 3;
+//   i32 hp = 3;   (usize at, &str text) = pair;   [auto first, auto second] = arr;   auto (a, b) = pair;   hp = 3;
 // 선언, 값을 풀어 담는 선언, 또는 식.
 NodeId unpackOr(&mut Parser parser) {
     NodeId found;
@@ -787,7 +787,7 @@ NodeId unpackOr(&mut Parser parser) {
         found = declaration(parser);
     } else if(isAt(parser, "auto")) {
         found = unpack(parser);
-    } else if(isAt(parser, "(")) {
+    } else if(isAt(parser, "(") || isAt(parser, "[")) {
         found = tryUnpack(parser).unwrap_or_else(() -> expression(parser, ASSIGNMENT));
     } else {
         found = expression(parser, ASSIGNMENT);

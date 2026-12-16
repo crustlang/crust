@@ -6,6 +6,7 @@
 //   binding()    [ref] [mut] (Type | auto) name [@ shape]         (여기서 생기는 이름)
 //   valueOf()    a literal, or a range of them: b'0'..=b'9'       (리터럴, 또는 그 범위)
 //   pathShape()  None, Kind::Num(…), Node::Leaf { … }            (경로로 시작하는 모양)
+//   [ … ]        [auto first, .., auto last]                      (배열이나 슬라이스를 푼다)
 //
 // A name is made in a pattern only where a type or auto marks it, as everywhere else. A name with no
 // mark is something that is there already (None, LIMIT), held up against the value.
@@ -57,6 +58,7 @@ pub bool hasBinding(&Parser parser, NodeId id) {
     return(choose(&parser.nodes[id]) {
         Node::PatternBinding { .. } => true,
         Node::PatternTuple { auto items, .. } => items.iter().any((&NodeId item) -> hasBinding(parser, *item)),
+        Node::PatternSlice { auto items } => items.iter().any((&NodeId item) -> hasBinding(parser, *item)),
         Node::PatternOr { auto items } => items.iter().any((&NodeId item) -> hasBinding(parser, *item)),
         Node::PatternStruct { auto fields, .. } => fields.iter().any((&NodeId field) -> hasBinding(parser, *field)),
         Node::PatternField { auto pattern, .. } => hasBinding(parser, *pattern),
@@ -101,6 +103,12 @@ pub NodeId single(&mut Parser parser) {
 
         parser.at++;
         found = add(parser, Node::PatternRest { token });
+    } else if(isAt(parser, "[")) {
+        // [auto first, .., auto last]: an array or a slice taken apart, item by item.
+        // 배열이나 슬라이스를 원소마다 푼다.
+        Vec<NodeId> items = patternList(parser, "]");
+
+        found = add(parser, Node::PatternSlice { items });
     } else if(isAt(parser, "(")) {
         Vec<NodeId> items = patternList(parser, ")");
         bool trailing = textOf(parser, parser.tokens[parser.at - 2]) == ",";

@@ -577,12 +577,6 @@ impl<'a> State<'a> {
             auto empty = attrs.is_empty() && arms.is_empty();
             self.bclose(expr.span, empty, cb);
         }
-            // |&[a, b]| …: the slice is opened in the body (see crs.rs).
-            // 슬라이스 패턴 매개변수는 몸통에서 편다.
-            ast::ExprKind::Closure(..) if crs::closure_has_slice(expr) => {
-            auto found = self.closure_unsliced(expr);
-            self.print_expr(&found, fixup);
-        }
             ast::ExprKind::Closure(ast::Closure {
             auto binder,
             auto capture_clause,
