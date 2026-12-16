@@ -106,7 +106,8 @@ path = "src/main.crs"
 
 - `crust/cli`: `Crust`, which runs a file as a script (`Crust hello.crs`), makes a `.crs` crate (`Crust new`),
   passes `build`, `run`, `test` and `check` on to cargo, and converts files both ways:
-  `Crust convert a.rs b.crs` writes `a.crs` and `b.rs` next to them. Eight crates from crates.io (itoa, ryu, dissimilar,
+  `Crust convert a.rs b.crs` writes `a.crs` and `b.rs` next to them, and `Crust fmt` lays `.crs` files out
+  (crustfmt: it moves only line breaks, indents and blank lines, never a token; `--check` for CI). Eight crates from crates.io (itoa, ryu, dissimilar,
   smallvec, either and others) pass their own tests after the trip to `.crs`.
   Build it with `cargo +crust build --release` in `crust/cli`. It calls the `cargo` and `rustc` it finds, so
   put `crust-toolchain/bin` first on your PATH (or `rustup default crust`) before using it.
@@ -175,6 +176,8 @@ Debian 13, Fedora 40 이후)에서 돕니다. Rust처럼 C 링커(`cc`)가 필�
 
 도구 `Crust`(`crust/cli`)는 파일 하나를 스크립트로 돌리고(`Crust hello.crs`), `.crs` 크레이트를 만들고
 (`Crust new`), 파일을 양쪽으로 바꿉니다: `Crust convert a.rs b.crs`는 그 옆에 `a.crs`와 `b.rs`를 씁니다.
+`Crust fmt`는 `.crs` 파일을 가지런히 다시 배치합니다(crustfmt: 줄바꿈, 들여쓰기, 빈 줄만 고치고 토큰은 건드리지
+않습니다. CI 에서는 `--check`).
 
 ### 소스에서 빌드
 

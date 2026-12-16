@@ -6,11 +6,11 @@
 
 String grade(Result<u32, String> score) {
     return(choose(score) {
-            Ok(auto n) if n >= 90 => String::from("A"),
-            Ok(auto n) if n >= 70 => format!("B ({n})"),
-            Ok(_) => String::from("C"),
-            Err(auto message) => message,
-        });
+        Ok(auto n) if n >= 90 => String::from("A"),
+        Ok(auto n) if n >= 70 => format!("B ({n})"),
+        Ok(_) => String::from("C"),
+        Err(auto message) => message,
+    });
 }
 
 void main() {

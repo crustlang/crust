@@ -9,6 +9,7 @@
 mod items;
 mod lexer;
 mod bridge;
+mod crustfmt;
 mod macro_blocks;
 mod parser;
 mod print;
@@ -20,5 +21,6 @@ mod tree;
 mod types;
 
 pub use bridge::{parse_file, parse_module};
+pub use crustfmt::formatted;
 pub use macro_blocks::{keep_blocks, swap_blocks};
 pub use print::print_crate;

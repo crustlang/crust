@@ -1,0 +1,90 @@
+// Crust fmt [--check] [file.crs | folder ...]: lays .crs files out again with the compiler's own formatter
+// (compiler/rustc_crs/src/crustfmt.crs). With no file named, every .crs under the current folder is done; target
+// folders and hidden ones are left out. --check writes nothing: it names the files that would change and fails
+// when there is one.
+// .crs 파일을 컴파일러의 포매터로 다시 배치한다. 파일을 안 주면 지금 폴더 아래의 .crs 를 모두 한다(target 과 숨은
+// 폴더는 뺀다). --check 는 아무것도 쓰지 않고, 바뀔 파일 이름을 대고, 하나라도 있으면 실패로 끝난다.
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use crate::crustfmt::formatted;
+use crate::say;
+
+pub ExitCode fmt(&[String] args) {
+    bool check = args.iter().any((&String arg) -> arg == "--check");
+    Vec<&String> named = args.iter().filter((&&String arg) -> !arg.starts_with("--")).collect();
+    mut Vec<PathBuf> files = Vec::new();
+
+    if(named.is_empty()) {
+        collect(Path::new("."), &mut files);
+    } else {
+        for(&String name in named) {
+            collect(Path::new(name), &mut files);
+        }
+    }
+
+    files.sort();
+
+    mut usize changed = 0;
+    mut usize failed = 0;
+
+    for(PathBuf file in files) {
+        switch(fmtOne(&file, check)) {
+            Some(true) => { changed++; }
+            Some(false) => {}
+            None => { failed++; }
+        }
+    }
+
+    u8 code = (failed > 0 || (check && changed > 0)) => 1 else 0;
+
+    return(ExitCode::from(code));
+}
+
+// The .crs files at this path: the file itself, or every one in the folder and the folders under it.
+// 이 경로의 .crs 파일들: 파일이면 그것, 폴더면 그 아래 전부.
+void collect(&Path path, &mut Vec<PathBuf> files) {
+    if(path.is_dir()) {
+        require auto entries = std::fs::read_dir(path).ok() {
+            for(auto entry in entries.flatten()) {
+                PathBuf inner = entry.path();
+                String name = entry.file_name().to_string_lossy().to_string();
+                bool skipped = name == "target" || name.starts_with('.');
+
+                if(!skipped) {
+                    collect(&inner, files);
+                }
+            }
+        }
+    } else if(path.extension().is_some_and((auto ending) -> ending == "crs")) {
+        files.push(path.to_path_buf());
+    }
+}
+
+// One file: Some(true) when it changed (or would change, with --check), None when it could not be read or
+// written.
+// 파일 하나: 바뀌었으면(--check 면 바뀔 것이면) Some(true), 읽거나 쓸 수 없으면 None.
+Option<bool> fmtOne(&Path file, bool check) {
+    mut Option<bool> result = None;
+
+    require String text = std::fs::read_to_string(file).ok() {
+        String laid = formatted(&text);
+        bool differs = laid != text;
+
+        if(differs && check) {
+            println!("{}", file.display());
+            result = Some(true);
+        } else if(differs) {
+            result = std::fs::write(file, &laid).ok().map((auto _) -> true);
+            println!("{} {}", say("고침:", "laid out:"), file.display());
+        } else {
+            result = Some(false);
+        }
+    }
+
+    if(result.is_none()) {
+        eprintln!("{} {}", say("읽거나 쓸 수 없습니다:", "cannot read or write:"), file.display());
+    }
+
+    return(result);
+}

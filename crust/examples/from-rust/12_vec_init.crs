@@ -7,10 +7,13 @@ Vec<usize> sieve(usize limit) {
     mut auto primes = Vec::new();
     for(auto n in 2..=limit) {
         if(!crossed[n]) {
-        primes.push(n);
-        mut auto multiple = n * n;
-        while(multiple <= limit) { crossed[multiple] = true; multiple += n; }
-    }
+            primes.push(n);
+            mut auto multiple = n * n;
+            while(multiple <= limit) {
+                crossed[multiple] = true;
+                multiple += n;
+            }
+        }
     }
     return(primes);
 }

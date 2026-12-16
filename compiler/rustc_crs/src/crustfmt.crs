@@ -1,0 +1,533 @@
+//! crustfmt: lays a .crs file out again. It works on the tokens, not on a syntax tree, so it never changes what
+//! the code means: the tokens and the comments stay in their order, and only the line breaks, the indentation and
+//! the blank lines change. If the tokens still come out different, the source is handed back as it was.
+//! The converter runs its output through here too (rustc -Zunpretty=crs), so .rs brought over looks the same.
+//! crustfmt: .crs 파일을 다시 배치한다. 구문 트리가 아니라 토큰으로 일하니 코드의 뜻은 바뀌지 않는다. 토큰과
+//! 주석은 순서 그대로이고 줄바꿈, 들여쓰기, 빈 줄만 바뀐다. 그래도 토큰이 달라지면 소스를 그대로 돌려준다.
+//! 변환기도 출력을 여기에 한 번 통과시킨다(rustc -Zunpretty=crs). 그래서 옮겨 온 .rs 도 같은 모양이 된다.
+//!
+//!  formatted()        the whole job; the source as it was when anything goes wrong
+//!  splitStatements()  one statement to a line: a; b;  →  a;⏎b;
+//!  joinGroups()       ( … ) and [ … ] broken over lines go back on one line when they fit in WIDTH
+//!  openBlocks()       a { … } that spans lines opens and closes on lines of its own
+//!  tidyBlankLines()   at most one blank line, and none right inside { }
+//!  indentsOf()        four spaces for each open bracket, four more for a statement that goes on
+//!  render()           the text again, from the pieces
+
+use crate::lexer::scanAll;
+use crate::token::{Kind, Token};
+
+const usize WIDTH = 100;
+const usize INDENT = 4;
+
+// One token as it stood in the source: how many line breaks came before it, and the spaces before it when it
+// shares a line with the token before.
+// 소스에 있던 토큰 하나: 앞에 줄바꿈이 몇 번 있었는지, 앞 토큰과 같은 줄이면 그 사이의 공백.
+struct Piece {
+    Kind kind;
+    usize start;
+    usize end;
+    usize breaks;
+    String gap;
+}
+
+// The source laid out again, or the source as it was when it cannot be read or the tokens would change.
+// 다시 배치한 소스. 읽을 수 없거나 토큰이 바뀌면 소스를 그대로 돌려준다.
+pub String formatted(&str source) {
+    return(laidOut(source).unwrap_or_else(() -> source.to_string()));
+}
+
+Option<String> laidOut(&str source) {
+    mut Vec<Piece> pieces = lex(source)?;
+    Vec<Option<usize>> partner = pairs(source, &pieces)?;
+    Vec<Option<usize>> inside = insideOf(source, &pieces);
+
+    splitStatements(source, &mut pieces, &partner, &inside);
+    separateItems(source, &mut pieces, &partner, &inside);
+    joinGroups(source, &mut pieces, &partner);
+    openBlocks(source, &mut pieces, &partner);
+    // An opened block puts its first line on a line of its own, where a group may now fit.
+    // 블록을 열면 첫 줄이 제 줄로 내려가니, 거기서는 묶음이 들어갈 수도 있다.
+    joinGroups(source, &mut pieces, &partner);
+    tidyBlankLines(source, &mut pieces);
+
+    String text = render(source, &pieces, &partner);
+    bool same = sameTokens(source, &text);
+
+    return(same => Some(text) else None);
+}
+
+// The tokens with the comments kept, each with the line breaks and the spaces in front of it. None when a token
+// cannot be read.
+// 주석까지 든 토큰들. 토큰마다 앞의 줄바꿈과 공백을 단다. 읽을 수 없는 토큰이 있으면 None.
+Option<Vec<Piece>> lex(&str source) {
+    mut Vec<Piece> pieces = Vec::new();
+    mut usize last = 0;
+
+    for(Token token in scanAll(source)) {
+        if(token.kind == Kind::Invalid) {
+            return(None);
+        }
+
+        &str between = &source[last..token.start];
+        usize breaks = (pieces.is_empty()) => 0 else between.matches('\n').count();
+        String gap = (breaks == 0 && !pieces.is_empty()) => between.to_string() else String::new();
+
+        pieces.push(Piece { kind = token.kind, start = token.start, end = token.end, breaks, gap });
+        last = token.end;
+    }
+
+    return(Some(pieces));
+}
+
+&'a str text<'a>(&'a str source, &Piece piece) {
+    return(&source[piece.start..piece.end]);
+}
+
+bool isComment(&Piece piece) {
+    return(piece.kind == Kind::Comment || piece.kind == Kind::DocComment);
+}
+
+bool isOpener(&str source, &Piece piece) {
+    return(piece.kind == Kind::Punctuation && (text(source, piece) in ["(", "[", "{"]));
+}
+
+bool isCloser(&str source, &Piece piece) {
+    return(piece.kind == Kind::Punctuation && (text(source, piece) in [")", "]", "}"]));
+}
+
+bool isPunctuation(&str source, &Piece piece, &str wanted) {
+    return(piece.kind == Kind::Punctuation && text(source, piece) == wanted);
+}
+
+// For every bracket, where its partner stands. None when the brackets do not pair up.
+// 괄호마다 짝이 선 자리. 짝이 안 맞으면 None.
+Option<Vec<Option<usize>>> pairs(&str source, &[Piece] pieces) {
+    mut Vec<Option<usize>> partner = vec![None; pieces.len()];
+    mut Vec<usize> open = Vec::new();
+
+    for(usize at in 0..pieces.len()) {
+        if(isOpener(source, &pieces[at])) {
+            open.push(at);
+        } else if(isCloser(source, &pieces[at])) {
+            usize opener = open.pop()?;
+            partner[opener] = Some(at);
+            partner[at] = Some(opener);
+        }
+    }
+
+    return(open.is_empty() => Some(partner) else None);
+}
+
+// For every piece, the bracket it stands inside (for a closer, the bracket it closes). None at the top level.
+// 조각마다 그것을 품은 괄호(닫는 괄호는 자기가 닫는 괄호). 맨 바깥이면 None.
+Vec<Option<usize>> insideOf(&str source, &[Piece] pieces) {
+    mut Vec<Option<usize>> inside = vec![None; pieces.len()];
+    mut Vec<usize> open = Vec::new();
+
+    for(usize at in 0..pieces.len()) {
+        inside[at] = open.last().copied();
+
+        if(isOpener(source, &pieces[at])) {
+            open.push(at);
+        } else if(isCloser(source, &pieces[at])) {
+            open.pop();
+        }
+    }
+
+    return(inside);
+}
+
+// One statement to a line. After a ; in a block, or after a ; or a } at the top level, whatever comes next on
+// the same line moves down (a comment at the end of the line stays). A struct, union or variant body written on
+// one line stays on it: struct Point { i32 x; i32 y; }
+// 한 줄에 문장 하나. 블록 안의 ; 뒤, 맨 바깥의 ; 나 } 뒤에 같은 줄에 이어 오는 것은 다음 줄로 내린다(줄 끝 주석은 둔다).
+// 한 줄로 쓴 struct, union, variant 의 몸통은 그대로 둔다.
+void splitStatements(&str source, &mut Vec<Piece> pieces, &[Option<usize>] partner, &[Option<usize>] inside) {
+    for(usize at in 1..pieces.len()) {
+        usize before = at - 1;
+        bool sameLine = pieces[at].breaks == 0 && !isComment(&pieces[at]);
+        bool closing = isPunctuation(source, &pieces[at], "}");
+        bool top = inside[before].is_none();
+        bool inBlock = inside[before].is_some_and((usize open) -> isPunctuation(source, &pieces[open], "{")
+            && !declarations(source, pieces, inside, open));
+        bool semi = isPunctuation(source, &pieces[before], ";") && (top || inBlock);
+        bool topBrace = isPunctuation(source, &pieces[before], "}")
+            && partner[before].is_some_and((usize open) -> inside[open].is_none())
+            && !(text(source, &pieces[at]) in [";", ",", ")", "else"]);
+
+        if(sameLine && !closing && (semi || topBrace)) {
+            pieces[at].breaks = 1;
+        }
+    }
+}
+
+// Is the block at open the body of a struct, a union or a variant (fields, not statements)? A variant's own
+// entries count too: Line { Point from; Point to; } inside variant Shape { … }.
+// open 의 블록이 struct, union, variant 의 몸통(문장이 아니라 필드)인가? variant 안의 항목도 그렇다.
+bool declarations(&str source, &[Piece] pieces, &[Option<usize>] inside, usize open) {
+    bool own = headHas(source, pieces, open, &["struct", "union", "variant"]);
+    bool entry = inside[open].is_some_and((usize outer) -> headHas(source, pieces, outer, &["variant"]));
+
+    return(own || entry);
+}
+
+// Does the head in front of a { (back to the last ; { } or ,) hold one of these words?
+// { 앞의 머리(마지막 ; { } , 까지)에 이 낱말들 중 하나가 있는가?
+bool headHas(&str source, &[Piece] pieces, usize open, &[&str] words) {
+    mut usize at = open;
+    mut bool found = false;
+
+    while(at > 0 && !(pieces[at - 1].kind == Kind::Punctuation && (text(source, &pieces[at - 1]) in [";", "{", "}", ","]))) {
+        at--;
+        found = found || (pieces[at].kind == Kind::Identifier && words.contains(&text(source, &pieces[at])));
+    }
+
+    return(found);
+}
+
+// A blank line between items at the top level when one of the two takes more than one line. Items of one line
+// in a row stay as they were written. The blank line goes before the comments of the next item.
+// 맨 바깥 항목 사이에, 둘 중 하나가 여러 줄이면 빈 줄을 둔다. 한 줄짜리 항목이 이어지면 쓴 대로 둔다.
+// 빈 줄은 다음 항목의 주석 앞에 들어간다.
+void separateItems(&str source, &mut Vec<Piece> pieces, &[Option<usize>] partner, &[Option<usize>] inside) {
+    Vec<(usize, usize)> items = topItems(source, pieces, partner, inside);
+
+    for(usize k in 1..items.len()) {
+        (usize lastStart, usize lastEnd) = items[k - 1];
+        (usize start, usize end) = items[k];
+        bool tall = spansLines(pieces, pastAttributes(source, pieces, partner, lastStart), lastEnd)
+            || spansLines(pieces, pastAttributes(source, pieces, partner, start), end);
+        usize next = firstLineAfter(pieces, lastEnd);
+
+        if(tall && next <= start) {
+            pieces[next].breaks = pieces[next].breaks.max(2);
+        }
+    }
+}
+
+// The items at the top level, each from its first piece (not a comment) to its ; or its last }.
+// 맨 바깥 항목들. 각각 첫 조각(주석 말고)부터 ; 나 마지막 } 까지.
+Vec<(usize, usize)> topItems(&str source, &[Piece] pieces, &[Option<usize>] partner, &[Option<usize>] inside) {
+    mut Vec<(usize, usize)> items = Vec::new();
+    mut Option<usize> start = None;
+
+    for(usize at in 0..pieces.len()) {
+        bool top = inside[at].is_none();
+
+        if(top && start.is_none() && !isComment(&pieces[at])) {
+            start = Some(at);
+        }
+
+        bool semi = top && isPunctuation(source, &pieces[at], ";");
+        bool brace = isPunctuation(source, &pieces[at], "}") && partner[at].is_some_and((usize open) -> inside[open].is_none());
+        bool followed = at + 1 < pieces.len() && (text(source, &pieces[at + 1]) in [";", ",", ")", ".", "else"]);
+
+        require usize first = start {
+            if(semi || (brace && !followed)) {
+                items.push((first, at));
+                start = None;
+            }
+        }
+    }
+
+    return(items);
+}
+
+// Where an item starts once its attributes (#[…], #![…]) are stepped over: an attribute on a line of its own does
+// not make the item a tall one.
+// 속성(#[…], #![…])을 건너뛴 항목의 시작. 제 줄에 선 속성이 항목을 여러 줄짜리로 만들지는 않는다.
+usize pastAttributes(&str source, &[Piece] pieces, &[Option<usize>] partner, usize start) {
+    mut usize at = start;
+
+    while(at + 1 < pieces.len() && isPunctuation(source, &pieces[at], "#")) {
+        usize open = isPunctuation(source, &pieces[at + 1], "!") => at + 2 else at + 1;
+        usize next = (open < pieces.len() && isPunctuation(source, &pieces[open], "[")) => partner[open].unwrap_or(at) + 1 else at;
+
+        at = (next > at) => next else pieces.len();
+    }
+
+    return(at.min(pieces.len() - 1));
+}
+
+bool spansLines(&[Piece] pieces, usize first, usize last) {
+    return((first + 1..=last).any((usize at) -> pieces[at].breaks > 0));
+}
+
+// The first piece that starts a line after this one (a comment at the end of the same line is stepped over).
+// 이 조각 뒤에서 줄을 여는 첫 조각(같은 줄 끝의 주석은 건너뛴다).
+usize firstLineAfter(&[Piece] pieces, usize at) {
+    mut usize next = at + 1;
+
+    while(next < pieces.len() && pieces[next].breaks == 0) {
+        next++;
+    }
+
+    return(next);
+}
+
+// ( … ) and [ … ] broken over lines go back on one line when the whole line then fits in WIDTH. The outer
+// group is tried first; when it does not fit, the groups inside it are tried. A group with a comment in it,
+// or with a block of statements, stays as it is.
+// 여러 줄에 걸친 ( … ) 와 [ … ] 는 한 줄로 합쳐도 WIDTH 안에 들면 합친다. 바깥 묶음부터 해 보고, 안 들면
+// 안쪽 묶음을 해 본다. 주석이나 문장 블록이 든 묶음은 그대로 둔다.
+void joinGroups(&str source, &mut Vec<Piece> pieces, &[Option<usize>] partner) {
+    // A join can move a block up onto a shallower line, and the lines in it with it, so the indents are worked
+    // out again after each one.
+    // 합치면 블록이 덜 들어간 줄로 올라가 그 안의 줄들도 따라 움직인다. 그래서 합칠 때마다 들여쓰기를 다시 센다.
+    mut Vec<usize> indents = indentsOf(source, pieces, partner);
+    mut usize at = 0;
+
+    while(at < pieces.len()) {
+        bool group = pieces[at].kind == Kind::Punctuation
+            && ((text(source, &pieces[at]) in ["(", "["]) || valueBraces(source, pieces, partner, at));
+
+        // Inside the arguments of a macro only the macro's own brackets may join: what is inside them is the
+        // macro's own little language (json!, a macro_rules! body), laid out by hand.
+        // 매크로 인자 안에서는 매크로 자신의 괄호만 합친다. 그 안은 매크로의 작은 언어라 손으로 배치한 것이다.
+        if(group && !inMacro(source, pieces, partner, at)) {
+            usize close = partner[at].unwrap_or(at);
+            bool broken = (at + 1..=close).any((usize inner) -> pieces[inner].breaks > 0);
+
+            if(broken && joinable(source, pieces, partner, at, close) && fits(source, pieces, &indents, at, close)) {
+                join(source, pieces, at, close);
+                indents = indentsOf(source, pieces, partner);
+                at = close;
+            }
+        }
+
+        at++;
+    }
+}
+
+// Does this bracket stand inside the arguments of a macro call (name!( … ), name![ … ], name!{ … }) or inside a
+// macro_rules! body, not being the macro's own bracket?
+// 이 괄호가 매크로 호출의 인자 안이나 macro_rules! 몸통 안에 있는가(매크로 자신의 괄호는 빼고)?
+bool inMacro(&str source, &[Piece] pieces, &[Option<usize>] partner, usize open) {
+    mut bool found = false;
+
+    for(usize at in 0..open) {
+        bool macroOpen = isOpener(source, &pieces[at]) && at >= 2
+            && ((isPunctuation(source, &pieces[at - 1], "!") && pieces[at - 2].kind == Kind::Identifier)
+                || (pieces[at - 1].kind == Kind::Identifier && isPunctuation(source, &pieces[at - 2], "!")));
+
+        if(macroOpen && partner[at].is_some_and((usize close) -> close > open)) {
+            found = true;
+        }
+    }
+
+    return(found);
+}
+
+// The { } of a struct value or a struct pattern, Point { x = 1, y = 2 } or Shape::Rect { auto w, auto h }: a
+// name stands right before it (not a word like unsafe or loop), and it holds no ; and no => .
+// 구조체 값이나 구조체 패턴의 { }: 바로 앞에 이름이 있고(unsafe, loop 같은 낱말이 아니고), 안에 ; 도 => 도 없다.
+bool valueBraces(&str source, &[Piece] pieces, &[Option<usize>] partner, usize open) {
+    usize close = partner[open].unwrap_or(open);
+    bool named = open > 0 && pieces[open - 1].kind == Kind::Identifier
+        && !(text(source, &pieces[open - 1]) in ["unsafe", "loop", "else", "async", "move", "const", "struct", "union",
+            "enum", "variant", "impl", "trait", "mod", "where", "extern", "fn"]);
+    bool plain = !(open + 1..close).any((usize at) -> text(source, &pieces[at]) in [";", "=>"]);
+
+    return(isPunctuation(source, &pieces[open], "{") && named && plain);
+}
+
+bool joinable(&str source, &[Piece] pieces, &[Option<usize>] partner, usize open, usize close) {
+    // A list that ends with a comma and a closer on a line of its own was laid out one item to a line on purpose.
+    // 쉼표로 끝나고 닫는 괄호가 제 줄에 있는 목록은 일부러 한 줄에 하나씩 쓴 것이다.
+    // That goes for such a list anywhere inside the group too.
+    // 묶음 안 어디에 그런 목록이 있어도 마찬가지다.
+    mut bool fine = !(open + 2..=close).any((usize at) -> isCloser(source, &pieces[at]) && pieces[at].breaks > 0
+        && isPunctuation(source, &pieces[at - 1], ","));
+
+    for(usize at in open + 1..close) {
+        // A block of statements, or one laid out over lines (arms one to a line), keeps its shape.
+        // 문장 블록이나 여러 줄로 쓴 블록(갈래를 한 줄에 하나씩)은 모양을 그대로 둔다.
+        usize close = partner[at].unwrap_or(at);
+        bool statements = isPunctuation(source, &pieces[at], "{")
+            && (at + 1..=close).any((usize inner) -> isPunctuation(source, &pieces[inner], ";") || pieces[inner].breaks > 0);
+
+        if(isComment(&pieces[at]) || statements || text(source, &pieces[at]).contains('\n')) {
+            fine = false;
+        }
+    }
+
+    return(fine);
+}
+
+// Would the line hold the group on one line: from the start of its line, the group joined, then the rest of
+// the line after it.
+// 묶음을 한 줄로 합쳐도 줄이 넘치지 않는가: 그 줄의 처음부터, 합친 묶음, 그 뒤 줄 끝까지.
+bool fits(&str source, &[Piece] pieces, &[usize] indents, usize open, usize close) {
+    mut usize first = open;
+
+    while(first > 0 && pieces[first].breaks == 0) {
+        first--;
+    }
+
+    mut usize width = indents[first];
+    mut usize at = first;
+
+    while(at < pieces.len() && (at <= close || pieces[at].breaks == 0)) {
+        if(at > first) {
+            bool joined = at > open && at <= close && pieces[at].breaks > 0;
+            width += joined => joinedGap(source, pieces, at).len() else pieces[at].gap.chars().count();
+        }
+
+        width += text(source, &pieces[at]).chars().count();
+        at++;
+    }
+
+    return(width <= WIDTH);
+}
+
+void join(&str source, &mut Vec<Piece> pieces, usize open, usize close) {
+    for(usize at in open + 1..=close) {
+        if(pieces[at].breaks > 0) {
+            pieces[at].gap = joinedGap(source, pieces, at).to_string();
+            pieces[at].breaks = 0;
+        }
+    }
+}
+
+// The space between two pieces put on one line: none inside the brackets or before , ; . ? and one otherwise.
+// 한 줄로 합친 두 조각 사이: 괄호 안쪽과 , ; . ? 앞에는 없고, 그 밖에는 한 칸.
+&'static str joinedGap(&str source, &[Piece] pieces, usize at) {
+    bool tight = (text(source, &pieces[at - 1]) in ["(", "["]) || (text(source, &pieces[at]) in [")", "]", ",", ";", ".", "?"]);
+
+    return(tight => "" else " ");
+}
+
+// A { … } that spans lines opens and closes on lines of its own: what follows the { moves down (a comment at
+// the end of the line stays), and the } goes on a line of its own.
+// 여러 줄에 걸친 { … } 는 제 줄에서 열고 닫는다. { 뒤에 오는 것은 다음 줄로(줄 끝 주석은 둔다), } 는 제 줄로.
+void openBlocks(&str source, &mut Vec<Piece> pieces, &[Option<usize>] partner) {
+    for(usize at in 0..pieces.len()) {
+        usize close = partner[at].unwrap_or(at);
+        // {{ … }} (a macro arm that gives a block) is opened once, at the inner {.
+        // {{ … }} (블록을 내는 매크로 갈래)는 안쪽 { 에서 한 번만 연다.
+        bool block = isPunctuation(source, &pieces[at], "{") && close > at + 1
+            && !(isPunctuation(source, &pieces[at + 1], "{") && pieces[at + 1].breaks == 0 && partner[at + 1] == Some(close - 1));
+
+        if(block && (at + 1..=close).any((usize inner) -> pieces[inner].breaks > 0)) {
+            mut usize first = at + 1;
+
+            while(first < close && isComment(&pieces[first]) && pieces[first].breaks == 0) {
+                first++;
+            }
+
+            if(first < close && pieces[first].breaks == 0) {
+                pieces[first].breaks = 1;
+            }
+
+            if(pieces[close].breaks == 0) {
+                pieces[close].breaks = 1;
+            }
+        }
+    }
+}
+
+// At most one blank line in a row, and none right after a { or right before a }.
+// 빈 줄은 한 번에 하나까지. { 바로 뒤와 } 바로 앞에는 두지 않는다.
+void tidyBlankLines(&str source, &mut Vec<Piece> pieces) {
+    for(usize at in 0..pieces.len()) {
+        mut usize most = 2;
+
+        if((at > 0 && isPunctuation(source, &pieces[at - 1], "{")) || isPunctuation(source, &pieces[at], "}")) {
+            most = 1;
+        }
+
+        pieces[at].breaks = pieces[at].breaks.min(most);
+    }
+}
+
+// The indent of the line every piece stands on. Inside a bracket a line goes four spaces deeper than the line
+// the bracket opened on, and a closer that starts a line goes back to that line's indent. Directly in a block,
+// a line that goes on with the statement above it (the line before did not end in ; { } or ,) goes four more.
+// 조각마다 그것이 선 줄의 들여쓰기. 괄호 안의 줄은 그 괄호가 열린 줄보다 네 칸 더 들어가고, 줄을 여는 닫는
+// 괄호는 그 줄의 들여쓰기로 돌아간다. 블록 바로 안에서 윗줄의 문장을 잇는 줄(윗줄이 ; { } , 로 끝나지 않음)은
+// 네 칸 더 들어간다.
+Vec<usize> indentsOf(&str source, &[Piece] pieces, &[Option<usize>] partner) {
+    mut Vec<usize> indents = vec![0; pieces.len()];
+    mut Vec<(usize, usize)> open = Vec::new();
+    mut usize line = 0;
+    mut Option<usize> previous = None;
+
+    for(usize at in 0..pieces.len()) {
+        bool closer = isCloser(source, &pieces[at]);
+
+        if(pieces[at].breaks > 0) {
+            usize outer = open.last().map_or(0, ((auto _, auto base)) -> *base);
+            usize inner = open.last().map_or(0, ((auto _, auto base)) -> *base + INDENT);
+            bool inBlock = open.last().map_or(true, ((auto bracket, auto _)) -> isPunctuation(source, &pieces[*bracket], "{"));
+            bool goesOn = !closer && !isComment(&pieces[at]) && inBlock && continues(source, pieces, partner, previous);
+
+            line = closer => outer else (goesOn => inner + INDENT else inner);
+        }
+
+        indents[at] = line;
+
+        if(isOpener(source, &pieces[at])) {
+            open.push((at, line));
+        } else if(closer) {
+            open.pop();
+        }
+
+        if(!isComment(&pieces[at])) {
+            previous = Some(at);
+        }
+    }
+
+    return(indents);
+}
+
+// Does a line go on with the statement above it: the last piece before it is not ; { } or , and not the ] of
+// an attribute (#[…] or #![…]).
+// 이 줄이 윗줄의 문장을 잇는가: 그 앞의 마지막 조각이 ; { } , 도 아니고 속성(#[…], #![…])의 ] 도 아니다.
+bool continues(&str source, &[Piece] pieces, &[Option<usize>] partner, Option<usize> previous) {
+    mut bool goesOn = false;
+
+    require usize before = previous {
+        bool ends = pieces[before].kind == Kind::Punctuation && (text(source, &pieces[before]) in [";", "{", "}", ",", ":"]);
+        bool attribute = isPunctuation(source, &pieces[before], "]")
+            && partner[before].is_some_and((usize open) -> open > 0
+                && (isPunctuation(source, &pieces[open - 1], "#")
+                    || (open > 1 && isPunctuation(source, &pieces[open - 1], "!") && isPunctuation(source, &pieces[open - 2], "#"))));
+
+        goesOn = !ends && !attribute;
+    }
+
+    return(goesOn);
+}
+
+// The text again: each piece after its line breaks and indent, or after its gap.
+// 텍스트로 되돌린다: 조각마다 앞의 줄바꿈과 들여쓰기, 또는 그 사이 공백 뒤에.
+String render(&str source, &[Piece] pieces, &[Option<usize>] partner) {
+    Vec<usize> indents = indentsOf(source, pieces, partner);
+    mut String out = String::new();
+
+    for(usize at in 0..pieces.len()) {
+        if(pieces[at].breaks > 0) {
+            out.push_str(&"\n".repeat(pieces[at].breaks));
+            out.push_str(&" ".repeat(indents[at]));
+        } else {
+            out.push_str(&pieces[at].gap);
+        }
+
+        out.push_str(text(source, &pieces[at]));
+    }
+
+    out.push('\n');
+
+    return(out);
+}
+
+// Are the tokens (the comments too) the same, one by one?
+// 토큰(주석까지)이 하나하나 같은가?
+bool sameTokens(&str before, &str after) {
+    Vec<Token> old = scanAll(before);
+    Vec<Token> new = scanAll(after);
+    bool sameCount = old.len() == new.len();
+
+    return(sameCount && old.iter().zip(new.iter()).all(((&Token a, &Token b)) -> before[a.start..a.end] == after[b.start..b.end]));
+}

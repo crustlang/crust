@@ -15,15 +15,18 @@ void main() {
         auto hoisted2;
         hoisted2 = Loud(11);
         auto hoisted3;
-        { Loud(12); break; }
+        {
+            Loud(12);
+            break;
+        }
         auto _all = [hoisted1, hoisted2, hoisted3];
     }
 
     auto report = (&[u32] list) ->
-            choose(list) {
-                    [auto first, ..] if *first > 10 => {}
-                    _ => println!("small or empty"),
-                };
+        choose(list) {
+            [auto first, ..] if *first > 10 => {}
+            _ => println!("small or empty"),
+        };
     report(&[20, 1]);
     report(&[]);
 }

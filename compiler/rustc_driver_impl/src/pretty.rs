@@ -15,7 +15,7 @@ use rustc_middle::ty::{self, TyCtxt};
 use rustc_mir_build::thir::print::{thir_flat, thir_tree};
 use rustc_public::rustc_internal::pretty::write_smir_pretty;
 use rustc_session::Session;
-use rustc_session::config::{OutFileName, PpHirMode, PpMode, PpSourceMode};
+use rustc_session::config::{Input, OutFileName, PpHirMode, PpMode, PpSourceMode};
 use rustc_session::output::OutputType;
 use rustc_span::{FileName, Ident, bug};
 use tracing::debug;
@@ -239,19 +239,28 @@ pub fn print<'tcx>(sess: &Session, ppm: PpMode, ex: PrintExtra<'tcx>) {
 
     let out = match ppm {
         // The source read by rustc and written out again as .crs.
+        // A .crs file is laid out again as it is (crustfmt); Rust is printed as .crs first, then laid out the
+        // same way.
+        // .crs 파일은 그대로 다시 배치한다(crustfmt). Rust 는 먼저 .crs 로 찍고 같은 방식으로 배치한다.
         Source(Crs) => {
             let psess = &sess.psess;
-            ex.with_krate(|krate| {
-                rustc_crs::print_crate(
-                    sess.source_map(),
-                    psess,
-                    krate,
-                    src_name,
-                    src,
-                    psess.edition,
-                    &sess.psess.attr_id_generator,
-                )
-            })
+            let crs = matches!(&sess.io.input, Input::File(path) if path.extension().is_some_and(|ext| ext == "crs"));
+            let printed = if crs {
+                src
+            } else {
+                ex.with_krate(|krate| {
+                    rustc_crs::print_crate(
+                        sess.source_map(),
+                        psess,
+                        krate,
+                        src_name,
+                        src,
+                        psess.edition,
+                        &sess.psess.attr_id_generator,
+                    )
+                })
+            };
+            rustc_crs::formatted(&printed)
         }
         Source(s) => {
             debug!("pretty printing source code {:?}", s);

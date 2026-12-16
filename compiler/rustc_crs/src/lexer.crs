@@ -2,6 +2,7 @@
 // 렉서: 소스의 바이트를 한 번 훑으면서 토큰을 만들어 돌려준다.
 //
 //  scan()              turns the whole source into tokens              (소스 전체를 토큰으로 바꾼다)
+//  scanAll()           the same, the comments kept (for the formatter) (주석까지 남긴다. 포매터용)
 //  nextToken()         cuts out the one token that starts here         (여기서 시작하는 토큰 하나를 잘라 낸다)
 //  identifier()        an identifier or a keyword                      (식별자 또는 키워드)
 //  number()            numeric literals: 0x1F, 1_000u32, 3.14, 2.5e-3  (숫자 리터럴)
@@ -151,6 +152,24 @@ pub Vec<Token> scan(&str source) {
             if(found.kind != Kind::Comment) {
                 tokens.push(found);
             }
+        }
+    }
+
+    return(tokens);
+}
+
+// Turns the whole source into tokens, the comments kept: the formatter puts them back where they stood.
+// 소스 전체를 토큰으로 바꾸되 주석도 남긴다. 포매터가 주석을 제자리에 다시 놓는다.
+pub Vec<Token> scanAll(&str source) {
+    &[u8] bytes = source.as_bytes();
+    mut Cursor cursor = Cursor { at = 0, line = 1, column = 1 };
+    mut Vec<Token> tokens = Vec::new();
+
+    while(cursor.at < bytes.len()) {
+        if(isWhitespace(bytes[cursor.at])) {
+            step(bytes, &mut cursor);
+        } else {
+            tokens.push(nextToken(bytes, &mut cursor));
         }
     }
 

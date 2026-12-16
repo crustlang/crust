@@ -1,0 +1,25 @@
+// crustfmt: this file goes in as it stands, and 01_messy.expected.crs is what must come out.
+// crustfmt: 이 파일을 그대로 넣으면 01_messy.expected.crs 가 나와야 한다.
+use std::fmt;void main() {
+        i32 a = 1; i32 b = 2;
+   if(a <
+        b) { println!("{}",
+   a); }
+
+
+
+      // a comment stays with its line
+  Vec<i32> list = Vec::from([1,
+      2, 3]);
+        for(i32 n in list) { print!("{n}"); println!(); }
+    Vec<i32> kept = Vec::from([
+        1,
+        2,
+    ]);
+    }
+struct P { i32 x; i32 y; }
+#[derive(Debug)]
+struct Q;
+macro_rules! twice { ($x:expr) => {{
+    $x * 2
+}}; }

@@ -3,6 +3,7 @@
 #   features/NN_name.crs  (and ../examples/*.crs, ../examples/{procedural,object_oriented,functional}/*.crs) first line "// expect: a|b|c": compiled, run, and its output lines compared
 #   errors/eNN_name.crs   first line "// error: word": the compiler must stop, its first error naming the word;
 #                         a second line "// fix: text" asks for that text in the fix it suggests
+#   fmt/NN_name.crs       crustfmt must lay it out as NN_name.expected.crs; the hand-written files must already be laid out
 # The rustc is $RUSTC, or the fork's latest build when it is not set:
 #   bash tests/run.sh                                  the fork just built
 #   RUSTC=/path/to/toolchain/bin/rustc bash crust/tests/run.sh   a toolchain unpacked from a release
@@ -97,3 +98,24 @@ for file in "${HERE}"/../examples/from-rust/*.rs; do
         echo "DIFF ${name}: the .rs and the .crs print differently"
     fi
 done
+
+# crustfmt (rustc -Zunpretty=crs on a .crs file): each fmt/NN.crs must come out as its fmt/NN.expected.crs, and
+# every hand-written .crs here must already be laid out as crustfmt lays it (Crust fmt --check).
+# crustfmt: fmt/NN.crs 를 넣으면 fmt/NN.expected.crs 가 나와야 하고, 손으로 쓴 .crs 는 이미 crustfmt 의 모양이어야 한다.
+for file in "${HERE}"/fmt/*.crs; do
+    case "${file}" in *.expected.crs) continue ;; esac
+    name="fmt/$(basename "${file}" .crs)"
+    if "${RUSTC}" -Zunpretty=crs --edition 2024 "${file}" 2> /dev/null | cmp -s - "${file%.crs}.expected.crs"; then
+        echo "ok   ${name}"
+    else
+        echo "DIFF ${name}: crustfmt now lays it out differently"
+    fi
+done
+untidy=0
+for file in "${HERE}"/features/*.crs "${HERE}"/../examples/*.crs "${HERE}"/../examples/{procedural,object_oriented,functional}/*.crs; do
+    if ! "${RUSTC}" -Zunpretty=crs --edition 2024 "${file}" 2> /dev/null | cmp -s - "${file}"; then
+        echo "DIFF fmt: ${file#"${HERE}"/} is not laid out as crustfmt lays it"
+        untidy=1
+    fi
+done
+[ "${untidy}" == 0 ] && echo "ok   fmt: the hand-written files are laid out as crustfmt lays them"

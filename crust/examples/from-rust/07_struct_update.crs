@@ -13,10 +13,10 @@ struct Options {
 
 void main() {
     auto base = Options {
-            width = 80,
-            height = 24,
-            title = String::from("main"),
-        };
+        width = 80,
+        height = 24,
+        title = String::from("main"),
+    };
     auto wide = Options { width = 120, ...base.clone() };
     println!("{:?}", wide);
     println!("{:?}", base);

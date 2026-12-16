@@ -3,6 +3,7 @@ struct Point { i32 x; i32 y; }
 struct Room { &'static str name; u8 exits[2]; }
 
 pub const u8 HELLO[2] = [72, 105];
+
 pub static Room ROOMS[2] = [
     { name = "Town Square", exits = [1, 0] },
     { name = "Old Library", exits = {0} },

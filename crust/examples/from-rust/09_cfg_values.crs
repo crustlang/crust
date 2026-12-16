@@ -26,7 +26,6 @@ impl Cursor {
     }
 
     char last(&self) {
-
         #[cfg(debug_assertions)]
         { return(self.last); }
 

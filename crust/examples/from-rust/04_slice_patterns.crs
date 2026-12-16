@@ -4,10 +4,10 @@
 
 String ends(&[u32] list) {
     return(choose(list) {
-            [] => String::from("empty"),
-            [auto one] => format!("only {one}"),
-            [auto first, .., auto last] => format!("{first} .. {last}"),
-        });
+        [] => String::from("empty"),
+        [auto one] => format!("only {one}"),
+        [auto first, .., auto last] => format!("{first} .. {last}"),
+    });
 }
 
 void main() {

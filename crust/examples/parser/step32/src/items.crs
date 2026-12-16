@@ -586,4 +586,3 @@ pub NodeId keptItem(&mut Parser parser) {
 
     return(add(parser, Node::Verbatim { first, last }));
 }
-
