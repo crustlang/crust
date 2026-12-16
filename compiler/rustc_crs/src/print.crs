@@ -5,19 +5,27 @@
 
 use rustc_ast as ast;
 use rustc_ast::attr::AttrIdGenerator;
+use rustc_ast::mut_visit::MutVisitor;
+use rustc_session::parse::ParseSess;
 use rustc_span::FileName;
 use rustc_span::edition::Edition;
 use rustc_span::source_map::SourceMap;
 
 pub mod pp;
 pub mod pprust;
+mod vec_init;
 
 struct NoAnn;
 
 impl pprust::PpAnn for NoAnn {}
 
-pub String print_crate(&SourceMap sm, &ast::Crate krate, FileName filename,
+pub String print_crate(&SourceMap sm, &ParseSess psess, &ast::Crate krate, FileName filename,
     String input, Edition edition, &AttrIdGenerator g) {
-    return(pprust::print_crate(sm, krate, filename, input, &NoAnn, false,
+    // vec![value; size] becomes Vec::init(value, size) first; the rest is printed as it was read.
+    // vec![값; 크기] 를 먼저 Vec::init(값, 크기) 로 바꾼다. 나머지는 읽은 그대로 찍는다.
+    mut ast::Crate ours = krate.clone();
+    vec_init::VecInit { psess }.visit_crate(&mut ours);
+
+    return(pprust::print_crate(sm, &ours, filename, input, &NoAnn, false,
             edition, g));
 }

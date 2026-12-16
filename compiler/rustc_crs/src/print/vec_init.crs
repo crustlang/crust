@@ -1,0 +1,114 @@
+//! vec![value; size] read from Rust is written Vec::init(value, size) in .crs: the [value; size] form is not one
+//! of ours. The macro holds only tokens, so the two sides of the ; are read as expressions first, and the call
+//! takes the macro's place before the crate is printed.
+//! Rust 에서 읽은 vec![값; 크기] 는 .crs 에서 Vec::init(값, 크기) 로 쓴다. [값; 크기] 는 우리 형태가 아니다.
+//! 매크로에는 토큰만 있으니 ; 양쪽을 먼저 식으로 읽고, 크레이트를 찍기 전에 그 호출을 매크로 자리에 넣는다.
+
+use rustc_ast as ast;
+use rustc_ast::mut_visit::{self, MutVisitor};
+use rustc_ast::token;
+use rustc_ast::tokenstream::{TokenStream, TokenTree};
+use rustc_parse::parser::Parser;
+use rustc_session::parse::ParseSess;
+use rustc_span::{Ident, Span};
+use thin_vec::ThinVec;
+
+pub struct VecInit<'a> {
+    pub &'a ParseSess psess;
+}
+
+impl MutVisitor for VecInit<'_> {
+    void visit_expr(&mut self, &mut ast::Expr e) {
+        require auto made = self.init_call(e) {
+            *e = made;
+        }
+        mut_visit::walk_expr(self, e);
+    }
+}
+
+impl VecInit<'_> {
+    // vec![value; size] as Vec::init(value, size), or None for anything else (vec![a, b], vec![]).
+    // vec![값; 크기] 를 Vec::init(값, 크기) 로. 그 밖의 것(vec![a, b], vec![])은 None.
+    Option<ast::Expr> init_call(&self, &ast::Expr e) {
+        &ast::MacCall mac = called_vec(e)?;
+        (TokenStream value, TokenStream size) = split_at_semi(&mac.args.tokens)?;
+        Box<ast::Expr> value = self.parsed(value)?;
+        Box<ast::Expr> size = self.parsed(size)?;
+        mut ast::Expr made = init_expr(value, size, e.span);
+        made.attrs = e.attrs.clone();
+
+        return(Some(made));
+    }
+
+    // One expression out of the tokens, and nothing left over; None when they do not make one.
+    // 토큰에서 식 하나를 읽는다. 남는 토큰이 없어야 한다. 식이 안 되면 None.
+    Option<Box<ast::Expr>> parsed(&self, TokenStream tokens) {
+        mut Parser parser = Parser::new(self.psess, tokens, None);
+        Option<Box<ast::Expr>> found = choose(parser.parse_expr()) {
+            Ok(auto expr) if parser.token == token::Eof => Some(expr),
+            Ok(_) => None,
+            Err(auto diag) => {
+                diag.cancel();
+                yield None;
+            }
+        };
+
+        return(found);
+    }
+}
+
+// The vec! macro call this expression is, if it is one: plain vec!, not a path to it.
+// 이 식이 vec! 매크로 호출이면 그것. 경로 없는 vec! 만 본다.
+Option<&ast::MacCall> called_vec(&ast::Expr e) {
+    Option<&ast::MacCall> found = choose(&e.kind) {
+        ast::ExprKind::MacCall(auto mac) if mac.path.segments.len() == 1 && mac.path.segments[0].ident.name.as_str() == "vec" => Some(&**mac),
+        _ => None,
+    };
+
+    return(found);
+}
+
+// The tokens before and after the one ; at the top level (a ; inside brackets belongs to them).
+// None when there is no ; , more than one, or nothing on one side.
+// 맨 바깥의 ; 하나를 사이에 둔 앞뒤 토큰. 괄호 안의 ; 는 그 괄호의 것이다.
+// ; 가 없거나 둘 이상이거나 한쪽이 비면 None.
+Option<(TokenStream, TokenStream)> split_at_semi(&TokenStream tokens) {
+    mut Vec<TokenTree> before = Vec::new();
+    mut Vec<TokenTree> after = Vec::new();
+    mut usize semis = 0;
+
+    for(&TokenTree tree in tokens.iter()) {
+        if(matches!(tree, TokenTree::Token(piece, _) if piece.kind == token::Semi)) {
+            semis++;
+        } else if(semis == 0) {
+            before.push(tree.clone());
+        } else {
+            after.push(tree.clone());
+        }
+    }
+
+    bool split = semis == 1 && !before.is_empty() && !after.is_empty();
+
+    return(split => Some((TokenStream::new(before), TokenStream::new(after))) else None);
+}
+
+// Vec::init(value, size) as an expression. The name init is not in the symbol table of rustc, so it is
+// made here.
+// Vec::init(값, 크기) 라는 식. init 은 rustc 의 심볼 테이블에 없어서 여기서 이름을 만든다.
+#[allow(rustc::symbol_intern_string_literal)]
+ast::Expr init_expr(Box<ast::Expr> value, Box<ast::Expr> size, Span span) {
+    mut ThinVec<ast::PathSegment> segments = ThinVec::new();
+    segments.push(ast::PathSegment::from_ident(Ident::new(rustc_span::sym::Vec, span)));
+    segments.push(ast::PathSegment::from_ident(Ident::from_str_and_span("init", span)));
+
+    Box<ast::Expr> function = Box::new(plain_expr(ast::ExprKind::Path(None, ast::Path { span, segments }), span));
+    mut ThinVec<Box<ast::Expr>> args = ThinVec::new();
+    args.push(value);
+    args.push(size);
+
+    return(plain_expr(ast::ExprKind::Call(function, args), span));
+}
+
+ast::Expr plain_expr(ast::ExprKind kind, Span span) {
+    return(ast::Expr { id = ast::DUMMY_NODE_ID, kind, span, attrs = ast::AttrVec::new(), tokens = None });
+}

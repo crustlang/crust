@@ -244,6 +244,7 @@ pub fn print<'tcx>(sess: &Session, ppm: PpMode, ex: PrintExtra<'tcx>) {
             ex.with_krate(|krate| {
                 rustc_crs::print_crate(
                     sess.source_map(),
+                    psess,
                     krate,
                     src_name,
                     src,
