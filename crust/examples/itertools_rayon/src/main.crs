@@ -3,6 +3,11 @@
 // tuple_windows, cartesian_product, minmax, unique, counts, join). Run it with: cargo +crust run --release
 // itertools 와 rayon 을 crust 에서. 사슬을 쓸 때 많이 찾는 두 크레이트다. rayon 은 사슬의 일을 모든 코어에
 // 나눠 준다(iter 대신 par_iter). itertools 는 std 에 없는 사슬 고리를 더한다.
+//
+// Both crates run the same when built from .crs themselves (crust/crates/crs.sh), and so does this file:
+// AI writes it. The compiler checks it. People read it.
+// 두 크레이트를 .crs 로 바꿔 빌드해도 똑같이 돌고, 이 파일도 그렇다.
+// AI 가 쓰고, 컴파일러가 검사하고, 사람이 읽는다.
 use std::time::Instant;
 
 use itertools::{Itertools, MinMaxResult};
