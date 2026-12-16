@@ -522,9 +522,12 @@ impl<'a> State<'a> {
             Paren(auto inner) if needs_sink(inner) => {
                 self.print_tail(inner, sink);
             }
+            // A value if (no let in its tests) goes to its sink whole, as rustc's If, so its branches are fitted
+            // together: return((c => a else { …; yield b; })). Only an if with a let is still written as statements.
+            // 값인 if(검사에 let 이 없는 것)는 통째로 간다. 그래야 갈래들이 서로 맞춰진다.
             If(auto cond, auto then,
             auto els) if sink == Sink::Drop ||
-                !is_simple_if(e) => {
+                (!is_simple_if(e) && !value_if(e)) => {
             auto sink = (els.is_some() => sink else Sink::Drop);
             self.print_if_stmt(cond, then, els.as_deref(), sink);
         }
