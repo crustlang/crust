@@ -19,7 +19,7 @@ void main() {
     Arc<Mutex<Shared>> shared = Arc::new(Mutex::new(Shared { total = 0, adds = 0 }));
     mut Vec<thread::JoinHandle<void>> handles = Vec::new();
 
-    for(usize t in 0..THREADS) {
+    for(usize _ in 0..THREADS) {
         Arc<Mutex<Shared>> mine = Arc::clone(&shared);
 
         handles.push(thread::spawn(move () -> add_up(&mine)));

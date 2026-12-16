@@ -50,7 +50,7 @@ Options read_options(&[String] args) {
 void greet(&Options options) {
     String line = format!("hello, {}", options.name);
 
-    for(u32 n in 0..options.times) {
+    for(u32 _ in 0..options.times) {
         if(options.shout) {
             println!("{}", line.to_uppercase());
         } else {

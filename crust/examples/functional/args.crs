@@ -42,5 +42,5 @@ Vec<String> greetings(&Options options) {
         false => line,
     };
 
-    return((0..options.times).map((u32 n) -> said.clone()).collect());
+    return((0..options.times).map((u32 _) -> said.clone()).collect());
 }

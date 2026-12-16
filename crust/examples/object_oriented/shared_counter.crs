@@ -38,7 +38,7 @@ void main() {
     Counter counter = Counter::new();
 
     thread::scope((auto scope) -> {
-        for(usize t in 0..THREADS) {
+        for(usize _ in 0..THREADS) {
             scope.spawn(() -> {
                 for(u64 n in 1..=UPTO) {
                     counter.add(n);

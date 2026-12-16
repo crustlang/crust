@@ -12,7 +12,7 @@ const u64 UPTO = 1000;
 
 void main() {
     Arc<Mutex<u64>> total = Arc::new(Mutex::new(0));
-    Vec<thread::JoinHandle<usize>> threads = (0..THREADS).map((usize t) -> started(Arc::clone(&total))).collect();
+    Vec<thread::JoinHandle<usize>> threads = (0..THREADS).map((usize _) -> started(Arc::clone(&total))).collect();
     usize adds = threads.into_iter().map((auto handle) -> handle.join().unwrap()).sum();
 
     println!("{THREADS} threads added {adds} numbers");
