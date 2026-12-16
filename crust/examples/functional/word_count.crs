@@ -18,7 +18,7 @@ std::io::Result<void> main() {
 
     top(&counted(&text), 3).into_iter().for_each(((String word, u32 n)) -> println!("{word} {n}"));
 
-    return(Ok(()));
+    return(Ok(void));
 }
 
 // Every word with how often it comes: the words are folded into a map that is handed along.

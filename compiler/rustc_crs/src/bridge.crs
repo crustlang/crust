@@ -2376,6 +2376,11 @@ impl<'a> Bridge<'a> {
     // An item of a list: name alone is the variable of that name; otherwise the value, given its type.
     Box<ast::Expr> named_value(&self, NodeId id, Option<NodeId> ty) {
         return(choose(&self.state.nodes[id]) {
+                    // {void}: filled with (), as void is () wherever a value goes.
+                    // {void}: () 로 채운다. void 는 값 자리 어디서나 () 다.
+                    Node::Named {
+                    auto name, value = None
+                    } if self.text(*name) == "void" => self.leaf(*name),
                     Node::Named {
                     auto name, value = None
                     } => {

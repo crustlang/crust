@@ -29,5 +29,5 @@ std::io::Result<void> main() {
         println!("{word} {n}");
     }
 
-    return(Ok(()));
+    return(Ok(void));
 }

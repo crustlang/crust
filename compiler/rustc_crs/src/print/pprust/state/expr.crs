@@ -204,6 +204,12 @@ impl<'a> State<'a> {
     }
 
     void print_expr_tup(&mut self, &[Box<ast::Expr>] exprs) {
+        // () is void where a value goes: Ok(void).
+        // 값 자리의 () 는 void 다.
+        if(exprs.is_empty()) {
+            self.word("void");
+            return;
+        }
         self.popen();
         self.commasep_exprs(Inconsistent, exprs);
         if(exprs.len() == 1) { self.word(","); }

@@ -1364,6 +1364,9 @@ impl<'a> State<'a> {
         }
             // ! is noreturn wherever a type stands, Option<noreturn>, as in front of a function.
             ast::TyKind::Never => { self.word("noreturn"); }
+            // () is void where a type goes too: Result<void, String>.
+            // 타입 자리의 () 도 void 다.
+            ast::TyKind::Tup(auto elts) if elts.is_empty() => { self.word("void"); }
             ast::TyKind::Tup(auto elts) => {
             self.popen();
             self.commasep(Inconsistent, elts, (auto s, auto ty) -> s.print_type(ty));
