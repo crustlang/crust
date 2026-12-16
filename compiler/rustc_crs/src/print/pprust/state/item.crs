@@ -187,10 +187,12 @@ impl<'a> State<'a> {
             auto eii_impl
             }) => {
             self.print_safety(*safety);
+            self.consts += 1;
             self.print_item_const(*ident, Some(*mutbl),
                 &ast::Generics::default(), ty, body.as_deref(), &item.vis,
                 ast::Safety::Default, ast::Defaultness::Implicit,
                 define_opaque.as_deref(), eii_impl.as_deref());
+            self.consts -= 1;
         }
             ast::ItemKind::ConstBlock(ast::ConstBlockItem {
             id = _, span = _, auto block
@@ -201,7 +203,9 @@ impl<'a> State<'a> {
             {
             auto cb = self.cbox(0);
             auto ib = self.ibox(0);
+            self.consts += 1;
             self.print_block_with_attrs(block, &[], cb, ib);
+            self.consts -= 1;
         }
             self.end(ib);
         }
@@ -213,9 +217,11 @@ impl<'a> State<'a> {
             auto body,
             auto define_opaque
             }) => {
+            self.consts += 1;
             self.print_item_const(*ident, None, generics, ty, body.as_deref(),
                 &item.vis, ast::Safety::Default, *defaultness,
                 define_opaque.as_deref(), None);
+            self.consts -= 1;
         }
             ast::ItemKind::Fn(auto func) => {
             self.print_fn_full(&item.vis, &item.attrs, &*func);
@@ -622,9 +628,11 @@ impl<'a> State<'a> {
             auto body,
             auto define_opaque
             }) => {
+            self.consts += 1;
             self.print_item_const(*ident, None, generics, ty, body.as_deref(),
                 vis, ast::Safety::Default, *defaultness,
                 define_opaque.as_deref(), None);
+            self.consts -= 1;
         }
             ast::AssocItemKind::Type(ast::TyAlias {
             auto defaultness,
@@ -734,7 +742,10 @@ impl<'a> State<'a> {
 
         self.nbsp();
         self.sink = Some(Self::sink_of(&sig.decl.output));
+        auto constant = sig.header.constness is ast::Const::Yes(_);
+        if(constant) { self.consts += 1; }
         self.print_block_with_attrs(body, attrs, cb, ib);
+        if(constant) { self.consts -= 1; }
     }
         _ => { self.word(";"); }
         }

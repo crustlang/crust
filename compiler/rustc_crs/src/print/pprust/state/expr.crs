@@ -445,7 +445,9 @@ impl<'a> State<'a> {
             self.print_expr_vec(exprs);
         }
             ast::ExprKind::ConstBlock(auto anon_const) => {
+            self.consts += 1;
             self.print_expr_anon_const(anon_const, attrs);
+            self.consts -= 1;
         }
             ast::ExprKind::Repeat(auto element,
             auto count) => { self.print_expr_repeat(element, count); }

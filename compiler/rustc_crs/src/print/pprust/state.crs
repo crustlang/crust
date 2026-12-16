@@ -225,6 +225,9 @@ pub struct State<'a> {
     /// Values worked out before their statement, and the names they got.
     Vec<(*const ast::Expr, String)> hoisted;
     usize hoist_count;
+    // How deep we are in code that runs at compile time (a const, a static, a const fn).
+    // 컴파일할 때 도는 코드(const, static, const fn) 안에 얼마나 들어와 있나.
+    usize consts;
     /// The labelled blocks that give a value, inside out, and where that value goes: break 'a v is
     /// written as the value going there, then goto a.
     Vec<(rustc_span::Symbol, Sink)> label_sinks;
@@ -246,6 +249,7 @@ pub String print_crate<'a>(&'a SourceMap sm, &ast::Crate krate,
             marks = false,
             hoisted = Vec::new(),
             hoist_count = 0,
+            consts = 0,
             label_sinks = Vec::new(),
         };
 
@@ -264,6 +268,7 @@ pub String print_crate_as_interface(&ast::Crate krate, Edition edition,
             marks = false,
             hoisted = Vec::new(),
             hoist_count = 0,
+            consts = 0,
             label_sinks = Vec::new(),
         };
 
@@ -1194,6 +1199,7 @@ impl<'a> State<'a> {
             marks = false,
             hoisted = Vec::new(),
             hoist_count = 0,
+            consts = 0,
             label_sinks = Vec::new(),
         });
     }

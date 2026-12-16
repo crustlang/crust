@@ -827,6 +827,17 @@ impl<'a, 'b> MacroExpander<'a, 'b> {
                                 item_inner,
                             )
                         }
+                        // An item inside a function from a .crs file: it stands as a statement, with no tokens.
+                        Annotatable::Stmt(stmt)
+                            if let StmtKind::Item(item_inner) = &stmt.kind
+                                && item_inner.tokens.is_none() =>
+                        {
+                            rustc_parse::fake_token_stream_for_item(
+                                &self.cx.sess.psess,
+                                item_inner,
+                                None,
+                            )
+                        }
                         _ => item.to_tokens(),
                     };
                     let attr_item = attr.get_normal_item();

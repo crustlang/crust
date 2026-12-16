@@ -259,6 +259,30 @@ bool only_reads(&ast::Expr e) {
     return(found);
 }
 
+// Whether e is lent out as &mut somewhere in root: &mut [0; 4].
+// root 안 어딘가에서 e 를 &mut 으로 빌려주는가.
+bool lent_mut(&ast::Expr root, &ast::Expr e) {
+    struct Lent<'x> {
+        &'x ast::Expr target;
+        bool found;
+    }
+    impl<'x, 'ast> Visitor<'ast> for Lent<'x> {
+        void visit_expr(&mut self, &'ast ast::Expr e) {
+            switch(&e.kind) {
+                ast::ExprKind::AddrOf(_, ast::Mutability::Mut, auto inner) if std::ptr::eq(&**inner, self.target) => {
+                    self.found = true;
+                }
+                _ => {}
+            }
+            visit::walk_expr(self, e);
+        }
+    }
+    mut auto lent = Lent { target = e, found = false };
+    lent.visit_expr(root);
+
+    return(lent.found);
+}
+
 struct Hoist<'o, 'e> {
     &'o mut Vec<&'e ast::Expr> out;
 }
@@ -409,6 +433,9 @@ impl<'a> State<'a> {
             switch(&e.kind) {
                 ast::ExprKind::Repeat(auto element,
                 auto size) => {
+                // encode_utf8(&mut [0; 4]): the array is lent out to be changed, so it is mut.
+                // 바꾸라고 빌려주는 배열이면 mut 이다.
+                if(lent_mut(root, e)) { self.word("mut "); }
                 self.word(format!("auto {name}["));
                 self.print_expr(&size.value, FixupContext::default());
                 self.word("] = {");
@@ -819,13 +846,10 @@ impl<'a> State<'a> {
         return;
     }
     }
+        // The block is written once, its last value given with yield: choose(()) { _ => { …; yield v; } }.
+        // 블록은 한 번만 쓰고, 마지막 값은 yield 로 낸다.
         self.word("choose(()) { _ => ");
-        auto cb = self.cbox(INDENT_UNIT);
-        auto ib = self.ibox(0);
-        self.bopen(ib);
-        self.space_if_not_bol();
-        self.print_tail(e, Sink::Yield);
-        self.bclose(e.span, false, cb);
+        self.print_sink_block(blk, Sink::Yield);
         self.word(" }");
     }
 
@@ -834,6 +858,13 @@ impl<'a> State<'a> {
     pub(crate) void print_crs_let(&mut self, &ast::Local loc) {
         auto init = loc.kind.init_else_opt();
         switch(init) {
+        // In a const the pattern stays a match: require goes through a trait that const code cannot call yet.
+        // const 안에서는 패턴이 match 로 남는다. require 는 const 코드가 아직 못 부르는 트레이트를 거친다.
+        Some((auto init,
+        Some(auto els))) if self.consts > 0 => {
+        self.print_let_else_choose(&loc.pat, init, els);
+        return;
+    }
         Some((auto init,
         Some(auto els))) => {
         switch(require_binding(&loc.pat)) {

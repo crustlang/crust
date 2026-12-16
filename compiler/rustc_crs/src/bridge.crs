@@ -91,6 +91,10 @@ Option<Box<ast::Block>> block_from_source(&ParseSess psess, Span span) {
             label_used = RefCell::new(Vec::new()),
             made_labels = Cell::new(0),
             loops = RefCell::new(Vec::new()),
+            // A block rustc hands over from inside a macro may be the body of a Rust closure there:
+            // iter!(|| { … yield x; … }). A yield that no value block takes is then Rust's own.
+            // 매크로 안에서 rustc 가 넘긴 블록은 Rust 클로저의 몸통일 수 있다. 값 블록이 받지 않는 yield 는 Rust 의 것이다.
+            closures = Cell::new(1),
         };
     auto block = bridge.block(id);
 
@@ -119,6 +123,7 @@ ast::Crate read(&ParseSess psess, &Path path, bool script) {
             label_used = RefCell::new(Vec::new()),
             made_labels = Cell::new(0),
             loops = RefCell::new(Vec::new()),
+            closures = Cell::new(0),
         };
 
     // Our parser's syntax errors, told by rustc with the place in the .crs file.
@@ -252,6 +257,9 @@ struct Bridge<'a> {
     // 감싸는 loop 들: 만들어 둔 라벨, 그 loop 안에서 들어온 라벨 블록 수, 라벨을 썼는가.
     // Rust 는 라벨 블록을 건너는 break 에 라벨을 요구한다. C 는 아니니 여기서 붙인다.
     RefCell<Vec<(Ident, usize, bool)>> loops;
+    // How many closures we are inside. There a yield that no value block takes is Rust's own yield (a coroutine).
+    // 감싸는 클로저 수. 그 안에서 값 블록이 받지 않는 yield 는 Rust 의 yield(coroutine)다.
+    Cell<usize> closures;
 }
 
 impl<'a> Bridge<'a> {
@@ -553,6 +561,12 @@ impl<'a> Bridge<'a> {
                             has_const_keyword = false,
                         });
                     }).collect();
+        // The body is a world of its own: a yield or a break inside cannot leave to a block outside it.
+        // 몸통은 따로 논다. 안의 yield 나 break 는 바깥 블록으로 나갈 수 없다.
+        auto labels = self.labels.replace(Vec::new());
+        auto label_used = self.label_used.replace(Vec::new());
+        auto loops = self.loops.replace(Vec::new());
+        self.closures.set(self.closures.get() + 1);
         mut auto body = choose(&self.state.nodes[body]) {
                     Node::Block {
                     ..
@@ -563,6 +577,10 @@ impl<'a> Bridge<'a> {
                 }
                     _ => self.expr(body),
                 };
+        self.closures.set(self.closures.get() - 1);
+        self.labels.replace(labels);
+        self.label_used.replace(label_used);
+        self.loops.replace(loops);
         // With the type it gives back written, Rust wants the body as a block: a value alone goes into one.
         // 돌려주는 타입을 적으면 Rust 는 몸통을 블록으로 받는다. 값 하나면 블록에 넣는다.
         if(returns.is_some() && matches!(body.kind, ExprKind::Block(..)) == false) {
@@ -3845,6 +3863,8 @@ impl<'a> Bridge<'a> {
                     auto kind = choose(self.text(*keyword)) {
                                 "return" => ExprKind::Ret(value.map((auto found) ->
                                             self.expr(self.unwrapped(found)))),
+                                "yield" if self.labels.borrow().is_empty() && self.closures.get() > 0 => ExprKind::Yield(ast::YieldKind::Prefix(value.map((auto found) ->
+                                            self.expr(self.unwrapped(found))))),
                                 "yield" => {
                                 auto label = self.labels.borrow().last().copied();
                                 require auto used = self.label_used.borrow_mut().last_mut() {
