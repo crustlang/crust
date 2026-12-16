@@ -7,6 +7,8 @@
 *.fixed linguist-language=Rust
 *.pp linguist-language=Rust
 *.mir linguist-language=Rust
+# crust (.crs) is shown with Rust's highlighting on GitHub until crust has a grammar of its own.
+*.crs linguist-language=Rust
 src/etc/installer/gfx/* binary
 src/vendor/** -text
 Cargo.lock linguist-generated=false
