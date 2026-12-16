@@ -2338,7 +2338,7 @@ impl<'a> Bridge<'a> {
         // Only name = value (or .. for the defaults) makes a struct value; a name alone is the variable of
         // that name: {IAC, WILL}.
         auto named = items.iter().any((auto item) ->
-                    matches!(&self.state.nodes[self.unmarked(*item)], Node::Named { value: Some(_), .. } | Node::RestOfFields { .. }));
+                    matches!(&self.state.nodes[self.unmarked(*item)], Node::Named { value: Some(_), .. } | Node::RestOfFields { .. } | Node::SpreadFields { .. }));
         if(named == false &&
             items.len() ==
                 1) {
@@ -2390,17 +2390,20 @@ impl<'a> Bridge<'a> {
     // Path { name = value, name, … }
     Box<ast::Expr> struct_value(&self, ast::Path path, &[NodeId] fields,
         Span span) {
-        // .. at the end: the fields not written take their defaults.
-        // 끝의 .. : 적지 않은 필드는 기본값을 받는다.
+        // .. at the end: the fields not written take their defaults. ...base: they come from base (..base).
+        // 끝의 .. : 적지 않은 필드는 기본값을 받는다. ...base: base 에서 온다.
         auto rest = fields.iter().find_map((auto found) ->
                     choose(&self.state.nodes[*found]) {
                             Node::RestOfFields {
                             auto token
                             } => Some(StructRest::Rest(self.span(*token))),
+                            Node::SpreadFields {
+                            auto base, ..
+                            } => Some(StructRest::Base(self.expr(*base))),
                             _ => None,
                         });
         ThinVec<ExprField> fields = fields.iter().filter((auto found) ->
-                            !matches!(&self.state.nodes[**found], Node::RestOfFields { .. })).map((auto found) ->
+                            !matches!(&self.state.nodes[**found], Node::RestOfFields { .. } | Node::SpreadFields { .. })).map((auto found) ->
                         self.field_value(*found, span)).collect();
         auto value = StructExpr {
                 qself = None,
@@ -3115,9 +3118,11 @@ impl<'a> Bridge<'a> {
                     } => {
                     auto ident = self.ident(*name);
                     auto binding = (*mutable => BindingMode::MUT else BindingMode::NONE);
+                    // Vec<i32> _ = …;  →  let _: Vec<i32> = …;  (no name: the value is dropped at once)
+                    auto kind = (self.text(*name) == "_" => PatKind::Wild else PatKind::Ident(binding, ident, None));
                     auto pat = Box::new(ast::Pat {
                                 id = DUMMY_NODE_ID,
-                                kind = PatKind::Ident(binding, ident, None),
+                                kind,
                                 span = ident.span,
                             });
                     auto ty = declared.map((auto found) -> self.ty(found));

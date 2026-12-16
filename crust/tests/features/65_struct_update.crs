@@ -1,0 +1,36 @@
+// expect: 3 2|left x|right x|9 2
+// ...base at the end of a struct value: the fields left out come from base, as Rust's ..base does. Only those
+// fields are taken (moved or copied), so base may have lost a field already, and a field that is copied can be
+// taken twice. Three dots: two dots mean a range or the defaults.
+// 구조체 값 끝의 ...base: 빠진 필드는 base 에서 온다(Rust 의 ..base). 그 필드들만 가져가니(옮기거나 복사),
+// base 가 이미 필드 하나를 잃었어도 되고, 복사되는 필드는 두 번 가져가도 된다. 점 셋이다. 점 둘은 범위나 기본값이다.
+#[derive(Clone, Copy)]
+struct Point {
+    i32 x;
+    i32 y;
+}
+
+struct Piece {
+    String text;
+    &'static str tag;
+}
+
+(Piece, Piece) split(Piece whole) {
+    String left = whole.text;
+
+    return((Piece { text = format!("left {left}"), ...whole }, Piece { text = String::from("right x"), ...whole }));
+}
+
+void main() {
+    Point p = Point { x = 1, y = 2 };
+    Point q = Point { x = 3, ...p };
+    Point r = { x = 9, ...q };
+
+    println!("{} {}", q.x, q.y);
+
+    (auto a, auto b) = split(Piece { text = String::from("x"), tag = "t" });
+
+    println!("{}", a.text);
+    println!("{}", b.text);
+    println!("{} {}", r.x, r.y);
+}

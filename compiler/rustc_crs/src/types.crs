@@ -79,9 +79,13 @@ pub bool isDeclaration(&Parser parser) {
         look = past(look);
     }
 
-    Option<Look> end = (textIn(parser, look) == "auto") => Some(past(look)) else skipType(parser, look);
+    bool marked = textIn(parser, look) == "auto";
+    Option<Look> end = marked => Some(past(look)) else skipType(parser, look);
 
+    // Vec<i32> _ = v.collect(); : a type with no name, to say what the value is; the value is dropped at once.
+    // 이름 없이 타입만: 값이 무엇인지 말하고, 값은 바로 버려진다.
     return(choose(end) {
+        Some(auto after) if marked == false && textIn(parser, after) == "_" => textIn(parser, past(after)) == "=",
         Some(auto after) => isNameIn(parser, after) && (textIn(parser, skipLengths(parser, past(after))) in ["=", ";"]),
         None => false,
     });
@@ -480,8 +484,11 @@ Option<Look> skipItems(&Parser parser, Look start, &str close) {
         // Item: Debug among generic arguments: the name, its : and the bounds.
         // 제네릭 인자 안의 Item: Debug: 이름, : , 범위들.
         bool bounded = close == ">" && isNameIn(parser, look) && textIn(parser, past(look)) == ":";
+        // A constant among generic arguments: <i32, 10>, <-1>, <true>.
+        // 제네릭 인자 자리의 상수.
+        bool constant = close == ">" && ((look.at < parser.tokens.len() && parser.tokens[look.at].kind == Kind::Number) || (textIn(parser, look) in ["true", "false"]));
 
-        switch(bounded => skipBounds(parser, past(past(look))) else skipType(parser, look)) {
+        switch(constant => Some(past(look)) else (bounded => skipBounds(parser, past(past(look))) else skipType(parser, look))) {
             Some(auto after) => {
                 look = after;
 

@@ -1537,7 +1537,9 @@ NodeId namedItem(&mut Parser parser) {
     bool named = isKindAt(parser, Kind::Identifier) && (nextText(parser) in ["=", ",", "}"]);
     NodeId found;
 
-    if(isAt(parser, "..")) {
+    if(isAt(parser, "...")) {
+        found = spreadFields(parser);
+    } else if(isAt(parser, "..")) {
         found = restOfFields(parser);
     } else if(named) {
         Token name = parser.tokens[parser.at];
@@ -1558,20 +1560,41 @@ NodeId namedItem(&mut Parser parser) {
     return(marks.is_empty() => found else add(parser, Node::Attributed { attributes = marks, item = found }));
 }
 
-// .. at the end of a struct value: the fields left out take their defaults. ..base (Rust's struct
-// update) is not written here: the value is copied whole and the fields that change are set.
-// 구조체 값 끝의 .. : 빠진 필드는 기본값을 받는다. ..base(Rust 의 구조체 갱신)는 쓰지 않는다.
+// .. at the end of a struct value: the fields left out take their defaults. Rust's ..base is written with three
+// dots here, ...base: the fix says so.
+// 구조체 값 끝의 .. : 빠진 필드는 기본값을 받는다. Rust 의 ..base 는 여기서 점 셋 ...base 로 쓴다.
 NodeId restOfFields(&mut Parser parser) {
+    usize first = parser.at;
     Token token = parser.tokens[parser.at];
 
     parser.at++;
 
     if(isAt(parser, "}") == false) {
-        explain(parser, words("구조체 갱신(struct update syntax)은 쓰지 않습니다", "struct update syntax is not used"), words("통째로 복사한 뒤 바뀌는 필드만 대입합니다: mut Path p = base; p.x = 1;", "copy the whole value, then set the fields that change: mut Path p = base; p.x = 1;"));
         initial(parser);
+
+        String fix = format!("...{}", sourceOf(parser, first + 1, parser.at - 1));
+
+        reportFix(parser, first, parser.at - 1, words("나머지 필드를 다른 값에서 가져올 때는 점 셋 ...base 로 씁니다 (struct update)", "the fields left out come from another value with three dots, ...base (struct update)"), words("점 둘 .. 은 범위와 기본값에 씁니다", "two dots, .., are for ranges and defaults"), Some(fix));
     }
 
     return(add(parser, Node::RestOfFields { token }));
+}
+
+// ...base at the end of a struct value: the fields left out come from base, as Rust's ..base. The parser is at
+// the ... ; nothing may follow it but the } .
+// 구조체 값 끝의 ...base: 빠진 필드는 base 에서 온다. 파서는 ... 에 서 있다. 그 뒤에는 } 만 온다.
+NodeId spreadFields(&mut Parser parser) {
+    Token token = parser.tokens[parser.at];
+
+    parser.at++;
+
+    NodeId base = initial(parser);
+
+    if(isAt(parser, "}") == false) {
+        report(parser, words("...base 는 구조체 값의 맨 끝에 씁니다", "...base goes last in a struct value"));
+    }
+
+    return(add(parser, Node::SpreadFields { token, base }));
 }
 
 // A name or a path, so that a { right after it opens a struct value: Token { … }, Node::Leaf { … }.

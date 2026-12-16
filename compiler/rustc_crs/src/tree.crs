@@ -136,6 +136,11 @@ pub variant Node {
     // .. at the end of a struct value: the fields not written take their defaults.
     // 구조체 값 끝의 .. : 적지 않은 필드는 기본값을 받는다.
     RestOfFields { Token token; },
+    // ...base at the end of a struct value: the fields left out come from base (moved or copied, as in Rust's
+    // ..base). Three dots, so it never reads as a range or as the .. of defaults.
+    // 구조체 값 끝의 ...base: 빠진 필드는 base 에서 온다(Rust 의 ..base 처럼 옮기거나 복사한다). 점 셋이라
+    // 범위나 기본값의 .. 로 읽히지 않는다.
+    SpreadFields { Token token; NodeId base; },
     // A range with an end left open: start.. , ..end , .. .
     // 한쪽 끝이 열린 범위.
     OpenRange { Option<NodeId> from; Token operator; Option<NodeId> to; },

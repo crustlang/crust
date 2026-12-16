@@ -36,8 +36,6 @@ pub(crate) bool needs_sink(&ast::Expr e) {
                 ast::ExprKind::Block(_, None) => true,
                 ast::ExprKind::If(_, _, Some(_)) => !is_simple_if(e),
                 ast::ExprKind::Paren(auto inner) => needs_sink(inner),
-                // Path { segments, ..path }: written as a copy and assignments (see print_struct_update).
-                ast::ExprKind::Struct(auto se) => matches!(se.rest, ast::StructRest::Base(_)),
                 // 'a: { … break 'a v; … } as a value: written as statements with goto (see print_value_label_block).
                 ast::ExprKind::Block(_, Some(_)) => true,
                 // loop { … break v; … } as a value: this language has no value loop (see print_value_loop).
@@ -162,8 +160,6 @@ pub(crate) void hoistable<'e>(&'e ast::Expr e, bool top,
         _) if matches!(op.node, ast::BinOpKind::And | ast::BinOpKind::Or) => {
         hoistable(l, false, out);
     }
-        Struct(auto se) if !top &&
-            matches!(se.rest, ast::StructRest::Base(_)) => { out.push(e); }
         Struct(auto se) => {
         Vec<&'e ast::Expr> fields = se.fields.iter().filter((auto field) -> !matches!(field.expr.kind, Repeat(..))).map((auto field) -> &*field.expr).collect();
 
@@ -504,9 +500,6 @@ impl<'a> State<'a> {
             // while 와 for 는 값을 내지 않는다. 클로저나 함수 끝에 와도 문장으로 둔다. return(for …) 가 아니다.
             While(..) |
             ForLoop(..) => { self.print_expr(e, FixupContext::default()); }
-            Struct(auto se) if matches!(se.rest, ast::StructRest::Base(_)) => {
-                self.print_struct_update(se, sink);
-            }
             // A loop that leaves only by return (or never) gives no value: it stays a statement, not
             // return(loop { … }).
             // return 으로만 빠져나가는(또는 끝나지 않는) loop 는 값을 내지 않는다. 문장으로 둔다.
@@ -814,6 +807,13 @@ impl<'a> State<'a> {
                     auto other => other,
                 };
         switch(&loc.pat.kind) {
+            // let _: Vec<i32> = v.collect();  →  Vec<i32> _ = v.collect();  the type says what to make.
+            // 타입이 무엇을 만들지 말한다.
+            PatKind::Wild if loc.ty.as_deref().is_some_and((auto ty) -> plain_type(ty)) => {
+            self.print_type(loc.ty.as_deref().unwrap());
+            self.word(" _");
+            self.print_let_value(value);
+        }
             PatKind::Ident(BindingMode(ByRef::No, auto m), auto ident,
             None) => {
             // let ptr = unsafe { …ptr… }: the old ptr is used inside, so the value is worked out
@@ -1789,47 +1789,18 @@ ast::Expr hold(&str name, ast::Expr value, ast::Expr body,
                 thin_vec::thin_vec![arm], ast::MatchKind::Prefix), span));
 }
 
-impl<'a> State<'a> {
-    /// Path { segments, ..path }: this language has no struct update, so the struct is copied whole and the
-    /// fields written are set one by one; then the copy goes to the sink.
-    ///   mut Path updated1 = path;  updated1.segments = segments;  return(updated1);
-    /// 이 언어에는 구조체 갱신이 없다. 통째로 복사한 뒤 적은 필드만 하나씩 바꾸고, 그 사본을 sink 로 보낸다.
-    pub(crate) void print_struct_update(&mut self, &ast::StructExpr se,
-        Sink sink) {
-        auto base = choose(&se.rest) { ast::StructRest::Base(auto base) => base, _ => {
-            return;
-        } };
-        auto name = self.new_name("updated");
-        // The copy of a value that is there already (self, a name, *self) takes auto: its type, generics and all,
-        // is that value's. A value made here (Default::default()) needs the type written to know what to make.
-        // 이미 있는 값(self, 이름, *self)의 사본은 auto 로 받는다. 타입은 제네릭까지 그 값의 것이다. 여기서
-        // 만드는 값(Default::default())은 무엇을 만들지 알려면 타입을 적어야 한다.
-        auto there = matches!(base.kind, ast::ExprKind::Path(..) | ast::ExprKind::Field(..) | ast::ExprKind::Unary(ast::UnOp::Deref, _));
-        self.word("mut ");
-        if(there) {
-            self.word("auto");
-        } else {
-            self.print_path(&se.path, false, 0);
-        }
-        self.word(format!(" {name} = "));
-        self.print_expr(base, FixupContext::default());
-        self.word(";");
-        for(auto field in se.fields.iter()) {
-            self.space_if_not_bol();
-            self.word(format!("{name}.{} = ", field.ident));
-            self.print_expr(&field.expr, FixupContext::default());
-            self.word(";");
-        }
-        self.space_if_not_bol();
-        switch(sink) {
-            Sink::Drop => { self.word(format!("{name};")); }
-            Sink::Return => { self.word(format!("return({name});")); }
-            Sink::Assign(auto place) => {
-                self.word(format!("{place} = {name};"));
-            }
-            Sink::Yield => { self.word(format!("yield {name};")); }
-        }
-    }
+/// A type that reads plainly at the head of a statement: a path (Vec<i32>), a reference to one, or a tuple of them.
+/// Others (impl Trait, for<'a> fn, dyn …) are left out of Type _ = …; and the value is dropped as _ = … .
+/// 문장 머리에서 그대로 읽히는 타입: 경로, 그 참조, 그것들의 튜플. 다른 것은 Type _ = …; 로 쓰지 않는다.
+bool plain_type(&ast::Ty ty) {
+    return(choose(&ty.kind) {
+                // Generic arguments on the last name only: Vec<i32>, std::vec::Vec<u8> (not Select<T>::Item).
+                // 제네릭 인자는 마지막 이름에만.
+                ast::TyKind::Path(None, auto path) => path.segments.iter().rev().skip(1).all((auto segment) -> segment.args.is_none()),
+                ast::TyKind::Ref(_, auto inner, _) => plain_type(inner),
+                ast::TyKind::Tup(auto items) => items.iter().all((auto item) -> plain_type(item)),
+                _ => false,
+            });
 }
 
 /// The words of CRust that a Rust name may be spelled like, where the name would read as the word:

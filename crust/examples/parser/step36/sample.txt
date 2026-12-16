@@ -1,0 +1,11 @@
+struct Point {
+    i32 x;
+    i32 y;
+}
+
+void main() {
+    Point p = Point { x = 1, y = 2 };
+    Point q = Point { x = 3, ...p };
+    Vec<i32> _ = vec![1, 2].into_iter().collect();
+    Point r = Point { x = 4, ..q };
+}

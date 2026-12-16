@@ -186,11 +186,14 @@ impl<'a> State<'a> {
         }
         if(has_rest) {
         if(fields.is_empty()) { self.space(); }
-        self.word("..");
         switch(rest) {
+        // ...base: the fields left out come from base. Three dots, as .. alone means the defaults.
+        // ...base: 빠진 필드는 base 에서 온다. 점 셋. .. 하나는 기본값이다.
         ast::StructRest::Base(auto expr) => {
+        self.word("...");
         self.print_expr(expr, FixupContext::default());
     }
+        ast::StructRest::Rest(_) => { self.word(".."); }
         _ => {}
         }
         self.space();
