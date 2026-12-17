@@ -340,7 +340,7 @@ bool_comparison = "allow"
 | `x in [a, b..=c]`, `x in list` | `x == a \|\| (b <= x && x <= c)`, `list.contains(&x)` | 정의 |
 | `require T x = v else { }`, `require T x = v { }` | `let <_>::crs_require(x) = v else { }`, `if let …` (타입 검사가 `Some`/`Ok`를 고른다) | 정확 (2026-12-17부터) |
 | `require T x = v catch(E e) { }` | `match v { Ok(x) => …, Err(e) => { } }` | 정확 |
-| 패턴 안에서 타입을 적은 이름: `for (&str s in …)`, `Some(u32 n) =>`, `while (Some(u32 n) = …)` | 이름만 묶고 블록 첫머리에 `let n: u32 = n;` | **흉내** |
+| 패턴 안에서 타입을 적은 이름: `for (&String s in …)`, `Some(u32 n) =>`, `while (Some(u32 n) = …)` | 이름만 묶고 블록 첫머리에 `let n: u32 = n;`, rustc가 그 let을 변환 없이 검사한다 | 정확 (2026-12-17부터) |
 | 매크로 인자 안의 `is`: `println!("{}", n is 0..=9)` | `match (&(match n { … }),) { (__crs0,) => println!("{}", *__crs0) }` | **흉내** |
 
 흉내였다가 옮긴 것:
@@ -355,12 +355,19 @@ bool_comparison = "allow"
   표시 없이 참조가 되는 이름에는 9장의 경고가 뜬다(`require &auto x = &v`). 변환기도 const 함수의 let-else를 `require`로
   쓴다. Rust로 되돌릴 때(bootstrap 묶음)만 공식 Rust에 이 패턴이 없어서 `Some(x)`와 `CrsRequire` 트레이트로 쓴다.
 
-흉내로 남은 둘의 어긋남:
+- **패턴 안의 타입** (2026-12-17 옮김): rustc에는 패턴 안에 타입을 적는 자리가 없어서(let 전체 타입만 있다), 다리가
+  블록 첫머리에서 같은 이름을 그 타입으로 다시 묶는다(`let n: u32 = n;`). 전에는 이 let이 강제 변환 자리라서 적은 타입이
+  검사가 아니라 변환이었다(`for (&str name in names.iter())`가 `&String` 항목을 `&str`로 바꿔 받으며 통과했다).
+  형님 결정(2026-12-17): "검사로 달리자 어차피 auto가 있는데 알아서 쓰겠지". 패턴은 이미 있는 값의 모양을 적는
+  자리라서, 적은 타입은 값의 타입 그대로여야 한다. 모르거나 묶기 싫으면 `auto`(참조면 `&auto`)를 쓴다. 선언
+  `T x = v;`는 값을 받는 자리라 지금처럼 변환이다. 지금은 rustc 타입 검사(`fn_ctxt/checks.rs`, `crs_pattern_type`)가
+  다리가 넣은 그 let을 알아보고(let, 이름, 값이 모두 이름 하나의 span에 선다. 손으로 쓴 let에는 없는 모양이다)
+  변환 없이 서브타입 관계로만 검사한다. 수명은 Rust처럼 좁혀질 수 있다. 틀리면
+  "a type written in a pattern must be the value's own type; `auto` leaves it to the compiler"가 붙은 E0308이 난다.
+  바꾼 날 걸린 곳은 모두 `&&str`을 `&str`로 적은 자리였다(참조를 통해 꺼낸 `&str`). 실제 타입 `&&str`로 고쳤다.
 
-- **패턴 안의 타입**: rustc에는 패턴 안에 타입을 적는 자리가 없다(let 전체 타입만 있다). 그래서 블록 첫머리에서 같은
-  이름을 그 타입으로 다시 묶는다. 다시 묶는 let은 강제 변환 자리라서, 적은 타입이 검사가 아니라 변환이 된다.
-  `for (&str name in names.iter())`는 `&String` 항목을 `&str`로 바꿔 받으며 통과한다. 이름이 가드나 뒤 항목에서만
-  쓰이면 안 쓰는 이름 경고를 막는 보조 코드도 따로 든다(`quiet_guard_names`, `touched`).
+흉내로 남은 하나의 어긋남:
+
 - **매크로 인자 안의 `is`**: 매크로 인자는 토큰이라 Rust 파서가 읽는다. 그래서 `is`를 매크로 밖으로 꺼내 match로 감싼다.
   인자를 계산하는 순서와 임시값의 수명이 Rust에서 그 매크로를 직접 쓸 때와 조금 다를 수 있다.
 

@@ -252,7 +252,7 @@ pub(crate) void hoistable<'e>(&'e ast::Expr e, bool top,
 void ordered<'e>(Vec<&'e ast::Expr> values, &mut Vec<&'e ast::Expr> out) {
     mut Vec<Vec<&'e ast::Expr>> each = Vec::new();
 
-    for(&'e ast::Expr value in values.iter()) {
+    for(&&'e ast::Expr value in values.iter()) {
         mut Vec<&'e ast::Expr> one = Vec::new();
 
         hoistable(value, false, &mut one);

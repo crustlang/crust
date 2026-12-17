@@ -1,0 +1,21 @@
+// expect: a|bc|1|2|4 x
+// A type written in a pattern is the value's own type: rustc checks it (lifetimes may narrow, as always) and does not
+// convert to it. auto, or &auto for a reference, leaves the type to the compiler.
+// 패턴에 적은 타입은 값의 타입 그대로다. rustc 가 검사하고, 그 타입으로 바꾸지 않는다. 모르면 auto(참조면 &auto).
+
+&'static str pick(Option<&'static str> v) {
+    switch(v) {
+        Some(&str s) => { return(s); }
+        None => { return(""); }
+    }
+}
+
+void main() {
+    Vec<String> names = Vec::from([String::from("a"), String::from("bc")]);
+    for(&String name in names.iter()) { println!("{name}"); }
+    for(&auto name in names.iter()) { println!("{}", name.len()); }
+    Option<u32> held = Some(3);
+    require mut u32 n = held else { return; }
+    n += 1;
+    println!("{n} {}", pick(Some("x")));
+}

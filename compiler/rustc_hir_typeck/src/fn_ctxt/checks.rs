@@ -1178,6 +1178,18 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
         let ref_bindings = pat.contains_explicit_ref_binding();
 
         let local_ty = self.local_ty(init.span, hir_id);
+        // CRust: a type written in a pattern states the value's own type. It is checked, not converted to.
+        if self.crs_pattern_type(pat, init) {
+            let init_ty = self.check_expr(init);
+            if let Err(mut diag) = self.demand_suptype_diag(init.span, local_ty, init_ty) {
+                diag.help(
+                    "a type written in a pattern must be the value's own type; \
+                     `auto` leaves it to the compiler",
+                );
+                diag.emit();
+            }
+            return local_ty;
+        }
         if let Some(m) = ref_bindings {
             // Somewhat subtle: if we have a `ref` binding in the pattern,
             // we want to avoid introducing coercions for the RHS. This is
@@ -1203,6 +1215,25 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
         } else {
             self.check_expr_coercible_to_type(init, local_ty, None)
         }
+    }
+
+    /// CRust: a name with a type in a pattern (`Some(u32 n) =>`, `for (&str s in …)`) reaches rustc as
+    /// the name alone, and the bridge puts `let n: u32 = n;` at the top of the block. That let, its name
+    /// and its value all stand on the one span of the name, which no let written by hand has. Only in
+    /// a .crs file and not from a macro.
+    fn crs_pattern_type(&self, pat: &'tcx hir::Pat<'tcx>, init: &'tcx hir::Expr<'tcx>) -> bool {
+        let hir::PatKind::Binding(_, _, ident, None) = pat.kind else { return false };
+        let ExprKind::Path(QPath::Resolved(None, path)) = init.kind else { return false };
+        let [segment] = path.segments else { return false };
+        if segment.ident.name != ident.name || init.span != ident.span || ident.span.from_expansion() {
+            return false;
+        }
+        self.tcx
+            .sess
+            .source_map()
+            .span_to_filename(ident.span)
+            .into_local_path()
+            .is_some_and(|path| path.extension().is_some_and(|found| found == "crs"))
     }
 
     pub(in super::super) fn check_decl(&self, decl: Declaration<'tcx>) -> Ty<'tcx> {

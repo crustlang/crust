@@ -1,0 +1,7 @@
+// error: E0308
+// &String items written as &str: a pattern states the value's own type, so this is an error, not a conversion.
+// &String 항목을 &str 로 적었다. 패턴은 값의 타입을 적는 자리라 변환이 아니라 에러다.
+void main() {
+    Vec<String> names = Vec::from([String::from("a")]);
+    for(&str name in names.iter()) { println!("{name}"); }
+}
