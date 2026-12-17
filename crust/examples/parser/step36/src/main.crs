@@ -42,7 +42,7 @@ void main() {
             xprintln!("    help: {problem.help.ko}");
             xprintln!("    ({problem.help.en})");
         }
-        require auto fix = &problem.fix {
+        require &auto fix = &problem.fix {
             xprintln!("    고친 모양: {fix}");
         }
     }

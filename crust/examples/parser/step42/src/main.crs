@@ -38,7 +38,7 @@ void main() {
             xprintln!("    help: {problem.help.ko}");
             xprintln!("    ({problem.help.en})");
         }
-        require auto fix = &problem.fix {
+        require &auto fix = &problem.fix {
             xprintln!("    고친 모양: {fix}");
         }
     }
@@ -386,7 +386,7 @@ void show(&Parser parser, NodeId id, usize depth) {
             xprintln!("{indent}Asks for type {text}");
             showAll(parser, bounds, depth + 1);
             showAll(parser, generics, depth + 1);
-            require auto found = fallback {
+            require &auto found = fallback {
                 xprintln!("{indent}  used when an impl names none:");
                 show(parser, *found, depth + 2);
             }
