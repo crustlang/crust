@@ -525,8 +525,14 @@ NodeId valueParameter(&mut Parser parser) {
 
         declared = Some(typeNode(parser));
 
-        if(isKindAt(parser, Kind::Identifier) && textAt(parser) != "_" && (nextText(parser) in [",", ")"])) {
+        if(isKindAt(parser, Kind::Identifier) && textAt(parser) != "_" && (nextText(parser) in [",", ")", "["])) {
             Token name = expectName(parser);
+
+            // void process(&u8 refs[4]): sizes after the name, as in a declaration.
+            // 선언에서처럼 이름 뒤의 크기.
+            if(isAt(parser, "[")) {
+                require NodeId found = declared { declared = Some(arrayType(parser, found)); }
+            }
 
             shape = add(parser, Node::PatternBinding { byRef = false, mutable, declared = None, name, shape = None });
         } else {
@@ -1101,12 +1107,13 @@ NodeId whileStatement(&mut Parser parser) {
         expect(parser, "=");
 
         NodeId value = expression(parser, ABOVE_ASSIGNMENT);
+        Vec<NodeId> guards = whileGuards(parser);
 
         expect(parser, ")");
 
         NodeId inside = braced(parser);
 
-        found = add(parser, Node::WhileMatches { pattern = shape, value, body = inside });
+        found = add(parser, Node::WhileMatches { pattern = shape, value, guards, body = inside });
     } else if(nextText(parser) == "auto") {
         parser.at++;
 
@@ -1119,12 +1126,13 @@ NodeId whileStatement(&mut Parser parser) {
         expect(parser, "=");
 
         NodeId value = expression(parser, ABOVE_ASSIGNMENT);
+        Vec<NodeId> guards = whileGuards(parser);
 
         expect(parser, ")");
 
         NodeId inside = braced(parser);
 
-        found = add(parser, Node::WhileMatches { pattern = shape, value, body = inside });
+        found = add(parser, Node::WhileMatches { pattern = shape, value, guards, body = inside });
     } else {
         NodeId test = condition(parser);
         NodeId inside = braced(parser);
@@ -1133,6 +1141,20 @@ NodeId whileStatement(&mut Parser parser) {
     }
 
     return(found);
+}
+
+// while(Some(auto x) = stack.pop(), x > 0): conditions after commas, tested in order once the value has the
+// shape, as in with. The parser is after the value.
+// 쉼표 뒤의 조건들. 값이 그 모양일 때 차례로 따진다(with 에서처럼). 파서는 값 뒤에 서 있다.
+Vec<NodeId> whileGuards(&mut Parser parser) {
+    mut Vec<NodeId> guards = Vec::new();
+
+    while(isAt(parser, ",")) {
+        parser.at++;
+        guards.push(expression(parser, ABOVE_ASSIGNMENT));
+    }
+
+    return(guards);
 }
 
 // Looks ahead over a statement: does an @ come before its first = (or ;)? Then it starts with a name bound to a

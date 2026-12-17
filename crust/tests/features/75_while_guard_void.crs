@@ -1,0 +1,38 @@
+// expect: 5 4|2 1|done|empty ok|unit
+// while(pattern = value, condition): the loop goes round while the value has the shape and the condition holds;
+// Rust's while let … && …. The value that stops the loop is already taken (the 3 here). void as a pattern is the
+// empty value, Rust's ().
+// while(패턴 = 값, 조건): 값이 그 모양이고 조건이 맞는 동안 돈다. 루프를 멈춘 값은 이미 꺼낸 뒤다(여기서는 3). 패턴 자리의
+// void 는 빈 값, Rust 의 () 다.
+#![deny(unused_variables)]
+
+void main() {
+    mut Vec<u32> stack = Vec::from([1, 2, 3, 4, 5]);
+    mut Vec<String> taken = Vec::new();
+
+    while(Some(u32 top) = stack.pop(), top > 3) {
+        taken.push(top.to_string());
+    }
+    println!("{}", taken.join(" "));
+
+    mut Vec<String> rest = Vec::new();
+
+    while(Some(u32 n) = stack.pop(), n > 0, n < 9) {
+        rest.push(n.to_string());
+    }
+    println!("{}", rest.join(" "));
+
+    mut std::slice::Iter<i32> numbers = [7, -1, 9].iter();
+
+    while(Some(&i32 n) = numbers.next(), *n >= 0) {}
+    println!("done");
+
+    Result<void, String> nothing = Ok(void);
+
+    switch(nothing) {
+        Ok(void) => { println!("empty ok"); }
+        Err(String e) => { println!("{e}"); }
+    }
+
+    with (void = ()) { println!("unit"); }
+}

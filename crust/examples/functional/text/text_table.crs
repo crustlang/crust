@@ -9,7 +9,7 @@ jun,blue,7
 sora,red,9
 tae,blue,15";
 
-typedef [String; 3] Cells;
+typedef String Cells[3];
 
 struct Row {
     String name;
@@ -47,12 +47,12 @@ Cells cells_of(&str a, &str b, &str c) {
 
 // The widths of the three columns: each row widens them where it is wider.
 // 세 열의 너비. 줄마다 더 넓은 곳에서 너비를 늘린다.
-[usize; 3] widths(&[Cells] cells) {
-    return(cells.iter().fold([0, 0, 0], ([usize; 3] w, &Cells row) -> [w[0].max(row[0].len()), w[1].max(row[1].len()), w[2].max(row[2].len())]));
+usize[3] widths(&[Cells] cells) {
+    return(cells.iter().fold([0, 0, 0], (usize w[3], &Cells row) -> [w[0].max(row[0].len()), w[1].max(row[1].len()), w[2].max(row[2].len())]));
 }
 
 Vec<String> lines(&[Cells] cells) {
-    [usize; 3] w = widths(cells);
+    usize w[3] = widths(cells);
 
     return(cells.iter()
         .map((&Cells row) -> format!("{:<a$}  {:<b$}  {:>c$}", row[0], row[1], row[2], a = w[0], b = w[1], c = w[2]))

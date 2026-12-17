@@ -1340,13 +1340,31 @@ impl<'a> State<'a> {
 
     /// What a & or a * points at. A function pointer goes in parentheses, &(bool fn(u8)): without them
     /// the fn(…) would belong to the whole type, &bool fn(u8) being a function that gives back a &bool.
+    /// An array goes in parentheses for the same reason, &(u8[4]): &u8[4] is an array of references.
     void print_pointed(&mut self, &ast::Ty ty) {
-        if(matches!(ty.kind, ast::TyKind::FnPtr(_))) {
+        if(matches!(ty.kind, ast::TyKind::FnPtr(_) | ast::TyKind::Array(..))) {
             self.popen();
             self.print_type(ty);
             self.pclose();
         } else {
             self.print_type(ty);
+        }
+    }
+
+    /// An array type, the sizes after it and the outer one first: [[u8; 4]; 3] is u8[3][4], [&u8; 4] is &u8[4].
+    /// 배열 타입. 크기는 뒤에, 바깥 것이 먼저.
+    void print_sized(&mut self, &ast::Ty ty) {
+        mut Vec<&ast::AnonConst> sizes = Vec::new();
+        mut &ast::Ty inner = ty;
+        while(ast::TyKind::Array(auto element, auto size) = &inner.kind) {
+            sizes.push(size);
+            inner = &**element;
+        }
+        self.print_type(inner);
+        for(auto size in sizes) {
+            self.word("[");
+            self.print_expr(&size.value, FixupContext::default());
+            self.word("]");
         }
     }
 
@@ -1440,14 +1458,7 @@ impl<'a> State<'a> {
             self.word_nbsp("impl");
             self.print_type_bounds(bounds);
         }
-            ast::TyKind::Array(auto ty,
-            auto length) => {
-            self.word("[");
-            self.print_type(ty);
-            self.word("; ");
-            self.print_expr(&length.value, FixupContext::default());
-            self.word("]");
-        }
+            ast::TyKind::Array(..) => { self.print_sized(ty); }
             ast::TyKind::Infer => { self.word("_"); }
             ast::TyKind::Err(_) => {
             self.popen();
@@ -2075,6 +2086,9 @@ impl<'a> State<'a> {
             if(!empty) { self.space(); }
             self.word("}");
         }
+            // () is void where a pattern goes too: Ok(void).
+            // 패턴 자리의 () 도 void 다.
+            PatKind::Tuple(auto elts) if elts.is_empty() => { self.word("void"); }
             PatKind::Tuple(auto elts) => {
             self.popen();
             self.commasep(Inconsistent, elts, (auto s, auto p) -> s.print_pat(p));

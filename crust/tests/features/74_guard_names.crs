@@ -1,0 +1,26 @@
+// expect: digit other none|long 7|(1, two) left
+// A typed name that only the guard uses is not an unused name: the arm keeps the type check and drops the
+// re-let. A name the body uses keeps its re-let. Denied as a warning here, so a regression fails the build.
+// 가드만 쓰는 타입 적은 이름은 안 쓰는 이름이 아니다. 몸통이 쓰는 이름은 다시 묶는 let 을 그대로 둔다.
+#![deny(unused_variables)]
+
+void main() {
+    mut Vec<&str> kinds = Vec::new();
+
+    for(Option<char> x in [Some('1'), Some('a'), None]) {
+        kinds.push(choose(x) {
+            Some(char c) if c.is_ascii_digit() => "digit",
+            Some(_) => "other",
+            None => "none",
+        });
+    }
+    println!("{}", kinds.join(" "));
+    switch(Some(String::from("letters"))) {
+        Some(String s) if s.len() > 3 => { println!("long {}", s.len()); }
+        _ => { println!("short"); }
+    }
+    switch((1, "two")) {
+        (i32 a, &str b) if a > 5 && b.is_empty() => { println!("right"); }
+        (i32 a, &str b) => { println!("({a}, {b}) left"); }
+    }
+}

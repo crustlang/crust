@@ -95,6 +95,7 @@ Option<Box<ast::Block>> block_from_source(&ParseSess psess, Span span) {
             // iter!(|| { … yield x; … }). A yield that no value block takes is then Rust's own.
             // 매크로 안에서 rustc 가 넘긴 블록은 Rust 클로저의 몸통일 수 있다. 값 블록이 받지 않는 yield 는 Rust 의 것이다.
             closures = Cell::new(1),
+            retyped = RefCell::new(Vec::new()),
         };
     auto block = bridge.block(id);
 
@@ -124,6 +125,7 @@ ast::Crate read(&ParseSess psess, &Path path, bool script) {
             made_labels = Cell::new(0),
             loops = RefCell::new(Vec::new()),
             closures = Cell::new(0),
+            retyped = RefCell::new(Vec::new()),
         };
 
     // Our parser's syntax errors, told by rustc with the place in the .crs file.
@@ -260,6 +262,9 @@ struct Bridge<'a> {
     // How many closures we are inside. There a yield that no value block takes is Rust's own yield (a coroutine).
     // 감싸는 클로저 수. 그 안에서 값 블록이 받지 않는 yield 는 Rust 의 yield(coroutine)다.
     Cell<usize> closures;
+    // The names in patterns that typed_bindings lets again with their type: the let holds the mut, not the pattern.
+    // typed_bindings 가 타입과 함께 다시 let 하는 패턴 속 이름들. mut 은 패턴이 아니라 그 let 이 갖는다.
+    RefCell<Vec<NodeId>> retyped;
 }
 
 impl<'a> Bridge<'a> {
@@ -359,10 +364,10 @@ impl<'a> Bridge<'a> {
             } => (attributes, pattern, guard, body), _ => {
             self.psess.dcx().fatal("this is not an arm");
         } };
-        auto pat = self.pat(*pattern);
-        auto span = pat.span;
         mut Vec<ast::Stmt> lets = Vec::new();
         self.typed_bindings(*pattern, &mut lets);
+        auto pat = self.pat(*pattern);
+        auto span = pat.span;
         auto guard = guard.map((auto found) ->
                     {
                     auto cond = self.expr(found);
@@ -372,8 +377,10 @@ impl<'a> Bridge<'a> {
                             span_with_leading_if,
                         }));
                 });
-        auto body = (valued => self.chosen_arm(*body,
+        usize retyped = lets.len();
+        mut auto body = (valued => self.chosen_arm(*body,
                     lets) else self.work_arm(*body, lets));
+        require auto found = guard.as_ref() { self.guard_only(&mut body, retyped, found.cond.span); }
 
         return(ast::Arm {
                 attrs = attributes.iter().map((auto mark) -> self.attribute(*mark)).collect(),
@@ -384,6 +391,41 @@ impl<'a> Bridge<'a> {
                 id = DUMMY_NODE_ID,
                 is_placeholder = false,
             });
+    }
+
+    // Some(char c) if c.is_ascii_digit() => \"digit\": the arm body begins with let c: char = c; but only the
+    // guard uses c, so that let would be an unused name. Such a let keeps its type check and drops the name:
+    // let _: char = c;. A name the body uses, or one that nobody uses (a real warning), is left alone.
+    // 가드만 쓰는 타입 적은 이름: 몸통 첫머리의 let c: char = c; 는 안 쓰는 이름이 된다. 그런 let 은 타입 검사만 남기고
+    // 이름을 뺀다(let _: char = c;). 몸통이 쓰는 이름, 아무도 안 쓰는 이름(진짜 경고)은 그대로 둔다.
+    void guard_only(&self, &mut Box<ast::Expr> body, usize retyped, Span guard) {
+        switch(&mut body.kind) {
+            ExprKind::Block(auto block, _) => { self.quiet_guard_names(block, retyped, guard, body.span); }
+            _ => {}
+        }
+    }
+
+    // The same for a block: the first `retyped` statements are the re-lets, and `body` is where the written body
+    // stands (a made block may reach further). Also used by while(pattern = v, cond).
+    // 블록에 대해 같은 일을 한다. 앞의 retyped 개 문장이 다시 묶는 let 이고, body 는 쓴 몸통의 자리다.
+    void quiet_guard_names(&self, &mut Box<ast::Block> block, usize retyped, Span guard, Span body) {
+        auto source = self.psess.source_map();
+        auto guard_text = source.span_to_snippet(guard).unwrap_or_default();
+        auto body_text = source.span_to_snippet(body).unwrap_or_default();
+        for(auto found in block.stmts.iter_mut().take(retyped)) {
+            switch(&mut found.kind) {
+                StmtKind::Let(auto local) => {
+                    auto name = choose(&local.pat.kind) {
+                        PatKind::Ident(_, auto ident, None) => ident.name,
+                        _ => { continue; }
+                    };
+                    if(mentions(&guard_text, name.as_str()) && !mentions(&body_text, name.as_str())) {
+                        local.pat = Box::new(ast::Pat { id = DUMMY_NODE_ID, kind = PatKind::Wild, span = local.pat.span });
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     // A switch arm: its block, with the typed names given their types first.
@@ -568,6 +610,7 @@ impl<'a> Bridge<'a> {
             // Type _ has no name to declare again. Rust has no type there either, so it is not checked.
             // Type _ 는 다시 선언할 이름이 없다. Rust 도 그 자리에 타입이 없으니 검사하지 않는다.
             require auto found = declared.as_ref().filter((auto _) -> self.text(*name) != "_") {
+            self.retyped.borrow_mut().push(id);
             auto ident = self.ident(*name);
             auto again = self.made(ExprKind::Path(None,
                         ast::Path::from_ident(ident)), ident.span);
@@ -1194,6 +1237,7 @@ impl<'a> Bridge<'a> {
 
     // Err(e) => { let e: E = e; … }
     ast::Arm err_arm(&self, NodeId caught, NodeId otherwise) {
+        self.typed_bindings(caught, &mut Vec::new());
         auto pat = self.some_pat(self.pat(caught), "result", "Result", "Err");
         auto span = pat.span;
         mut auto block = self.block_with_types(otherwise, caught);
@@ -1724,9 +1768,14 @@ impl<'a> Bridge<'a> {
                     } => {
                     auto ident = self.ident(*name);
                     auto changing = (*mutable => Mutability::Mut else Mutability::Not);
+                    // A name with its type, mut Vec<i32> list, is let again with its type at the start of the arm
+                    // (typed_bindings), and that let is the one with mut; the pattern only takes the value.
+                    // 타입을 적은 이름은 갈래 앞에서 타입과 함께 다시 let 하고(typed_bindings), mut 은 그 let 이 갖는다.
+                    // 패턴은 값만 받는다.
+                    auto taken = (*mutable && !self.retyped.borrow().contains(&id) => Mutability::Mut else Mutability::Not);
                     auto mode = (*byRef => BindingMode(ByRef::Yes(Pinnedness::Not,
                                     changing),
-                                Mutability::Not) else BindingMode(ByRef::No, changing));
+                                Mutability::Not) else BindingMode(ByRef::No, taken));
                     yield (PatKind::Ident(mode, ident,
                             shape.map((auto found) -> self.pat(found))), ident.span);
                 }
@@ -2094,8 +2143,12 @@ impl<'a> Bridge<'a> {
                 predicates,
                 span = at,
             };
+        // rustc puts a missing lifetime by this span: with no parameters an empty span after the name gets <'a>
+        // (typedef &'a u8[4] Refs<'a>;), and a span that holds the first parameter gets 'a, in front of it.
+        // rustc 는 빠진 라이프타임을 이 span 에 넣는다: 매개변수가 없으면 이름 뒤 빈 자리에 <'a>, 있으면 첫 매개변수 앞에 'a, .
+        Span span = params.last().map_or(at.shrink_to_hi(), (&GenericParam last) -> at.to(last.span()));
 
-        return(Generics { params, where_clause, span = at });
+        return(Generics { params, where_clause, span });
     }
 
     GenericParam generic_param(&self, NodeId id) {
@@ -3671,9 +3724,12 @@ impl<'a> Bridge<'a> {
                     Node::TypeGroup {
                     auto open, auto inner, auto close
                     } => {
+                    // The parentheses only group, &(u8[4]): rustc gets the type inside, as Rust needs none there
+                    // and would warn about them.
+                    // 괄호는 묶기만 한다. rustc 에는 안쪽 타입을 넘긴다(Rust 는 거기 괄호가 필요 없어 경고한다).
                     auto inner = self.ty(*inner);
                     auto span = self.span(*open).to(self.span(*close));
-                    yield (TyKind::Paren(inner), span);
+                    yield (inner.kind, span);
                 }
                     Node::TypeTuple {
                     auto items
@@ -3942,17 +3998,32 @@ impl<'a> Bridge<'a> {
                     yield self.made(ExprKind::ForLoop(Box::new(looped)), span);
                 }
                     // while(auto pattern = value) { … }  →  while let pattern = value { … }
+                    // while(pattern = value, a, b) { … }  →  while let pattern = value && a && b { … }
                     Node::WhileMatches {
-                    auto pattern, auto value, auto body
+                    auto pattern, auto value, auto guards, auto body
                     } => {
                     auto value = self.expr(*value);
+                    mut Vec<ast::Stmt> lets = Vec::new();
+                    self.typed_bindings(*pattern, &mut lets);
+                    usize retyped = lets.len();
                     auto pat = self.pat(*pattern);
                     auto span = pat.span.to(value.span);
-                    auto test = self.made(ExprKind::Let(pat, value, span,
+                    mut auto test = self.made(ExprKind::Let(pat, value, span,
                                 Recovered::No), span);
+                    mut Option<Span> guard_span = None;
+                    for(auto found in guards.iter()) {
+                        auto cond = self.expr(*found);
+                        auto whole = span.to(cond.span);
+                        guard_span = Some(guard_span.map_or(cond.span, (Span first) -> first.to(cond.span)));
+                        test = self.made(ExprKind::Binary(respan(cond.span, BinOpKind::And), test, cond), whole);
+                    }
                     (auto body,
-                        auto label) = self.looped(() ->
-                                self.block_with_types(*body, *pattern));
+                        auto label) = self.looped(() -> {
+                                mut auto block = self.block_with_types(*body, *pattern);
+                                auto written = block.span;
+                                require Span at = guard_span { self.quiet_guard_names(&mut block, retyped, at, written); }
+                                return(block);
+                            });
                     yield self.made(ExprKind::While(test, body, label), span);
                 }
                     // with (Some(auto x) = v, x > 0) { … } else { … }  →  if let Some(x) = v && x > 0 { … } else { … }
@@ -4775,4 +4846,16 @@ token::Lit number(&str text) {
 
     return(token::Lit::new(kind, Symbol::intern(digits),
             suffix.map((auto found) -> Symbol::intern(found))));
+}
+
+// Does the name stand in the text as a whole word (not inside a longer name)?
+// 이름이 글 안에 온전한 단어로 있는가(더 긴 이름의 일부가 아니라)?
+bool mentions(&str text, &str name) {
+    auto word = (char c) -> c.is_alphanumeric() || c == '_';
+    for((auto at, auto _) in text.match_indices(name)) {
+        auto before = text[..at].chars().next_back().map_or(false, word);
+        auto after = text[at + name.len()..].chars().next().map_or(false, word);
+        if(!before && !after) { return(true); }
+    }
+    return(false);
 }

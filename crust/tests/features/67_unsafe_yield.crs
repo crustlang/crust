@@ -35,7 +35,7 @@ void main() {
 
     // A yield from inside a loop leaves the unsafe block, loop and all.
     // 루프 안의 yield 는 루프째 unsafe 블록을 빠져나간다.
-    [i32; 4] numbers = [2, 4, 3, 5];
+    i32 numbers[4] = [2, 4, 3, 5];
     *const i32 start = numbers.as_ptr();
     i32 odd = unsafe {
         for(usize i in 0..numbers.len()) {

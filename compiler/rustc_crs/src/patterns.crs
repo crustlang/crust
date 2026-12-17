@@ -12,7 +12,7 @@
 // mark is something that is there already (None, LIMIT), held up against the value.
 // 패턴에서도 이름은 다른 곳처럼 타입이나 auto 가 표시한 자리에서만 생긴다. 표시 없는 이름은 이미 있는
 // 것(None, LIMIT)이고, 값과 견준다.
-use crate::parser::{add, current, expect, expectName, isAt, isBareName, isKindAt, nextText, report, reportFix, sourceOf, textAt, textOf, words, Parser};
+use crate::parser::{add, arrayType, current, expect, expectName, isAt, isBareName, isKindAt, nextText, report, reportFix, sourceOf, textAt, textOf, words, Parser};
 use crate::token::{Kind, Token};
 use crate::tree::{Node, NodeId};
 use crate::types::{isBinding, typeNode};
@@ -106,6 +106,11 @@ pub NodeId single(&mut Parser parser) {
         found = binding(parser);
     } else if(parser.bare && (textAt(parser) in ["mut", "ref"])) {
         found = bareBinding(parser);
+    } else if(isAt(parser, "void")) {
+        // Ok(void): the empty value, as void is written for it elsewhere; Rust's ().
+        // 빈 값. 다른 자리에서처럼 void 로 쓴다. Rust 의 ().
+        parser.at++;
+        found = add(parser, Node::PatternTuple { path = None, items = Vec::new() });
     } else if(isAt(parser, "_")) {
         Token token = parser.tokens[parser.at];
 
@@ -217,6 +222,12 @@ NodeId binding(&mut Parser parser) {
 
     if(textOf(parser, name) == "_") {
         parser.at++;
+    }
+
+    // for((usize i, &u8 row[4]) in …): sizes after the name belong to the type, as in a declaration.
+    // 이름 뒤의 크기는 선언에서처럼 타입의 것이다.
+    if(isAt(parser, "[")) {
+        require NodeId found = declared { declared = Some(arrayType(parser, found)); }
     }
 
     // u32 small @ 1..=9: the name takes the whole value, and what follows @ says what shape it must have.

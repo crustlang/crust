@@ -16,6 +16,7 @@
 
 use crate::lexer::scanAll;
 use crate::token::{Kind, Token};
+use crate::types::KEYWORDS;
 
 const usize WIDTH = 100;
 const usize INDENT = 4;
@@ -39,6 +40,9 @@ pub String formatted(&str source) {
 
 Option<String> laidOut(&str source) {
     mut Vec<Piece> pieces = lex(source)?;
+
+    sizesAfterNames(source, &mut pieces);
+
     Vec<Option<usize>> partner = pairs(source, &pieces)?;
     Vec<Option<usize>> inside = insideOf(source, &pieces);
 
@@ -52,7 +56,7 @@ Option<String> laidOut(&str source) {
     tidyBlankLines(source, &mut pieces);
 
     String text = render(source, &pieces, &partner);
-    bool same = sameTokens(source, &text);
+    bool same = sameTokens(source, &pieces, &text);
 
     return(same => Some(text) else None);
 }
@@ -468,7 +472,7 @@ Vec<usize> indentsOf(&str source, &[Piece] pieces, &[Option<usize>] partner) {
         indents[at] = line;
 
         if(isOpener(source, &pieces[at])) {
-            open.push((at, line));
+            open.push((at, blockBase(source, pieces, partner, &indents, previous, at, line)));
         } else if(closer) {
             open.pop();
         }
@@ -479,6 +483,25 @@ Vec<usize> indentsOf(&str source, &[Piece] pieces, &[Option<usize>] partner) {
     }
 
     return(indents);
+}
+
+// The indent a bracket hands to what is inside it: the indent of its own line. But a { right after a ) or ] that
+// opened on an earlier line belongs to the line where that ( or ] opened. So a header broken over two lines,
+// for(… ,⏎ …) {, still puts its body one step in from for.
+// 괄호 안쪽이 받는 들여쓰기: 보통은 그 괄호가 선 줄의 것이다. 다만 윗줄에서 열린 ) 나 ] 바로 뒤의 { 는 그 ( 나 [ 가
+// 열린 줄을 따른다. 그래서 두 줄로 나뉜 머리도 몸통은 for 에서 한 칸만 들어간다.
+usize blockBase(&str source, &[Piece] pieces, &[Option<usize>] partner, &[usize] indents, Option<usize> previous, usize at, usize line) {
+    mut usize base = line;
+
+    require usize before = previous {
+        bool afterGroup = isPunctuation(source, &pieces[before], ")") || isPunctuation(source, &pieces[before], "]");
+
+        if(isPunctuation(source, &pieces[at], "{") && afterGroup) {
+            require usize opened = partner[before] { base = indents[opened].min(line); }
+        }
+    }
+
+    return(base);
 }
 
 // Does a line go on with the statement above it: the last piece before it is not ; { } or , and not the ] of
@@ -524,10 +547,93 @@ String render(&str source, &[Piece] pieces, &[Option<usize>] partner) {
 
 // Are the tokens (the comments too) the same, one by one?
 // 토큰(주석까지)이 하나하나 같은가?
-bool sameTokens(&str before, &str after) {
-    Vec<Token> old = scanAll(before);
+// The tokens of the new text are the pieces, in the order the pieces have now (sizesAfterNames may have moved
+// some sizes after a name; nothing else moves).
+// 새 글의 토큰이 지금 순서의 조각들과 같은가(sizesAfterNames 가 크기를 이름 뒤로 옮겼을 수 있다).
+bool sameTokens(&str source, &[Piece] pieces, &str after) {
     Vec<Token> new = scanAll(after);
-    bool sameCount = old.len() == new.len();
+    bool sameCount = pieces.len() == new.len();
 
-    return(sameCount && old.iter().zip(new.iter()).all(((&Token a, &Token b)) -> before[a.start..a.end] == after[b.start..b.end]));
+    return(sameCount && pieces.iter().zip(new.iter()).all(((&Piece a, &Token b)) -> source[a.start..a.end] == after[b.start..b.end]));
+}
+
+// &u8[4] x  →  &u8 x[4]: the sizes go after a declared name, as C writes them. Only sizes that stand right in
+// front of the name move, after a type (a name, a > or a )), with = ; , ) or in after the name; &(u8[4]) key
+// keeps them inside its parentheses, and u8[4] four() has no name to move them to.
+// 이름 바로 앞의 크기를 C 처럼 이름 뒤로 옮긴다. &(u8[4]) key 는 괄호 안이라 그대로, u8[4] four() 는 이름이 없어 그대로.
+void sizesAfterNames(&str source, &mut Vec<Piece> pieces) {
+    mut usize at = 0;
+
+    while(at + 2 < pieces.len()) {
+        if(sizesBeforeName(source, pieces, at)) {
+            usize start = sizesStart(source, pieces, at);
+
+            if(start > 0 && endsType(source, &pieces[start - 1])) {
+                Piece name = pieces.remove(at + 1);
+
+                pieces.insert(start, name);
+            }
+        }
+
+        at++;
+    }
+}
+
+// Is the piece at `at` a ] with a name after it, and after the name what ends a declaration or a parameter?
+// at 의 조각이 ] 이고, 뒤에 이름, 그 뒤에 선언이나 매개변수를 끝내는 것이 오는가?
+bool sizesBeforeName(&str source, &[Piece] pieces, usize at) {
+    bool closes = isPunctuation(source, &pieces[at], "]");
+    bool named = pieces[at + 1].kind == Kind::Identifier && (text(source, &pieces[at + 1]) in KEYWORDS) == false;
+    bool ends = text(source, &pieces[at + 2]) in ["=", ";", ",", ")", "in"];
+
+    return(closes && named && ends);
+}
+
+// The first [ of the sizes that end with the ] at `close`: [3][4] is one run.
+// close 의 ] 로 끝나는 크기들의 첫 [ . [3][4] 는 한 덩어리다.
+usize sizesStart(&str source, &[Piece] pieces, usize close) {
+    mut usize start = openOf(source, pieces, close);
+
+    while(start > 0 && isPunctuation(source, &pieces[start - 1], "]")) {
+        start = openOf(source, pieces, start - 1);
+    }
+
+    return(start);
+}
+
+// The [ that the ] at `close` shuts.
+// close 의 ] 가 닫는 [ .
+usize openOf(&str source, &[Piece] pieces, usize close) {
+    mut usize at = close;
+    mut usize depth = 0;
+    mut bool more = true;
+
+    while(more) {
+        if(isPunctuation(source, &pieces[at], "]")) {
+            depth++;
+        } else if(isPunctuation(source, &pieces[at], "[")) {
+            depth--;
+        }
+
+        more = depth > 0 && at > 0;
+
+        if(more) {
+            at--;
+        }
+    }
+
+    return(at);
+}
+
+// Can a type end with this piece: a name (not a keyword), a > or >> of generic arguments, or the ) of fn(…)?
+// A word that stands in front of a type is no end of one: in &mut [T] items the [T] is a slice, not a size.
+// 타입이 이 조각으로 끝날 수 있는가: 이름, 제네릭의 > 나 >>, fn(…) 의 ). 타입 앞에 서는 단어는 아니다:
+// &mut [T] items 의 [T] 는 크기가 아니라 슬라이스다.
+const &str BEFORE_TYPE[11] = ["mut", "const", "dyn", "impl", "ref", "auto", "unsafe", "extern", "static", "pub", "typedef"];
+
+bool endsType(&str source, &Piece piece) {
+    &str word = text(source, piece);
+    bool name = piece.kind == Kind::Identifier && (word in KEYWORDS) == false && (word in BEFORE_TYPE) == false;
+
+    return(name || (word in [">", ">>", ")"]));
 }

@@ -1,0 +1,39 @@
+// crustfmt puts the sizes after a declared name, as C writes them: &u8[2] refs becomes &u8 refs[2]. Sizes in
+// parentheses (&(u8[4]) key) and sizes with no name after them (u8[4] four(), Vec<u8[2]>) stay where they are.
+typedef u8[4] Key;
+typedef &'a u8[4] Refs<'a>;
+
+const u8[3] THREE = [1, 2, 3];
+
+struct Grid {
+    u8[2][3] cells;
+}
+
+u8[4] four() {
+    return([1, 2, 3, 4]);
+}
+
+usize count(&u8[2] refs, &(u8[4]) key, u32 fn()[2] calls) {
+    return(refs.len() + key.len() + calls.len());
+}
+
+u32 seven() { return(7); }
+
+void main() {
+    u8 v = 1;
+    &u8[2] refs = [&v, &v];
+    u8[3][4] grid = {{0}};
+    Vec<u8[2]> pairs = Vec::from([[1, 2]]);
+    u32 fn()[2] calls = [seven, seven];
+    Grid g = Grid { cells = {{0}} };
+    #[allow(unused_assignments)] mut u8 n = 0;
+    n = refs[0] + grid[0][0] + pairs[0][1] + g.cells[1][2] + THREE[0];
+    for((usize _, u8[2] pair) in pairs.iter().copied().enumerate()) { n += pair[0]; }
+    mut Vec<u8> firsts = Vec::new();
+    pairs.iter().for_each((&(u8[2]) pair) -> firsts.push(pair[1]));
+    println!("{} {} {} {}", n, count(refs, &four(), calls), firsts[0], sum(&[1, 2, 3, 4]));
+}
+
+u8 sum(&Key key) {
+    return(key.iter().sum());
+}

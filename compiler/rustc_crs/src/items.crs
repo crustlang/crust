@@ -10,7 +10,7 @@
 //   constant()       const Type NAME = value;   static …             (상수, 정적 변수)
 //   implItem()       impl<…> [Trait for] Type { … }                   (타입에 함수 붙이기)
 use crate::generics::{boundList, genericParams, whereClause};
-use crate::parser::{add, arrayType, expect, expectName, expression, function, initial, isAt, isKindAt, nextText, report, skipGroup, textAt, textOf, topLevel, words, ABOVE_ASSIGNMENT, Parser};
+use crate::parser::{add, arrayType, expect, expectName, expression, function, initial, isAt, isKindAt, nextText, report, reportFix, skipGroup, textAt, textOf, topLevel, words, ABOVE_ASSIGNMENT, Parser};
 use crate::token::{Kind, Token};
 use crate::tree::{Node, NodeId};
 use crate::types::{isFunction, isNameLast, typeNode};
@@ -210,7 +210,9 @@ pub NodeId marked(&mut Parser parser, Vec<NodeId> marks, NodeId item) {
 pub NodeId enumeration(&mut Parser parser) {
     Option<Token> public = publicWord(parser);
     bool plain = isAt(parser, "enum");
+    usize keyword = parser.at;
     mut Vec<NodeId> cases = Vec::new();
+    mut bool told = false;
 
     parser.at++;
 
@@ -227,6 +229,18 @@ pub NodeId enumeration(&mut Parser parser) {
         Vec<NodeId> marks = attributes(parser);
         NodeId case = caseItem(parser);
 
+        // An enum lists names only (8.4); a case that holds values belongs in a variant.
+        // enum 은 이름만 나열한다. 값을 품는 케이스는 variant 의 것이다.
+        bool holds = choose(&parser.nodes[case]) {
+            Node::Case { auto fields, auto types, .. } => !fields.is_empty() || !types.is_empty(),
+            _ => false,
+        };
+
+        if(plain && !told && holds) {
+            reportFix(parser, keyword, keyword, words("enum 은 이름만 나열합니다. 값을 품으려면 variant 를 쓰세요", "an enum lists names only; to hold values, use variant"),
+                words("enum 을 variant 로 바꿉니다", "write variant instead of enum"), Some(String::from("variant")));
+            told = true;
+        }
         cases.push(marked(parser, marks, case));
 
         if(isAt(parser, ",")) {

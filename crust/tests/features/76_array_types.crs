@@ -1,0 +1,58 @@
+// expect: 3|[1, 2, 3, 4]|2|0 0 0|[[1, 2], [3, 4], [5, 6]]|7|9|5 6|[[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]|1 3
+// Array types: T[N], the size after the type, wherever a type stands (a return type, a parameter, a generic
+// argument, a declaration, a pattern). A & or a * in front binds first, so &u8[3] is an array of references and a
+// reference to an array is &(u32[3]); the parentheses only group. u32 fn()[2] is an array of function pointers,
+// &(u32 fn()) a reference to one. u8[3][4] is three arrays of four, the outer size first, as in C.
+// 배열 타입 T[N]: 타입이 서는 곳 어디서나 크기를 타입 뒤에 쓴다. 앞의 & 나 * 가 먼저 붙는다: &u8[3] 은 참조의 배열,
+// 배열의 참조는 &(u32[3]). 괄호는 묶기만 한다. u8[3][4] 는 C 처럼 바깥 크기가 먼저다.
+typedef u8 Key[4];
+
+u8[4] four() {
+    return([1, 2, 3, 4]);
+}
+
+u32 first(&(u32[3]) row) {
+    return(row[0]);
+}
+
+usize count<const usize N>(u8 list[N]) {
+    return(list.len());
+}
+
+u8 sum(&Key key) {
+    return(key.iter().sum());
+}
+
+u32 seven() { return(7); }
+
+void main() {
+    u32 row[3] = [3, 2, 1];
+    println!("{}", first(&row));
+    println!("{:?}", four());
+    println!("{}", count([1, 2]));
+
+    u8 x = 0;
+    &u8 refs[3] = [&x, &x, &x];
+    println!("{} {} {}", refs[0], refs[1], refs[2]);
+
+    Vec<u8[2]> pairs = Vec::from([[1, 2], [3, 4], [5, 6]]);
+    println!("{:?}", pairs);
+
+    u32 fn() calls[2] = [seven, seven];
+    println!("{}", calls[1]());
+
+    &(u32 fn()) call = &calls[0];
+    println!("{}", call() + 2);
+
+    Option<u8[2]> last = pairs.last().copied();
+    with (Some(u8 pair[2]) = last) { println!("{} {}", pair[0], pair[1]); }
+
+    u8 grid[3][4] = {{0}};
+    println!("{:?}", grid);
+    _ = sum(&[0, 0, 0, 0]);
+
+    u8 square[2][2] = [[1, 2], [3, 4]];
+    mut Vec<u8> firsts = Vec::new();
+    for((usize _, &(u8[2]) line) in square.iter().enumerate()) { firsts.push(line[0]); }
+    println!("{} {}", firsts[0], firsts[1]);
+}

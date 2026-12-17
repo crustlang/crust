@@ -1,0 +1,5 @@
+// error: 크기를 타입 뒤에
+// fix: &(u8[4]) key
+void check(&[u8; 4] key) {}
+
+void main() {}

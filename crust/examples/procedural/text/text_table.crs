@@ -19,7 +19,7 @@ struct Row {
 void main() {
     Vec<Row> rows = parse(CSV);
     u32 total = sum(&rows);
-    mut Vec<[String; 3]> cells = vec![[String::from("name"), String::from("team"), String::from("points")]];
+    mut Vec<String[3]> cells = Vec::from([[String::from("name"), String::from("team"), String::from("points")]]);
 
     for(&Row row in rows.iter()) {
         cells.push([row.name.clone(), row.team.clone(), row.points.to_string()]);
@@ -73,16 +73,16 @@ String best(&[Row] rows) {
 
 // Every column as wide as its widest cell; the last column (numbers) lines up on the right.
 // 열마다 가장 넓은 칸만큼. 마지막 열(숫자)은 오른쪽으로 맞춘다.
-void print_table(&[[String; 3]] cells) {
+void print_table(&[String[3]] cells) {
     mut usize widths[3] = {0};
 
-    for(&[String; 3] row in cells.iter()) {
+    for(&(String[3]) row in cells.iter()) {
         for(usize i in 0..3) {
             widths[i] = widths[i].max(row[i].len());
         }
     }
 
-    for(&[String; 3] row in cells.iter()) {
+    for(&(String[3]) row in cells.iter()) {
         println!("{:<w0$}  {:<w1$}  {:>w2$}", row[0], row[1], row[2], w0 = widths[0], w1 = widths[1], w2 = widths[2]);
     }
 }

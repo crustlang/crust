@@ -23,7 +23,7 @@ String ends(&[u32] list) {
     return(found);
 }
 
-Option<Loud> first_of(Option<[Loud; 3]> held) {
+Option<Loud> first_of(Option<Loud[3]> held) {
     Option<Loud> found = choose(held) {
         Some([auto first, _, auto last]) => {
             println!("{} {}", first.name, last.name);

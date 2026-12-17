@@ -1,0 +1,8 @@
+// error: 이름만 나열
+// fix: variant Piece {
+enum Piece {
+    Char(char),
+    AnyOne,
+}
+
+void main() {}

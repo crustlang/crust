@@ -518,15 +518,21 @@ impl<'a> State<'a> {
             auto cb = self.cbox(0);
             auto ib = self.ibox(0);
             self.word("while(");
-            switch(&test.kind) {
-                // while(Some(auto item) = stack.pop())
+            mut Vec<&ast::Expr> parts = Vec::new();
+            crs::flatten_and(test, &mut parts);
+            switch(&parts[0].kind) {
+                // while(Some(auto item) = stack.pop()), while(Some(auto item) = stack.pop(), item > 0)
                 ast::ExprKind::Let(auto pat, auto scrutinee,
-                ..) => {
+                ..) if crs::one_let_first(&parts) => {
                 auto old = std::mem::replace(&mut self.marks, true);
                 self.print_pat(pat);
                 self.marks = old;
                 self.word(" = ");
                 self.print_expr(scrutinee, FixupContext::default());
+                for(auto part in parts.iter().skip(1)) {
+                    self.word(", ");
+                    self.print_expr(part, FixupContext::default());
+                }
             }
                 _ => { self.print_expr(test, FixupContext::default()); }
             }

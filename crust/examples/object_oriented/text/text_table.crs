@@ -64,8 +64,8 @@ impl Table {
 
     // The header, every row and the total, as text cells.
     // 머리, 모든 줄, 합계를 글 칸으로.
-    Vec<[String; 3]> cells(&self) {
-        mut Vec<[String; 3]> cells = vec![[String::from("name"), String::from("team"), String::from("points")]];
+    Vec<String[3]> cells(&self) {
+        mut Vec<String[3]> cells = Vec::from([[String::from("name"), String::from("team"), String::from("points")]]);
 
         for(&Row row in self.rows.iter()) {
             cells.push([row.name.clone(), row.team.clone(), row.points.to_string()]);
@@ -79,16 +79,16 @@ impl Table {
 
 impl fmt::Display for Table {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        Vec<[String; 3]> cells = self.cells();
+        Vec<String[3]> cells = self.cells();
         mut usize widths[3] = {0};
 
-        for(&[String; 3] row in cells.iter()) {
+        for(&(String[3]) row in cells.iter()) {
             for(usize i in 0..3) {
                 widths[i] = widths[i].max(row[i].len());
             }
         }
 
-        for(&[String; 3] row in cells.iter()) {
+        for(&(String[3]) row in cells.iter()) {
             writeln!(f, "{:<w0$}  {:<w1$}  {:>w2$}", row[0], row[1], row[2], w0 = widths[0], w1 = widths[1], w2 = widths[2])?;
         }
 

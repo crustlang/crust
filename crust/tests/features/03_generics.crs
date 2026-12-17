@@ -21,7 +21,7 @@ pub u32 applied<Fn(u32) -> u32 F>(F f, u32 x) {
     return(f(x));
 }
 
-pub usize counted<const usize N>([u8; N] list) {
+pub usize counted<const usize N>(u8 list[N]) {
     return(N);
 }
 

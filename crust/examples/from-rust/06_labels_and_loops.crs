@@ -4,7 +4,7 @@
 // A labelled block that gives a value, 'search: { ... break 'search v; ... }, is written { ... } search: with goto search.
 // The value goes into a variable declared before, and goto leaves the block. A loop that gives a value does the same with break, as C does.
 
-Option<(usize, usize)> find(&[[u32; 3]; 3] grid, u32 wanted) {
+Option<(usize, usize)> find(&(u32[3][3]) grid, u32 wanted) {
     auto found;
     {
         for((auto row, auto line) in grid.iter().enumerate()) {

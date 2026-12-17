@@ -8,6 +8,6 @@ usize size<const usize N>() {
 void main() {
     println!("{}", size::<{ WIDE - 4 }>());
     println!("{}", size::<4>());
-    [u8; 3] three = [1, 2, 3];
+    u8 three[3] = [1, 2, 3];
     println!("{}", three.len());
 }
