@@ -91,8 +91,7 @@ impl<'m> Search<'m> {
         mut Vec<Cell> cells = Vec::from([end]);
         mut Cell at = end;
 
-        while(at != self.start) {
-            require Cell before = self.came_from[at.0][at.1] else { break; }
+        while(at != self.start, Some(Cell before) = self.came_from[at.0][at.1]) {
             cells.push(before);
             at = before;
         }

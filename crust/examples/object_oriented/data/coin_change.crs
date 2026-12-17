@@ -44,8 +44,7 @@ impl Purse {
         mut Vec<usize> coins = Vec::new();
         mut usize left = amount;
 
-        while(left > 0) {
-            require (usize _, usize coin) = best[left] else { break; }
+        while(left > 0, Some((usize _, usize coin)) = best[left]) {
             coins.push(coin);
             left -= coin;
         }

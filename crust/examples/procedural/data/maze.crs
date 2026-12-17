@@ -99,8 +99,7 @@ Vec<Cell> walked_back(&Vec<Vec<Option<Cell>>> came_from, Cell start, Cell end) {
     mut Vec<Cell> way = Vec::from([end]);
     mut Cell at = end;
 
-    while(at != start) {
-        require Cell before = came_from[at.0][at.1] else { break; }
+    while(at != start, Some(Cell before) = came_from[at.0][at.1]) {
         way.push(before);
         at = before;
     }
