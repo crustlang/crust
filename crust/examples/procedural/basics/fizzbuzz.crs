@@ -32,7 +32,7 @@ void main() {
 String say(u32 n) {
     mut String words = String::new();
 
-    for(&(u32 divisor, &str word) in RULES.iter()) {
+    for(*(u32 divisor, &str word) in RULES.iter()) {
         if(n % divisor == 0) { words.push_str(word); }
     }
 

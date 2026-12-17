@@ -24,9 +24,9 @@ void main() {
 String describe(&[i32] xs) {
     String found = choose(xs) {
         [] => String::from("empty"),
-        [auto one] => format!("just {one}"),
-        [auto a, auto b] => format!("pair {a} and {b}"),
-        [auto first, auto middle @ .., auto last] => format!("from {first} to {last}, {} between", middle.len()),
+        [&auto one] => format!("just {one}"),
+        [&auto a, &auto b] => format!("pair {a} and {b}"),
+        [&auto first, &auto middle @ .., &auto last] => format!("from {first} to {last}, {} between", middle.len()),
     };
 
     return(found);
@@ -38,7 +38,7 @@ i32 sum(&[i32] xs) {
     mut i32 total = 0;
     mut &[i32] rest = xs;
 
-    while([auto head, auto tail @ ..] = rest) {
+    while([&auto head, &auto tail @ ..] = rest) {
         total += *head;
         rest = tail;
     }
@@ -52,7 +52,7 @@ bool falls(&[i32] xs) {
     mut bool falling = true;
     mut &[i32] rest = xs;
 
-    while([auto a, auto b, ..] = rest) {
+    while([&auto a, &auto b, ..] = rest) {
         if(a <= b) {
             falling = false;
         }

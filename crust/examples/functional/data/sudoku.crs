@@ -52,7 +52,7 @@ bool fits(&Grid grid, usize row, usize col, u8 value) {
 }
 
 Option<Grid> solved(Grid grid) {
-    Option<(usize, usize)> empty = (0..16).map((usize i) -> (i / 4, i % 4)).find((&(usize r, usize c)) -> grid[r][c] == 0);
+    Option<(usize, usize)> empty = (0..16).map((usize i) -> (i / 4, i % 4)).find((*(usize r, usize c)) -> grid[r][c] == 0);
 
     return(choose(empty) {
         None => Some(grid),

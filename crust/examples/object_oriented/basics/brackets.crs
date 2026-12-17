@@ -35,9 +35,9 @@ variant Mistake {
 impl fmt::Display for Mistake {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
         fmt::Result done = choose(self) {
-            Mistake::Wrong { auto place, auto found, auto open } => write!(f, "at {place}: {found} does not close {open}"),
-            Mistake::Extra { auto place, auto found } => write!(f, "at {place}: {found} has nothing to close"),
-            Mistake::Unclosed { auto place, auto open } => write!(f, "at {place}: {open} is never closed"),
+            Mistake::Wrong { &auto place, &auto found, &auto open } => write!(f, "at {place}: {found} does not close {open}"),
+            Mistake::Extra { &auto place, &auto found } => write!(f, "at {place}: {found} has nothing to close"),
+            Mistake::Unclosed { &auto place, &auto open } => write!(f, "at {place}: {open} is never closed"),
         };
 
         return(done);

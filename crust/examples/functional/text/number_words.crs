@@ -20,7 +20,7 @@ void main() {
 
 String words(u32 number) {
     Vec<String> groups = SCALES.iter().zip(std::iter::successors(Some(number), (&u32 left) -> Some(left / 1000)))
-        .filter((&(&&str _, u32 left)) -> left % 1000 > 0)
+        .filter((*(&&str _, u32 left)) -> left % 1000 > 0)
         .map(((&&str scale, u32 left)) -> (scale.is_empty() => said(left % 1000) else format!("{} {scale}", said(left % 1000))))
         .collect();
 

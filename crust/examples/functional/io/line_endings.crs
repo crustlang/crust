@@ -13,7 +13,7 @@ void main() {
     Vec<&[u8]> pieces = body.split((&u8 b) -> *b == b'\n').collect();
     usize no_end = pieces.last().map_or(0, (&&[u8] last) -> (last.is_empty() => 0 else 1));
     Vec<(String, bool)> lines = pieces.iter().enumerate()
-        .filter((&(usize i, &&[u8] p)) -> i + 1 < pieces.len() || !p.is_empty())
+        .filter((*(usize i, &&[u8] p)) -> i + 1 < pieces.len() || !p.is_empty())
         .map(((usize _, &&[u8] p)) -> {
             &[u8] text = p.strip_suffix(b"\r").unwrap_or(p);
 

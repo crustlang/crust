@@ -68,7 +68,7 @@ impl Factors {
 
 impl fmt::Display for Factors {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        for((usize i, &(u64 p, u32 times)) in self.parts.iter().enumerate()) {
+        for((usize i, *(u64 p, u32 times)) in self.parts.iter().enumerate()) {
             if(i > 0) { write!(f, " * ")?; }
             if(times == 1) { write!(f, "{p}")?; } else { write!(f, "{p}^{times}")?; }
         }

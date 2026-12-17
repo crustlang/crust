@@ -30,8 +30,8 @@ String to_roman(u32 number) {
 String written(u32 left, &[(u32, &str)] table) {
     return(choose(table) {
         [] => String::new(),
-        [(auto value, auto symbol), ..] if left >= *value => format!("{symbol}{}", written(left - value, table)),
-        [_, auto rest @ ..] => written(left, rest),
+        [(&auto value, &auto symbol), ..] if left >= *value => format!("{symbol}{}", written(left - value, table)),
+        [_, &auto rest @ ..] => written(left, rest),
     });
 }
 

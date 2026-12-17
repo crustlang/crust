@@ -56,11 +56,11 @@ pub NodeId pattern(&mut Parser parser) {
 pub bool hasBinding(&Parser parser, NodeId id) {
     return(choose(&parser.nodes[id]) {
         Node::PatternBinding { .. } => true,
-        Node::PatternTuple { auto items, .. } => items.iter().any((&NodeId item) -> hasBinding(parser, *item)),
-        Node::PatternOr { auto items } => items.iter().any((&NodeId item) -> hasBinding(parser, *item)),
-        Node::PatternStruct { auto fields, .. } => fields.iter().any((&NodeId field) -> hasBinding(parser, *field)),
-        Node::PatternField { auto pattern, .. } => hasBinding(parser, *pattern),
-        Node::PatternReference { auto inner, .. } => hasBinding(parser, *inner),
+        Node::PatternTuple { &auto items, .. } => items.iter().any((&NodeId item) -> hasBinding(parser, *item)),
+        Node::PatternOr { &auto items } => items.iter().any((&NodeId item) -> hasBinding(parser, *item)),
+        Node::PatternStruct { &auto fields, .. } => fields.iter().any((&NodeId field) -> hasBinding(parser, *field)),
+        Node::PatternField { &auto pattern, .. } => hasBinding(parser, *pattern),
+        Node::PatternReference { &auto inner, .. } => hasBinding(parser, *inner),
         _ => false,
     });
 }
@@ -324,7 +324,7 @@ NodeId structField(&mut Parser parser) {
     if(isBinding(parser)) {
         NodeId bound = binding(parser);
         Token name = choose(&parser.nodes[bound]) {
-            Node::PatternBinding { auto name, .. } => *name,
+            Node::PatternBinding { &auto name, .. } => *name,
             _ => parser.tokens[parser.at - 1],
         };
 

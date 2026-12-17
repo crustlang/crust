@@ -36,9 +36,9 @@ Result<Vec<i64>, String> stepped(Vec<i64> stack, (usize, &str) word) {
     require i64 n = w.parse::<i64>().ok() { return(Ok(pushed(&stack, &[n]))); }
 
     return(choose((w, stack.as_slice())) {
-        ("dup", [.., auto b]) => Ok(pushed(&stack[..stack.len() - 1], &[*b, *b])),
+        ("dup", [.., &auto b]) => Ok(pushed(&stack[..stack.len() - 1], &[*b, *b])),
         ("div", [.., _, 0]) => Err(format!("at word {}: division by zero", at + 1)),
-        ("add" | "sub" | "mul" | "div" | "swap", [.., auto a, auto b]) => Ok(pushed(&stack[..stack.len() - 2], &worked(w, *a, *b))),
+        ("add" | "sub" | "mul" | "div" | "swap", [.., &auto a, &auto b]) => Ok(pushed(&stack[..stack.len() - 2], &worked(w, *a, *b))),
         ("dup", _) => Err(format!("at word {}: dup needs one value", at + 1)),
         ("add" | "sub" | "mul" | "div" | "swap", _) => Err(format!("at word {}: {w} needs two values", at + 1)),
         _ => Err(format!("at word {}: unknown word {w}", at + 1)),

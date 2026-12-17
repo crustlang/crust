@@ -24,7 +24,7 @@ impl FromStr for Row {
     Result<Row, String> from_str(&str line) {
         Vec<&str> parts = line.split(',').collect();
         Result<Row, String> found = choose(parts.as_slice()) {
-            [auto name, auto team, auto points] => points.trim().parse::<u32>()
+            [&auto name, &auto team, &auto points] => points.trim().parse::<u32>()
                 .map((u32 points) -> Row { name = name.to_string(), team = team.to_string(), points })
                 .map_err((auto e) -> e.to_string()),
             _ => Err(format!("not three cells: {line}")),

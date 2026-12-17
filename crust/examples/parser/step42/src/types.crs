@@ -613,7 +613,7 @@ pub NodeId typeNode(&mut Parser parser) {
 // 함수가 돌려주는 타입 자리(앞)의 () 는 C 처럼 void 로 쓴다. 다른 자리에서는 () 와 void 둘 다 된다.
 pub void voidInFront(&mut Parser parser, usize first, NodeId returns) {
     bool unit = choose(&parser.nodes[returns]) {
-        Node::TypeTuple { auto items } => items.is_empty(),
+        Node::TypeTuple { &auto items } => items.is_empty(),
         _ => false,
     };
 

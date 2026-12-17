@@ -36,7 +36,7 @@ Best search(Best best, BTreeSet<char> settled) {
 }
 
 impl Iterator<Item = (char, u32)> neighbours(char town) {
-    return(ROADS.iter().filter_map(move (&(char a, char b, u32 length)) ->
+    return(ROADS.iter().filter_map(move (*(char a, char b, u32 length)) ->
         (a == town => Some((b, length)) else (b == town => Some((a, length)) else None))));
 }
 

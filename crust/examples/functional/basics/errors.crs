@@ -18,9 +18,9 @@ variant ConfigError {
 impl fmt::Display for ConfigError {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
         return(choose(self) {
-            ConfigError::NoEquals(auto line) => write!(f, "{line}: no '='"),
-            ConfigError::NotNumber(auto name, auto text) => write!(f, "{name}: \"{text}\" is not a number"),
-            ConfigError::Missing(auto name) => write!(f, "{name}: not set"),
+            ConfigError::NoEquals(&auto line) => write!(f, "{line}: no '='"),
+            ConfigError::NotNumber(&auto name, &auto text) => write!(f, "{name}: \"{text}\" is not a number"),
+            ConfigError::Missing(&auto name) => write!(f, "{name}: not set"),
         });
     }
 }

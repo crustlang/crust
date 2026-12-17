@@ -45,10 +45,10 @@ pub Result<void, crate::Failure> translate(&str messages, &str folder, &[String]
 
         for((auto chunk, auto found) in group.chunks(BATCH).zip(&answers)) {
             switch(found) {
-                Ok(auto answer) => {
+                Ok(&auto answer) => {
                     kept += keep(chunk, answer, langs, &mut tables);
                 }
-                Err(auto problem) => {
+                Err(&auto problem) => {
                     eprintln!("a batch failed, it is tried again next time: {problem}");
                 }
             }

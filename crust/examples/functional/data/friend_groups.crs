@@ -48,7 +48,7 @@ Groups merged(Groups groups, Option<usize> a, Option<usize> b) {
     BTreeSet<&str> joined = groups[first].union(&groups[second]).copied().collect();
 
     return(groups.iter().enumerate()
-        .filter((&(usize at, &BTreeSet<&str> _)) -> at != second)
+        .filter((*(usize at, &BTreeSet<&str> _)) -> at != second)
         .map(((usize at, &BTreeSet<&str> group)) -> (at == first => joined.clone() else group.clone()))
         .collect());
 }

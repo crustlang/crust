@@ -39,82 +39,82 @@ void show(&Parser parser, NodeId id, usize depth) {
     String indent = "    ".repeat(depth);
 
     switch(&parser.nodes[id]) {
-        Node::Leaf { auto token } => {
+        Node::Leaf { &auto token } => {
             &str text = textOf(parser, *token);
 
             xprintln!("{indent}{token.kind:?} {text}");
         }
-        Node::Group { auto inner } => {
+        Node::Group { &auto inner } => {
             xprintln!("{indent}Group ( )");
             show(parser, *inner, depth + 1);
         }
-        Node::Array { auto items } => {
+        Node::Array { &auto items } => {
             xprintln!("{indent}Array [ ]");
             showAll(parser, items, depth + 1);
         }
-        Node::Prefix { auto operator, auto operand } => {
+        Node::Prefix { &auto operator, &auto operand } => {
             &str text = textOf(parser, *operator);
 
             xprintln!("{indent}Prefix {text}");
             show(parser, *operand, depth + 1);
         }
-        Node::Postfix { auto operator, auto operand } => {
+        Node::Postfix { &auto operator, &auto operand } => {
             &str text = textOf(parser, *operator);
 
             xprintln!("{indent}Postfix {text}");
             show(parser, *operand, depth + 1);
         }
-        Node::Binary { auto operator, auto left, auto right } => {
+        Node::Binary { &auto operator, &auto left, &auto right } => {
             &str text = textOf(parser, *operator);
 
             xprintln!("{indent}Binary {text}");
             show(parser, *left, depth + 1);
             show(parser, *right, depth + 1);
         }
-        Node::Call { auto callee, auto arguments } => {
+        Node::Call { &auto callee, &auto arguments } => {
             xprintln!("{indent}Call");
             show(parser, *callee, depth + 1);
             showAll(parser, arguments, depth + 1);
         }
-        Node::Index { auto object, auto index } => {
+        Node::Index { &auto object, &auto index } => {
             xprintln!("{indent}Index");
             show(parser, *object, depth + 1);
             show(parser, *index, depth + 1);
         }
-        Node::Field { auto object, auto name } => {
+        Node::Field { &auto object, &auto name } => {
             &str text = textOf(parser, *name);
 
             xprintln!("{indent}Field .{text}");
             show(parser, *object, depth + 1);
         }
-        Node::Path { auto object, auto name } => {
+        Node::Path { &auto object, &auto name } => {
             &str text = textOf(parser, *name);
 
             xprintln!("{indent}Path ::{text}");
             show(parser, *object, depth + 1);
         }
-        Node::Choice { auto condition, auto chosen, auto otherwise } => {
+        Node::Choice { &auto condition, &auto chosen, &auto otherwise } => {
             xprintln!("{indent}Choice => else");
             show(parser, *condition, depth + 1);
             show(parser, *chosen, depth + 1);
             show(parser, *otherwise, depth + 1);
         }
-        Node::Block { auto statements } => {
+        Node::Block { &auto statements } => {
             xprintln!("{indent}Block {{ }}");
             showAll(parser, statements, depth + 1);
         }
-        Node::If { auto condition, auto then, auto otherwise } => {
+        Node::If { &auto condition, &auto then, &auto otherwise } => {
             xprintln!("{indent}If");
             show(parser, *condition, depth + 1);
             show(parser, *then, depth + 1);
             showMaybe(parser, *otherwise, "(no else)", depth + 1);
         }
-        Node::While { auto condition, auto body } => {
+        Node::While { &auto condition, &auto body } => {
             xprintln!("{indent}While");
             show(parser, *condition, depth + 1);
             show(parser, *body, depth + 1);
         }
-        Node::For { auto declared, auto name, auto iterable, auto body } => {
+        Node::For { &auto declared, &auto name, &auto iterable, &auto body } => {
             &str text = textOf(parser, *name);
 
             xprintln!("{indent}For {text} in");
@@ -122,29 +122,29 @@ void show(&Parser parser, NodeId id, usize depth) {
             show(parser, *iterable, depth + 1);
             show(parser, *body, depth + 1);
         }
-        Node::Jump { auto keyword, auto value } => {
+        Node::Jump { &auto keyword, &auto value } => {
             &str text = textOf(parser, *keyword);
 
             xprintln!("{indent}{text}");
 
             switch(value) {
-                Some(auto found) => {
+                Some(&auto found) => {
                     show(parser, *found, depth + 1);
                 }
                 None => {}
             }
         }
-        Node::Cast { auto value, auto target } => {
+        Node::Cast { &auto value, &auto target } => {
             xprintln!("{indent}Cast as");
             show(parser, *value, depth + 1);
             show(parser, *target, depth + 1);
         }
-        Node::Invalid { auto token } => {
+        Node::Invalid { &auto token } => {
             &str text = textOf(parser, *token);
 
             xprintln!("{indent}Invalid {text}");
         }
-        Node::Declaration { auto mutable, auto declared, auto name, auto value } => {
+        Node::Declaration { &auto mutable, &auto declared, &auto name, &auto value } => {
             &str text = textOf(parser, *name);
             &str mark = *mutable => "mut " else "";
 
@@ -152,7 +152,7 @@ void show(&Parser parser, NodeId id, usize depth) {
             showMaybe(parser, *declared, "auto", depth + 1);
             showMaybe(parser, *value, "(no value)", depth + 1);
         }
-        Node::TypePath { auto names, auto arguments } => {
+        Node::TypePath { &auto names, &auto arguments } => {
             mut Vec<&str> parts = Vec::new();
 
             for(&Token name in names.iter()) {
@@ -164,9 +164,9 @@ void show(&Parser parser, NodeId id, usize depth) {
             xprintln!("{indent}Type {path}");
             showAll(parser, arguments, depth + 1);
         }
-        Node::TypeReference { auto lifetime, auto mutable, auto inner } => {
+        Node::TypeReference { &auto lifetime, &auto mutable, &auto inner } => {
             &str named = choose(lifetime) {
-                Some(auto token) => textOf(parser, *token),
+                Some(&auto token) => textOf(parser, *token),
                 None => "",
             };
             &str mark = *mutable => " mut" else "";
@@ -174,16 +174,16 @@ void show(&Parser parser, NodeId id, usize depth) {
             xprintln!("{indent}Type &{named}{mark}");
             show(parser, *inner, depth + 1);
         }
-        Node::TypeSlice { auto element } => {
+        Node::TypeSlice { &auto element } => {
             xprintln!("{indent}Type [ ]");
             show(parser, *element, depth + 1);
         }
-        Node::TypeArray { auto element, auto length } => {
+        Node::TypeArray { &auto element, &auto length } => {
             xprintln!("{indent}Type [ ; ]");
             show(parser, *element, depth + 1);
             show(parser, *length, depth + 1);
         }
-        Node::TypeTuple { auto items } => {
+        Node::TypeTuple { &auto items } => {
             xprintln!("{indent}Type ( )");
             showAll(parser, items, depth + 1);
         }

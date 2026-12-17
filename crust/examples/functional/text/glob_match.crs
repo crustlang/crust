@@ -21,9 +21,9 @@ Vec<char> chars(&str text) {
 bool matches(&[char] pattern, &[char] name) {
     return(choose((pattern, name)) {
         ([], []) => true,
-        (['*', auto rest @ ..], _) => matches(rest, name) || (!name.is_empty() && matches(pattern, &name[1..])),
-        (['?', auto rest @ ..], [_, auto tail @ ..]) => matches(rest, tail),
-        ([auto p, auto rest @ ..], [auto n, auto tail @ ..]) if p == n => matches(rest, tail),
+        (['*', &auto rest @ ..], _) => matches(rest, name) || (!name.is_empty() && matches(pattern, &name[1..])),
+        (['?', &auto rest @ ..], [_, &auto tail @ ..]) => matches(rest, tail),
+        ([&auto p, &auto rest @ ..], [&auto n, &auto tail @ ..]) if p == n => matches(rest, tail),
         _ => false,
     });
 }

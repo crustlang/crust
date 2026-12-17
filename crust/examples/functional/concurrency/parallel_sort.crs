@@ -41,7 +41,7 @@ Vec<u32> merged(&[u32] a, &[u32] b) {
     return(choose((a, b)) {
         ([], _) => b.to_vec(),
         (_, []) => a.to_vec(),
-        ([auto x, auto rest @ ..], [auto y, ..]) if x <= y => std::iter::once(*x).chain(merged(rest, b)).collect(),
-        (_, [auto y, auto rest @ ..]) => std::iter::once(*y).chain(merged(a, rest)).collect(),
+        ([&auto x, &auto rest @ ..], [&auto y, ..]) if x <= y => std::iter::once(*x).chain(merged(rest, b)).collect(),
+        (_, [&auto y, &auto rest @ ..]) => std::iter::once(*y).chain(merged(a, rest)).collect(),
     });
 }

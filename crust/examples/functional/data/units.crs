@@ -36,7 +36,7 @@ void main() {
     [(5.0, Unit::Km, Unit::Mi), (10.0, Unit::Ft, Unit::M), (26.2, Unit::Mi, Unit::Km)].into_iter().for_each(((f64 amount, Unit from, Unit to)) ->
         println!("{} {} = {} {}", shown(amount), name(from), shown(converted(amount, from, to)), name(to)));
 
-    Vec<&str> names = TABLE.iter().map((&(Unit _, &str name, f64 _)) -> name).collect();
+    Vec<&str> names = TABLE.iter().map((*(Unit _, &str name, f64 _)) -> name).collect();
 
     println!("units: {}", names.join(" "));
 }
@@ -52,7 +52,7 @@ f64 converted(f64 amount, Unit from, Unit to) {
 // The row of the table for a unit. Unit in [ … ] above makes sure every unit has one.
 // 그 단위의 표 줄. 위의 Unit in [ … ] 이 모든 단위에 줄이 있게 한다.
 (Unit, &'static str, f64) row(Unit unit) {
-    return(*TABLE.iter().find((&&(Unit kind, &str _, f64 _)) -> kind == unit).expect("every unit is in TABLE"));
+    return(*TABLE.iter().find((**(Unit kind, &str _, f64 _)) -> kind == unit).expect("every unit is in TABLE"));
 }
 
 // Three places at most, with the zeros at the end left off: 3.048, 304.8, 1000000.

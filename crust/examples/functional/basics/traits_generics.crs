@@ -20,9 +20,9 @@ trait Measure {
 impl Measure for Shape {
     f64 measure(&self) {
         return(choose(self) {
-            Shape::Circle(auto r) => PI * r * r,
-            Shape::Square(auto side) => side * side,
-            Shape::Rect(auto w, auto h) => w * h,
+            Shape::Circle(&auto r) => PI * r * r,
+            Shape::Square(&auto side) => side * side,
+            Shape::Rect(&auto w, &auto h) => w * h,
         });
     }
 }
@@ -44,9 +44,9 @@ void main() {
 
 String name(&Shape shape) {
     return(choose(shape) {
-        Shape::Circle(auto r) => format!("circle {r}"),
-        Shape::Square(auto side) => format!("square {side}"),
-        Shape::Rect(auto w, auto h) => format!("rect {w}x{h}"),
+        Shape::Circle(&auto r) => format!("circle {r}"),
+        Shape::Square(&auto side) => format!("square {side}"),
+        Shape::Rect(&auto w, &auto h) => format!("rect {w}x{h}"),
     });
 }
 

@@ -18,9 +18,9 @@ void main() {
 
 Option<String> html(&[&str] run) {
     return(choose(run) {
-        [auto line] if line.is_empty() => None,
-        [auto line] if line.starts_with("# ") => Some(format!("<h1>{}</h1>", inline(&line[2..]))),
-        [auto line] if !line.starts_with("- ") => Some(format!("<p>{}</p>", inline(line))),
+        [&auto line] if line.is_empty() => None,
+        [&auto line] if line.starts_with("# ") => Some(format!("<h1>{}</h1>", inline(&line[2..]))),
+        [&auto line] if !line.starts_with("- ") => Some(format!("<p>{}</p>", inline(line))),
         _ => Some(format!("<ul>\n{}\n</ul>", run.iter().map((&&str item) -> format!("<li>{}</li>", inline(&item[2..]))).collect::<Vec<String>>().join("\n"))),
     });
 }

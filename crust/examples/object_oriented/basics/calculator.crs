@@ -16,8 +16,8 @@ variant Expr {
 impl Expr {
     i64 eval(&self) {
         i64 found = choose(self) {
-            Expr::Number(auto n) => *n,
-            Expr::Binary(auto left, auto operator, auto right) => {
+            Expr::Number(&auto n) => *n,
+            Expr::Binary(&auto left, &auto operator, &auto right) => {
                 i64 a = left.eval();
                 i64 b = right.eval();
 

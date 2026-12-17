@@ -17,9 +17,9 @@ variant Token {
 impl fmt::Display for Token {
     fmt::Result fmt(&self, &mut fmt::Formatter f) {
         fmt::Result found = choose(self) {
-            Token::Name(auto text) => write!(f, "name {text}"),
-            Token::Number(auto value) => write!(f, "number {value}"),
-            Token::Symbol(auto c) => write!(f, "symbol {c}"),
+            Token::Name(&auto text) => write!(f, "name {text}"),
+            Token::Number(&auto value) => write!(f, "number {value}"),
+            Token::Symbol(&auto c) => write!(f, "symbol {c}"),
         };
 
         return(found);

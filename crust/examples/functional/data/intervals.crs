@@ -16,7 +16,7 @@ void main() {
     Vec<Span> busy = sorted(&MEETINGS).into_iter().fold(Vec::new(), merged);
     Vec<u32> ends = std::iter::once(DAY.0).chain(busy.iter().map((&Span span) -> span.1)).collect();
     Vec<u32> starts = busy.iter().map((&Span span) -> span.0).chain(std::iter::once(DAY.1)).collect();
-    Vec<Span> free = ends.into_iter().zip(starts).filter((&(u32 from, u32 to)) -> to > from).collect();
+    Vec<Span> free = ends.into_iter().zip(starts).filter((*(u32 from, u32 to)) -> to > from).collect();
     Option<&Span> longest = free.iter().rev().max_by_key((&&Span span) -> span.1 - span.0);
 
     println!("busy: {}", listed(&busy));
@@ -39,7 +39,7 @@ Vec<Span> merged(Vec<Span> spans, Span meeting) {
 Vec<T> sorted<PartialOrd + Clone T>(&[T] items) {
     Vec<T> found = choose(items) {
         [] => Vec::new(),
-        [auto pivot, auto rest @ ..] => {
+        [&auto pivot, &auto rest @ ..] => {
             Vec<T> smaller = rest.iter().filter((&&T item) -> *item < pivot).cloned().collect();
             Vec<T> larger = rest.iter().filter((&&T item) -> *item >= pivot).cloned().collect();
 

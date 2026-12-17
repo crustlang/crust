@@ -29,7 +29,7 @@ impl fmt::Display for Roman {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
         mut u32 left = self.0;
 
-        for(&(u32 value, &str symbol) in TABLE.iter()) {
+        for(*(u32 value, &str symbol) in TABLE.iter()) {
             while(left >= value) {
                 write!(f, "{symbol}")?;
                 left -= value;

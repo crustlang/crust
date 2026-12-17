@@ -219,7 +219,7 @@ NodeId structField(&mut Parser parser) {
     if(isBinding(parser)) {
         NodeId bound = binding(parser);
         Token name = choose(&parser.nodes[bound]) {
-            Node::PatternBinding { auto name, .. } => *name,
+            Node::PatternBinding { &auto name, .. } => *name,
             _ => parser.tokens[parser.at - 1],
         };
 

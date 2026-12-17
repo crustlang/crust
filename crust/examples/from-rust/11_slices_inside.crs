@@ -4,15 +4,15 @@
 
 String describe(bool first, &[&str] names) {
     return(choose((first, names)) {
-        (true, [auto name, ..]) => format!("first {name}"),
-        (false, [.., auto name]) => format!("last {name}"),
+        (true, [&auto name, ..]) => format!("first {name}"),
+        (false, [.., &auto name]) => format!("last {name}"),
         _ => "none".to_string(),
     });
 }
 
 u32 only(Option<&[u32]> found) {
     return(choose(found) {
-        Some([auto one]) => *one,
+        Some([&auto one]) => *one,
         _ => 0,
     });
 }
@@ -21,7 +21,7 @@ void main() {
     println!("{} / {}", describe(true, &["a", "b"]), describe(false, &["a", "b"]));
     println!("{} {}", only(Some(&[7])), only(Some(&[1, 2])));
     [auto low, .., auto high] = [3, 5, 9];
-    Vec<u32> sums = [1, 2, 3].array_windows::<2>().map((&[auto a, auto b]) -> a + b).collect();
+    Vec<u32> sums = [1, 2, 3].array_windows::<2>().map((*[auto a, auto b]) -> a + b).collect();
     println!("{low} {high} {sums:?}");
 
     mut auto stack = vec![1, 2, 3];

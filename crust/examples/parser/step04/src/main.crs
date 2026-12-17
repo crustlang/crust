@@ -38,61 +38,61 @@ void show(&Parser parser, NodeId id, usize depth) {
     String indent = "    ".repeat(depth);
 
     switch(&parser.nodes[id]) {
-        Node::Leaf { auto token } => {
+        Node::Leaf { &auto token } => {
             &str text = textOf(parser, *token);
 
             xprintln!("{indent}{token.kind:?} {text}");
         }
-        Node::Group { auto inner } => {
+        Node::Group { &auto inner } => {
             xprintln!("{indent}Group ( )");
             show(parser, *inner, depth + 1);
         }
-        Node::Array { auto items } => {
+        Node::Array { &auto items } => {
             xprintln!("{indent}Array [ ]");
             showAll(parser, items, depth + 1);
         }
-        Node::Prefix { auto operator, auto operand } => {
+        Node::Prefix { &auto operator, &auto operand } => {
             &str text = textOf(parser, *operator);
 
             xprintln!("{indent}Prefix {text}");
             show(parser, *operand, depth + 1);
         }
-        Node::Postfix { auto operator, auto operand } => {
+        Node::Postfix { &auto operator, &auto operand } => {
             &str text = textOf(parser, *operator);
 
             xprintln!("{indent}Postfix {text}");
             show(parser, *operand, depth + 1);
         }
-        Node::Binary { auto operator, auto left, auto right } => {
+        Node::Binary { &auto operator, &auto left, &auto right } => {
             &str text = textOf(parser, *operator);
 
             xprintln!("{indent}Binary {text}");
             show(parser, *left, depth + 1);
             show(parser, *right, depth + 1);
         }
-        Node::Call { auto callee, auto arguments } => {
+        Node::Call { &auto callee, &auto arguments } => {
             xprintln!("{indent}Call");
             show(parser, *callee, depth + 1);
             showAll(parser, arguments, depth + 1);
         }
-        Node::Index { auto object, auto index } => {
+        Node::Index { &auto object, &auto index } => {
             xprintln!("{indent}Index");
             show(parser, *object, depth + 1);
             show(parser, *index, depth + 1);
         }
-        Node::Field { auto object, auto name } => {
+        Node::Field { &auto object, &auto name } => {
             &str text = textOf(parser, *name);
 
             xprintln!("{indent}Field .{text}");
             show(parser, *object, depth + 1);
         }
-        Node::Path { auto object, auto name } => {
+        Node::Path { &auto object, &auto name } => {
             &str text = textOf(parser, *name);
 
             xprintln!("{indent}Path ::{text}");
             show(parser, *object, depth + 1);
         }
-        Node::Invalid { auto token } => {
+        Node::Invalid { &auto token } => {
             &str text = textOf(parser, *token);
 
             xprintln!("{indent}Invalid {text}");

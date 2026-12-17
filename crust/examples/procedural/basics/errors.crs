@@ -75,9 +75,9 @@ Result<u32, ConfigError> volume(&[&str] lines) {
 
 String message(&ConfigError error) {
     String found = choose(error) {
-        ConfigError::NoEquals(auto line) => format!("{line}: no '='"),
-        ConfigError::NotNumber(auto name, auto text) => format!("{name}: \"{text}\" is not a number"),
-        ConfigError::Missing(auto name) => format!("{name}: not set"),
+        ConfigError::NoEquals(&auto line) => format!("{line}: no '='"),
+        ConfigError::NotNumber(&auto name, &auto text) => format!("{name}: \"{text}\" is not a number"),
+        ConfigError::Missing(&auto name) => format!("{name}: not set"),
     };
 
     return(found);

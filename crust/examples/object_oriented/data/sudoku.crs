@@ -63,7 +63,7 @@ impl Sudoku {
     }
 
     bool solve(&mut self) {
-        require (usize r, usize c) = (0..16).map((usize i) -> (i / 4, i % 4)).find((&(usize r, usize c)) -> self.grid[r][c] == 0) else { return(true); }
+        require (usize r, usize c) = (0..16).map((usize i) -> (i / 4, i % 4)).find((*(usize r, usize c)) -> self.grid[r][c] == 0) else { return(true); }
 
         for(u8 value in 1..=4) {
             if(self.fits(r, c, value)) {

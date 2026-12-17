@@ -33,9 +33,9 @@ void main() {
 
 f64 area(&Shape shape) {
     f64 found = choose(shape) {
-        Shape::Circle(auto r) => std::f64::consts::PI * r * r,
-        Shape::Square(auto side) => side * side,
-        Shape::Rect(auto w, auto h) => w * h,
+        Shape::Circle(&auto r) => std::f64::consts::PI * r * r,
+        Shape::Square(&auto side) => side * side,
+        Shape::Rect(&auto w, &auto h) => w * h,
     };
 
     return(found);
@@ -43,9 +43,9 @@ f64 area(&Shape shape) {
 
 String name(&Shape shape) {
     String found = choose(shape) {
-        Shape::Circle(auto r) => format!("circle {r}"),
-        Shape::Square(auto side) => format!("square {side}"),
-        Shape::Rect(auto w, auto h) => format!("rect {w}x{h}"),
+        Shape::Circle(&auto r) => format!("circle {r}"),
+        Shape::Square(&auto side) => format!("square {side}"),
+        Shape::Rect(&auto w, &auto h) => format!("rect {w}x{h}"),
     };
 
     return(found);

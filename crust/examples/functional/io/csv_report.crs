@@ -27,11 +27,11 @@ void main() {
         .partition((&Result<Sale, String> found) -> found.is_ok());
     Regions regions = good.into_iter().flatten().fold(Regions::new(), (Regions known, (String region, i64 cents)) ->
         added(known, region, cents));
-    (u32 orders, i64 total) = regions.values().fold((0, 0), ((u32 orders, i64 total), &(u32 count, i64 cents)) ->
+    (u32 orders, i64 total) = regions.values().fold((0, 0), ((u32 orders, i64 total), *(u32 count, i64 cents)) ->
         (orders + count, total + cents));
 
     println!("{}", row("region", "orders", "total"));
-    regions.iter().for_each(((&String region, &(u32 count, i64 cents))) ->
+    regions.iter().for_each(((&String region, *(u32 count, i64 cents))) ->
         println!("{}", row(region, &count.to_string(), &shown(cents))));
     println!("{}", row("all", &orders.to_string(), &shown(total)));
     bad.into_iter().filter_map((Result<Sale, String> found) -> found.err()).for_each((String note) -> println!("{note}"));

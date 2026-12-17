@@ -26,7 +26,7 @@ String written(u64 seconds) {
         .collect();
 
     return(counts.iter().enumerate()
-        .map(((usize i, &(char unit, u64 count))) -> (i == 0 => format!("{count}{unit}") else format!("{count:02}{unit}")))
+        .map(((usize i, *(char unit, u64 count))) -> (i == 0 => format!("{count}{unit}") else format!("{count:02}{unit}")))
         .collect::<Vec<String>>()
         .join(" "));
 }
@@ -37,7 +37,7 @@ Result<u64, String> read(&str text) {
             _ if c.is_ascii_digit() => Ok((state.0, state.1 + &c.to_string())),
             None => Err(format!("unknown unit '{c}'")),
             Some(_) if state.1.is_empty() => Err(format!("a number is missing before '{c}'")),
-            Some(&(char _, u64 size)) => Ok((state.0 + state.1.parse::<u64>().unwrap_or(0) * size, String::new())),
+            Some(*(char _, u64 size)) => Ok((state.0 + state.1.parse::<u64>().unwrap_or(0) * size, String::new())),
         })?;
 
     return((rest.is_empty() => Ok(total) else Err(format!("a unit is missing after {rest}"))));

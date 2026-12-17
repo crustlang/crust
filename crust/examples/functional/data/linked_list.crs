@@ -34,7 +34,7 @@ Rc<List> push(Rc<List> list, i32 value) {
 (Option<i32>, Rc<List>) pop(&Rc<List> list) {
     return(choose(&**list) {
         List::Nil => (None, Rc::clone(list)),
-        List::Cons(auto value, auto rest) => (Some(*value), Rc::clone(rest)),
+        List::Cons(&auto value, &auto rest) => (Some(*value), Rc::clone(rest)),
     });
 }
 
@@ -43,7 +43,7 @@ Rc<List> push(Rc<List> list, i32 value) {
 A fold<A, Fn(A, i32) -> A F>(&Rc<List> list, A start, F step) {
     return(choose(&**list) {
         List::Nil => start,
-        List::Cons(auto value, auto rest) => fold(rest, step(start, *value), step),
+        List::Cons(&auto value, &auto rest) => fold(rest, step(start, *value), step),
     });
 }
 

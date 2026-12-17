@@ -50,8 +50,8 @@ impl Inventory {
 
     void handle(&mut self, &Event event) {
         switch(event) {
-            Event::Sell(auto name, auto amount) => { self.sell(name, *amount); }
-            Event::Buy(auto name, auto amount) => { self.buy(name, *amount); }
+            Event::Sell(&auto name, &auto amount) => { self.sell(name, *amount); }
+            Event::Buy(&auto name, &auto amount) => { self.buy(name, *amount); }
         }
     }
 

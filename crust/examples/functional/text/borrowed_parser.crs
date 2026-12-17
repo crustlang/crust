@@ -19,7 +19,7 @@ void main() {
     (Vec<Read>, Vec<Read>) parts = read(SOURCE).into_iter().partition((&Read line) -> line.is_ok());
     (Vec<Read> pairs, Vec<Read> broken) = parts;
 
-    pairs.iter().flatten().for_each((&(&str key, &str value)) -> println!("{key} = {value}"));
+    pairs.iter().flatten().for_each((*(&str key, &str value)) -> println!("{key} = {value}"));
     broken.iter().filter_map((&Read line) -> line.err()).for_each((&str text) -> println!("skipped: {text}"));
     println!("{}", lookup(&pairs, "edition").map((&str value) -> format!("edition is {value}")).unwrap_or(String::from("no edition")));
 }
@@ -37,5 +37,5 @@ Vec<Read<'a>> read<'a>(&'a str text) {
 // The value of a key: the first pair whose key matches.
 // 키의 값. 키가 맞는 첫 쌍.
 Option<&'a str> lookup<'a>(&[Read<'a>] pairs, &str key) {
-    return(pairs.iter().flatten().find_map((&(&'a str k, &'a str v)) -> (k == key).then_some(v)));
+    return(pairs.iter().flatten().find_map((*(&'a str k, &'a str v)) -> (k == key).then_some(v)));
 }

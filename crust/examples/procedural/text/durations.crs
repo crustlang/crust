@@ -22,7 +22,7 @@ String written(u64 seconds) {
     mut String out = String::new();
     mut u64 left = seconds;
 
-    for(&(char unit, u64 size) in UNITS.iter()) {
+    for(*(char unit, u64 size) in UNITS.iter()) {
         u64 count = left / size;
 
         left %= size;
@@ -50,7 +50,7 @@ Result<u64, String> read(&str text) {
 
         mut u64 size = 0;
 
-        for(&(char unit, u64 s) in UNITS.iter()) {
+        for(*(char unit, u64 s) in UNITS.iter()) {
             if(unit == c) { size = s; }
         }
         if(size == 0) { return(Err(format!("unknown unit '{c}'"))); }

@@ -26,7 +26,7 @@ void main() {
 Vec<T> sorted<PartialOrd + Clone T>(&[T] items) {
     Vec<T> found = choose(items) {
         [] => Vec::new(),
-        [auto pivot, auto rest @ ..] => {
+        [&auto pivot, &auto rest @ ..] => {
             Vec<T> smaller = rest.iter().filter((&&T item) -> *item < pivot).cloned().collect();
             Vec<T> larger = rest.iter().filter((&&T item) -> *item >= pivot).cloned().collect();
 

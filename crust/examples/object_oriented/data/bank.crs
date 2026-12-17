@@ -20,10 +20,10 @@ variant Refused {
 impl fmt::Display for Refused {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
         fmt::Result done = choose(self) {
-            Refused::NoAccount(auto name) => write!(f, "no account {name}"),
+            Refused::NoAccount(&auto name) => write!(f, "no account {name}"),
             Refused::SameAccount => write!(f, "same account"),
             Refused::Nothing => write!(f, "nothing to move"),
-            Refused::Short { auto who, auto has, auto needs } => write!(f, "{who} has {has}, needs {needs}"),
+            Refused::Short { &auto who, &auto has, &auto needs } => write!(f, "{who} has {has}, needs {needs}"),
         };
 
         return(done);

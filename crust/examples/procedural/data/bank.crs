@@ -54,10 +54,10 @@ Result<void, Refused> transfer(&mut BTreeMap<String, u64> accounts, &str from, &
 
 String told(&Refused why) {
     String found = choose(why) {
-        Refused::NoAccount(auto name) => format!("no account {name}"),
+        Refused::NoAccount(&auto name) => format!("no account {name}"),
         Refused::SameAccount => String::from("same account"),
         Refused::Nothing => String::from("nothing to move"),
-        Refused::Short { auto who, auto has, auto needs } => format!("{who} has {has}, needs {needs}"),
+        Refused::Short { &auto who, &auto has, &auto needs } => format!("{who} has {has}, needs {needs}"),
     };
 
     return(found);

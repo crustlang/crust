@@ -70,13 +70,13 @@ String name(&mut Lexer lexer) {
 
 void show(&Token token) {
     switch(token) {
-        Token::Name(auto text) => {
+        Token::Name(&auto text) => {
             println!("name {text}");
         }
-        Token::Number(auto value) => {
+        Token::Number(&auto value) => {
             println!("number {value}");
         }
-        Token::Symbol(auto c) => {
+        Token::Symbol(&auto c) => {
             println!("symbol {c}");
         }
     }

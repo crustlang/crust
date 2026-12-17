@@ -17,9 +17,9 @@ void main() {
 
             return(Some((fence, *in_code, line)));
         })
-        .filter((&(bool fence, bool _, &str _)) -> !fence)
+        .filter((*(bool fence, bool _, &str _)) -> !fence)
         .filter_map(((bool _, bool in_code, &str line)) -> heading(line).map(((usize level, &str title)) -> (in_code, level, title)))
-        .partition((&(bool in_code, usize _, &str _)) -> in_code);
+        .partition((*(bool in_code, usize _, &str _)) -> in_code);
 
     outside.iter().for_each((&(bool, usize, &str) h) -> println!("{}- {} (#{})", "  ".repeat(h.1 - 1), h.2, slug(h.2)));
     println!("{} headings, {} inside code skipped", outside.len(), inside.len());

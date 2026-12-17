@@ -36,20 +36,20 @@ void main() {
 // 재고에 일어난 일 하나: 새 재고, 그리고 한 줄 늘어난 기록.
 (Vec<Item>, Vec<String>) applied(Vec<Item> items, Vec<String> log, &Event event) {
     &str name = choose(event) {
-        Event::Sell(auto name, _) | Event::Buy(auto name, _) => *name,
+        Event::Sell(&auto name, _) | Event::Buy(&auto name, _) => *name,
     };
     Option<&Item> found = items.iter().find((&&Item item) -> item.name == name);
     // How many are left afterwards; None when a sale asks for more than there is.
     // 그 뒤에 남는 수. 있는 것보다 많이 팔려고 하면 None.
     Option<u32> after = found.and_then((&Item item) -> choose(event) {
-        Event::Sell(_, auto amount) => item.count.checked_sub(*amount),
-        Event::Buy(_, auto amount) => Some(item.count + *amount),
+        Event::Sell(_, &auto amount) => item.count.checked_sub(*amount),
+        Event::Buy(_, &auto amount) => Some(item.count + *amount),
     });
     String line = choose((event, found, after)) {
         (_, None, _) => format!("no {name}"),
-        (Event::Sell(_, auto amount), _, Some(_)) => format!("sold {amount} {name}"),
+        (Event::Sell(_, &auto amount), _, Some(_)) => format!("sold {amount} {name}"),
         (Event::Sell(..), Some(auto item), None) => format!("not enough {name} ({} left)", item.count),
-        (Event::Buy(_, auto amount), _, _) => format!("bought {amount} {name}"),
+        (Event::Buy(_, &auto amount), _, _) => format!("bought {amount} {name}"),
     };
     Vec<Item> next = items.iter().map((&Item item) -> Item {
         name = item.name,

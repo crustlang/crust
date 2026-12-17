@@ -17,9 +17,9 @@ impl Shape {
     Shape of(&[i32] xs) {
         Shape found = choose(xs) {
             [] => Shape::Empty,
-            [auto one] => Shape::One(*one),
-            [auto a, auto b] => Shape::Pair(*a, *b),
-            [auto first, auto middle @ .., auto last] => Shape::Run(*first, middle.len(), *last),
+            [&auto one] => Shape::One(*one),
+            [&auto a, &auto b] => Shape::Pair(*a, *b),
+            [&auto first, &auto middle @ .., &auto last] => Shape::Run(*first, middle.len(), *last),
         };
 
         return(found);
@@ -30,9 +30,9 @@ impl fmt::Display for Shape {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
         return(choose(self) {
             Shape::Empty => write!(f, "empty"),
-            Shape::One(auto one) => write!(f, "just {one}"),
-            Shape::Pair(auto a, auto b) => write!(f, "pair {a} and {b}"),
-            Shape::Run(auto first, auto between, auto last) => write!(f, "from {first} to {last}, {between} between"),
+            Shape::One(&auto one) => write!(f, "just {one}"),
+            Shape::Pair(&auto a, &auto b) => write!(f, "pair {a} and {b}"),
+            Shape::Run(&auto first, &auto between, &auto last) => write!(f, "from {first} to {last}, {between} between"),
         });
     }
 }
@@ -56,7 +56,7 @@ impl Numbers {
         mut i32 total = 0;
         mut &[i32] rest = &self.items;
 
-        while([auto head, auto tail @ ..] = rest) {
+        while([&auto head, &auto tail @ ..] = rest) {
             total += *head;
             rest = tail;
         }
@@ -68,7 +68,7 @@ impl Numbers {
         mut bool falling = true;
         mut &[i32] rest = &self.items;
 
-        while([auto a, auto b, ..] = rest) {
+        while([&auto a, &auto b, ..] = rest) {
             falling = falling && a > b;
             rest = &rest[1..];
         }

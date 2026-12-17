@@ -29,7 +29,7 @@ Trie added(Trie trie, &str word) {
         None => Trie { ends = true, ...trie },
         Some(char letter) => Trie {
             children = trie.children.clone().into_iter()
-                .filter((&(char key, Trie _)) -> key != letter)
+                .filter((*(char key, Trie _)) -> key != letter)
                 .chain(std::iter::once((letter, added(trie.children.get(&letter).cloned().unwrap_or_default(), &word[letter.len_utf8()..]))))
                 .collect(),
             ...trie

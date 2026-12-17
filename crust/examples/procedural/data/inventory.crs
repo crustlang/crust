@@ -32,8 +32,8 @@ void main() {
 
     for(&Event event in EVENTS.iter()) {
         switch(event) {
-            Event::Sell(auto name, auto amount) => { sell(&mut items, name, *amount); }
-            Event::Buy(auto name, auto amount) => { buy(&mut items, name, *amount); }
+            Event::Sell(&auto name, &auto amount) => { sell(&mut items, name, *amount); }
+            Event::Buy(&auto name, &auto amount) => { buy(&mut items, name, *amount); }
         }
     }
 

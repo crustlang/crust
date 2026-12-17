@@ -37,7 +37,7 @@ void main() {
 (u32, Vec<&'static str>) best(&[Item] items, usize room) {
     return(choose(items) {
         [] => (0, Vec::new()),
-        [auto first, auto rest @ ..] => {
+        [&auto first, &auto rest @ ..] => {
             (u32, Vec<&str>) without = best(rest, room);
             Option<(u32, Vec<&str>)> with_it = (first.weight <= room => Some(best(rest, room - first.weight)) else None)
                 .map(((u32 v, Vec<&str> names)) -> (v + first.value, std::iter::once(first.name).chain(names).collect()));

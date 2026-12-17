@@ -27,7 +27,7 @@ String longest(&str word) {
     Vec<char> letters = word.chars().collect();
     usize size = letters.len();
     Option<(usize, usize)> best = (0..size).flat_map((usize start) -> (start + 1..=size).map(move (usize end) -> (start, end)))
-        .filter((&(usize start, usize end)) -> is_palindrome(&letters[start..end]))
+        .filter((*(usize start, usize end)) -> is_palindrome(&letters[start..end]))
         .fold(None, (Option<(usize, usize)> kept, (usize start, usize end)) ->
             (kept.is_some_and(((usize a, usize b)) -> b - a >= end - start) => kept else Some((start, end))));
 

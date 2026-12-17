@@ -22,8 +22,8 @@ variant TemplateError {
 impl fmt::Display for TemplateError {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
         fmt::Result done = choose(self) {
-            TemplateError::Unclosed(auto place) => write!(f, "{{ at {place} is never closed"),
-            TemplateError::Unknown(auto name) => write!(f, "unknown name {{{name}}}"),
+            TemplateError::Unclosed(&auto place) => write!(f, "{{ at {place} is never closed"),
+            TemplateError::Unknown(&auto name) => write!(f, "unknown name {{{name}}}"),
         };
 
         return(done);

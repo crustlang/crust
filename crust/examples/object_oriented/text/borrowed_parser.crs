@@ -48,7 +48,7 @@ impl<'a> Settings<'a> {
 
         for(&Line line in self.lines.iter()) {
             switch(line) {
-                Line::Pair(auto k, auto v) if *k == key => { found = Some(*v); }
+                Line::Pair(&auto k, &auto v) if *k == key => { found = Some(*v); }
                 _ => {}
             }
         }
@@ -63,14 +63,14 @@ impl fmt::Display for Settings<'_> {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
         for(&Line line in self.lines.iter()) {
             switch(line) {
-                Line::Pair(auto key, auto value) => { writeln!(f, "{key} = {value}")?; }
+                Line::Pair(&auto key, &auto value) => { writeln!(f, "{key} = {value}")?; }
                 _ => {}
             }
         }
 
         for(&Line line in self.lines.iter()) {
             switch(line) {
-                Line::Broken(auto text) => { writeln!(f, "skipped: {text}")?; }
+                Line::Broken(&auto text) => { writeln!(f, "skipped: {text}")?; }
                 _ => {}
             }
         }

@@ -51,9 +51,9 @@ Vec<Token> ahead(Token first, Vec<Token> after) {
 
 String describe(&Token token) {
     String found = choose(token) {
-        Token::Name(auto text) => format!("name {text}"),
-        Token::Number(auto value) => format!("number {value}"),
-        Token::Symbol(auto c) => format!("symbol {c}"),
+        Token::Name(&auto text) => format!("name {text}"),
+        Token::Number(&auto value) => format!("number {value}"),
+        Token::Symbol(&auto c) => format!("symbol {c}"),
     };
 
     return(found);

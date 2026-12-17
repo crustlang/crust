@@ -36,7 +36,7 @@ Vec<i64> derivative(&[i64] p) {
 // 높은 차수부터. 0 인 항은 빼고, x 앞의 1 도 뺀다.
 String show(&[i64] p) {
     Vec<(usize, i64)> terms = p.iter().copied().enumerate().rev().filter((&(usize, i64) t) -> t.1 != 0).collect();
-    String text = terms.iter().enumerate().map(((usize place, &(usize power, i64 c))) -> format!("{}{}{}{}",
+    String text = terms.iter().enumerate().map(((usize place, *(usize power, i64 c))) -> format!("{}{}{}{}",
         (place == 0 => (c < 0 => "-" else "") else (c < 0 => " - " else " + ")),
         (c.abs() != 1 || power == 0 => c.abs().to_string() else String::new()),
         (power >= 1 => "x" else ""),

@@ -1459,7 +1459,7 @@ NodeId namedItem(&mut Parser parser) {
 // if(x) { … } 에서는 이름과 { 사이에 ) 가 선다.
 bool isNamed(&Parser parser, NodeId id) {
     bool named = choose(&parser.nodes[id]) {
-        Node::Leaf { auto token } => token.kind == Kind::Identifier,
+        Node::Leaf { &auto token } => token.kind == Kind::Identifier,
         Node::Path { .. } => true,
         _ => false,
     };

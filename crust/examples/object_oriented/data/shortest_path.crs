@@ -31,7 +31,7 @@ impl Map {
 
         while(Some(Reverse((u32 distance, char town))) = open.pop()) {
             if(distance > routes.distance(town)) { continue; }
-            for(&(char next, u32 length) in self.roads.get(&town).into_iter().flatten()) {
+            for(*(char next, u32 length) in self.roads.get(&town).into_iter().flatten()) {
                 if(distance + length < routes.distance(next)) {
                     routes.best.insert(next, (distance + length, town));
                     open.push(Reverse((distance + length, next)));
@@ -70,7 +70,7 @@ impl Routes {
 
 impl fmt::Display for Routes {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        for((&char town, &(u32 distance, char _)) in self.best.iter().filter((&(&char, &(u32, char)) entry) -> *entry.0 != self.start)) {
+        for((&char town, *(u32 distance, char _)) in self.best.iter().filter((&(&char, &(u32, char)) entry) -> *entry.0 != self.start)) {
             writeln!(f, "to {town}: {distance} via {}", self.way_to(*town))?;
         }
 

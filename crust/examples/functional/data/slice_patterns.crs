@@ -15,9 +15,9 @@ void main() {
 String describe(&[i32] xs) {
     return(choose(xs) {
         [] => String::from("empty"),
-        [auto one] => format!("just {one}"),
-        [auto a, auto b] => format!("pair {a} and {b}"),
-        [auto first, auto middle @ .., auto last] => format!("from {first} to {last}, {} between", middle.len()),
+        [&auto one] => format!("just {one}"),
+        [&auto a, &auto b] => format!("pair {a} and {b}"),
+        [&auto first, &auto middle @ .., &auto last] => format!("from {first} to {last}, {} between", middle.len()),
     });
 }
 
@@ -26,7 +26,7 @@ String describe(&[i32] xs) {
 i32 sum(&[i32] xs) {
     return(choose(xs) {
         [] => 0,
-        [auto head, auto tail @ ..] => head + sum(tail),
+        [&auto head, &auto tail @ ..] => head + sum(tail),
     });
 }
 
@@ -34,7 +34,7 @@ i32 sum(&[i32] xs) {
 // 앞의 둘이 내려가고, 둘째부터의 나머지도 그렇다. 둘보다 적으면 언제나 내려간다.
 bool falls(&[i32] xs) {
     return(choose(xs) {
-        [auto a, auto b, ..] => a > b && falls(&xs[1..]),
+        [&auto a, &auto b, ..] => a > b && falls(&xs[1..]),
         _ => true,
     });
 }

@@ -27,10 +27,10 @@ Options defaults() {
 // 앞에서 옵션 하나를 떼고, 나머지를 같은 식으로. 모르는 말은 건너뛴다.
 Options read(Options options, &[&str] args) {
     return(choose(args) {
-        ["--name", auto value, auto rest @ ..] => read(Options { name = value.to_string(), ...options }, rest),
-        ["--times", auto value, auto rest @ ..] => read(Options { times = value.parse().unwrap_or(options.times), ...options }, rest),
-        ["--shout", auto rest @ ..] => read(Options { shout = true, ...options }, rest),
-        [_, auto rest @ ..] => read(options, rest),
+        ["--name", &auto value, &auto rest @ ..] => read(Options { name = value.to_string(), ...options }, rest),
+        ["--times", &auto value, &auto rest @ ..] => read(Options { times = value.parse().unwrap_or(options.times), ...options }, rest),
+        ["--shout", &auto rest @ ..] => read(Options { shout = true, ...options }, rest),
+        [_, &auto rest @ ..] => read(options, rest),
         [] => options,
     });
 }

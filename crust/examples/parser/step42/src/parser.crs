@@ -1713,7 +1713,7 @@ NodeId spreadFields(&mut Parser parser) {
 // if(x) { … } 에서는 이름과 { 사이에 ) 가 선다.
 bool isNamed(&Parser parser, NodeId id) {
     bool named = choose(&parser.nodes[id]) {
-        Node::Leaf { auto token } => token.kind == Kind::Identifier,
+        Node::Leaf { &auto token } => token.kind == Kind::Identifier,
         Node::Path { .. } => true,
         _ => false,
     };
@@ -2657,7 +2657,7 @@ NodeId closureBody(&mut Parser parser) {
 // 이 노드가 대입인가?
 bool isAssignment(&Parser parser, NodeId id) {
     bool assigning = choose(&parser.nodes[id]) {
-        Node::Binary { auto operator, .. } => INFIX.iter().any((&Infix infix) -> infix.power == 1 && infix.text == textOf(parser, *operator)),
+        Node::Binary { &auto operator, .. } => INFIX.iter().any((&Infix infix) -> infix.power == 1 && infix.text == textOf(parser, *operator)),
         _ => false,
     };
 
