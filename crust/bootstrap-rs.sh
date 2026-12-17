@@ -10,7 +10,6 @@ TOOL="${HOME}/Works/CRust/toolchain/bin/rustc"
 WORK="${HOME}/tmp/crust/brs2"
 CONV="${HOME}/tmp/crust/brs2-conv"
 MODS="generics items lexer parser patterns token tree types"
-PARSE_RS_COMMIT="12d62d53bc3"
 LEXER_RS_COMMIT="1f2bdafed15"
 
 [ -e "${WORK}" ] && { echo "${WORK} is there already"; exit 1; }
@@ -30,9 +29,10 @@ env -u LD_LIBRARY_PATH "${TOOL}" -Zunpretty=normal --edition 2024 "${CONV}/inlin
 for m in ${MODS}; do mv "${m}.crs" "${CONV}/moved/"; done
 python3 "${HERE}/bootstrap-rs-split.py" "${CONV}/inline.rs" . || exit 1
 
-# 2. rustc_parse and rustc_lexer: rustc's own .rs from before each became .crs
+# 2. rustc_lexer: rustc's own .rs from before it became .crs. rustc_parse is written out from its .crs (2b): the
+# crust front end adds to it (the define hook, MacroDef::crs), and an old .rs would not have that.
 cd "${WORK}" || exit 1
-for pair in "rustc_parse:${PARSE_RS_COMMIT}" "rustc_lexer:${LEXER_RS_COMMIT}"; do
+for pair in "rustc_lexer:${LEXER_RS_COMMIT}"; do
     crate="${pair%%:*}"
     git checkout -q "${pair##*:}" -- "compiler/${crate}"
     find "compiler/${crate}/src" -name '*.crs' | while read -r f; do
@@ -42,7 +42,7 @@ for pair in "rustc_parse:${PARSE_RS_COMMIT}" "rustc_lexer:${LEXER_RS_COMMIT}"; d
 done
 
 # 2b. single .crs files inside .rs crates (rustc_errors/src/crust_lang.crs, …): written out as Rust one by one
-MIXED="$(find compiler -name '*.crs' -not -path 'compiler/rustc_parse/*' -not -path 'compiler/rustc_lexer/*')"
+MIXED="$(find compiler -name '*.crs' -not -path 'compiler/rustc_lexer/*')"
 for f in ${MIXED}; do
     # Alone, the file names crates it cannot see: the converter prints it whole, then exits with 1. So the
     # written file is what counts, not the exit code.
@@ -51,6 +51,8 @@ for f in ${MIXED}; do
     mkdir -p "${CONV}/moved/$(dirname "${f}")"
     mv "${f}" "${CONV}/moved/${f}"
 done
+# A crate whose root was a .crs file now has it as .rs.
+sed -i 's#^path = "src/lib.crs"#path = "src/lib.rs"#' compiler/rustc_parse/Cargo.toml
 
 # 3. official Rust as stage 0, then the tests with what it built
 printf 'profile = "compiler"\nchange-id = "ignore"\n' > bootstrap.toml
