@@ -1,0 +1,97 @@
+// expect: points: (2, 2) (0, 0) (4, 4) (1, 3) (4, 0) (3, 1) (0, 4) (2, 0) (5, 2)|hull, counterclockwise: (0, 0) (4, 0) (5, 2) (4, 4) (0, 4)|twice the area: 36, so the area is 18
+// Convex hull, object-oriented: a Point knows how to compare itself (by x, then y, from derive) and whether a turn
+// through it goes left. A Polygon owns its corners in order. Polygon::hull_of sorts the points and walks them there
+// and back (Andrew's monotone chain); each step goes through add(), which takes corners back off while the turn is
+// not to the left and then puts the new point on. twice_area() is the shoelace sum, and Display writes the corners.
+// 볼록 껍질을 객체지향으로. Point 는 스스로를 견주는 법(derive 로, x 다음 y)과 저를 지나는 꺾임이 왼쪽인지를 안다.
+// Polygon 은 제 꼭짓점들을 차례대로 든다. Polygon::hull_of 는 점들을 정렬하고 갔다가 되돌아 걷는다(앤드루의 단조 사슬).
+// 걸음마다 add() 를 거치는데, add() 는 꺾임이 왼쪽이 아닌 동안 꼭짓점을 도로 빼고 새 점을 얹는다. twice_area() 는 신발끈
+// 합이고, Display 는 꼭짓점들을 쓴다.
+
+use std::fmt;
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Point {
+    i64 x;
+    i64 y;
+}
+
+impl Point {
+    Point at(i64 x, i64 y) {
+        return(Point { x, y });
+    }
+
+    // Positive when self -> a -> b turns left, zero when the three are on one line.
+    // self -> a -> b 가 왼쪽으로 돌면 양수, 셋이 한 줄에 있으면 0.
+    i64 cross(self, Point a, Point b) {
+        return((a.x - self.x) * (b.y - self.y) - (a.y - self.y) * (b.x - self.x));
+    }
+}
+
+impl fmt::Display for Point {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "({}, {})", self.x, self.y));
+    }
+}
+
+struct Polygon {
+    Vec<Point> corners;
+}
+
+impl Polygon {
+    Polygon hull_of(&[Point] points) {
+        mut Vec<Point> sorted = points.to_vec();
+        mut Polygon hull = Polygon { corners = Vec::new() };
+
+        sorted.sort();
+        for(Point p in sorted.iter().copied()) { hull.add(p, 2); }
+
+        // The upper edge must keep the whole lower edge, so it only takes off what it added itself.
+        // 위 가장자리는 아래 가장자리를 다 지켜야 해서, 제가 더한 것만 뺀다.
+        usize keep = hull.corners.len() + 1;
+
+        for(Point p in sorted.iter().rev().skip(1).copied()) { hull.add(p, keep); }
+        hull.corners.pop();
+
+        return(hull);
+    }
+
+    // Takes corners off while the last two and p do not turn left, then puts p on.
+    // 마지막 둘과 p 가 왼쪽으로 돌지 않는 동안 꼭짓점을 빼고, 그 다음 p 를 얹는다.
+    void add(&mut self, Point p, usize keep) {
+        while(self.corners.len() >= keep) {
+            usize n = self.corners.len();
+
+            if(self.corners[n - 2].cross(self.corners[n - 1], p) > 0) { break; }
+            self.corners.pop();
+        }
+        self.corners.push(p);
+    }
+
+    i64 twice_area(&self) {
+        usize n = self.corners.len();
+
+        return((0..n).map((usize i) -> {
+            Point a = self.corners[i];
+            Point b = self.corners[(i + 1) % n];
+
+            return(a.x * b.y - b.x * a.y);
+        }).sum());
+    }
+}
+
+impl fmt::Display for Polygon {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "{}", self.corners.iter().map((&Point p) -> p.to_string()).collect::<Vec<String>>().join(" ")));
+    }
+}
+
+void main() {
+    Vec<Point> points = [(2, 2), (0, 0), (4, 4), (1, 3), (4, 0), (3, 1), (0, 4), (2, 0), (5, 2)].into_iter().map(((i64 x, i64 y)) -> Point::at(x, y)).collect();
+    Polygon hull = Polygon::hull_of(&points);
+    i64 twice = hull.twice_area();
+
+    println!("points: {}", points.iter().map((&Point p) -> p.to_string()).collect::<Vec<String>>().join(" "));
+    println!("hull, counterclockwise: {hull}");
+    println!("twice the area: {twice}, so the area is {}", twice / 2);
+}

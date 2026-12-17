@@ -1,0 +1,80 @@
+// expect: best tour A-E-D-B-C-A, length 32|nearest neighbour A-E-B-C-D-A, length 38
+// Travelling salesman, functional: Held-Karp as a fold over the sets of cities, kept as bits. A smaller set always has
+// a smaller number, so when a set comes up, every set it is built from is already in the table. Each row is a new
+// value: for every end city, the shortest way from A through the set to that end, with the path itself. Nothing is
+// read back and nothing is changed in place. Nearest neighbour is a recursion over the cities still left.
+// 외판원 문제를 함수형으로. 홀드-카프 방법을 비트로 든 도시 집합들에 대한 fold 로 쓴다. 작은 집합은 늘 수도 작으니,
+// 한 집합 차례가 오면 그것을 짓는 집합들은 이미 테이블에 있다. 줄마다 새 값이다: 끝 도시마다, A 에서 그 집합을 지나
+// 그 끝으로 가는 가장 짧은 길과 그 경로. 거꾸로 읽을 것도, 그 자리에서 바뀌는 것도 없다. 가장 가까운 이웃은 남은
+// 도시들에 대한 재귀다.
+
+const usize CITIES = 5;
+const char NAMES[CITIES] = ['A', 'B', 'C', 'D', 'E'];
+
+const u32 DISTANCE[CITIES][CITIES] = [
+    [0, 12, 10, 19, 8],
+    [12, 0, 3, 7, 2],
+    [10, 3, 0, 6, 20],
+    [19, 7, 6, 0, 4],
+    [8, 2, 20, 4, 0],
+];
+
+// A way from A: its length and the cities on it.
+// A 에서 가는 길: 길이와 그 위의 도시들.
+typedef (u32, Vec<usize>) Way;
+typedef Vec<Vec<Option<Way>>> Table;
+
+void main() {
+    usize all = (1 << CITIES) - 2;
+    Table table = (0..=all).fold(Vec::new(), (Table rows, usize set) -> {
+        Vec<Option<Way>> row = (0..CITIES).map((usize end) -> shortest(&rows, set, end)).collect();
+
+        return(rows.into_iter().chain(std::iter::once(row)).collect());
+    });
+    require Way best = (1..CITIES).filter_map((usize end) -> table[all][end].as_ref().map((&Way way) -> closed(way)))
+        .min_by_key((&Way way) -> way.0) else { return; }
+    Way nearest = closed(&nearest_from((0, Vec::from([0])), (1..CITIES).collect()));
+
+    println!("best tour {}, length {}", named(&best.1), best.0);
+    println!("nearest neighbour {}, length {}", named(&nearest.1), nearest.0);
+}
+
+// The shortest way from A through every city of set that stops at end, if there is one.
+// A 에서 set 의 모든 도시를 지나 end 에서 멈추는 가장 짧은 길. 있으면.
+Option<Way> shortest(&[Vec<Option<Way>>] rows, usize set, usize end) {
+    usize rest = set & !(1 << end);
+
+    return(choose(end) {
+        // A is the start, so it is never the end and never in a set.
+        // A 는 출발점이라 끝도 아니고 집합에 들지도 않는다.
+        0 => None,
+        _ if set & 1 != 0 || set & (1 << end) == 0 => None,
+        _ if rest == 0 => Some(moved(&(0, Vec::from([0])), end)),
+        _ => (1..CITIES).filter_map((usize before) -> rows[rest][before].as_ref().map((&Way way) -> moved(way, end))).min_by_key((&Way way) -> way.0),
+    });
+}
+
+// The way with one more city on the end.
+// 끝에 도시 하나를 더한 길.
+Way moved(&Way way, usize city) {
+    usize last = way.1[way.1.len() - 1];
+
+    return((way.0 + DISTANCE[last][city], way.1.iter().copied().chain(std::iter::once(city)).collect()));
+}
+
+Way closed(&Way way) {
+    return(moved(way, 0));
+}
+
+Way nearest_from(Way way, Vec<usize> left) {
+    usize last = way.1[way.1.len() - 1];
+
+    return(choose(left.iter().copied().min_by_key((&usize city) -> DISTANCE[last][*city])) {
+        Some(usize next) => nearest_from(moved(&way, next), left.into_iter().filter((&usize city) -> *city != next).collect()),
+        None => way,
+    });
+}
+
+String named(&[usize] cities) {
+    return(cities.iter().map((&usize city) -> NAMES[*city].to_string()).collect::<Vec<String>>().join("-"));
+}

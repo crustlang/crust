@@ -1,0 +1,107 @@
+// expect: counting sort: 3 1 4 1 5 9 2 6 5 3 5 -> 1 1 2 3 3 4 5 5 5 6 9|radix, ones: 170 90 802 2 24 45 75 66|radix, tens: 802 2 24 45 66 170 75 90|radix, hundreds: 2 24 45 66 75 90 170 802
+// Counting sort and radix sort, object-oriented: the trait SortKey says how many keys there are and which key an
+// item has, and it brings the counting sort along as a shared method, sort(). SmallNumber uses the number itself as
+// the key; Digit picks one digit out. A Radix sorter owns one Digit per place, runs them from the lowest digit up and
+// keeps each pass, so main can show how the order grows. It works because sort() is stable.
+// 계수 정렬과 기수 정렬을 객체지향으로. 트레이트 SortKey 는 키가 몇 개인지와 원소의 키가 무엇인지 말하고, 계수 정렬을
+// 함께 쓰는 메서드 sort() 로 가지고 온다. SmallNumber 는 수 자체를 키로 쓰고, Digit 은 한 자리를 골라낸다. Radix 는 자리마다
+// Digit 을 하나씩 갖고, 가장 낮은 자리부터 돌리며 단계마다 남겨 두니, main 이 순서가 잡혀 가는 모습을 보일 수 있다. sort() 가
+// 안정적이라 된다.
+
+trait SortKey {
+    usize range(&self);
+    usize key_of(&self, u32 item);
+
+    // Count each key, add the counts up into end places, then put items down from the back.
+    // 키마다 세고, 센 수를 더해 끝 자리로 만든 뒤, 원소를 뒤에서부터 내려놓는다.
+    Vec<u32> sort(&self, &[u32] items) {
+        mut Vec<usize> end = Vec::init(0, self.range());
+        mut Vec<u32> sorted = Vec::init(0, items.len());
+
+        for(u32 item in items.iter().copied()) { end[self.key_of(item)]++; }
+        for(usize k in 1..end.len()) { end[k] += end[k - 1]; }
+        for(u32 item in items.iter().rev().copied()) {
+            usize k = self.key_of(item);
+
+            end[k]--;
+            sorted[end[k]] = item;
+        }
+
+        return(sorted);
+    }
+}
+
+struct SmallNumber {
+    usize largest;
+}
+
+impl SortKey for SmallNumber {
+    usize range(&self) {
+        return(self.largest + 1);
+    }
+
+    usize key_of(&self, u32 item) {
+        return(item as usize);
+    }
+}
+
+struct Digit {
+    u32 place;
+    &'static str name;
+}
+
+impl SortKey for Digit {
+    usize range(&self) {
+        return(10);
+    }
+
+    usize key_of(&self, u32 item) {
+        return((item / self.place % 10) as usize);
+    }
+}
+
+struct Radix {
+    Vec<Digit> digits;
+}
+
+impl Radix {
+    Radix new(Vec<&'static str> names) {
+        mut Vec<Digit> digits = Vec::new();
+        mut u32 place = 1;
+
+        for(&str name in names) {
+            digits.push(Digit { place, name });
+            place *= 10;
+        }
+
+        return(Radix { digits });
+    }
+
+    // Sorts by each digit in turn and hands back the list after every pass.
+    // 자리마다 차례로 정렬하고, 단계가 끝날 때마다의 목록을 돌려준다.
+    Vec<(&'static str, Vec<u32>)> passes(&self, &[u32] items) {
+        mut Vec<(&str, Vec<u32>)> passes = Vec::new();
+        mut Vec<u32> now = items.to_vec();
+
+        for(&Digit digit in self.digits.iter()) {
+            now = digit.sort(&now);
+            passes.push((digit.name, now.clone()));
+        }
+
+        return(passes);
+    }
+}
+
+String joined(&[u32] items) {
+    return(items.iter().map((&u32 n) -> n.to_string()).collect::<Vec<String>>().join(" "));
+}
+
+void main() {
+    u32 small[11] = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5];
+    u32 big[8] = [170, 45, 75, 90, 802, 24, 2, 66];
+
+    println!("counting sort: {} -> {}", joined(&small), joined(&(SmallNumber { largest = 9 }).sort(&small)));
+    for((&str name, Vec<u32> list) in Radix::new(Vec::from(["ones", "tens", "hundreds"])).passes(&big)) {
+        println!("radix, {name}: {}", joined(&list));
+    }
+}

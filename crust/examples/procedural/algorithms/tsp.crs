@@ -1,0 +1,93 @@
+// expect: best tour A-E-D-B-C-A, length 32|nearest neighbour A-E-B-C-D-A, length 38
+// Travelling salesman, procedural: Held-Karp, dynamic programming over sets of cities kept as bits. best[set][end] is
+// the shortest way that leaves A, visits every city in `set` once and stops at `end`. It is worked out from the sets
+// with one city fewer, and `came` remembers the city just before, so the tour is read back from the end. Five cities
+// need 32 x 5 cells, not all 24 orders. Going to the nearest city each time looks clever but makes a longer tour.
+// 외판원 문제를 절차형으로. 홀드-카프 방법이다. 도시들의 집합을 비트로 들고 동적 계획법을 쓴다. best[set][end] 는 A 를
+// 떠나 set 의 도시를 한 번씩 들르고 end 에서 멈추는 가장 짧은 길이다. 도시가 하나 적은 집합들에서 구하고, came 은 바로
+// 앞 도시를 기억하니 투어는 끝에서부터 거꾸로 읽는다. 도시 다섯이면 순서 24 가지를 다 보지 않고 32 x 5 칸이면 된다.
+// 늘 가장 가까운 도시로 가기는 그럴듯해 보이지만 더 긴 투어를 만든다.
+
+const usize CITIES = 5;
+const usize SETS = 1 << CITIES;
+const char NAMES[CITIES] = ['A', 'B', 'C', 'D', 'E'];
+
+const u32 DISTANCE[CITIES][CITIES] = [
+    [0, 12, 10, 19, 8],
+    [12, 0, 3, 7, 2],
+    [10, 3, 0, 6, 20],
+    [19, 7, 6, 0, 4],
+    [8, 2, 20, 4, 0],
+];
+
+const u32 FAR = u32::MAX;
+
+void main() {
+    // Bit c of a set stands for city c. A (city 0) is the start and is never in a set.
+    // 집합의 비트 c 는 도시 c 를 뜻한다. A(도시 0)는 출발점이라 집합에 넣지 않는다.
+    mut u32 best[SETS][CITIES] = {{FAR}};
+    mut usize came[SETS][CITIES] = {{0}};
+
+    for(usize set in 1..SETS) {
+        if(set & 1 != 0) { continue; }
+        for(usize end in 1..CITIES) {
+            if(set & (1 << end) == 0) { continue; }
+
+            usize rest = set & !(1 << end);
+
+            if(rest == 0) { best[set][end] = DISTANCE[0][end]; }
+            for(usize before in 1..CITIES) {
+                if(rest & (1 << before) != 0 && best[rest][before] + DISTANCE[before][end] < best[set][end]) {
+                    best[set][end] = best[rest][before] + DISTANCE[before][end];
+                    came[set][end] = before;
+                }
+            }
+        }
+    }
+
+    usize all = SETS - 2;
+    mut usize last = 1;
+
+    for(usize end in 2..CITIES) {
+        if(best[all][end] + DISTANCE[end][0] < best[all][last] + DISTANCE[last][0]) { last = end; }
+    }
+
+    mut usize tour[CITIES + 1] = {0};
+    mut usize set = all;
+    mut usize at = last;
+
+    for(usize place in (1..CITIES).rev()) {
+        tour[place] = at;
+        usize before = came[set][at];
+
+        set &= !(1 << at);
+        at = before;
+    }
+    println!("best tour {}, length {}", named(&tour), best[all][last] + DISTANCE[last][0]);
+    nearest_neighbour();
+}
+
+void nearest_neighbour() {
+    mut bool visited[CITIES] = {false};
+    mut usize tour[CITIES + 1] = {0};
+    mut u32 length = 0;
+
+    visited[0] = true;
+    for(usize place in 1..CITIES) {
+        usize at = tour[place - 1];
+        mut usize next = CITIES;
+
+        for(usize city in 1..CITIES) {
+            if(!visited[city] && (next == CITIES || DISTANCE[at][city] < DISTANCE[at][next])) { next = city; }
+        }
+        visited[next] = true;
+        tour[place] = next;
+        length += DISTANCE[at][next];
+    }
+    length += DISTANCE[tour[CITIES - 1]][0];
+    println!("nearest neighbour {}, length {length}", named(&tour));
+}
+
+String named(&[usize] tour) {
+    return(tour.iter().map((&usize city) -> NAMES[*city].to_string()).collect::<Vec<String>>().join("-"));
+}

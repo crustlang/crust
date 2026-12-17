@@ -1,0 +1,44 @@
+// expect: next after 1 3 5 4 2: 1 4 2 3 5|3 2 1 is the last one: no next|all of 1 2 3: 123 132 213 231 312 321|permutation 16 of 1 2 3 4, counted from 0: 3 4 1 2|16 steps of next from 1 2 3 4: 3 4 1 2
+// Next permutation, functional: next() takes a list and hands back a new one, or None after the last. It finds the
+// pivot from the right and the rightmost bigger number, then builds the answer in one go: the front, the bigger
+// number, and the tail read backwards with the pivot in the bigger number's place. All permutations are
+// std::iter::successors of next from the first one. The k-th one is a recursion on k and (n - 1)!.
+// 다음 순열을 함수형으로. next() 는 목록을 받아 새 목록을 돌려주고, 마지막 뒤에는 None 이다. 오른쪽부터 피벗과 그보다 큰
+// 가장 오른쪽 수를 찾고, 답을 한 번에 짓는다: 앞부분, 그 큰 수, 그리고 큰 수 자리에 피벗을 둔 꼬리를 거꾸로 읽은 것.
+// 모든 순열은 첫 순열에서 next 로 이어 가는 std::iter::successors 다. k 번째는 k 와 (n - 1)! 에 대한 재귀다.
+
+void main() {
+    println!("next after 1 3 5 4 2: {}", next(&[1, 3, 5, 4, 2]).map_or(String::from("none"), (Vec<u32> v) -> shown(&v, " ")));
+    if(next(&[3, 2, 1]).is_none()) { println!("3 2 1 is the last one: no next"); }
+
+    Vec<String> all = std::iter::successors(Some(Vec::from([1, 2, 3])), (&Vec<u32> v) -> next(v)).map((Vec<u32> v) -> shown(&v, "")).collect();
+
+    println!("all of 1 2 3: {}", all.join(" "));
+    println!("permutation 16 of 1 2 3 4, counted from 0: {}", shown(&kth(&[1, 2, 3, 4], 16), " "));
+    println!("16 steps of next from 1 2 3 4: {}",
+        (0..16).try_fold(Vec::from([1, 2, 3, 4]), (Vec<u32> v, i32 _) -> next(&v)).map_or(String::from("none"), (Vec<u32> v) -> shown(&v, " ")));
+}
+
+Option<Vec<u32>> next(&[u32] items) {
+    usize pivot = (0..items.len().saturating_sub(1)).rev().find((&usize i) -> items[*i] < items[*i + 1])?;
+    usize bigger = (pivot + 1..items.len()).rev().find((&usize j) -> items[*j] > items[pivot])?;
+    Vec<u32> tail = (pivot + 1..items.len()).rev().map((usize k) -> (k == bigger => items[pivot] else items[k])).collect();
+
+    return(Some(items[..pivot].iter().copied().chain(std::iter::once(items[bigger])).chain(tail).collect()));
+}
+
+// The k-th permutation of sorted items, counted from 0: k / (n - 1)! picks the first number, the rest recurses.
+// 정렬된 items 의 k 번째 순열, 0 부터 센다: k / (n - 1)! 이 첫 수를 고르고, 나머지는 재귀한다.
+Vec<u32> kth(&[u32] items, usize k) {
+    if(items.is_empty()) { return(Vec::new()); }
+
+    usize block = (1..items.len()).product();
+    usize at = k / block;
+    Vec<u32> rest = items.iter().enumerate().filter((*(usize i, &u32 _)) -> i != at).map(((usize _, &u32 v)) -> *v).collect();
+
+    return(std::iter::once(items[at]).chain(kth(&rest, k % block)).collect());
+}
+
+String shown(&[u32] items, &str between) {
+    return(items.iter().map((&u32 v) -> v.to_string()).collect::<Vec<String>>().join(between));
+}

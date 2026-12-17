@@ -1,0 +1,82 @@
+// expect: next after 1 3 5 4 2: 1 4 2 3 5|3 2 1 is the last one: no next|all of 1 2 3: 123 132 213 231 312 321|permutation 16 of 1 2 3 4, counted from 0: 3 4 1 2|16 steps of next from 1 2 3 4: 3 4 1 2
+// Next permutation, procedural: the next arrangement in dictionary order is found in place, in three steps. From the
+// right, look for the first number smaller than the one after it (the pivot). Swap it with the rightmost number that
+// is bigger than it. Then turn the part after the pivot around. With no pivot the list is the last one. The k-th
+// permutation is picked out directly: k divided by (n - 1)! says which number goes first, and the rest carries on.
+// 다음 순열을 절차형으로. 사전 순서의 다음 배열은 그 자리에서 세 걸음으로 찾는다. 오른쪽부터 뒤의 수보다 작은 첫 수(피벗)를
+// 찾는다. 그것을 그보다 큰 가장 오른쪽 수와 바꾼다. 그리고 피벗 뒤의 부분을 뒤집는다. 피벗이 없으면 그 목록이 마지막이다.
+// k 번째 순열은 바로 골라낸다: k 를 (n - 1)! 로 나눈 몫이 맨 앞에 올 수를 말하고, 나머지로 이어 간다.
+
+void main() {
+    mut Vec<u32> items = Vec::from([1, 3, 5, 4, 2]);
+
+    print!("next after {}: ", shown(&items, " "));
+    if(next(&mut items)) { println!("{}", shown(&items, " ")); }
+
+    mut Vec<u32> last = Vec::from([3, 2, 1]);
+
+    if(!next(&mut last)) { println!("{} is the last one: no next", shown(&last, " ")); }
+
+    mut Vec<u32> small = Vec::from([1, 2, 3]);
+    mut String all = shown(&small, "");
+
+    while(next(&mut small)) { all.push_str(&format!(" {}", shown(&small, ""))); }
+    println!("all of 1 2 3: {all}");
+
+    Vec<u32> four = Vec::from([1, 2, 3, 4]);
+
+    println!("permutation 16 of 1 2 3 4, counted from 0: {}", shown(&kth(&four, 16), " "));
+
+    mut Vec<u32> stepped = four.clone();
+
+    for(usize _ in 0..16) { next(&mut stepped); }
+    println!("16 steps of next from 1 2 3 4: {}", shown(&stepped, " "));
+}
+
+// Turns items into the next permutation; false when they are already the last one.
+// items 를 다음 순열로 바꾼다. 이미 마지막이면 false.
+bool next(&mut [u32] items) {
+    usize n = items.len();
+    mut usize pivot = n - 1;
+
+    while(pivot > 0 && items[pivot - 1] >= items[pivot]) { pivot -= 1; }
+    if(pivot == 0) { return(false); }
+    pivot -= 1;
+
+    mut usize bigger = n - 1;
+
+    while(items[bigger] <= items[pivot]) { bigger -= 1; }
+    items.swap(pivot, bigger);
+    items[pivot + 1..].reverse();
+
+    return(true);
+}
+
+// The k-th permutation of items in dictionary order, counted from 0.
+// 사전 순서로 items 의 k 번째 순열. 0 부터 센다.
+Vec<u32> kth(&[u32] items, usize k) {
+    mut Vec<u32> left = items.to_vec();
+    mut Vec<u32> found = Vec::new();
+    mut usize rest = k;
+
+    while(!left.is_empty()) {
+        mut usize block = 1;
+
+        for(usize i in 1..left.len()) { block *= i; }
+        found.push(left.remove(rest / block));
+        rest %= block;
+    }
+
+    return(found);
+}
+
+String shown(&[u32] items, &str between) {
+    mut String out = String::new();
+
+    for((usize i, &u32 item) in items.iter().enumerate()) {
+        if(i > 0) { out.push_str(between); }
+        out.push_str(&item.to_string());
+    }
+
+    return(out);
+}

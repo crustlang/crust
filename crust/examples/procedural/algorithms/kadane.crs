@@ -1,0 +1,42 @@
+// expect: -2 1 -3 4 -1 2 1 -5 4: best sum 6 from 3 to 6 (4 -1 2 1)|-3 -1 -2: best sum -1 from 1 to 1 (-1)|5 -9 6 -2 3: best sum 7 from 2 to 4 (6 -2 3)
+// Maximum subarray, procedural: Kadane's method, one pass with a few plain variables. `sum` is the best total of a
+// run that ends at the current number. If what came before is not above zero, it only drags the run down, so the run
+// starts over at this number; else the number is added on. Whenever the run beats the best so far, its start and end
+// are written down. When every number is below zero, the answer is the single largest one.
+// 최대 부분 배열을 절차형으로. 카데인 방법이다. 평범한 변수 몇 개로 한 번 지나간다. sum 은 지금 수에서 끝나는 구간의
+// 가장 좋은 합이다. 앞의 합이 0 보다 크지 않으면 구간을 끌어내리기만 하니 이 수에서 구간을 새로 시작한다. 아니면 이
+// 수를 더한다. 구간이 지금까지의 가장 좋은 것을 넘을 때마다 시작과 끝을 적어 둔다. 수가 모두 0 보다 작으면 답은 가장
+// 큰 수 하나다.
+
+void main() {
+    show(&[-2, 1, -3, 4, -1, 2, 1, -5, 4]);
+    show(&[-3, -1, -2]);
+    show(&[5, -9, 6, -2, 3]);
+}
+
+void show(&[i32] numbers) {
+    mut i32 sum = numbers[0];
+    mut usize start = 0;
+    mut i32 best = numbers[0];
+    mut usize best_start = 0;
+    mut usize best_end = 0;
+
+    for(usize i in 1..numbers.len()) {
+        if(sum <= 0) {
+            sum = numbers[i];
+            start = i;
+        } else {
+            sum += numbers[i];
+        }
+        if(sum > best) {
+            best = sum;
+            best_start = start;
+            best_end = i;
+        }
+    }
+    println!("{}: best sum {best} from {best_start} to {best_end} ({})", joined(numbers), joined(&numbers[best_start..=best_end]));
+}
+
+String joined(&[i32] numbers) {
+    return(numbers.iter().map((&i32 n) -> n.to_string()).collect::<Vec<String>>().join(" "));
+}

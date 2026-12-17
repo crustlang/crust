@@ -1,0 +1,64 @@
+// expect: 1 3 3 3 5 8 13: lower bound of 3 = 1, upper bound of 3 = 4, so 3 copies|1 3 3 3 5 8 13: 4 is not there, it would go in at 4|15 18 22 3 6 9 12 (rotated, smallest at 3): 6 at 4, 18 at 1, 7 not found
+// Binary search, functional: one recursion, first_not(), does every search. It is given a range and a question about
+// an item, looks at the middle, and calls itself on the half that is left, with no mut and no loop. The lower and
+// upper bounds are that search with two questions. The rotated array is the same search asked "bigger than the last
+// item?", which finds where it turns round; the target then goes to the one sorted half that can hold it.
+// 이진 탐색을 함수형으로. 재귀 하나, first_not() 가 모든 탐색을 한다. 범위와 원소에 대한 물음을 받아 가운데를 보고, 남은 반에
+// 대해 자기를 부른다. mut 도 루프도 없다. 하한과 상한은 그 탐색에 물음 둘을 준 것이다. 회전한 배열은 같은 탐색에 "마지막
+// 원소보다 큰가?"를 물어 꺾이는 곳을 찾고, 목표는 그것을 담을 수 있는 정렬된 반쪽 하나로 간다.
+
+const i32 SORTED[7] = [1, 3, 3, 3, 5, 8, 13];
+const i32 ROTATED[7] = [15, 18, 22, 3, 6, 9, 12];
+
+void main() {
+    usize lower = lower_bound(&SORTED, 3);
+    usize upper = upper_bound(&SORTED, 3);
+    usize at = lower_bound(&SORTED, 4);
+    String four = (find(&SORTED, 4).is_some() => format!("4 is at {at}") else format!("4 is not there, it would go in at {at}"));
+    Vec<String> found = [6, 18, 7].iter()
+        .map((&i32 target) -> find_rotated(&ROTATED, *target).map_or(format!("{target} not found"), (usize at) -> format!("{target} at {at}")))
+        .collect();
+
+    println!("{}: lower bound of 3 = {lower}, upper bound of 3 = {upper}, so {} copies", joined(&SORTED), upper - lower);
+    println!("{}: {four}", joined(&SORTED));
+    println!("{} (rotated, smallest at {}): {}", joined(&ROTATED), smallest_at(&ROTATED), found.join(", "));
+}
+
+// The first place in lo..hi where is_before says no. It says yes for every item before that place.
+// lo..hi 에서 is_before 가 아니라고 하는 첫 자리. 그 앞의 원소에는 모두 그렇다고 한다.
+usize first_not<Fn(i32) -> bool F>(&[i32] items, usize lo, usize hi, &F is_before) {
+    usize mid = lo + (hi - lo) / 2;
+
+    return((lo == hi => lo
+        else is_before(items[mid]) => first_not(items, mid + 1, hi, is_before)
+        else first_not(items, lo, mid, is_before)));
+}
+
+usize lower_bound(&[i32] items, i32 target) {
+    return(first_not(items, 0, items.len(), &(i32 item) -> item < target));
+}
+
+usize upper_bound(&[i32] items, i32 target) {
+    return(first_not(items, 0, items.len(), &(i32 item) -> item <= target));
+}
+
+Option<usize> find(&[i32] items, i32 target) {
+    return(Some(lower_bound(items, target)).filter((&usize at) -> items.get(*at) == Some(&target)));
+}
+
+usize smallest_at(&[i32] items) {
+    return(items.last().map_or(0, (&i32 last) -> first_not(items, 0, items.len(), &(i32 item) -> item > *last)));
+}
+
+// Items before the turn start at items[0] and are the biggest; a smaller target can only be after the turn.
+// 꺾이는 곳 앞의 원소는 items[0] 에서 시작하고 가장 크다. 그보다 작은 목표는 꺾인 뒤에만 있을 수 있다.
+Option<usize> find_rotated(&[i32] items, i32 target) {
+    usize turn = smallest_at(items);
+
+    return((turn > 0 && target >= items[0] => find(&items[..turn], target)
+        else find(&items[turn..], target).map((usize at) -> turn + at)));
+}
+
+String joined(&[i32] items) {
+    return(items.iter().map((&i32 n) -> n.to_string()).collect::<Vec<String>>().join(" "));
+}

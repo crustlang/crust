@@ -1,0 +1,53 @@
+// expect: 38 27 43 3 9 82 10 -> 3 9 10 27 38 43 82|pairs out of order: 11|by age, ties keep their order: bob 25, dan 25, ann 30, cid 30
+// Merge sort, functional: sorted() hands back a new list and the count of pairs that were out of order, and never
+// touches the list it was given. Two halves are sorted the same way and merged. merged() is a recursion on the fronts
+// of two sorted lists: the smaller front goes first (the left one on a tie, so the sort is stable), and when the
+// right front goes first it jumps over everything left on the left side, which is added to the count.
+// 병합 정렬을 함수형으로. sorted() 는 새 목록과 순서가 뒤집혀 있던 쌍의 수를 돌려주고, 받은 목록은 건드리지 않는다. 두
+// 반쪽을 같은 식으로 정렬해 합친다. merged() 는 정렬된 두 목록의 맨 앞에 대한 재귀다: 더 작은 앞 원소가 먼저 가고(같으면
+// 왼쪽 것이 가니 안정 정렬), 오른쪽 앞 원소가 먼저 가면 왼쪽에 남은 것을 모두 건너뛰니 그 수를 더한다.
+
+const u32 NUMBERS[7] = [38, 27, 43, 3, 9, 82, 10];
+const (&str, u32) PEOPLE[4] = [("ann", 30), ("bob", 25), ("cid", 30), ("dan", 25)];
+
+void main() {
+    (Vec<u32> numbers, usize inversions) = sorted(&NUMBERS, &(&u32 n) -> *n);
+    (Vec<(&str, u32)> people, usize _) = sorted(&PEOPLE, &(&(&str, u32) person) -> person.1);
+    Vec<String> shown = people.iter().map((&(&str, u32) person) -> format!("{} {}", person.0, person.1)).collect();
+
+    println!("{} -> {}", joined(&NUMBERS), joined(&numbers));
+    println!("pairs out of order: {inversions}");
+    println!("by age, ties keep their order: {}", shown.join(", "));
+}
+
+// A sorted copy of the items, and how many pairs were out of order.
+// 원소들의 정렬된 사본과, 순서가 뒤집혀 있던 쌍의 수.
+(Vec<T>, usize) sorted<Clone T, Fn(&T) -> u32 F>(&[T] items, &F key) {
+    if(items.len() < 2) { return((items.to_vec(), 0)); }
+
+    (Vec<T> left, usize left_count) = sorted(&items[..items.len() / 2], key);
+    (Vec<T> right, usize right_count) = sorted(&items[items.len() / 2..], key);
+    (Vec<T> all, usize count) = merged(&left, &right, key);
+
+    return((all, left_count + right_count + count));
+}
+
+(Vec<T>, usize) merged<Clone T, Fn(&T) -> u32 F>(&[T] left, &[T] right, &F key) {
+    return(choose((left, right)) {
+        ([], _) => (right.to_vec(), 0),
+        (_, []) => (left.to_vec(), 0),
+        ([&auto a, &auto left_rest @ ..], [&auto b, &auto right_rest @ ..]) => (key(a) <= key(b)
+            => in_front(a, merged(left_rest, right, key), 0)
+            else in_front(b, merged(left, right_rest, key), left.len())),
+    });
+}
+
+// Puts first in front of a merged list. jumped is how many left items it went past.
+// first 를 합친 목록 앞에 둔다. jumped 는 그것이 지나친 왼쪽 원소의 수다.
+(Vec<T>, usize) in_front<Clone T>(&T first, (Vec<T>, usize) rest, usize jumped) {
+    return((std::iter::once(first.clone()).chain(rest.0).collect(), rest.1 + jumped));
+}
+
+String joined(&[u32] items) {
+    return(items.iter().map((&u32 n) -> n.to_string()).collect::<Vec<String>>().join(" "));
+}

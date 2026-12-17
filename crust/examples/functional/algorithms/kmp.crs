@@ -1,0 +1,46 @@
+// expect: abcab in abcabcabxabcab: table 0 0 0 1 2, found at 0 3 9|aaa in aaaaa: table 0 1 2, found at 0 1 2
+// Knuth-Morris-Pratt, functional: one pure function, step(), takes the count of matched letters and the next letter
+// and gives the new count; falling back through the table is a recursion, not a loop. The prefix table is a fold of
+// step() over the pattern itself, each entry made from the entries before it. Matching is a scan of step() over the
+// text: the places where the count reaches the full pattern are picked out with a filter.
+// 크누스-모리스-프랫을 함수형으로. 순수 함수 step() 하나가 맞은 글자 수와 다음 글자를 받아 새 수를 준다. 테이블을 따라
+// 물러나는 것은 루프가 아니라 재귀다. 접두사 테이블은 패턴 자신에 대한 step() 의 fold 이고, 항목마다 앞 항목들로
+// 만든다. 찾기는 텍스트에 대한 step() 의 scan 이다. 수가 패턴 전체에 닿는 자리를 filter 로 골라낸다.
+
+void main() {
+    [("abcab", "abcabcabxabcab"), ("aaa", "aaaaa")].iter().for_each((*(&str pattern, &str text)) -> {
+        Vec<usize> table = prefix_table(pattern.as_bytes());
+
+        println!("{pattern} in {text}: table {}, found at {}", joined(&table), joined(&find_all(pattern.as_bytes(), &table, text.as_bytes())));
+    });
+}
+
+// The count after one more letter. A full match first falls back, so the search can carry on.
+// 글자 하나를 더 본 뒤의 수. 전체가 맞은 뒤라면 먼저 물러나서, 찾기를 이어 갈 수 있다.
+usize step(&[u8] pattern, &[usize] table, usize matched, u8 letter) {
+    return(choose(matched) {
+        _ if matched == pattern.len() => step(pattern, table, table[matched - 1], letter),
+        _ if letter == pattern[matched] => matched + 1,
+        0 => 0,
+        _ => step(pattern, table, table[matched - 1], letter),
+    });
+}
+
+Vec<usize> prefix_table(&[u8] pattern) {
+    return(pattern.iter().skip(1).fold(Vec::from([0]), (Vec<usize> built, &u8 letter) -> {
+        usize next = step(pattern, &built, built[built.len() - 1], *letter);
+
+        return(built.iter().copied().chain(std::iter::once(next)).collect());
+    }));
+}
+
+Vec<usize> find_all(&[u8] pattern, &[usize] table, &[u8] text) {
+    return(text.iter().scan(0, (&mut usize matched, &u8 letter) -> {
+        *matched = step(pattern, table, *matched, *letter);
+        return(Some(*matched));
+    }).enumerate().filter((&(usize, usize) at) -> at.1 == pattern.len()).map(((usize i, usize _)) -> i + 1 - pattern.len()).collect());
+}
+
+String joined(&[usize] numbers) {
+    return(numbers.iter().map((&usize n) -> n.to_string()).collect::<Vec<String>>().join(" "));
+}

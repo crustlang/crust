@@ -1,0 +1,89 @@
+// expect: 1 2 4 7 9 11 15: pairs that make 16: 1+15, 7+9|1 2 4 7 9 11 15: pairs that make 30: none|abcabcbb: abc|pwwkew: wke|dvdf: vdf
+// Two pointers and a sliding window, procedural. In a sorted array one finger starts at each end. If the two items
+// add up to too little, the left finger moves right (to a bigger item); too much, and the right finger moves left;
+// just right, and both move in. Each step drops one item for good, so one pass finds every pair. The longest piece
+// of a word with no repeated letter is a window [start, end] that grows at the right; when the new letter was
+// already seen inside the window, the start jumps to just after that last copy. A table keeps where each letter was
+// last seen.
+// 두 포인터와 미끄러지는 창을 절차형으로. 정렬된 배열의 양 끝에 손가락을 하나씩 둔다. 두 원소의 합이 모자라면 왼쪽 손가락이
+// 오른쪽(더 큰 원소)으로 가고, 넘치면 오른쪽 손가락이 왼쪽으로 가고, 꼭 맞으면 둘 다 안으로 온다. 걸음마다 원소 하나를 아주
+// 버리니 한 번 지나가며 모든 쌍을 찾는다. 낱말에서 글자가 되풀이되지 않는 가장 긴 조각은 오른쪽으로 자라는 창 [start, end]
+// 다. 새 글자를 창 안에서 이미 보았으면 start 가 그 마지막 사본 바로 뒤로 뛴다. 테이블 하나가 글자마다 마지막으로 본 자리를 둔다.
+
+const u32 NUMBERS[7] = [1, 2, 4, 7, 9, 11, 15];
+const &str WORDS[3] = ["abcabcbb", "pwwkew", "dvdf"];
+
+void main() {
+    for(u32 target in [16, 30]) {
+        mut String line = String::new();
+
+        for(*(u32 low, u32 high) in pairs_with_sum(&NUMBERS, target).iter()) {
+            if(!line.is_empty()) { line.push_str(", "); }
+            line.push_str(&format!("{low}+{high}"));
+        }
+        if(line.is_empty()) { line.push_str("none"); }
+        println!("{}: pairs that make {target}: {line}", joined(&NUMBERS));
+    }
+    for(&str word in WORDS) { println!("{word}: {}", longest_unique(word)); }
+}
+
+// Every pair of items that adds up to target. The items must be sorted.
+// 더해서 target 이 되는 모든 원소 쌍. 원소는 정렬되어 있어야 한다.
+Vec<(u32, u32)> pairs_with_sum(&[u32] items, u32 target) {
+    mut Vec<(u32, u32)> pairs = Vec::new();
+    mut usize left = 0;
+    mut usize right = items.len() - 1;
+
+    while(left < right) {
+        u32 sum = items[left] + items[right];
+
+        if(sum < target) {
+            left++;
+        } else if(sum > target) {
+            right--;
+        } else {
+            pairs.push((items[left], items[right]));
+            left++;
+            right--;
+        }
+    }
+
+    return(pairs);
+}
+
+// The longest piece of text with no letter in it twice; the first one when there are several.
+// 같은 글자가 두 번 들어 있지 않은 가장 긴 조각. 여럿이면 처음 것.
+&str longest_unique(&str text) {
+    &[u8] bytes = text.as_bytes();
+
+    // after_last[b] is the place right after the last b seen so far, 0 when b has not turned up yet.
+    // after_last[b] 는 지금까지 본 마지막 b 의 바로 뒷자리이고, b 가 아직 안 나왔으면 0 이다.
+    mut usize after_last[256] = {0};
+    mut usize start = 0;
+    mut usize best_start = 0;
+    mut usize best_length = 0;
+
+    for(usize end in 0..bytes.len()) {
+        usize b = bytes[end] as usize;
+
+        start = start.max(after_last[b]);
+        after_last[b] = end + 1;
+        if(end + 1 - start > best_length) {
+            best_start = start;
+            best_length = end + 1 - start;
+        }
+    }
+
+    return(&text[best_start..best_start + best_length]);
+}
+
+String joined(&[u32] items) {
+    mut String line = String::new();
+
+    for(u32 item in items.iter().copied()) {
+        if(!line.is_empty()) { line.push(' '); }
+        line.push_str(&item.to_string());
+    }
+
+    return(line);
+}

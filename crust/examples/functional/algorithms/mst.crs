@@ -1,0 +1,55 @@
+// expect: tree: B-C 1, B-D 2, D-E 2, A-C 3, D-F 5|total 13|left out: A-B 4, C-D 4, C-E 6, E-F 7
+// Minimum spanning tree, functional: Kruskal's method as one fold. The roads are sorted into a new list, shortest
+// first. The fold carries a value: a group label for each town, the roads taken and the roads left out. A road whose
+// towns carry the same label is left out. Otherwise it is taken, and every town with the second label gets the first
+// one, in a new list of labels. Nothing is changed in place; the total is a sum over the roads taken.
+// 최소 신장 트리를 함수형으로. 크루스칼 방법을 fold 하나로 쓴다. 길은 짧은 것부터 새 목록으로 정렬한다. fold 는 값 하나를
+// 들고 간다: 마을마다의 무리 표, 고른 길, 뺀 길. 두 마을의 표가 같은 길은 뺀다. 아니면 그 길을 고르고, 둘째 표를 단
+// 마을마다 첫째 표를 새 표 목록에 단다. 제자리에서 바뀌는 것은 없다. 전체 길이는 고른 길들의 합이다.
+
+typedef (char, char, u32) Road;
+
+const char TOWNS[6] = ['A', 'B', 'C', 'D', 'E', 'F'];
+
+const Road ROADS[9] = [
+    ('A', 'B', 4), ('A', 'C', 3), ('B', 'C', 1), ('B', 'D', 2), ('C', 'D', 4),
+    ('C', 'E', 6), ('D', 'E', 2), ('D', 'F', 5), ('E', 'F', 7),
+];
+
+// Each town with the label of its group, the roads taken, the roads left out.
+// 마을마다 무리의 표, 고른 길, 뺀 길.
+typedef (Vec<(char, char)>, Vec<Road>, Vec<Road>) State;
+
+void main() {
+    Vec<Road> sorted = ROADS.iter().copied().fold(Vec::new(), (Vec<Road> done, Road road) -> {
+        usize at = done.partition_point((&Road other) -> other.2 <= road.2);
+
+        return([&done[..at], &[road], &done[at..]].concat());
+    });
+    State start = (TOWNS.iter().map((&char town) -> (*town, *town)).collect(), Vec::new(), Vec::new());
+    (Vec<(char, char)> _, Vec<Road> taken, Vec<Road> left_out) = sorted.into_iter().fold(start, kruskal);
+
+    println!("tree: {}", shown(&taken));
+    println!("total {}", taken.iter().map((&Road road) -> road.2).sum::<u32>());
+    println!("left out: {}", shown(&left_out));
+}
+
+// One step: the road is taken and two groups become one, or it is left out.
+// 한 걸음: 길을 골라 두 무리를 하나로 만들거나, 길을 뺀다.
+State kruskal(State state, Road road) {
+    (Vec<(char, char)> labels, Vec<Road> taken, Vec<Road> left_out) = state;
+    (char first, char second) = (label(&labels, road.0), label(&labels, road.1));
+
+    return((first == second => (labels, taken, [left_out, Vec::from([road])].concat()) else (
+        labels.into_iter().map(((char town, char mark)) -> (town, (mark == second => first else mark))).collect(),
+        [taken, Vec::from([road])].concat(),
+        left_out)));
+}
+
+char label(&[(char, char)] labels, char town) {
+    return(labels.iter().find((&&(char, char) entry) -> entry.0 == town).map_or(town, (&(char, char) entry) -> entry.1));
+}
+
+String shown(&[Road] roads) {
+    return(roads.iter().map((&Road road) -> format!("{}-{} {}", road.0, road.1, road.2)).collect::<Vec<String>>().join(", "));
+}

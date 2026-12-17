@@ -1,0 +1,63 @@
+// expect: -2 1 -3 4 -1 2 1 -5 4: best sum 6 from 3 to 6 (4 -1 2 1)|-3 -1 -2: best sum -1 from 1 to 1 (-1)|5 -9 6 -2 3: best sum 7 from 2 to 4 (6 -2 3)
+// Maximum subarray, object-oriented: a Run is a stretch of numbers with its sum, start and end. It knows how to grow
+// by one number (grown()) and whether it beats another run. A Series owns the numbers. Its best_run() walks them with
+// Kadane's method: the current run either grows or starts over at the new number, whichever is larger, and the best
+// run seen is kept. A Series can also show any run of its own numbers.
+// 최대 부분 배열을 객체지향으로. Run 은 합과 시작, 끝을 가진 수의 구간이다. 수 하나만큼 자라는 법(grown())과 다른 구간을
+// 이기는지를 안다. Series 는 수들을 가진다. best_run() 은 카데인 방법으로 수들을 걷는다: 지금 구간은 자라거나, 새
+// 수에서 다시 시작한다. 둘 중 큰 쪽이다. 본 것 가운데 가장 좋은 구간을 지킨다. Series 는 제 수들의 어느 구간이든 보일
+// 수도 있다.
+
+#[derive(Clone, Copy)]
+struct Run {
+    i32 sum;
+    usize start;
+    usize end;
+}
+
+impl Run {
+    Run single(usize at, i32 value) {
+        return(Run { sum = value, start = at, end = at });
+    }
+
+    // This run with one more number, or a fresh run at that number when that is larger.
+    // 수 하나를 더한 이 구간, 또는 그쪽이 크면 그 수에서 새로 시작한 구간.
+    Run grown(self, usize at, i32 value) {
+        return((self.sum > 0 => Run { sum = self.sum + value, start = self.start, end = at } else Run::single(at, value)));
+    }
+
+    bool beats(&self, &Run other) {
+        return(self.sum > other.sum);
+    }
+}
+
+struct Series {
+    Vec<i32> numbers;
+}
+
+impl Series {
+    Run best_run(&self) {
+        mut Run current = Run::single(0, self.numbers[0]);
+        mut Run best = current;
+
+        for((usize at, &i32 value) in self.numbers.iter().enumerate().skip(1)) {
+            current = current.grown(at, *value);
+            if(current.beats(&best)) { best = current; }
+        }
+
+        return(best);
+    }
+
+    String show(&self, usize start, usize end) {
+        return(self.numbers[start..=end].iter().map((&i32 n) -> n.to_string()).collect::<Vec<String>>().join(" "));
+    }
+}
+
+void main() {
+    for(&[i32] numbers in [&[-2, 1, -3, 4, -1, 2, 1, -5, 4][..], &[-3, -1, -2], &[5, -9, 6, -2, 3]]) {
+        Series series = Series { numbers = numbers.to_vec() };
+        Run best = series.best_run();
+
+        println!("{}: best sum {} from {} to {} ({})", series.show(0, numbers.len() - 1), best.sum, best.start, best.end, series.show(best.start, best.end));
+    }
+}

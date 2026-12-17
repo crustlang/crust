@@ -1,0 +1,142 @@
+// expect: to T: 2 via S-Y-X-T|to X: 4 via S-Y-X|to Y: 7 via S-Y|to Z: -2 via S-Y-X-T-Z|second graph: negative cycle A-B-C-A, weight -1
+// Bellman-Ford, object-oriented: a Graph is built road by road, and a road may have a negative length. Asked for the
+// ways from a place, it answers a Result: Paths when the rounds settle down, or a NegativeCycle when one more round
+// could still make some way shorter. Paths keeps each best length and the place before it. NegativeCycle picks out
+// the loop by walking back. Both show themselves with Display, so main only prints what comes back.
+// 벨만-포드를 객체지향으로. Graph 는 길을 하나씩 더해 만들고, 길의 길이는 음수일 수 있다. 한 지점에서의 길을 물으면
+// Result 로 답한다. 라운드가 가라앉으면 Paths 를, 한 라운드를 더 돌려도 어떤 길이 짧아지면 NegativeCycle 을 준다. Paths 는
+// 가장 좋은 길이와 바로 앞 지점을 든다. NegativeCycle 은 거슬러 걸어서 고리를 골라낸다. 둘 다 Display 로 스스로를
+// 보이니, main 은 돌아온 것을 찍기만 한다.
+
+use std::fmt;
+
+struct Graph {
+    Vec<char> names;
+    Vec<(usize, usize, i32)> roads;
+}
+
+impl Graph {
+    Graph new(&[char] names) {
+        return(Graph { names = names.to_vec(), roads = Vec::new() });
+    }
+
+    Graph road(mut self, char from, char to, i32 length) {
+        self.roads.push((self.at(from), self.at(to), length));
+
+        return(self);
+    }
+
+    usize at(&self, char name) {
+        return(self.names.iter().position((&char n) -> *n == name).unwrap_or(0));
+    }
+
+    Result<Paths, NegativeCycle> shortest_from(&self, usize start) {
+        mut Paths paths = Paths { names = self.names.clone(), best = Vec::init(None, self.names.len()), start };
+
+        paths.best[start] = Some((0, start));
+        for(usize _ in 1..self.names.len()) { paths.relax(&self.roads); }
+
+        require usize changed = paths.relax(&self.roads) { return(Err(NegativeCycle::through(self, &paths, changed))); }
+
+        return(Ok(paths));
+    }
+}
+
+// For each place reached: the best length and the place just before it.
+// 닿은 지점마다: 가장 좋은 길이와 바로 앞 지점.
+struct Paths {
+    Vec<char> names;
+    Vec<Option<(i32, usize)>> best;
+    usize start;
+}
+
+impl Paths {
+    // One round over every road. Answers the last place it made shorter, if any.
+    // 모든 길을 한 바퀴 돈다. 짧아진 지점이 있으면 마지막 것을 답한다.
+    Option<usize> relax(&mut self, &[(usize, usize, i32)] roads) {
+        mut Option<usize> changed = None;
+
+        for(*(usize from, usize to, i32 length) in roads.iter()) {
+            require (*(i32 known, usize _) = self.best[from].as_ref()) {
+                if(self.best[to].is_none_or(((i32, usize) old) -> known + length < old.0)) {
+                    self.best[to] = Some((known + length, from));
+                    changed = Some(to);
+                }
+            }
+        }
+
+        return(changed);
+    }
+
+    String way_to(&self, usize place) {
+        mut Vec<char> names = Vec::from([self.names[place]]);
+        mut usize at = place;
+
+        while(at != self.start, Some(*(i32 _, usize before)) = self.best[at].as_ref()) {
+            names.insert(0, self.names[before]);
+            at = before;
+        }
+
+        return(names.iter().map((&char name) -> name.to_string()).collect::<Vec<String>>().join("-"));
+    }
+}
+
+impl fmt::Display for Paths {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        for((usize place, &Option<(i32, usize)> entry) in self.best.iter().enumerate()) {
+            require (*(i32 length, usize _) = entry.as_ref()) {
+                if(place != self.start) { writeln!(f, "to {}: {length} via {}", self.names[place], self.way_to(place))?; }
+            }
+        }
+
+        return(Ok(void));
+    }
+}
+
+struct NegativeCycle {
+    String places;
+    i32 weight;
+}
+
+impl NegativeCycle {
+    // Steps back as many times as there are places, which surely lands inside the loop, then goes once around it.
+    // 지점 수만큼 거슬러 가면 반드시 고리 안에 들어선다. 거기서 고리를 한 바퀴 돈다.
+    NegativeCycle through(&Graph graph, &Paths paths, usize changed) {
+        usize count = graph.names.len();
+        usize inside = (0..count).fold(changed, (usize at, usize _) -> paths.best[at].map_or(at, ((i32 _, usize before)) -> before));
+        mut Vec<usize> places = Vec::from([inside]);
+
+        while(Some(*(i32 _, usize before)) = paths.best[places[0]].as_ref(), before != inside) { places.insert(0, before); }
+
+        usize smallest = (0..places.len()).min_by_key((&usize i) -> places[*i]).unwrap_or(0);
+
+        places.rotate_left(smallest);
+        places.push(places[0]);
+
+        return(NegativeCycle {
+            places = places.iter().map((&usize place) -> graph.names[*place].to_string()).collect::<Vec<String>>().join("-"),
+            weight = graph.roads.iter().filter((&&(usize, usize, i32) road) -> places.windows(2).any((&[usize] pair) -> pair == [road.0, road.1]))
+                .map((&(usize, usize, i32) road) -> road.2).sum(),
+        });
+    }
+}
+
+impl fmt::Display for NegativeCycle {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "negative cycle {}, weight {}", self.places, self.weight));
+    }
+}
+
+void main() {
+    Graph graph = Graph::new(&['S', 'T', 'X', 'Y', 'Z'])
+        .road('S', 'T', 6).road('S', 'Y', 7).road('T', 'X', 5).road('T', 'Y', 8).road('T', 'Z', -4)
+        .road('X', 'T', -2).road('Y', 'X', -3).road('Y', 'Z', 9).road('Z', 'S', 2).road('Z', 'X', 7);
+    Graph looped = Graph::new(&['S', 'A', 'B', 'C', 'D']).road('S', 'A', 1).road('A', 'B', 2).road('B', 'C', -4).road('C', 'A', 1).road('C', 'D', 3);
+
+    for((&str title, &Graph graph) in [("first graph", &graph), ("second graph", &looped)]) {
+        switch(graph.shortest_from(0)) {
+            Ok(Paths paths) => { print!("{paths}"); }
+            Err(NegativeCycle cycle) => { println!("{title}: {cycle}"); }
+        }
+    }
+}

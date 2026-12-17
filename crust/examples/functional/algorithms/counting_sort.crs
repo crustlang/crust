@@ -1,0 +1,49 @@
+// expect: counting sort: 3 1 4 1 5 9 2 6 5 3 5 -> 1 1 2 3 3 4 5 5 5 6 9|radix, ones: 170 90 802 2 24 45 75 66|radix, tens: 802 2 24 45 66 170 75 90|radix, hundreds: 2 24 45 66 75 90 170 802
+// Counting sort and radix sort, functional: nothing is changed in place. The counts are a new list made by a map over
+// the keys, and the sorted list is each key repeated as many times as it was counted. For one digit, the items are
+// gathered key by key with a filter, which keeps equal digits in the order they came in (a stable sort with the same
+// result as counting and placing). Radix sort is a recursion over the places that hands back every pass.
+// 계수 정렬과 기수 정렬을 함수형으로. 그 자리에서 바뀌는 것은 없다. 센 수는 키들에 대한 map 으로 만든 새 목록이고, 정렬된
+// 목록은 키마다 센 만큼 되풀이한 것이다. 한 자리로 정렬할 때는 키마다 filter 로 원소를 모으니, 숫자가 같은 원소는 들어온
+// 순서를 지킨다(세어서 내려놓는 것과 결과가 같은 안정 정렬). 기수 정렬은 자리들에 대한 재귀이고, 단계마다의 목록을 돌려준다.
+
+const u32 SMALL[11] = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5];
+const u32 BIG[8] = [170, 45, 75, 90, 802, 24, 2, 66];
+const (&str, u32) PLACES[3] = [("ones", 1), ("tens", 10), ("hundreds", 100)];
+
+void main() {
+    println!("counting sort: {} -> {}", joined(&SMALL), joined(&counting_sort(&SMALL, 9)));
+    passes(&BIG, &PLACES).into_iter().for_each(((&str name, Vec<u32> list)) -> println!("radix, {name}: {}", joined(&list)));
+}
+
+// Counts every key from 0 to largest, then writes each key out as many times as it was counted.
+// 0 부터 largest 까지 키마다 세고, 키를 센 만큼 써 낸다.
+Vec<u32> counting_sort(&[u32] items, u32 largest) {
+    Vec<usize> counts = (0..=largest).map((u32 key) -> items.iter().filter((&&u32 item) -> **item == key).count()).collect();
+
+    return(counts.iter().enumerate().flat_map(((usize key, &usize count)) -> std::iter::repeat_n(key as u32, *count)).collect());
+}
+
+// Gathers the items with digit 0, then digit 1, and so on, each group in the order it came in.
+// 숫자가 0 인 원소, 다음 1 인 원소, … 를 모은다. 묶음마다 들어온 순서대로.
+Vec<u32> sort_by_digit(&[u32] items, u32 place) {
+    return((0..10).flat_map((u32 d) -> items.iter().copied().filter(move (&u32 item) -> *item / place % 10 == d)).collect());
+}
+
+// Sorts by the first place, then hands that list on to the rest of the places.
+// 첫 자리로 정렬하고, 그 목록을 나머지 자리들에 넘긴다.
+Vec<(&'static str, Vec<u32>)> passes(&[u32] items, &[(&'static str, u32)] places) {
+    return(choose(places) {
+        [] => Vec::new(),
+        [&auto first, &auto rest @ ..] => {
+            (&str name, u32 place) = *first;
+            Vec<u32> next = sort_by_digit(items, place);
+
+            yield std::iter::once((name, next.clone())).chain(passes(&next, rest)).collect();
+        }
+    });
+}
+
+String joined(&[u32] items) {
+    return(items.iter().map((&u32 n) -> n.to_string()).collect::<Vec<String>>().join(" "));
+}

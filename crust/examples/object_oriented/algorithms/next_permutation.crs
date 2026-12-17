@@ -1,0 +1,101 @@
+// expect: next after 1 3 5 4 2: 1 4 2 3 5|3 2 1 is the last one: no next|all of 1 2 3: 123 132 213 231 312 321|permutation 16 of 1 2 3 4, counted from 0: 3 4 1 2|16 steps of next from 1 2 3 4: 3 4 1 2
+// Next permutation, object-oriented: an Arrangement owns its numbers and moves itself on to the next one in
+// dictionary order with advance(), which answers false at the last one. Arrangement::kth builds the k-th one
+// straight away. all() hands the work over to a Permutations iterator, so the usual iterator methods (map, nth)
+// walk through every arrangement from this one on. Display writes the numbers with spaces between them.
+// 다음 순열을 객체지향으로. Arrangement 는 제 수들을 들고, advance() 로 사전 순서의 다음 것으로 스스로 넘어간다.
+// 마지막에서는 false 로 답한다. Arrangement::kth 는 k 번째 것을 바로 짓는다. all() 은 일을 Permutations 반복자에게
+// 넘겨서, 흔히 쓰는 반복자 메서드(map, nth)로 이것부터 모든 배열을 걷는다. Display 는 수들을 사이에 빈칸을 두고 쓴다.
+
+use std::fmt;
+
+#[derive(Clone)]
+struct Arrangement {
+    Vec<u32> items;
+}
+
+impl Arrangement {
+    Arrangement of(&[u32] items) {
+        return(Arrangement { items = items.to_vec() });
+    }
+
+    // The k-th arrangement of sorted items, counted from 0: k / (n - 1)! picks the first number.
+    // 정렬된 items 의 k 번째 배열, 0 부터 센다: k / (n - 1)! 이 첫 수를 고른다.
+    Arrangement kth(&[u32] sorted, usize k) {
+        mut Vec<u32> left = sorted.to_vec();
+        mut Arrangement found = Arrangement { items = Vec::new() };
+        mut usize rest = k;
+
+        while(!left.is_empty()) {
+            usize block = (1..left.len()).product();
+
+            found.items.push(left.remove(rest / block));
+            rest %= block;
+        }
+
+        return(found);
+    }
+
+    // Find the pivot from the right, swap it with the rightmost bigger number, turn the tail around.
+    // 오른쪽부터 피벗을 찾고, 그보다 큰 가장 오른쪽 수와 바꾸고, 꼬리를 뒤집는다.
+    bool advance(&mut self) {
+        require usize pivot = (1..self.items.len()).rev().find((&usize i) -> self.items[*i - 1] < self.items[*i]) else {
+            return(false);
+        }
+        require usize bigger = self.items.iter().rposition((&u32 v) -> *v > self.items[pivot - 1]) else { return(false); }
+
+        self.items.swap(pivot - 1, bigger);
+        self.items[pivot..].reverse();
+
+        return(true);
+    }
+
+    String joined(&self, &str between) {
+        return(self.items.iter().map((&u32 v) -> v.to_string()).collect::<Vec<String>>().join(between));
+    }
+
+    Permutations all(self) {
+        return(Permutations { current = Some(self) });
+    }
+}
+
+impl fmt::Display for Arrangement {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "{}", self.joined(" ")));
+    }
+}
+
+struct Permutations {
+    Option<Arrangement> current;
+}
+
+impl Iterator for Permutations {
+    typedef Arrangement Item;
+
+    Option<Arrangement> next(&mut self) {
+        require Arrangement now = self.current.take() else { return(None); }
+        mut Arrangement after = now.clone();
+
+        if(after.advance()) { self.current = Some(after); }
+
+        return(Some(now));
+    }
+}
+
+void main() {
+    Arrangement start = Arrangement::of(&[1, 3, 5, 4, 2]);
+    mut Arrangement after = start.clone();
+
+    if(after.advance()) { println!("next after {start}: {after}"); }
+
+    mut Arrangement last = Arrangement::of(&[3, 2, 1]);
+
+    if(!last.advance()) { println!("{last} is the last one: no next"); }
+
+    Vec<String> all = Arrangement::of(&[1, 2, 3]).all().map((Arrangement a) -> a.joined("")).collect();
+
+    println!("all of 1 2 3: {}", all.join(" "));
+    println!("permutation 16 of 1 2 3 4, counted from 0: {}", Arrangement::kth(&[1, 2, 3, 4], 16));
+    require Arrangement stepped = Arrangement::of(&[1, 2, 3, 4]).all().nth(16) else { return; }
+    println!("16 steps of next from 1 2 3 4: {stepped}");
+}

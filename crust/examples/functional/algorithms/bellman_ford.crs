@@ -1,0 +1,90 @@
+// expect: to T: 2 via S-Y-X-T|to X: 4 via S-Y-X|to Y: 7 via S-Y|to Z: -2 via S-Y-X-T-Z|second graph: negative cycle A-B-C-A, weight -1
+// Bellman-Ford, functional: the best ways are a list with one entry per place, the length and the place before it.
+// A round is a fold over the roads that gives back a new list. The rounds are a fold over the places. After them,
+// one more round must give back the same list. If it does not, the first place that changed leads into a loop of
+// negative length: stepping back as often as there are places lands inside it, and recursion reads it off from there.
+// 벨만-포드를 함수형으로. 가장 좋은 길은 지점마다 한 칸씩의 목록이다: 길이와 바로 앞 지점. 라운드 하나는 길들에 대한
+// fold 이고 새 목록을 돌려준다. 라운드들은 지점들에 대한 fold 다. 그 뒤에 한 라운드를 더 돌려도 같은 목록이 나와야
+// 한다. 아니라면 처음 바뀐 지점이 길이가 음수인 고리로 이어진다. 지점 수만큼 거슬러 가면 그 안에 들어서고, 거기서부터
+// 재귀로 고리를 읽어 낸다.
+
+typedef (usize, usize, i32) Road;
+typedef Vec<Option<(i32, usize)>> Best;
+
+const &str NAMES = "STXYZ";
+const &str LOOPED_NAMES = "SABCD";
+
+const Road ROADS[10] = [
+    (0, 1, 6), (0, 3, 7), (1, 2, 5), (1, 3, 8), (1, 4, -4),
+    (2, 1, -2), (3, 2, -3), (3, 4, 9), (4, 0, 2), (4, 2, 7),
+];
+
+const Road LOOPED[5] = [(0, 1, 1), (1, 2, 2), (2, 3, -4), (3, 1, 1), (3, 4, 3)];
+
+void main() {
+    (Best best, Option<usize> _) = settled(&ROADS, NAMES.len());
+    (Best looped, Option<usize> changed) = settled(&LOOPED, LOOPED_NAMES.len());
+
+    (1..NAMES.len()).filter((&usize place) -> best[*place].is_some())
+        .for_each((usize place) -> println!("to {}: {} via {}", named(NAMES, &[place]), best[place].map_or(0, ((i32 length, usize _)) -> length),
+            named(NAMES, &way_to(&best, place))));
+    println!("second graph: {}", changed.map_or(String::from("no negative cycle"), (usize place) -> {
+        Vec<usize> found = cycle(&looped, place, LOOPED_NAMES.len());
+
+        return(format!("negative cycle {}, weight {}", named(LOOPED_NAMES, &found),
+            found.windows(2).map((&[usize] pair) -> length(&LOOPED, pair[0], pair[1])).sum::<i32>()));
+    }));
+}
+
+// The list after all rounds, and a place that one more round would still change.
+// 모든 라운드 뒤의 목록, 그리고 한 라운드를 더 돌려도 바뀌는 지점.
+(Best, Option<usize>) settled(&[Road] roads, usize count) {
+    Best start = (0..count).map((usize place) -> (place == 0 => Some((0, 0)) else None)).collect();
+    Best best = (1..count).fold(start, (Best known, usize _) -> round(roads, known));
+    Best again = round(roads, best.clone());
+
+    return((best.clone(), (0..count).find((&usize place) -> again[*place] != best[*place])));
+}
+
+// One round: each road in turn may shorten the way to its end.
+// 라운드 하나: 길마다 차례로 끝 지점까지의 길을 줄일 수 있다.
+Best round(&[Road] roads, Best best) {
+    return(roads.iter().fold(best, (Best known, &Road road) -> choose((known[road.0], known[road.1])) {
+        (Some((i32 here, usize _)), Some((i32 there, usize _))) if here + road.2 >= there => known,
+        (Some((i32 here, usize _)), _) => known.iter().enumerate().map(((usize place, &Option<(i32, usize)> entry)) ->
+            (place == road.1 => Some((here + road.2, road.0)) else *entry)).collect(),
+        _ => known,
+    }));
+}
+
+usize before(&Best best, usize place) {
+    return(best[place].map_or(place, ((i32 _, usize previous)) -> previous));
+}
+
+Vec<usize> way_to(&Best best, usize place) {
+    return((place == 0 => Vec::from([0]) else [way_to(best, before(best, place)), Vec::from([place])].concat()));
+}
+
+// The loop from its smallest place around and back to it.
+// 고리의 가장 작은 지점에서 한 바퀴 돌아 거기로 돌아오는 것.
+Vec<usize> cycle(&Best best, usize changed, usize count) {
+    usize inside = (0..count).fold(changed, (usize at, usize _) -> before(best, at));
+    Vec<usize> open = back_to(best, inside, before(best, inside));
+    usize smallest = (0..open.len()).min_by_key((&usize i) -> open[*i]).unwrap_or(0);
+
+    return([&open[smallest..], &open[..smallest], &open[smallest..=smallest]].concat());
+}
+
+// The places from `from` on to `at`, read back through the places before.
+// from 에서 at 까지의 지점들. 바로 앞 지점들을 따라 거꾸로 읽는다.
+Vec<usize> back_to(&Best best, usize from, usize at) {
+    return((at == from => Vec::from([from]) else [back_to(best, from, before(best, at)), Vec::from([at])].concat()));
+}
+
+i32 length(&[Road] roads, usize from, usize to) {
+    return(roads.iter().filter((&&Road road) -> road.0 == from && road.1 == to).map((&Road road) -> road.2).sum());
+}
+
+String named(&str names, &[usize] places) {
+    return(places.iter().map((&usize place) -> names[*place..*place + 1].to_string()).collect::<Vec<String>>().join("-"));
+}

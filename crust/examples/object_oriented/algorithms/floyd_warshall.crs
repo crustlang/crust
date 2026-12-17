@@ -1,0 +1,110 @@
+// expect: A: 0 3 5 6|B: 5 0 2 3|C: 3 6 0 1|D: 2 5 7 0|B to A: B-C-D-A, 5
+// All-pairs shortest paths, object-oriented: a Graph is built from its town names and one-way roads. all_pairs()
+// sets up a Distances object and lets it relax itself through each town in turn (Floyd-Warshall). Distances owns
+// the table of best lengths and the first step of each best way. It can look up a length, read back a path, and
+// show its whole table with Display. A missing way is None, so no number stands in for "far".
+// 모든 쌍 최단 경로를 객체지향으로. Graph 는 마을 이름과 일방통행 길로 만든다. all_pairs() 는 Distances 객체를 세우고,
+// 마을을 하나씩 거쳐 스스로 줄여 가게 한다(플로이드-워셜). Distances 는 가장 좋은 길이의 테이블과, 가장 좋은 길마다의 첫
+// 걸음을 든다. 길이를 찾고, 경로를 다시 읽고, Display 로 테이블 전체를 보일 수 있다. 없는 길은 None 이라서 "멀다"를
+// 대신하는 수가 없다.
+
+use std::fmt;
+
+struct Graph {
+    Vec<char> names;
+    Vec<(usize, usize, u32)> roads;
+}
+
+impl Graph {
+    Graph new(&[char] names) {
+        return(Graph { names = names.to_vec(), roads = Vec::new() });
+    }
+
+    Graph road(mut self, char from, char to, u32 length) {
+        self.roads.push((self.at(from), self.at(to), length));
+
+        return(self);
+    }
+
+    usize at(&self, char name) {
+        return(self.names.iter().position((&char n) -> *n == name).unwrap_or(0));
+    }
+
+    Distances all_pairs(&self) {
+        mut Distances found = Distances::new(&self.names);
+
+        for(*(usize from, usize to, u32 length) in self.roads.iter()) { found.best[from][to] = Some((length, to)); }
+        for(usize through in 0..self.names.len()) { found.relax_through(through); }
+
+        return(found);
+    }
+}
+
+// For each pair: the best length and the first town after the start, or None when there is no way.
+// 쌍마다: 가장 좋은 길이와 출발 다음의 첫 마을. 길이 없으면 None.
+struct Distances {
+    Vec<char> names;
+    Vec<Vec<Option<(u32, usize)>>> best;
+}
+
+impl Distances {
+    Distances new(&[char] names) {
+        usize count = names.len();
+
+        return(Distances {
+            names = names.to_vec(),
+            best = (0..count).map((usize from) -> (0..count).map((usize to) -> (from == to => Some((0, to)) else None)).collect()).collect(),
+        });
+    }
+
+    void relax_through(&mut self, usize through) {
+        for(usize from in 0..self.names.len()) {
+            for(usize to in 0..self.names.len()) {
+                require (auto first = self.best[from][through], auto second = self.best[through][to]) {
+                    u32 length = first.0 + second.0;
+
+                    if(self.length(from, to).is_none_or((u32 known) -> length < known)) { self.best[from][to] = Some((length, first.1)); }
+                }
+            }
+        }
+    }
+
+    Option<u32> length(&self, usize from, usize to) {
+        return(self.best[from][to].map(((u32, usize) entry) -> entry.0));
+    }
+
+    String path(&self, usize from, usize to) {
+        mut Vec<char> names = Vec::from([self.names[from]]);
+        mut usize at = from;
+
+        while(at != to, Some(*(u32 _, usize step)) = self.best[at][to].as_ref()) {
+            names.push(self.names[step]);
+            at = step;
+        }
+
+        return(names.iter().map((&char name) -> name.to_string()).collect::<Vec<String>>().join("-"));
+    }
+}
+
+impl fmt::Display for Distances {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        for((usize from, &char name) in self.names.iter().enumerate()) {
+            write!(f, "{name}:")?;
+            for(usize to in 0..self.names.len()) {
+                write!(f, " {}", self.length(from, to).map_or(String::from("-"), (u32 length) -> length.to_string()))?;
+            }
+            writeln!(f)?;
+        }
+
+        return(Ok(void));
+    }
+}
+
+void main() {
+    Graph graph = Graph::new(&['A', 'B', 'C', 'D'])
+        .road('A', 'B', 3).road('A', 'D', 7).road('B', 'A', 8).road('B', 'C', 2).road('C', 'A', 5).road('C', 'D', 1).road('D', 'A', 2);
+    Distances found = graph.all_pairs();
+
+    print!("{found}");
+    println!("B to A: {}, {}", found.path(1, 0), found.length(1, 0).unwrap_or(0));
+}

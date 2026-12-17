@@ -1,0 +1,50 @@
+// expect: A: 0 3 5 6|B: 5 0 2 3|C: 3 6 0 1|D: 2 5 7 0|B to A: B-C-D-A, 5
+// All-pairs shortest paths, functional: Floyd-Warshall as a fold over the towns. The table is a value. Each cell
+// holds the best length and the first step of the way, or None when there is no way yet. Each turn of the fold
+// builds a whole new table, in which a way through one more town is kept where it is shorter. The table is never
+// changed in place. A path is read back by recursion: the first step, then the path from there.
+// 모든 쌍 최단 경로를 함수형으로. 플로이드-워셜을 마을들에 대한 fold 로 쓴다. 테이블은 값이다. 칸마다 가장 좋은 길이와
+// 길의 첫 걸음을 들고, 아직 길이 없으면 None 이다. fold 의 한 바퀴마다 테이블을 통째로 새로 만들고, 마을 하나를 더
+// 거치는 길이 더 짧은 칸에는 그 길을 넣는다. 테이블을 제자리에서 바꾸는 일은 없다. 경로는 재귀로 다시 읽는다: 첫 걸음,
+// 그리고 거기서부터의 경로.
+
+const char NAMES[4] = ['A', 'B', 'C', 'D'];
+const (usize, usize, u32) ROADS[7] = [(0, 1, 3), (0, 3, 7), (1, 0, 8), (1, 2, 2), (2, 0, 5), (2, 3, 1), (3, 0, 2)];
+
+typedef Vec<Vec<Option<(u32, usize)>>> Table;
+
+void main() {
+    Table start = (0..NAMES.len()).map((usize from) -> (0..NAMES.len()).map((usize to) -> first_way(from, to)).collect()).collect();
+    Table best = (0..NAMES.len()).fold(start, through);
+
+    best.iter().zip(NAMES).for_each(((&Vec<Option<(u32, usize)>> row, char name)) ->
+        println!("{name}:{}", row.iter().map((&Option<(u32, usize)> cell) -> cell.map_or(String::from(" -"), ((u32 length, usize _)) -> format!(" {length}")))
+            .collect::<String>()));
+    println!("B to A: {}, {}", path(&best, 1, 0), best[1][0].map_or(0, ((u32 length, usize _)) -> length));
+}
+
+// Before any stop on the way: staying put, or one road.
+// 중간에 들르기 전: 제자리에 있거나, 길 하나.
+Option<(u32, usize)> first_way(usize from, usize to) {
+    return((from == to => Some((0, to)) else ROADS.iter()
+        .find((&&(usize, usize, u32) road) -> road.0 == from && road.1 == to)
+        .map((&(usize, usize, u32) road) -> (road.2, to))));
+}
+
+// A new table in which a way may also stop at the town `stop`.
+// 길이 stop 마을에도 들를 수 있는 새 테이블.
+Table through(Table table, usize stop) {
+    return(table.iter().map((&Vec<Option<(u32, usize)>> row) -> row.iter().enumerate().map(((usize to, &Option<(u32, usize)> known)) ->
+        choose((row[stop], table[stop][to], *known)) {
+            (Some((u32 a, usize _)), Some((u32 b, usize _)), Some((u32 old, usize _))) if a + b >= old => *known,
+            (Some((u32 a, usize step)), Some((u32 b, usize _)), _) => Some((a + b, step)),
+            _ => *known,
+        }).collect()).collect());
+}
+
+String path(&Table table, usize from, usize to) {
+    return(choose(table[from][to]) {
+        Some((u32 _, usize step)) if from != to => format!("{}-{}", NAMES[from], path(table, step, to)),
+        _ => NAMES[from].to_string(),
+    });
+}

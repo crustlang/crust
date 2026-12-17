@@ -1,0 +1,39 @@
+// expect: numbers: 10 22 9 33 21 50 41 60 80 3|pile tops: 3 21 33 41 60 80|longest: 6 numbers, 10 22 33 41 60 80
+// Longest increasing subsequence, functional: patience piles as a fold. The state is a value: the place of each pile
+// top, and for each number seen so far the top of the pile to its left. Each step finds the pile with a binary
+// search (partition_point) and builds a new state, with nothing changed in place. One real answer is read back with
+// successors(), which follows the links from the last pile top until they run out.
+// 최장 증가 부분 수열을 함수형으로. 페이션스 더미를 fold 로 쌓는다. 상태는 값이다: 더미 맨 위마다의 자리와, 지금까지
+// 본 수마다 왼쪽 더미의 맨 위. 걸음마다 이진 탐색(partition_point)으로 더미를 찾고 새 상태를 짓는다. 그 자리에서
+// 바뀌는 것은 없다. 진짜 답 하나는 successors() 로 읽는다. 마지막 더미의 맨 위부터 고리가 끝날 때까지 따라간다.
+
+const i32 NUMBERS[10] = [10, 22, 9, 33, 21, 50, 41, 60, 80, 3];
+
+// The places of the pile tops, and for each number the place it links back to.
+// 더미 맨 위들의 자리와, 수마다 거꾸로 이어지는 자리.
+typedef (Vec<usize>, Vec<Option<usize>>) State;
+
+void main() {
+    (Vec<usize> tops, Vec<Option<usize>> before) = NUMBERS.iter().enumerate().fold((Vec::new(), Vec::new()), place);
+    Vec<i32> longest = std::iter::successors(tops.last().copied(), (&usize at) -> before[*at]).map((usize at) -> NUMBERS[at])
+        .collect::<Vec<i32>>().into_iter().rev().collect();
+
+    println!("numbers: {}", joined(NUMBERS.iter().copied()));
+    println!("pile tops: {}", joined(tops.iter().map((&usize top) -> NUMBERS[*top])));
+    println!("longest: {} numbers, {}", longest.len(), joined(longest.iter().copied()));
+}
+
+// Puts the number at place i on its pile and hands back the new state.
+// 자리 i 의 수를 제 더미에 올리고 새 상태를 돌려준다.
+State place(State state, (usize i, &i32 value)) {
+    (Vec<usize> tops, Vec<Option<usize>> before) = state;
+    usize pile = tops.partition_point((&usize top) -> NUMBERS[*top] < *value);
+    Option<usize> link = (pile > 0 => Some(tops[pile - 1]) else None);
+    Vec<usize> new_tops = tops.iter().copied().take(pile).chain(std::iter::once(i)).chain(tops.iter().copied().skip(pile + 1)).collect();
+
+    return((new_tops, before.into_iter().chain(std::iter::once(link)).collect()));
+}
+
+String joined(impl Iterator<Item = i32> numbers) {
+    return(numbers.map((i32 n) -> n.to_string()).collect::<Vec<String>>().join(" "));
+}

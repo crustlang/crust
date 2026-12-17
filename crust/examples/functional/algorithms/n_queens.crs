@@ -1,0 +1,36 @@
+// expect: solutions for n = 1..8: 1 0 0 2 10 4 40 92|first board for n = 6:|. Q . . . .|. . . Q . .|. . . . . Q|Q . . . . .|. . Q . . .|. . . . Q .
+// N queens, functional: a partial board is a list of columns, one per row filled so far, and it is never changed.
+// completions() hands back every full board that grows out of it: none to add means the board itself, otherwise each
+// column that fits makes a longer list, and flat_map gathers what grows from each. Backtracking is just a column
+// that leads to nothing. The count is the length of the list, and the first board is its first item.
+// N 퀸을 함수형으로. 덜 채운 판은 지금까지 채운 줄마다 열 하나씩인 목록이고, 바뀌지 않는다. completions() 는 거기서
+// 자라나는 모든 다 찬 판을 돌려준다: 더할 것이 없으면 판 자체이고, 아니면 맞는 열마다 더 긴 목록을 만들고 flat_map 이
+// 저마다에서 자란 것을 모은다. 백트래킹은 그냥 아무것으로도 이어지지 않는 열이다. 개수는 목록의 길이이고, 첫 판은 그
+// 첫 항목이다.
+
+void main() {
+    Vec<String> counts = (1..=8).map((usize n) -> completions(n, &[]).len().to_string()).collect();
+
+    println!("solutions for n = 1..8: {}", counts.join(" "));
+    completions(6, &[]).first().into_iter().for_each((&Vec<usize> board) -> {
+        println!("first board for n = 6:");
+        board.iter().for_each((&usize queen) -> println!("{}", row(6, *queen)));
+    });
+}
+
+// A column fits in the next row when no queen above shares it or a diagonal.
+// 위의 어떤 퀸과도 열이나 대각선을 나누지 않으면 그 열은 다음 줄에 맞는다.
+bool fits(&[usize] queens, usize col) {
+    return(queens.iter().enumerate().all(((usize r, &usize c)) -> *c != col && c.abs_diff(col) != queens.len() - r));
+}
+
+Vec<Vec<usize>> completions(usize n, &[usize] queens) {
+    return((queens.len() == n => Vec::from([queens.to_vec()]) else (0..n)
+        .filter((&usize col) -> fits(queens, *col))
+        .flat_map((usize col) -> completions(n, &[queens, &[col]].concat()))
+        .collect()));
+}
+
+String row(usize n, usize queen) {
+    return((0..n).map((usize col) -> (col == queen => "Q" else ".")).collect::<Vec<&str>>().join(" "));
+}

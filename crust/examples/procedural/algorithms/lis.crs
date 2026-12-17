@@ -1,0 +1,59 @@
+// expect: numbers: 10 22 9 33 21 50 41 60 80 3|pile tops: 3 21 33 41 60 80|longest: 6 numbers, 10 22 33 41 60 80
+// Longest increasing subsequence, procedural: patience piles. Each number goes on the leftmost pile whose top is not
+// smaller than it, or starts a new pile on the right. The pile tops always go up, so a binary search finds the pile,
+// and the number of piles is the length, in O(n log n). The tops themselves are not a real answer. To read one back,
+// each number remembers the top of the pile to its left at the time it was put down.
+// 최장 증가 부분 수열을 절차형으로. 페이션스 더미를 쓴다. 수마다 맨 위가 그보다 작지 않은 가장 왼쪽 더미에 올리고,
+// 그런 더미가 없으면 오른쪽에 새 더미를 연다. 더미의 맨 위들은 늘 커지니 이진 탐색으로 더미를 찾고, 더미 수가 곧
+// 길이다. O(n log n). 맨 위들 자체는 진짜 답이 아니다. 답을 읽어 내려고, 수마다 놓일 때 왼쪽 더미의 맨 위를 기억한다.
+
+const i32 NUMBERS[10] = [10, 22, 9, 33, 21, 50, 41, 60, 80, 3];
+const usize NONE = usize::MAX;
+
+void main() {
+    // tops[p] is the place in NUMBERS of the number on top of pile p.
+    // tops[p] 는 더미 p 맨 위에 있는 수의 NUMBERS 안 자리.
+    mut Vec<usize> tops = Vec::new();
+    mut usize before[NUMBERS.len()] = {NONE};
+
+    for(usize i in 0..NUMBERS.len()) {
+        usize pile = pile_for(&tops, NUMBERS[i]);
+
+        if(pile > 0) { before[i] = tops[pile - 1]; }
+        if(pile == tops.len()) { tops.push(i); } else { tops[pile] = i; }
+    }
+
+    mut Vec<i32> longest = Vec::new();
+    mut usize at = tops[tops.len() - 1];
+
+    while(at != NONE) {
+        longest.insert(0, NUMBERS[at]);
+        at = before[at];
+    }
+
+    mut Vec<i32> top_values = Vec::new();
+
+    for(usize i in 0..tops.len()) { top_values.push(NUMBERS[tops[i]]); }
+    println!("numbers: {}", joined(&NUMBERS));
+    println!("pile tops: {}", joined(&top_values));
+    println!("longest: {} numbers, {}", longest.len(), joined(&longest));
+}
+
+// The leftmost pile whose top is not smaller than value; tops.len() when there is none.
+// 맨 위가 value 보다 작지 않은 가장 왼쪽 더미. 없으면 tops.len().
+usize pile_for(&[usize] tops, i32 value) {
+    mut usize low = 0;
+    mut usize high = tops.len();
+
+    while(low < high) {
+        usize middle = (low + high) / 2;
+
+        if(NUMBERS[tops[middle]] < value) { low = middle + 1; } else { high = middle; }
+    }
+
+    return(low);
+}
+
+String joined(&[i32] numbers) {
+    return(numbers.iter().map((&i32 n) -> n.to_string()).collect::<Vec<String>>().join(" "));
+}

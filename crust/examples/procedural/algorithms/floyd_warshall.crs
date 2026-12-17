@@ -1,0 +1,71 @@
+// expect: A: 0 3 5 6|B: 5 0 2 3|C: 3 6 0 1|D: 2 5 7 0|B to A: B-C-D-A, 5
+// All-pairs shortest paths, procedural: the Floyd-Warshall method as a C book writes it. The one-way roads between
+// four towns are a table (0 means no road). The distance table starts out as the roads. Then each town in turn is
+// tried as a stop on the way: a way from i to j through k may be shorter than the best one so far. A second table,
+// `next`, keeps the first step of each best way, so a whole path can be read back step by step.
+// 모든 쌍 최단 경로를 절차형으로. C 책에 나오는 대로의 플로이드-워셜 방법이다. 네 마을 사이의 일방통행 길은 테이블이다
+// (0 은 길이 없다는 뜻). 거리 테이블은 길에서 시작한다. 그다음 마을을 하나씩 중간에 들르는 곳으로 넣어 본다. k 를 거쳐
+// i 에서 j 로 가는 길이 지금까지의 가장 좋은 길보다 짧을 수 있다. 둘째 테이블 next 는 가장 좋은 길마다 첫 걸음을
+// 기억해서, 경로 전체를 한 걸음씩 다시 읽을 수 있다.
+
+const usize TOWNS = 4;
+const char NAMES[TOWNS] = ['A', 'B', 'C', 'D'];
+
+const u32 ROADS[TOWNS][TOWNS] = [
+    [0, 3, 0, 7],
+    [8, 0, 2, 0],
+    [5, 0, 0, 1],
+    [2, 0, 0, 0],
+];
+
+const u32 FAR = u32::MAX;
+
+void main() {
+    mut u32 distance[TOWNS][TOWNS] = {{FAR}};
+    mut usize next[TOWNS][TOWNS] = {{TOWNS}};
+
+    for(usize i in 0..TOWNS) {
+        for(usize j in 0..TOWNS) {
+            if(i == j) {
+                distance[i][j] = 0;
+                next[i][j] = j;
+            } else if(ROADS[i][j] > 0) {
+                distance[i][j] = ROADS[i][j];
+                next[i][j] = j;
+            }
+        }
+    }
+    for(usize k in 0..TOWNS) {
+        for(usize i in 0..TOWNS) {
+            for(usize j in 0..TOWNS) {
+                if(distance[i][k] == FAR || distance[k][j] == FAR) { continue; }
+                if(distance[i][k] + distance[k][j] < distance[i][j]) {
+                    distance[i][j] = distance[i][k] + distance[k][j];
+                    next[i][j] = next[i][k];
+                }
+            }
+        }
+    }
+    for(usize i in 0..TOWNS) {
+        mut String line = format!("{}:", NAMES[i]);
+
+        for(usize j in 0..TOWNS) { line += &format!(" {}", distance[i][j]); }
+        println!("{line}");
+    }
+    println!("B to A: {}, {}", path(&next, 1, 0), distance[1][0]);
+}
+
+// Takes the first step again and again until it gets to the end.
+// 끝에 닿을 때까지 첫 걸음을 거듭 밟는다.
+String path(&[usize[TOWNS]] next, usize from, usize to) {
+    mut String names = NAMES[from].to_string();
+    mut usize at = from;
+
+    while(at != to) {
+        at = next[at][to];
+        names.push('-');
+        names.push(NAMES[at]);
+    }
+
+    return(names);
+}

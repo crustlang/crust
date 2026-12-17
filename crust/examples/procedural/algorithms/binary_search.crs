@@ -1,0 +1,119 @@
+// expect: 1 3 3 3 5 8 13: lower bound of 3 = 1, upper bound of 3 = 4, so 3 copies|1 3 3 3 5 8 13: 4 is not there, it would go in at 4|15 18 22 3 6 9 12 (rotated, smallest at 3): 6 at 4, 18 at 1, 7 not found
+// Binary search, procedural: two marks, lo and hi, close in on the answer, and each step looks at the middle and
+// throws half of the range away. The lower bound is the first place whose item is not smaller than the target, the
+// upper bound the first place whose item is bigger; the copies of the target sit between them, and when there are
+// none the lower bound is where it would go in. A rotated array (a sorted one turned round at some point) still has
+// one sorted half on each step, so the search checks whether the target lies in that half and carries on there.
+// 이진 탐색을 절차형으로. 두 표시 lo 와 hi 가 답을 좁혀 가고, 걸음마다 가운데를 보고 범위의 반을 버린다. 하한은 원소가
+// 목표보다 작지 않은 첫 자리, 상한은 원소가 목표보다 큰 첫 자리다. 목표의 사본들은 그 둘 사이에 있고, 하나도 없으면 하한이
+// 목표가 들어갈 자리다. 회전한 배열(정렬된 배열을 어느 점에서 돌려 놓은 것)도 걸음마다 한쪽 반은 정렬되어 있으니, 목표가 그
+// 반에 있는지 보고 거기서 계속한다.
+
+const i32 SORTED[7] = [1, 3, 3, 3, 5, 8, 13];
+const i32 ROTATED[7] = [15, 18, 22, 3, 6, 9, 12];
+
+void main() {
+    usize lower = lower_bound(&SORTED, 3);
+    usize upper = upper_bound(&SORTED, 3);
+
+    println!("{}: lower bound of 3 = {lower}, upper bound of 3 = {upper}, so {} copies", joined(&SORTED), upper - lower);
+
+    usize at = lower_bound(&SORTED, 4);
+
+    if(at < SORTED.len() && SORTED[at] == 4) {
+        println!("{}: 4 is at {at}", joined(&SORTED));
+    } else {
+        println!("{}: 4 is not there, it would go in at {at}", joined(&SORTED));
+    }
+
+    mut String line = String::new();
+
+    for(i32 target in [6, 18, 7]) {
+        if(!line.is_empty()) { line.push_str(", "); }
+        switch(search_rotated(&ROTATED, target)) {
+            Some(usize at) => { line.push_str(&format!("{target} at {at}")); }
+            None => { line.push_str(&format!("{target} not found")); }
+        }
+    }
+    println!("{} (rotated, smallest at {}): {line}", joined(&ROTATED), smallest_at(&ROTATED));
+}
+
+// The first place whose item is not smaller than target.
+// 원소가 target 보다 작지 않은 첫 자리.
+usize lower_bound(&[i32] items, i32 target) {
+    mut usize lo = 0;
+    mut usize hi = items.len();
+
+    while(lo < hi) {
+        usize mid = lo + (hi - lo) / 2;
+
+        if(items[mid] < target) { lo = mid + 1; } else { hi = mid; }
+    }
+
+    return(lo);
+}
+
+// The first place whose item is bigger than target.
+// 원소가 target 보다 큰 첫 자리.
+usize upper_bound(&[i32] items, i32 target) {
+    mut usize lo = 0;
+    mut usize hi = items.len();
+
+    while(lo < hi) {
+        usize mid = lo + (hi - lo) / 2;
+
+        if(items[mid] <= target) { lo = mid + 1; } else { hi = mid; }
+    }
+
+    return(lo);
+}
+
+// Where the rotated array turns round: the place of its smallest item.
+// 회전한 배열이 꺾이는 곳: 가장 작은 원소의 자리.
+usize smallest_at(&[i32] items) {
+    mut usize lo = 0;
+    mut usize hi = items.len() - 1;
+
+    while(lo < hi) {
+        usize mid = lo + (hi - lo) / 2;
+
+        // A middle bigger than the last item means the turn is on the right.
+        // 가운데가 마지막 원소보다 크면 꺾이는 곳은 오른쪽에 있다.
+        if(items[mid] > items[hi]) { lo = mid + 1; } else { hi = mid; }
+    }
+
+    return(lo);
+}
+
+Option<usize> search_rotated(&[i32] items, i32 target) {
+    mut usize lo = 0;
+    mut usize hi = items.len();
+
+    while(lo < hi) {
+        usize mid = lo + (hi - lo) / 2;
+
+        if(items[mid] == target) { return(Some(mid)); }
+        if(items[lo] <= items[mid]) {
+            // The left half lo..mid is in order. Is the target in it?
+            // 왼쪽 반 lo..mid 가 정렬되어 있다. 목표가 그 안에 있나?
+            if(items[lo] <= target && target < items[mid]) { hi = mid; } else { lo = mid + 1; }
+        } else {
+            // Then the right half mid..hi is in order.
+            // 그러면 오른쪽 반 mid..hi 가 정렬되어 있다.
+            if(items[mid] < target && target <= items[hi - 1]) { lo = mid + 1; } else { hi = mid; }
+        }
+    }
+
+    return(None);
+}
+
+String joined(&[i32] items) {
+    mut String line = String::new();
+
+    for(i32 item in items.iter().copied()) {
+        if(!line.is_empty()) { line.push(' '); }
+        line.push_str(&item.to_string());
+    }
+
+    return(line);
+}

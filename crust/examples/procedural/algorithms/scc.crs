@@ -1,0 +1,64 @@
+// expect: 4 groups|A B C|D E|F G|H
+// Strongly connected components, procedural: Kosaraju's method as a C book writes it. The one-way links between
+// eight places are a table of true and false. A first depth-first walk notes each place when it is done with it.
+// A second walk goes over the links turned around, starting from the place that was done last. Everything it can
+// still reach, and nothing more, is one group: the places that can all get to each other. Each group gets a number.
+// 강하게 연결된 요소를 절차형으로. C 책에 나오는 대로의 코사라주 방법이다. 여덟 곳 사이의 일방 연결은 참과 거짓의
+// 테이블이다. 첫 깊이 우선 걷기는 각 곳을 다 보고 날 때 적어 둔다. 둘째 걷기는 연결을 뒤집어서, 마지막에 끝난 곳부터
+// 시작한다. 거기서 아직 닿는 것 전부가, 그리고 그것만이 한 무리다: 서로에게 모두 갈 수 있는 곳들이다. 무리마다 번호를
+// 붙인다.
+
+const usize PLACES = 8;
+const char NAMES[PLACES] = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+const usize NONE = PLACES;
+
+const (usize, usize) LINKS[10] = [(0, 1), (1, 2), (2, 0), (2, 3), (3, 4), (4, 3), (4, 5), (5, 6), (6, 5), (6, 7)];
+
+void main() {
+    mut bool link[PLACES][PLACES] = {{false}};
+    mut bool visited[PLACES] = {false};
+    mut usize done[PLACES] = {NONE};
+    mut usize done_count = 0;
+    mut usize group[PLACES] = {NONE};
+    mut usize groups = 0;
+
+    for((usize from, usize to) in LINKS) { link[from][to] = true; }
+    for(usize place in 0..PLACES) {
+        if(!visited[place]) { walk(&link, place, &mut visited, &mut done, &mut done_count); }
+    }
+    for(usize i in (0..PLACES).rev()) {
+        if(group[done[i]] == NONE) {
+            mark(&link, done[i], groups, &mut group);
+            groups += 1;
+        }
+    }
+    println!("{groups} groups");
+    for(usize number in 0..groups) {
+        mut String line = String::new();
+
+        for(usize place in 0..PLACES) {
+            if(group[place] == number) { line += &format!("{} ", NAMES[place]); }
+        }
+        println!("{}", line.trim_end());
+    }
+}
+
+// Walks forward along the links, and writes the place down after all its links are done.
+// 연결을 따라 앞으로 걷고, 연결을 다 본 다음에 그곳을 적는다.
+void walk(&[bool[PLACES]] link, usize place, &mut [bool] visited, &mut [usize] done, &mut usize done_count) {
+    visited[place] = true;
+    for(usize next in 0..PLACES) {
+        if(link[place][next] && !visited[next]) { walk(link, next, visited, done, done_count); }
+    }
+    done[*done_count] = place;
+    *done_count += 1;
+}
+
+// Walks backward along the links, and puts every place without a group so far into this group.
+// 연결을 거꾸로 걷고, 아직 무리가 없는 곳을 모두 이 무리에 넣는다.
+void mark(&[bool[PLACES]] link, usize place, usize number, &mut [usize] group) {
+    group[place] = number;
+    for(usize before in 0..PLACES) {
+        if(link[before][place] && group[before] == NONE) { mark(link, before, number, group); }
+    }
+}

@@ -1,0 +1,70 @@
+// expect: solutions for n = 1..8: 1 0 0 2 10 4 40 92|first board for n = 6:|. Q . . . .|. . . Q . .|. . . . . Q|Q . . . . .|. . Q . . .|. . . . Q .
+// N queens, procedural: put n queens on an n x n board so that no two attack each other. One queen goes in each
+// row, so an array keeps the column of the queen in every row. place() tries each column in the next row, checks it
+// against the rows above, and goes on to the row below; when nothing fits it backs up (backtracking). It counts the
+// full boards, or stops at the first one when asked to.
+// N 퀸을 절차형으로. 서로 공격하지 않게 n x n 판에 퀸 n 개를 놓는다. 줄마다 퀸이 하나씩이라, 배열 하나에 줄마다 퀸의
+// 열을 담는다. place() 는 다음 줄의 열마다 놓아 보고, 위 줄들과 견주어 맞으면 아래 줄로 간다. 아무것도 맞지 않으면
+// 되돌아간다(백트래킹). 다 채운 판을 세거나, 시키면 첫 판에서 멈춘다.
+
+const usize MAX = 8;
+
+typedef usize Queens[MAX];
+
+void main() {
+    mut String counts = String::new();
+
+    for(usize n in 1..=MAX) {
+        mut Queens queens = {0};
+
+        counts.push_str(&format!(" {}", place(&mut queens, n, 0, false)));
+    }
+    println!("solutions for n = 1..{MAX}:{counts}");
+
+    mut Queens queens = {0};
+
+    if(place(&mut queens, 6, 0, true) > 0) {
+        println!("first board for n = 6:");
+        show(&queens, 6);
+    }
+}
+
+// A queen at (row, col) is safe when no queen above shares its column or a diagonal.
+// (row, col) 의 퀸은 위의 어떤 퀸과도 열이나 대각선을 나누지 않으면 안전하다.
+bool safe(&Queens queens, usize row, usize col) {
+    for(usize r in 0..row) {
+        if(queens[r] == col || queens[r].abs_diff(col) == row - r) { return(false); }
+    }
+
+    return(true);
+}
+
+// Fills the rows from `row` down and counts the full boards. With first_only it stops at the first one and leaves
+// it in queens.
+// row 부터 아래 줄들을 채우고 다 채운 판을 센다. first_only 이면 첫 판에서 멈추고 그 판을 queens 에 남긴다.
+usize place(&mut Queens queens, usize n, usize row, bool first_only) {
+    if(row == n) { return(1); }
+
+    mut usize found = 0;
+
+    for(usize col in 0..n) {
+        if(!safe(queens, row, col)) { continue; }
+        queens[row] = col;
+        found += place(queens, n, row + 1, first_only);
+        if(first_only && found > 0) { return(found); }
+    }
+
+    return(found);
+}
+
+void show(&Queens queens, usize n) {
+    for(usize row in 0..n) {
+        mut String line = String::new();
+
+        for(usize col in 0..n) {
+            if(col > 0) { line.push(' '); }
+            line.push((queens[row] == col => 'Q' else '.'));
+        }
+        println!("{line}");
+    }
+}

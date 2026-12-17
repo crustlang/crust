@@ -1,0 +1,80 @@
+// expect: counting sort: 3 1 4 1 5 9 2 6 5 3 5 -> 1 1 2 3 3 4 5 5 5 6 9|radix, ones: 170 90 802 2 24 45 75 66|radix, tens: 802 2 24 45 66 170 75 90|radix, hundreds: 2 24 45 66 75 90 170 802
+// Counting sort and radix sort, procedural. When the keys are small (here 0 to 9), sorting needs no comparing at all:
+// count how many times each key turns up, then write each key out that many times. Radix sort (LSD, least significant
+// digit first) sorts big numbers one digit at a time with the same counting. For that the counting has to be stable:
+// the counts are added up into end places, and the items are put down from the back, so equal digits keep the order
+// the last pass left them in.
+// 계수 정렬과 기수 정렬을 절차형으로. 키가 작으면(여기서는 0 부터 9) 정렬에 비교가 전혀 필요 없다: 키마다 몇 번 나오는지
+// 세고, 키를 그 횟수만큼 써 내면 된다. 기수 정렬(LSD, 가장 낮은 자리부터)은 같은 세기로 큰 수를 한 자리씩 정렬한다.
+// 그러려면 세기가 안정적이어야 한다: 센 수를 더해 끝 자리로 바꾸고, 원소를 뒤에서부터 내려놓아, 자릿값이 같은 원소는 앞
+// 단계가 남긴 순서를 지킨다.
+
+const u32 SMALL[11] = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5];
+const u32 BIG[8] = [170, 45, 75, 90, 802, 24, 2, 66];
+const &str PLACES[3] = ["ones", "tens", "hundreds"];
+
+void main() {
+    println!("counting sort: {} -> {}", joined(&SMALL), joined(&counting_sort(&SMALL)));
+
+    mut Vec<u32> numbers = BIG.to_vec();
+    mut u32 place = 1;
+
+    for(&str name in PLACES) {
+        numbers = sort_by_digit(&numbers, place);
+        println!("radix, {name}: {}", joined(&numbers));
+        place *= 10;
+    }
+}
+
+// Sorts keys from 0 to 9 by counting them.
+// 0 부터 9 까지의 키를 세어서 정렬한다.
+Vec<u32> counting_sort(&[u32] items) {
+    mut usize count[10] = {0};
+    mut Vec<u32> sorted = Vec::new();
+
+    for(u32 item in items.iter().copied()) { count[item as usize]++; }
+    for(usize key in 0..10) {
+        for(usize _ in 0..count[key]) { sorted.push(key as u32); }
+    }
+
+    return(sorted);
+}
+
+// A stable counting sort on the digit at place (1, 10, 100, …).
+// place(1, 10, 100, …) 자리의 숫자로 하는 안정 계수 정렬.
+Vec<u32> sort_by_digit(&[u32] items, u32 place) {
+    mut usize end[10] = {0};
+    mut Vec<u32> sorted = Vec::init(0, items.len());
+
+    for(u32 item in items.iter().copied()) { end[digit(item, place)]++; }
+
+    // Add up the counts. Now end[d] is the place just after the last item with digit d.
+    // 센 수를 더한다. 이제 end[d] 는 숫자가 d 인 마지막 원소의 바로 뒤 자리다.
+    for(usize d in 1..10) { end[d] += end[d - 1]; }
+
+    // Put items down from the back, so equal digits keep their order.
+    // 뒤에서부터 내려놓아, 숫자가 같은 원소는 순서를 지킨다.
+    for(u32 item in items.iter().rev().copied()) {
+        usize d = digit(item, place);
+
+        end[d]--;
+        sorted[end[d]] = item;
+    }
+
+    return(sorted);
+}
+
+usize digit(u32 number, u32 place) {
+    return((number / place % 10) as usize);
+}
+
+String joined(&[u32] items) {
+    mut String line = String::new();
+
+    for(u32 item in items.iter().copied()) {
+        if(!line.is_empty()) { line.push(' '); }
+        line.push_str(&item.to_string());
+    }
+
+    return(line);
+}

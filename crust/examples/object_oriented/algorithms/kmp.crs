@@ -1,0 +1,70 @@
+// expect: abcab in abcabcabxabcab: table 0 0 0 1 2, found at 0 3 9|aaa in aaaaa: table 0 1 2, found at 0 1 2
+// Knuth-Morris-Pratt, object-oriented: a Matcher is made from a pattern and sets up its prefix table once, in new().
+// After that it can be asked to find the pattern in any text. Both jobs use the same small step, advance(): given how
+// many letters are matched and the next letter, it falls back through the table and hands back the new count. The
+// Matcher shows itself as its pattern.
+// 크누스-모리스-프랫을 객체지향으로. Matcher 는 패턴으로 만들고 new() 에서 접두사 테이블을 한 번 세운다. 그 뒤로는
+// 어느 텍스트에서든 패턴을 찾아 달라고 물을 수 있다. 두 일 모두 같은 작은 걸음 advance() 를 쓴다: 맞은 글자 수와 다음
+// 글자를 받아, 테이블을 따라 물러난 다음 새 수를 돌려준다. Matcher 는 제 패턴으로 스스로를 보인다.
+
+use std::fmt;
+
+struct Matcher {
+    Vec<u8> pattern;
+    Vec<usize> table;
+}
+
+impl Matcher {
+    Matcher new(&str pattern) {
+        mut Matcher matcher = Matcher { pattern = pattern.as_bytes().to_vec(), table = Vec::init(0, pattern.len()) };
+
+        for(usize i in 1..matcher.pattern.len()) {
+            matcher.table[i] = matcher.advance(matcher.table[i - 1], matcher.pattern[i]);
+        }
+
+        return(matcher);
+    }
+
+    // The new count of matched letters after one more letter.
+    // 글자 하나를 더 본 뒤의 새 맞은 글자 수.
+    usize advance(&self, usize matched, u8 letter) {
+        mut usize count = matched;
+
+        if(count == self.pattern.len()) { count = self.table[count - 1]; }
+        while(count > 0 && letter != self.pattern[count]) {
+            count = self.table[count - 1];
+        }
+
+        return((letter == self.pattern[count] => count + 1 else count));
+    }
+
+    Vec<usize> find_in(&self, &str text) {
+        mut Vec<usize> found = Vec::new();
+        mut usize matched = 0;
+
+        for((usize i, u8 letter) in text.bytes().enumerate()) {
+            matched = self.advance(matched, letter);
+            if(matched == self.pattern.len()) { found.push(i + 1 - matched); }
+        }
+
+        return(found);
+    }
+}
+
+impl fmt::Display for Matcher {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "{}", String::from_utf8_lossy(&self.pattern)));
+    }
+}
+
+void main() {
+    for((&str pattern, &str text) in [("abcab", "abcabcabxabcab"), ("aaa", "aaaaa")]) {
+        Matcher matcher = Matcher::new(pattern);
+
+        println!("{matcher} in {text}: table {}, found at {}", joined(&matcher.table), joined(&matcher.find_in(text)));
+    }
+}
+
+String joined(&[usize] numbers) {
+    return(numbers.iter().map((&usize n) -> n.to_string()).collect::<Vec<String>>().join(" "));
+}

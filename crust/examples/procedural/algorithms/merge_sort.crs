@@ -1,0 +1,86 @@
+// expect: 38 27 43 3 9 82 10 -> 3 9 10 27 38 43 82|pairs out of order: 11|by age, ties keep their order: bob 25, dan 25, ann 30, cid 30
+// Merge sort, procedural: the array is cut in two halves, each half is sorted the same way, and the two sorted halves
+// are merged back into the array, smallest first. On a tie the left one goes first, so equal keys keep their order
+// (the sort is stable). While merging, each item taken from the right half jumps over every item still waiting on the
+// left; adding those up counts the pairs that were out of order (inversions) for free.
+// 병합 정렬을 절차형으로. 배열을 반으로 자르고, 두 반쪽을 같은 식으로 정렬한 뒤, 정렬된 두 반쪽을 작은 것부터 배열에 다시
+// 합친다. 같으면 왼쪽 것이 먼저 가니, 키가 같은 원소는 순서를 지킨다(안정 정렬). 합치는 동안 오른쪽에서 꺼낸 원소는 왼쪽에
+// 남아 있는 원소를 모두 건너뛴다. 그 수를 더하면 순서가 뒤집힌 쌍(역순 쌍)이 덤으로 세어진다.
+
+const u32 NUMBERS[7] = [38, 27, 43, 3, 9, 82, 10];
+const (&str, u32) PEOPLE[4] = [("ann", 30), ("bob", 25), ("cid", 30), ("dan", 25)];
+
+void main() {
+    mut auto numbers = NUMBERS;
+    mut auto people = PEOPLE;
+
+    usize inversions = merge_sort(&mut numbers, &(&u32 n) -> *n);
+
+    merge_sort(&mut people, &(&(&str, u32) person) -> person.1);
+    println!("{} -> {}", joined(&NUMBERS), joined(&numbers));
+    println!("pairs out of order: {inversions}");
+
+    mut String line = String::new();
+
+    for((usize i, *(&str name, u32 age)) in people.iter().enumerate()) {
+        if(i > 0) { line.push_str(", "); }
+        line.push_str(&format!("{name} {age}"));
+    }
+    println!("by age, ties keep their order: {line}");
+}
+
+// Sorts the items by key and hands back how many pairs were out of order.
+// 원소들을 키로 정렬하고, 순서가 뒤집혀 있던 쌍의 수를 돌려준다.
+usize merge_sort<Copy T, Fn(&T) -> u32 F>(&mut [T] items, &F key) {
+    if(items.len() < 2) { return(0); }
+
+    usize mid = items.len() / 2;
+    mut usize count = merge_sort(&mut items[..mid], key) + merge_sort(&mut items[mid..], key);
+    Vec<T> left = items[..mid].to_vec();
+    Vec<T> right = items[mid..].to_vec();
+    mut usize i = 0;
+    mut usize j = 0;
+    mut usize k = 0;
+
+    while(i < left.len() && j < right.len()) {
+        // On a tie the left one goes first. That keeps the sort stable.
+        // 같으면 왼쪽 것이 먼저 간다. 그래서 안정 정렬이다.
+        if(key(&left[i]) <= key(&right[j])) {
+            items[k] = left[i];
+            i++;
+        } else {
+            // right[j] jumps over every item still waiting on the left.
+            // right[j] 는 왼쪽에 남은 원소를 모두 건너뛴다.
+            items[k] = right[j];
+            count += left.len() - i;
+            j++;
+        }
+        k++;
+    }
+
+    // One side has run out. The rest of the other side goes on the end as it is.
+    // 한쪽이 바닥났다. 다른 쪽의 나머지는 그대로 끝에 붙는다.
+    while(i < left.len()) {
+        items[k] = left[i];
+        i++;
+        k++;
+    }
+    while(j < right.len()) {
+        items[k] = right[j];
+        j++;
+        k++;
+    }
+
+    return(count);
+}
+
+String joined(&[u32] items) {
+    mut String line = String::new();
+
+    for(u32 item in items.iter().copied()) {
+        if(!line.is_empty()) { line.push(' '); }
+        line.push_str(&item.to_string());
+    }
+
+    return(line);
+}

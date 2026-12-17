@@ -1,0 +1,81 @@
+// expect: gcd(1071, 462) = 21, lcm = 23562|240 * -9 + 46 * 47 = 2|inverse of 17 mod 3120 = 2753|6 has no inverse mod 9|65^17 mod 3233 = 2790|2790^2753 mod 3233 = 65
+// Gcd and fast power, procedural: Euclid's gcd keeps replacing (a, b) with (b, a % b) until b runs out; the lcm then
+// comes from a / gcd * b. Extended Euclid carries two more pairs along in the same loop, so at the end it also has x
+// and y with a * x + b * y = gcd (Bezout). When the gcd is 1, x is the inverse of a modulo b. Fast power squares the
+// base and halves the exponent, and multiplies the base in whenever the exponent is odd. The last two lines are a
+// tiny RSA: 3233 = 61 * 53, and 17 and 2753 are inverses mod 3120 = 60 * 52.
+// 최대공약수와 빠른 거듭제곱을 절차형으로. 유클리드의 gcd 는 b 가 다할 때까지 (a, b) 를 (b, a % b) 로 바꿔 나간다. lcm 은
+// 그 다음 a / gcd * b 로 나온다. 확장 유클리드는 같은 루프에서 쌍 둘을 더 데리고 가서, 끝에 a * x + b * y = gcd 인 x 와
+// y 도 얻는다(베주). gcd 가 1 이면 x 는 b 를 법으로 한 a 의 역원이다. 빠른 거듭제곱은 밑을 제곱하고 지수를 반으로 줄이며,
+// 지수가 홀수일 때마다 밑을 곱해 넣는다. 마지막 두 줄은 작은 RSA 다: 3233 = 61 * 53 이고, 17 과 2753 은 3120 = 60 * 52
+// 를 법으로 서로 역원이다.
+
+void main() {
+    i64 g = gcd(1071, 462);
+
+    println!("gcd(1071, 462) = {g}, lcm = {}", 1071 / g * 462);
+
+    (i64 d, i64 x, i64 y) = extended(240, 46);
+
+    println!("240 * {x} + 46 * {y} = {d}");
+    print_inverse(17, 3120);
+    print_inverse(6, 9);
+
+    i64 secret = power(65, 17, 3233);
+
+    println!("65^17 mod 3233 = {secret}");
+    println!("{secret}^2753 mod 3233 = {}", power(secret, 2753, 3233));
+}
+
+i64 gcd(i64 a, i64 b) {
+    mut i64 x = a;
+    mut i64 y = b;
+
+    while(y != 0) { (x, y) = (y, x % y); }
+
+    return(x);
+}
+
+// Hands back (gcd, x, y) with a * x + b * y = gcd.
+// a * x + b * y = gcd 인 (gcd, x, y) 를 돌려준다.
+(i64, i64, i64) extended(i64 a, i64 b) {
+    (mut i64 r0, mut i64 r1) = (a, b);
+    (mut i64 x0, mut i64 x1) = (1, 0);
+    (mut i64 y0, mut i64 y1) = (0, 1);
+
+    while(r1 != 0) {
+        i64 q = r0 / r1;
+
+        (r0, r1) = (r1, r0 - q * r1);
+        (x0, x1) = (x1, x0 - q * x1);
+        (y0, y1) = (y1, y0 - q * y1);
+    }
+
+    return((r0, x0, y0));
+}
+
+void print_inverse(i64 a, i64 m) {
+    (i64 d, i64 x, i64 _) = extended(a, m);
+
+    if(d == 1) {
+        println!("inverse of {a} mod {m} = {}", x.rem_euclid(m));
+    } else {
+        println!("{a} has no inverse mod {m}");
+    }
+}
+
+// base^exp mod m by squaring: one step per bit of exp.
+// 제곱으로 구하는 base^exp mod m: exp 의 비트마다 한 걸음.
+i64 power(i64 base, i64 exp, i64 m) {
+    mut i64 result = 1;
+    mut i64 b = base % m;
+    mut i64 e = exp;
+
+    while(e > 0) {
+        if(e % 2 == 1) { result = result * b % m; }
+        b = b * b % m;
+        e /= 2;
+    }
+
+    return(result);
+}

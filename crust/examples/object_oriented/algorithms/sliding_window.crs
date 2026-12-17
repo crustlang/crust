@@ -1,0 +1,113 @@
+// expect: 1 2 4 7 9 11 15: pairs that make 16: 1+15, 7+9|1 2 4 7 9 11 15: pairs that make 30: none|abcabcbb: abc|pwwkew: wke|dvdf: vdf
+// Two pointers and a sliding window, object-oriented: SortedNumbers keeps its items in order and answers
+// pairs_making(target) with two fingers that walk in from both ends; the answer is a Pairs value that shows itself,
+// or "none". A Window walks over a word as an iterator: each next() takes in one more letter on the right, pulls the
+// start up past an earlier copy of that letter, and hands out the window it now holds. The longest one is picked from
+// those windows by widest(), the first on a tie.
+// 두 포인터와 미끄러지는 창을 객체지향으로. SortedNumbers 는 제 원소를 정렬해 두고, pairs_making(target) 에 양 끝에서 안으로
+// 걸어오는 두 손가락으로 답한다. 답은 스스로를 보이는(없으면 "none") Pairs 값이다. Window 는 이터레이터로 낱말 위를 걷는다:
+// next() 마다 오른쪽 글자 하나를 들이고, 그 글자의 앞 사본을 지나도록 시작을 끌어올린 뒤, 지금 가진 창을 내준다. 가장 긴
+// 것은 widest() 가 그 창들 가운데서 고르고, 길이가 같으면 처음 것이다.
+
+use std::fmt;
+use std::ops::Range;
+
+struct Pairs {
+    Vec<(u32, u32)> found;
+}
+
+impl fmt::Display for Pairs {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        if(self.found.is_empty()) { return(write!(f, "none")); }
+
+        return(write!(f, "{}", self.found.iter().map((&(u32, u32) pair) -> format!("{}+{}", pair.0, pair.1)).collect::<Vec<String>>().join(", ")));
+    }
+}
+
+struct SortedNumbers {
+    Vec<u32> items;
+}
+
+impl SortedNumbers {
+    SortedNumbers new(&[u32] items) {
+        mut Vec<u32> sorted = items.to_vec();
+
+        sorted.sort();
+
+        return(SortedNumbers { items = sorted });
+    }
+
+    // One finger at each end. Too small a sum moves the left one in, too big moves the right one in.
+    // 양 끝에 손가락 하나씩. 합이 작으면 왼쪽이, 크면 오른쪽이 안으로 온다.
+    Pairs pairs_making(&self, u32 target) {
+        mut Pairs pairs = Pairs { found = Vec::new() };
+        mut usize left = 0;
+        mut usize right = self.items.len() - 1;
+
+        while(left < right) {
+            u32 sum = self.items[left] + self.items[right];
+
+            if(sum < target) {
+                left++;
+            } else if(sum > target) {
+                right--;
+            } else {
+                pairs.found.push((self.items[left], self.items[right]));
+                left++;
+                right--;
+            }
+        }
+
+        return(pairs);
+    }
+}
+
+impl fmt::Display for SortedNumbers {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "{}", self.items.iter().map((&u32 n) -> n.to_string()).collect::<Vec<String>>().join(" ")));
+    }
+}
+
+struct Window<'a> {
+    &'a [u8] bytes;
+    usize start;
+    usize end;
+    usize after_last[256];
+}
+
+impl Window<'_> {
+    Window<'_> over(&str text) {
+        return(Window { bytes = text.as_bytes(), start = 0, end = 0, after_last = {0} });
+    }
+
+    // Runs to the end and keeps the widest window it held, the first one on a tie.
+    // 끝까지 가며 가졌던 가장 넓은 창을 남긴다. 같으면 처음 것.
+    Range<usize> widest(self) {
+        return(self.fold(0..0, (Range<usize> best, Range<usize> now) -> (now.len() > best.len() => now else best)));
+    }
+}
+
+impl Iterator for Window<'_> {
+    typedef Range<usize> Item;
+
+    // Takes in the next letter. If it is already inside, the start moves up just past its last copy.
+    // 다음 글자를 들인다. 이미 안에 있으면 시작이 그 마지막 사본 바로 뒤로 올라간다.
+    Option<Range<usize>> next(&mut self) {
+        if(self.end == self.bytes.len()) { return(None); }
+
+        usize b = self.bytes[self.end] as usize;
+
+        self.start = self.start.max(self.after_last[b]);
+        self.end++;
+        self.after_last[b] = self.end;
+
+        return(Some(self.start..self.end));
+    }
+}
+
+void main() {
+    SortedNumbers numbers = SortedNumbers::new(&[15, 1, 9, 4, 11, 2, 7]);
+
+    for(u32 target in [16, 30]) { println!("{numbers}: pairs that make {target}: {}", numbers.pairs_making(target)); }
+    for(&str word in ["abcabcbb", "pwwkew", "dvdf"]) { println!("{word}: {}", &word[Window::over(word).widest()]); }
+}

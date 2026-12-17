@@ -1,0 +1,52 @@
+// expect: 4 groups|A B C|D E|F G|H
+// Strongly connected components, functional: Kosaraju's method with recursion and new values only. The first walk
+// is a fold over the places. It hands a pair along, the places seen and the places done, and gives back larger
+// ones. The second walk goes over the links turned around, in the reverse of the done order. It is a fold, too: each
+// place not yet in a group starts a new group, which is every place still reachable backward from it.
+// 강하게 연결된 요소를 함수형으로. 재귀와 새 값만으로 쓰는 코사라주 방법이다. 첫 걷기는 곳들에 대한 fold 다. 본 곳과
+// 끝난 곳의 쌍을 넘기며 더 큰 것을 돌려받는다. 둘째 걷기는 연결을 뒤집어서, 끝난 순서의 거꾸로 걷는다. 이것도 fold 다:
+// 아직 무리가 없는 곳마다 새 무리를 시작하고, 그 무리는 거기서 거꾸로 아직 닿는 모든 곳이다.
+
+use std::collections::BTreeSet;
+
+typedef BTreeSet<char> Group;
+
+const (char, char) LINKS[10] = [
+    ('A', 'B'), ('B', 'C'), ('C', 'A'), ('C', 'D'), ('D', 'E'),
+    ('E', 'D'), ('E', 'F'), ('F', 'G'), ('G', 'F'), ('G', 'H'),
+];
+
+void main() {
+    Group places = LINKS.iter().flat_map((&(char, char) link) -> [link.0, link.1]).collect();
+    (Group _, Vec<char> done) = places.iter().fold((Group::new(), Vec::new()), ((Group seen, Vec<char> done), &char place) ->
+        walk(*place, seen, done));
+    Vec<Group> groups = done.iter().rev().fold(Vec::new(), (Vec<Group> found, &char place) ->
+        (found.iter().any((&Group group) -> group.contains(place)) => found else {
+            Group taken = found.iter().flatten().copied().collect();
+
+            yield [found, Vec::from([back_from(*place, &taken, Group::new())])].concat();
+        }));
+
+    println!("{} groups", groups.len());
+    groups.iter().for_each((&Group group) -> println!("{}", group.iter().map((&char name) -> name.to_string()).collect::<Vec<String>>().join(" ")));
+}
+
+// Visits a place and everything ahead of it, then puts the place after them in the done list.
+// 한 곳과 그 앞의 모든 곳을 방문하고, 그 뒤에 그곳을 끝난 목록에 넣는다.
+(Group, Vec<char>) walk(char place, Group seen, Vec<char> done) {
+    if(seen.contains(&place)) { return((seen, done)); }
+
+    (Group seen_after, Vec<char> done_after) = LINKS.iter().filter((&&(char, char) link) -> link.0 == place)
+        .fold((seen.into_iter().chain([place]).collect(), done), ((Group seen, Vec<char> done), &(char, char) link) -> walk(link.1, seen, done));
+
+    return((seen_after, [done_after, Vec::from([place])].concat()));
+}
+
+// The places that reach this one, not taken by an earlier group, and the ones found so far.
+// 이곳에 닿는 곳들 가운데 앞선 무리가 가져가지 않은 것, 그리고 지금까지 찾은 것.
+Group back_from(char place, &Group taken, Group found) {
+    if(taken.contains(&place) || found.contains(&place)) { return(found); }
+
+    return(LINKS.iter().filter((&&(char, char) link) -> link.1 == place)
+        .fold(found.into_iter().chain([place]).collect(), (Group group, &(char, char) link) -> back_from(link.0, taken, group)));
+}

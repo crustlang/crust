@@ -1,0 +1,85 @@
+// expect: solutions for n = 1..8: 1 0 0 2 10 4 40 92|first board for n = 6:|. Q . . . .|. . . Q . .|. . . . . Q|Q . . . . .|. . Q . . .|. . . . Q .
+// N queens, object-oriented: a Board knows its size and the column of the queen in each row filled so far. It
+// answers fits() for a column in the next row, and its own recursive methods do the backtracking: count() puts a
+// queen down, counts what follows, and takes it back up; fill() stops at the first full board. Display draws it.
+// N 퀸을 객체지향으로. Board 는 제 크기와, 지금까지 채운 줄마다 퀸의 열을 안다. 다음 줄의 열에 대해 fits() 로 답하고,
+// 제 재귀 메서드가 백트래킹을 한다: count() 는 퀸을 놓고, 뒤따르는 것을 세고, 다시 집어 든다. fill() 은 다 채운 첫 판에서
+// 멈춘다. Display 가 판을 그린다.
+
+use std::fmt;
+
+struct Board {
+    usize size;
+    Vec<usize> queens;
+}
+
+impl Board {
+    Board new(usize size) {
+        return(Board { size, queens = Vec::new() });
+    }
+
+    bool full(&self) {
+        return(self.queens.len() == self.size);
+    }
+
+    // A column fits in the next row when no queen above shares it or a diagonal.
+    // 위의 어떤 퀸과도 열이나 대각선을 나누지 않으면 그 열은 다음 줄에 맞는다.
+    bool fits(&self, usize col) {
+        usize row = self.queens.len();
+
+        return(self.queens.iter().enumerate().all(((usize r, &usize c)) -> *c != col && c.abs_diff(col) != row - r));
+    }
+
+    usize count(&mut self) {
+        if(self.full()) { return(1); }
+
+        mut usize found = 0;
+
+        for(usize col in 0..self.size) {
+            if(self.fits(col)) {
+                self.queens.push(col);
+                found += self.count();
+                self.queens.pop();
+            }
+        }
+
+        return(found);
+    }
+
+    // Fills the board up to the first full one; false when there is none.
+    // 첫 번째 다 찬 판까지 채운다. 그런 판이 없으면 false.
+    bool fill(&mut self) {
+        if(self.full()) { return(true); }
+        for(usize col in 0..self.size) {
+            if(self.fits(col)) {
+                self.queens.push(col);
+                if(self.fill()) { return(true); }
+                self.queens.pop();
+            }
+        }
+
+        return(false);
+    }
+}
+
+impl fmt::Display for Board {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        for(&usize queen in self.queens.iter()) {
+            Vec<&str> cells = (0..self.size).map((usize col) -> (col == *queen => "Q" else ".")).collect();
+
+            writeln!(f, "{}", cells.join(" "))?;
+        }
+
+        return(Ok(void));
+    }
+}
+
+void main() {
+    Vec<String> counts = (1..=8).map((usize n) -> Board::new(n).count().to_string()).collect();
+
+    println!("solutions for n = 1..8: {}", counts.join(" "));
+
+    mut Board six = Board::new(6);
+
+    if(six.fill()) { print!("first board for n = 6:\n{six}"); }
+}

@@ -1,0 +1,125 @@
+// expect: 4 groups|A B C|D E|F G|H
+// Strongly connected components, object-oriented: Tarjan's method. A Graph is built link by link. Asked for its
+// groups, it sets up a Tarjan object for one search and lets it visit every place. Tarjan owns all the state of the
+// walk: the order in which each place was first seen, the lowest such number each place can get back to, and a stack
+// of open places. When a place cannot get back above itself, it heads a group, and the group is popped off the stack.
+// 강하게 연결된 요소를 객체지향으로. 타잔의 방법이다. Graph 는 연결을 하나씩 더해 만든다. 무리를 물으면 찾기 한 번을 위한
+// Tarjan 객체를 세우고 모든 곳을 방문하게 한다. Tarjan 은 걷기의 상태를 모두 든다: 각 곳을 처음 본 순서, 각 곳이 되돌아갈
+// 수 있는 가장 작은 그 번호, 열린 곳들의 스택. 어떤 곳이 자기보다 위로 되돌아갈 수 없으면 그곳이 무리의 머리이고, 그 무리를
+// 스택에서 꺼낸다.
+
+#[derive(Default)]
+struct Graph {
+    Vec<char> names;
+    Vec<Vec<usize>> links;
+}
+
+impl Graph {
+    Graph link(mut self, char from, char to) {
+        (usize a, usize b) = (self.at(from), self.at(to));
+
+        self.links[a].push(b);
+
+        return(self);
+    }
+
+    // The number of a place, added the first time it is seen.
+    // 곳의 번호. 처음 보면 더한다.
+    usize at(&mut self, char name) {
+        if(!self.names.contains(&name)) {
+            self.names.push(name);
+            self.links.push(Vec::new());
+        }
+
+        return(self.names.iter().position((&char n) -> *n == name).unwrap_or(0));
+    }
+
+    // The groups in the order the links lead, each in name order.
+    // 연결이 이끄는 순서의 무리들. 무리마다 이름 순서다.
+    Vec<Vec<char>> groups(&self) {
+        mut Tarjan search = Tarjan::new(self);
+
+        for(usize place in 0..self.names.len()) {
+            if(search.seen[place].is_none()) { search.visit(place); }
+        }
+        search.groups.reverse();
+
+        return(search.groups.iter().map((&Vec<usize> group) -> {
+            mut Vec<char> names = group.iter().map((&usize place) -> self.names[*place]).collect::<Vec<char>>();
+
+            names.sort();
+
+            return(names);
+        }).collect());
+    }
+}
+
+struct Tarjan<'g> {
+    &'g Graph graph;
+    Vec<Option<usize>> seen;
+    Vec<usize> low;
+    Vec<usize> stack;
+    Vec<bool> on_stack;
+    Vec<Vec<usize>> groups;
+}
+
+impl<'g> Tarjan<'g> {
+    Tarjan<'g> new(&'g Graph graph) {
+        usize count = graph.names.len();
+
+        return(Tarjan {
+            graph,
+            seen = Vec::init(None, count),
+            low = Vec::init(0, count),
+            stack = Vec::new(),
+            on_stack = Vec::init(false, count),
+            groups = Vec::new(),
+        });
+    }
+
+    void visit(&mut self, usize place) {
+        usize number = self.seen.iter().flatten().count();
+
+        self.seen[place] = Some(number);
+        self.low[place] = number;
+        self.stack.push(place);
+        self.on_stack[place] = true;
+        for(usize next in self.graph.links[place].iter().copied()) {
+            switch(self.seen[next]) {
+                None => {
+                    self.visit(next);
+                    self.low[place] = self.low[place].min(self.low[next]);
+                }
+                Some(usize other) => {
+                    if(self.on_stack[next]) { self.low[place] = self.low[place].min(other); }
+                }
+            }
+        }
+        if(self.low[place] == number) { self.close_group(place); }
+    }
+
+    // Pops places off the stack down to the head, and they make one group.
+    // 머리까지 스택에서 곳들을 꺼내고, 그것들이 한 무리가 된다.
+    void close_group(&mut self, usize head) {
+        mut Vec<usize> group = Vec::new();
+
+        while(Some(usize place) = self.stack.pop()) {
+            self.on_stack[place] = false;
+            group.push(place);
+            if(place == head) { break; }
+        }
+        self.groups.push(group);
+    }
+}
+
+void main() {
+    Graph graph = Graph::default()
+        .link('A', 'B').link('B', 'C').link('C', 'A').link('C', 'D').link('D', 'E')
+        .link('E', 'D').link('E', 'F').link('F', 'G').link('G', 'F').link('G', 'H');
+    Vec<Vec<char>> groups = graph.groups();
+
+    println!("{} groups", groups.len());
+    for(&Vec<char> group in groups.iter()) {
+        println!("{}", group.iter().map((&char name) -> name.to_string()).collect::<Vec<String>>().join(" "));
+    }
+}

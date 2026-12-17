@@ -1,0 +1,69 @@
+// expect: numbers: 10 22 9 33 21 50 41 60 80 3|pile tops: 3 21 33 41 60 80|longest: 6 numbers, 10 22 33 41 60 80
+// Longest increasing subsequence, object-oriented: a Piles object plays patience. add() puts one number on the
+// leftmost pile whose top is not smaller, found by a binary search (partition_point), and the number remembers the
+// top of the pile to its left. The piles can be built with collect() (FromIterator). Asked for tops() they show the
+// pile tops, and longest() follows the remembered links back from the last pile to hand back one real answer.
+// 최장 증가 부분 수열을 객체지향으로. Piles 객체가 페이션스를 한다. add() 는 수 하나를 맨 위가 더 작지 않은 가장 왼쪽
+// 더미에 올린다. 더미는 이진 탐색(partition_point)으로 찾고, 수는 왼쪽 더미의 맨 위를 기억한다. collect() 로
+// 만들 수 있다(FromIterator). tops() 는 더미의 맨 위들을 보이고, longest() 는 마지막 더미에서부터 기억한 고리를 거꾸로
+// 따라가 진짜 답 하나를 돌려준다.
+
+struct Card {
+    i32 value;
+    Option<usize> before;
+}
+
+struct Piles {
+    Vec<Card> cards;
+    Vec<usize> tops;
+}
+
+impl Piles {
+    void add(&mut self, i32 value) {
+        usize pile = self.tops.partition_point((&usize top) -> self.cards[*top].value < value);
+        Option<usize> before = (pile > 0 => Some(self.tops[pile - 1]) else None);
+
+        self.cards.push(Card { value, before });
+        if(pile == self.tops.len()) { self.tops.push(self.cards.len() - 1); } else { self.tops[pile] = self.cards.len() - 1; }
+    }
+
+    Vec<i32> tops(&self) {
+        return(self.tops.iter().map((&usize top) -> self.cards[*top].value).collect());
+    }
+
+    Vec<i32> longest(&self) {
+        mut Vec<i32> found = Vec::new();
+        mut Option<usize> at = self.tops.last().copied();
+
+        while(Some(usize card) = at) {
+            found.insert(0, self.cards[card].value);
+            at = self.cards[card].before;
+        }
+
+        return(found);
+    }
+}
+
+impl FromIterator<i32> for Piles {
+    Self from_iter<IntoIterator<Item = i32> I>(I source) {
+        mut Piles piles = Piles { cards = Vec::new(), tops = Vec::new() };
+
+        for(i32 value in source) { piles.add(value); }
+
+        return(piles);
+    }
+}
+
+void main() {
+    Vec<i32> numbers = Vec::from([10, 22, 9, 33, 21, 50, 41, 60, 80, 3]);
+    Piles piles = numbers.iter().copied().collect();
+    Vec<i32> longest = piles.longest();
+
+    println!("numbers: {}", joined(&numbers));
+    println!("pile tops: {}", joined(&piles.tops()));
+    println!("longest: {} numbers, {}", longest.len(), joined(&longest));
+}
+
+String joined(&[i32] numbers) {
+    return(numbers.iter().map((&i32 n) -> n.to_string()).collect::<Vec<String>>().join(" "));
+}

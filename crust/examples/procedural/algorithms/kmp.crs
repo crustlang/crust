@@ -1,0 +1,61 @@
+// expect: abcab in abcabcabxabcab: table 0 0 0 1 2, found at 0 3 9|aaa in aaaaa: table 0 1 2, found at 0 1 2
+// Knuth-Morris-Pratt, procedural: first the prefix table. table[i] is the length of the longest part at the start
+// of the pattern that also ends at place i (not the whole of it). Then one pass over the text keeps a count of
+// matched letters. When a letter does not fit, the count falls back through the table instead of going back in the
+// text, so no letter of the text is looked at twice.
+// 크누스-모리스-프랫을 절차형으로. 먼저 접두사 테이블을 만든다. table[i] 는 패턴의 앞부분 가운데 자리 i 에서도 끝나는
+// 가장 긴 것의 길이다(전체는 빼고). 그다음 텍스트를 한 번 지나가며 맞은 글자 수를 센다. 글자가 안 맞으면 텍스트에서
+// 뒤로 가지 않고 테이블을 따라 수를 줄이니, 텍스트의 글자를 두 번 보지 않는다.
+
+void main() {
+    show("abcab", "abcabcabxabcab");
+    show("aaa", "aaaaa");
+}
+
+void show(&str pattern, &str text) {
+    Vec<usize> table = prefix_table(pattern.as_bytes());
+    Vec<usize> found = find_all(pattern.as_bytes(), &table, text.as_bytes());
+
+    println!("{pattern} in {text}: table {}, found at {}", joined(&table), joined(&found));
+}
+
+Vec<usize> prefix_table(&[u8] pattern) {
+    mut Vec<usize> table = Vec::init(0, pattern.len());
+    mut usize matched = 0;
+
+    for(usize i in 1..pattern.len()) {
+        // Fall back to a shorter start until the next letter fits, or nothing is left.
+        // 다음 글자가 맞거나 남은 것이 없을 때까지 더 짧은 앞부분으로 물러난다.
+        while(matched > 0 && pattern[i] != pattern[matched]) {
+            matched = table[matched - 1];
+        }
+        if(pattern[i] == pattern[matched]) { matched++; }
+        table[i] = matched;
+    }
+
+    return(table);
+}
+
+Vec<usize> find_all(&[u8] pattern, &[usize] table, &[u8] text) {
+    mut Vec<usize> found = Vec::new();
+    mut usize matched = 0;
+
+    for(usize i in 0..text.len()) {
+        while(matched > 0 && text[i] != pattern[matched]) {
+            matched = table[matched - 1];
+        }
+        if(text[i] == pattern[matched]) { matched++; }
+        if(matched == pattern.len()) {
+            // A whole match ends here. Carry on from the longest start that is still matched.
+            // 여기서 전체가 맞았다. 아직 맞은 가장 긴 앞부분에서 이어 간다.
+            found.push(i + 1 - pattern.len());
+            matched = table[matched - 1];
+        }
+    }
+
+    return(found);
+}
+
+String joined(&[usize] numbers) {
+    return(numbers.iter().map((&usize n) -> n.to_string()).collect::<Vec<String>>().join(" "));
+}

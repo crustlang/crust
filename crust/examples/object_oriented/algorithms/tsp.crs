@@ -1,0 +1,112 @@
+// expect: best tour A-E-D-B-C-A, length 32|nearest neighbour A-E-B-C-D-A, length 38
+// Travelling salesman, object-oriented: a Map owns the city names and the distances, and can measure a Tour. Two
+// planners sit behind one trait, Planner. HeldKarp fills a table over sets of cities kept as bits, where each cell is
+// the shortest way from A through that set to one end city, and reads the best tour back. NearestNeighbour always
+// goes to the closest city not yet seen. Both hand back a Tour that shows itself with the Map's names.
+// 외판원 문제를 객체지향으로. Map 은 도시 이름과 거리를 가지고 Tour 의 길이를 잴 수 있다. 두 계획자가 트레이트 Planner
+// 하나 뒤에 있다. HeldKarp 는 비트로 든 도시 집합들에 대한 테이블을 채운다. 칸마다 A 에서 그 집합을 지나 끝 도시 하나로
+// 가는 가장 짧은 길이고, 가장 좋은 투어를 거꾸로 읽어 낸다. NearestNeighbour 는 늘 아직 안 간 가장 가까운 도시로 간다.
+// 둘 다 Map 의 이름으로 스스로를 보이는 Tour 를 돌려준다.
+
+struct Map {
+    Vec<char> names;
+    Vec<Vec<u32>> distance;
+}
+
+impl Map {
+    usize cities(&self) {
+        return(self.names.len());
+    }
+
+    u32 length(&self, &Tour tour) {
+        return(tour.stops.windows(2).map((&[usize] leg) -> self.distance[leg[0]][leg[1]]).sum());
+    }
+
+    String show(&self, &Tour tour) {
+        return(tour.stops.iter().map((&usize city) -> self.names[*city].to_string()).collect::<Vec<String>>().join("-"));
+    }
+}
+
+// The cities in the order they are visited, back to A at the end.
+// 들르는 차례대로의 도시들. 끝에서 A 로 돌아온다.
+struct Tour {
+    Vec<usize> stops;
+}
+
+trait Planner {
+    Tour plan(&self, &Map map);
+}
+
+struct HeldKarp;
+
+impl Planner for HeldKarp {
+    Tour plan(&self, &Map map) {
+        usize n = map.cities();
+        usize all = (1 << n) - 2;
+        // best[set][end]: the length and the city before end, for the shortest way from A through set to end.
+        // best[set][end]: A 에서 set 을 지나 end 로 가는 가장 짧은 길의 길이와, end 바로 앞 도시.
+        mut Vec<Vec<Option<(u32, usize)>>> best = Vec::init(Vec::init(None, n), 1 << n);
+
+        for(usize end in 1..n) { best[1 << end][end] = Some((map.distance[0][end], 0)); }
+        for(usize set in (2..=all).step_by(2)) {
+            for(usize end in (1..n).filter((&usize c) -> set & (1 << c) != 0)) {
+                for(usize before in 1..n) {
+                    require (u32 length, usize _) = best[set & !(1 << end)][before] {
+                        u32 longer = length + map.distance[before][end];
+
+                        if(best[set][end].is_none_or(((u32 known, usize _)) -> longer < known)) { best[set][end] = Some((longer, before)); }
+                    }
+                }
+            }
+        }
+
+        mut usize at = (1..n).min_by_key((&usize end) -> best[all][*end].map_or(u32::MAX, ((u32 length, usize _)) -> length + map.distance[*end][0])).unwrap_or(0);
+        mut usize set = all;
+        mut Vec<usize> stops = Vec::from([at, 0]);
+
+        while(Some((u32 _, usize before)) = best[set][at]) {
+            set &= !(1 << at);
+            at = before;
+            stops.insert(0, at);
+        }
+
+        return(Tour { stops });
+    }
+}
+
+struct NearestNeighbour;
+
+impl Planner for NearestNeighbour {
+    Tour plan(&self, &Map map) {
+        mut Vec<usize> stops = Vec::from([0]);
+
+        while(stops.len() < map.cities()) {
+            usize at = stops[stops.len() - 1];
+            require usize next = (1..map.cities()).filter((&usize c) -> !stops.contains(c)).min_by_key((&usize c) -> map.distance[at][*c]) else { break; }
+
+            stops.push(next);
+        }
+        stops.push(0);
+
+        return(Tour { stops });
+    }
+}
+
+void main() {
+    Map map = Map {
+        names = Vec::from(['A', 'B', 'C', 'D', 'E']),
+        distance = Vec::from([
+            Vec::from([0, 12, 10, 19, 8]),
+            Vec::from([12, 0, 3, 7, 2]),
+            Vec::from([10, 3, 0, 6, 20]),
+            Vec::from([19, 7, 6, 0, 4]),
+            Vec::from([8, 2, 20, 4, 0]),
+        ]),
+    };
+
+    for((&str label, &dyn Planner planner) in [("best tour", &HeldKarp as &dyn Planner), ("nearest neighbour", &NearestNeighbour)]) {
+        Tour tour = planner.plan(&map);
+
+        println!("{label} {}, length {}", map.show(&tour), map.length(&tour));
+    }
+}

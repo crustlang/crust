@@ -1,0 +1,114 @@
+// expect: tree: B-C 1, B-D 2, D-E 2, A-C 3, D-F 5|total 13|left out: A-B 4, C-D 4, C-E 6, E-F 7
+// Minimum spanning tree, object-oriented: a Network is built road by road. Asked for its cheapest tree, it hands
+// its roads to Kruskal's method: shortest first, and a DisjointSets object says whether a road joins two groups or
+// would close a loop. The answer is a SpanningTree object. It keeps the roads it took and the roads it left out,
+// knows its total length, and shows itself with Display. Each Road shows itself, too.
+// 최소 신장 트리를 객체지향으로. Network 는 길을 하나씩 더해 만든다. 가장 싼 트리를 물으면 제 길들을 크루스칼 방법에
+// 넘긴다. 짧은 것부터 보고, DisjointSets 객체가 그 길이 두 무리를 잇는지 고리를 만드는지 말해 준다. 답은 SpanningTree
+// 객체다. 고른 길과 뺀 길을 들고, 전체 길이를 알고, Display 로 스스로를 보인다. Road 도 스스로를 보인다.
+
+use std::fmt;
+
+#[derive(Clone, Copy)]
+struct Road {
+    char from;
+    char to;
+    u32 length;
+}
+
+impl fmt::Display for Road {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "{}-{} {}", self.from, self.to, self.length));
+    }
+}
+
+struct DisjointSets {
+    Vec<usize> parent;
+}
+
+impl DisjointSets {
+    DisjointSets new(usize count) {
+        return(DisjointSets { parent = (0..count).collect() });
+    }
+
+    usize head(&self, usize town) {
+        mut usize at = town;
+
+        while(self.parent[at] != at) { at = self.parent[at]; }
+
+        return(at);
+    }
+
+    // False when the two were in one group already.
+    // 둘이 이미 한 무리였으면 false.
+    bool join(&mut self, usize a, usize b) {
+        (usize first, usize second) = (self.head(a), self.head(b));
+
+        if(first == second) { return(false); }
+        self.parent[first] = second;
+
+        return(true);
+    }
+}
+
+#[derive(Default)]
+struct Network {
+    Vec<char> towns;
+    Vec<Road> roads;
+}
+
+impl Network {
+    Network road(mut self, char from, char to, u32 length) {
+        for(char town in [from, to]) {
+            if(!self.towns.contains(&town)) { self.towns.push(town); }
+        }
+        self.roads.push(Road { from, to, length });
+
+        return(self);
+    }
+
+    usize at(&self, char town) {
+        return(self.towns.iter().position((&char t) -> *t == town).unwrap_or(0));
+    }
+
+    SpanningTree cheapest_tree(&self) {
+        mut Vec<Road> roads = self.roads.clone();
+        mut DisjointSets sets = DisjointSets::new(self.towns.len());
+        mut SpanningTree tree = SpanningTree { taken = Vec::new(), left_out = Vec::new() };
+
+        roads.sort_by_key((&Road road) -> road.length);
+        for(Road road in roads) {
+            if(sets.join(self.at(road.from), self.at(road.to))) { tree.taken.push(road); } else { tree.left_out.push(road); }
+        }
+
+        return(tree);
+    }
+}
+
+struct SpanningTree {
+    Vec<Road> taken;
+    Vec<Road> left_out;
+}
+
+impl SpanningTree {
+    u32 total(&self) {
+        return(self.taken.iter().map((&Road road) -> road.length).sum());
+    }
+}
+
+impl fmt::Display for SpanningTree {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        String taken = self.taken.iter().map((&Road road) -> road.to_string()).collect::<Vec<String>>().join(", ");
+        String left_out = self.left_out.iter().map((&Road road) -> road.to_string()).collect::<Vec<String>>().join(", ");
+
+        return(write!(f, "tree: {taken}\ntotal {}\nleft out: {left_out}", self.total()));
+    }
+}
+
+void main() {
+    Network network = Network::default()
+        .road('A', 'B', 4).road('A', 'C', 3).road('B', 'C', 1).road('B', 'D', 2).road('C', 'D', 4)
+        .road('C', 'E', 6).road('D', 'E', 2).road('D', 'F', 5).road('E', 'F', 7);
+
+    println!("{}", network.cheapest_tree());
+}

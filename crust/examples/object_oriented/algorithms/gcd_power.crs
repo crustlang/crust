@@ -1,0 +1,99 @@
+// expect: gcd(1071, 462) = 21, lcm = 23562|240 * -9 + 46 * 47 = 2|inverse of 17 mod 3120 = 2753|6 has no inverse mod 9|65^17 mod 3233 = 2790|2790^2753 mod 3233 = 65
+// Gcd and fast power, object-oriented: the trait Euclid gives every i64 a gcd() and an lcm() method. A Bezout value
+// is the answer of extended Euclid for a and b: the gcd and the x and y with a * x + b * y = gcd, and it writes
+// itself out as that sum. A Modulus is arithmetic modulo m: it looks up inverses through Bezout (None when there is
+// none) and raises to a power by squaring. The last two lines are a tiny RSA with the modulus 3233 = 61 * 53.
+// 최대공약수와 빠른 거듭제곱을 객체지향으로. trait Euclid 가 모든 i64 에 gcd() 와 lcm() 메서드를 준다. Bezout 값은 a 와 b
+// 에 대한 확장 유클리드의 답이다: gcd 와 a * x + b * y = gcd 인 x, y. 그리고 스스로를 그 합의 형태로 쓴다. Modulus 는 m 을
+// 법으로 한 셈이다: Bezout 로 역원을 찾고(없으면 None), 제곱으로 거듭제곱을 한다. 마지막 두 줄은 법이
+// 3233 = 61 * 53 인 작은 RSA 다.
+
+use std::fmt;
+
+trait Euclid {
+    Self gcd(self, Self other);
+    Self lcm(self, Self other);
+}
+
+impl Euclid for i64 {
+    i64 gcd(self, i64 other) {
+        return((other == 0 => self else other.gcd(self % other)));
+    }
+
+    i64 lcm(self, i64 other) {
+        return(self / self.gcd(other) * other);
+    }
+}
+
+struct Bezout {
+    i64 a;
+    i64 b;
+    i64 gcd;
+    i64 x;
+    i64 y;
+}
+
+impl Bezout {
+    // Extended Euclid: the same steps as gcd, with x and y carried along.
+    // 확장 유클리드: gcd 와 같은 걸음에 x 와 y 를 데리고 간다.
+    Bezout of(i64 a, i64 b) {
+        if(b == 0) { return(Bezout { a, b, gcd = a, x = 1, y = 0 }); }
+
+        Bezout inner = Bezout::of(b, a % b);
+
+        return(Bezout { a, b, gcd = inner.gcd, x = inner.y, y = inner.x - a / b * inner.y });
+    }
+}
+
+impl fmt::Display for Bezout {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "{} * {} + {} * {} = {}", self.a, self.x, self.b, self.y, self.gcd));
+    }
+}
+
+struct Modulus {
+    i64 m;
+}
+
+impl Modulus {
+    Option<i64> inverse(&self, i64 a) {
+        Bezout found = Bezout::of(a, self.m);
+
+        return((found.gcd == 1 => Some(found.x.rem_euclid(self.m)) else None));
+    }
+
+    // base^exp by squaring: one step per bit of exp.
+    // 제곱으로 구하는 base^exp: exp 의 비트마다 한 걸음.
+    i64 power(&self, i64 base, i64 exp) {
+        mut i64 result = 1;
+        mut i64 b = base % self.m;
+        mut i64 e = exp;
+
+        while(e > 0) {
+            if(e % 2 == 1) { result = result * b % self.m; }
+            b = b * b % self.m;
+            e /= 2;
+        }
+
+        return(result);
+    }
+}
+
+void main() {
+    i64 a = 1071;
+
+    println!("gcd({a}, 462) = {}, lcm = {}", a.gcd(462), a.lcm(462));
+    println!("{}", Bezout::of(240, 46));
+    for((i64 value, i64 m) in [(17, 3120), (6, 9)]) {
+        switch((Modulus { m }).inverse(value)) {
+            Some(i64 inverse) => { println!("inverse of {value} mod {m} = {inverse}"); }
+            None => { println!("{value} has no inverse mod {m}"); }
+        }
+    }
+
+    Modulus rsa = Modulus { m = 3233 };
+    i64 secret = rsa.power(65, 17);
+
+    println!("65^17 mod 3233 = {secret}");
+    println!("{secret}^2753 mod 3233 = {}", rsa.power(secret, 2753));
+}

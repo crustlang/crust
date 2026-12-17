@@ -1,0 +1,58 @@
+// expect: 1 2 4 7 9 11 15: pairs that make 16: 1+15, 7+9|1 2 4 7 9 11 15: pairs that make 30: none|abcabcbb: abc|pwwkew: wke|dvdf: vdf
+// Two pointers and a sliding window, functional. The two fingers are the two ends of a slice: pairs() looks at the
+// first and the last item and calls itself on a shorter slice, dropping the low end when the sum is too small, the
+// high end when it is too big, and both when it is just right. The longest piece with no repeated letter is a fold
+// over the end places; the state (window start, best start, best length) is a new value each step. The new start is
+// found by looking back inside the window for the same letter, so no table is changed in place.
+// 두 포인터와 미끄러지는 창을 함수형으로. 두 손가락은 슬라이스의 두 끝이다: pairs() 는 첫 원소와 마지막 원소를 보고 더 짧은
+// 슬라이스에 대해 자기를 부른다. 합이 모자라면 낮은 끝을, 넘치면 높은 끝을, 꼭 맞으면 둘 다 버린다. 같은 글자가 되풀이되지
+// 않는 가장 긴 조각은 끝 자리들에 대한 fold 다. 상태(창의 시작, 가장 좋은 시작, 가장 좋은 길이)는 걸음마다 새 값이다. 새
+// 시작은 창 안에서 같은 글자를 뒤로 찾아서 구하니, 그 자리에서 바뀌는 테이블이 없다.
+
+use std::cmp::Ordering;
+
+const u32 NUMBERS[7] = [1, 2, 4, 7, 9, 11, 15];
+
+void main() {
+    [16, 30].iter().for_each((&u32 target) -> println!("{}: pairs that make {target}: {}", joined(&NUMBERS), shown(&pairs(&NUMBERS, *target))));
+    ["abcabcbb", "pwwkew", "dvdf"].iter().for_each((&&str word) -> println!("{word}: {}", longest_unique(word)));
+}
+
+// Every pair in the sorted items that adds up to target, from the outside in.
+// 정렬된 원소에서 더해서 target 이 되는 모든 쌍. 바깥에서 안으로.
+Vec<(u32, u32)> pairs(&[u32] items, u32 target) {
+    return(choose(items) {
+        [&auto low, &auto middle @ .., &auto high] => choose((*low + *high).cmp(&target)) {
+            Ordering::Less => pairs(&items[1..], target),
+            Ordering::Greater => pairs(&items[..items.len() - 1], target),
+            Ordering::Equal => std::iter::once((*low, *high)).chain(pairs(middle, target)).collect(),
+        },
+        _ => Vec::new(),
+    });
+}
+
+// The longest piece of text with no letter in it twice; the first one when there are several.
+// 같은 글자가 두 번 들어 있지 않은 가장 긴 조각. 여럿이면 처음 것.
+&str longest_unique(&str text) {
+    &[u8] bytes = text.as_bytes();
+    (usize _, usize best_start, usize best_length) = (0..bytes.len()).fold((0, 0, 0), ((usize from, usize best_start, usize best_length), usize end) -> {
+        // A copy of this letter inside the window pushes the start just past it.
+        // 창 안에 이 글자의 사본이 있으면 시작이 그 바로 뒤로 밀린다.
+        usize start = bytes[from..end].iter().rposition((&u8 b) -> *b == bytes[end]).map_or(from, (usize at) -> from + at + 1);
+        usize length = end + 1 - start;
+
+        return((length > best_length => (start, start, length) else (start, best_start, best_length)));
+    });
+
+    return(&text[best_start..best_start + best_length]);
+}
+
+String shown(&[(u32, u32)] pairs) {
+    Vec<String> each = pairs.iter().map((&(u32, u32) pair) -> format!("{}+{}", pair.0, pair.1)).collect();
+
+    return((each.is_empty() => String::from("none") else each.join(", ")));
+}
+
+String joined(&[u32] items) {
+    return(items.iter().map((&u32 n) -> n.to_string()).collect::<Vec<String>>().join(" "));
+}

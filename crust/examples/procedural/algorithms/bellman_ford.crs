@@ -1,0 +1,110 @@
+// expect: to T: 2 via S-Y-X-T|to X: 4 via S-Y-X|to Y: 7 via S-Y|to Z: -2 via S-Y-X-T-Z|second graph: negative cycle A-B-C-A, weight -1
+// Bellman-Ford, procedural: shortest paths from S when some roads have a negative length. The roads are an array of
+// (from, to, length). Each round looks at every road and lets it shorten the way to its end; with five places, four
+// rounds are always enough. If a fifth round can still shorten a way, there is a loop whose lengths add up to less
+// than zero. Then we walk back along `previous` until we are surely inside the loop, and read the loop off there.
+// 벨만-포드를 절차형으로. 어떤 길의 길이가 음수일 때 S 에서의 최단 경로다. 길은 (출발, 도착, 길이)의 배열이다. 라운드마다
+// 모든 길을 보고, 그 길이 끝 지점까지의 거리를 줄이게 한다. 지점이 다섯이면 네 라운드로 늘 충분하다. 다섯째 라운드에서도
+// 거리가 줄면, 길이의 합이 0 보다 작은 고리가 있다. 그러면 previous 를 따라 고리 안에 들어설 만큼 거슬러 가서, 거기서부터
+// 고리를 읽어 낸다.
+
+const usize PLACES = 5;
+const usize NONE = PLACES;
+
+const (usize, usize, i32) ROADS[10] = [
+    (0, 1, 6), (0, 3, 7), (1, 2, 5), (1, 3, 8), (1, 4, -4),
+    (2, 1, -2), (3, 2, -3), (3, 4, 9), (4, 0, 2), (4, 2, 7),
+];
+
+const (usize, usize, i32) LOOPED[5] = [(0, 1, 1), (1, 2, 2), (2, 3, -4), (3, 1, 1), (3, 4, 3)];
+
+void main() {
+    char names[PLACES] = ['S', 'T', 'X', 'Y', 'Z'];
+    mut i32 distance[PLACES] = {0};
+    mut usize previous[PLACES] = {NONE};
+
+    if(relax(&ROADS, &mut distance, &mut previous) == NONE) {
+        for(usize place in 1..PLACES) {
+            println!("to {}: {} via {}", names[place], distance[place], path(&names, &previous, place));
+        }
+    }
+
+    char looped_names[PLACES] = ['S', 'A', 'B', 'C', 'D'];
+
+    usize changed = relax(&LOOPED, &mut distance, &mut previous);
+
+    if(changed != NONE) {
+        Vec<usize> cycle = cycle_through(&previous, changed);
+        mut i32 weight = 0;
+
+        for(usize step in 0..cycle.len() - 1) {
+            for(*(usize from, usize to, i32 length) in LOOPED.iter()) {
+                if(from == cycle[step] && to == cycle[step + 1]) { weight += length; }
+            }
+        }
+        println!("second graph: negative cycle {}, weight {weight}", path_of(&looped_names, &cycle));
+    }
+}
+
+// Sets up the two arrays, then runs the rounds from place 0. Answers a place that the fifth round still changed, or
+// NONE. It stops early when a round changes nothing.
+// 두 배열을 준비하고 0 번 지점에서 라운드를 돌린다. 다섯째 라운드에서도 바뀐 지점을 답하고, 없으면 NONE. 아무것도
+// 바뀌지 않는 라운드가 오면 일찍 멈춘다.
+usize relax(&[(usize, usize, i32)] roads, &mut [i32] distance, &mut [usize] previous) {
+    mut usize changed = NONE;
+
+    for(usize place in 0..PLACES) {
+        distance[place] = i32::MAX;
+        previous[place] = NONE;
+    }
+    distance[0] = 0;
+    for(usize round in 0..PLACES) {
+        changed = NONE;
+        for(*(usize from, usize to, i32 length) in roads.iter()) {
+            if(distance[from] != i32::MAX && distance[from] + length < distance[to]) {
+                distance[to] = distance[from] + length;
+                previous[to] = from;
+                changed = to;
+            }
+        }
+        if(changed == NONE || round == PLACES - 1) { break; }
+    }
+
+    return(changed);
+}
+
+// The places of the loop in road order, starting and ending at its smallest place.
+// 고리의 지점들을 길의 순서대로. 가장 작은 지점에서 시작해서 거기서 끝난다.
+Vec<usize> cycle_through(&[usize] previous, usize changed) {
+    mut usize at = changed;
+
+    for(usize _ in 0..PLACES) { at = previous[at]; }
+
+    mut Vec<usize> cycle = Vec::from([at]);
+
+    while(previous[cycle[cycle.len() - 1]] != at) { cycle.push(previous[cycle[cycle.len() - 1]]); }
+    cycle.reverse();
+
+    usize smallest = (0..cycle.len()).min_by_key((&usize i) -> cycle[*i]).unwrap_or(0);
+
+    cycle.rotate_left(smallest);
+    cycle.push(cycle[0]);
+
+    return(cycle);
+}
+
+String path(&[char] names, &[usize] previous, usize place) {
+    mut Vec<usize> places = Vec::new();
+    mut usize at = place;
+
+    while(at != NONE) {
+        places.insert(0, at);
+        at = previous[at];
+    }
+
+    return(path_of(names, &places));
+}
+
+String path_of(&[char] names, &[usize] places) {
+    return(places.iter().map((&usize place) -> names[*place].to_string()).collect::<Vec<String>>().join("-"));
+}
