@@ -1,43 +1,39 @@
 // expect: max of 3, 9, 4 = 9|after swap: a = 2, b = 1|hi hi hi|squares: 1 4 9 16 25
-// macro_rules! in procedural style: macros that write statements for you. max_of! calls itself on the rest of
-// its list, swap! trades two variables, repeat! runs a block n times, square! keeps its argument in parens.
-// The body of a macro_rules! stays Rust (let, if … { }), because rustc expands it after crust is read; what
-// you hand a macro, like the block given to repeat!, is crust.
-// macro_rules! 를 절차형으로: 문장을 대신 써 주는 매크로들. max_of! 는 목록의 나머지로 자기를 다시 부르고,
-// swap! 은 두 변수를 맞바꾸고, repeat! 은 블록을 n 번 돌리고, square! 는 인자를 괄호로 감싼다.
-// macro_rules! 의 본문은 Rust 그대로다(let, if … { }). crust 를 읽은 뒤에 rustc 가 펼치기 때문이다.
-// 매크로에 넘기는 것(repeat! 에 주는 블록 같은)은 crust 다.
+// define in procedural style: macros that write statements for you. max_of! calls itself on the rest of
+// its list, swap! trades two variables, repeat! runs a block n times, square! takes its argument whole.
+// A define is C's #define with Rust's care: its body is crust, and rustc puts it in place where it is
+// called. An $x:expr comes in as one piece, so square!(1 + 1) is (1 + 1) * (1 + 1) with no parens written.
+// define 를 절차형으로: 문장을 대신 써 주는 매크로들. max_of! 는 목록의 나머지로 자기를 다시 부르고, swap! 은 두
+// 변수를 맞바꾸고, repeat! 은 블록을 n 번 돌리고, square! 는 인자를 한 덩어리로 받는다. define 은 C 의 #define 에
+// Rust 의 꼼꼼함을 더한 것이다. 본문은 crust 이고, rustc 가 부른 자리에 펼친다. $x:expr 는 한 덩어리로 들어와서,
+// 괄호를 쓰지 않아도 square!(1 + 1) 은 (1 + 1) * (1 + 1) 이다.
 
 // The biggest of one or more values: the first against the biggest of the rest.
 // 값 하나 이상 중 가장 큰 것: 첫 값과 나머지 중 가장 큰 것을 견준다.
-macro_rules! max_of {
+define max_of {
     ($x:expr) => { $x };
-    ($x:expr, $($rest:expr),+) => {{
-        let first = $x;
-        let rest = max_of!($($rest),+);
-        if first > rest { first } else { rest }
-    }};
-}
-
-macro_rules! swap {
-    ($a:ident, $b:ident) => {
-        let held = $a;
-        $a = $b;
-        $b = held;
+    ($x:expr, $( $rest:expr ),+) => {
+        choose(()) {
+            _ => {
+                auto first = $x;
+                auto rest = max_of!($( $rest ),+);
+                yield (first > rest => first else rest);
+            }
+        }
     };
 }
 
-macro_rules! repeat {
-    ($n:expr, $body:block) => {
-        for _ in 0..$n $body
-    };
+define swap($a:ident, $b:ident) {
+    auto held = $a;
+    $a = $b;
+    $b = held;
 }
 
-// The parens matter: square!(1 + 1) is (1 + 1) * (1 + 1), not 1 + 1 * 1 + 1.
-// 괄호가 중요하다: square!(1 + 1) 은 (1 + 1) * (1 + 1) 이지 1 + 1 * 1 + 1 이 아니다.
-macro_rules! square {
-    ($x:expr) => { ($x) * ($x) };
+define repeat($n:expr, $body:block) {
+    for(usize _ in 0..$n) { $body; }
 }
+
+define square($x:expr) { $x * $x }
 
 void main() {
     println!("max of 3, 9, 4 = {}", max_of!(3, 9, 4));

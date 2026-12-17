@@ -1,11 +1,11 @@
 // expect: circle r=2: area 12.57|square side=3: area 9.00|hexagon side=1: area 2.60|total area 24.16
-// macro_rules! in object style: one macro writes a whole kind of shape, the struct and its Shape impl, so a
-// new shape is one line. A Drawing holds any shapes (Box<dyn Shape>) and reports on them. The body of a
-// macro_rules! stays Rust (struct … { r: f64 }, fn …), because rustc expands it after crust is read; the
-// code that uses the shapes is crust.
-// macro_rules! 를 객체 스타일로: 매크로 하나가 도형 한 가지를 통째로, 구조체와 Shape 구현까지 써 준다. 그래서 새
-// 도형은 한 줄이다. Drawing 은 어떤 도형이든(Box<dyn Shape>) 담고 그것들을 알린다. macro_rules! 의 본문은
-// Rust 그대로다(struct … { r: f64 }, fn …). crust 를 읽은 뒤에 rustc 가 펼치기 때문이다. 도형을 쓰는 쪽은 crust 다.
+// define in object style: one macro writes a whole kind of shape, the struct and its Shape impl, so a
+// new shape is one line. A Drawing holds any shapes (Box<dyn Shape>) and reports on them. The body of the
+// define is crust like the rest of the file (f64 r;, f64 area(&self) { … }); rustc puts it in place where
+// shape! is called.
+// define 를 객체 스타일로: 매크로 하나가 도형 한 가지를 통째로, 구조체와 Shape 구현까지 써 준다. 그래서 새 도형은
+// 한 줄이다. Drawing 은 어떤 도형이든(Box<dyn Shape>) 담고 그것들을 알린다. define 의 본문도 파일의 나머지처럼
+// crust 다(f64 r;, f64 area(&self) { … }). rustc 가 shape! 를 부른 자리에 펼친다.
 use std::f64::consts::PI;
 
 trait Shape {
@@ -15,23 +15,21 @@ trait Shape {
 
 // shape!(Name, field, "label", s => area): a struct with one size field, and how its area is worked out.
 // shape!(이름, 필드, "이름표", s => 넓이): 크기 필드 하나를 가진 구조체와, 그 넓이를 구하는 법.
-macro_rules! shape {
-    ($name:ident, $field:ident, $label:expr, $s:ident => $area:expr) => {
-        struct $name {
-            $field: f64,
+define shape($name:ident, $field:ident, $label:expr, $s:ident => $area:expr) {
+    struct $name {
+        f64 $field;
+    }
+
+    impl Shape for $name {
+        f64 area(&self) {
+            auto $s = self;
+            return($area);
         }
 
-        impl Shape for $name {
-            fn area(&self) -> f64 {
-                let $s = self;
-                $area
-            }
-
-            fn label(&self) -> String {
-                format!("{} {}={}", $label, stringify!($field), self.$field)
-            }
+        String label(&self) {
+            return(format!("{} {}={}", $label, stringify!($field), self.$field));
         }
-    };
+    }
 }
 
 shape!(Circle, r, "circle", s => PI * s.r * s.r);

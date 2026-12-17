@@ -1,30 +1,27 @@
 // expect: sum!(1, 2, 3, 4, 5) = 15|compose!(add_one, double, square)(2) = 36|prices: apple 500, pear 900, plum 700|cheap: apple, plum
-// macro_rules! in functional style: macros that build values, never statements. sum! folds its list by
+// define in functional style: macros that build values, never statements. sum! folds its list by
 // calling itself on the rest, compose! chains functions into one, prices! turns key => value pairs into a
-// sorted map. No mut and no loop. The body of a macro_rules! stays Rust (move |x| …), because rustc expands
-// it after crust is read; what is handed to a macro, like the closure given to filter, is crust.
-// macro_rules! 를 함수형으로: 문장이 아니라 값을 만드는 매크로들. sum! 은 나머지로 자기를 다시 불러 목록을 접고,
+// sorted map. No mut and no loop. The body of a define is crust (move (auto x) -> …); rustc puts it in place
+// where the macro is called.
+// define 를 함수형으로: 문장이 아니라 값을 만드는 매크로들. sum! 은 나머지로 자기를 다시 불러 목록을 접고,
 // compose! 는 함수들을 하나로 잇고, prices! 는 key => value 쌍을 정렬된 맵으로 바꾼다. mut 도 루프도 없다.
-// macro_rules! 의 본문은 Rust 그대로다(move |x| …). crust 를 읽은 뒤에 rustc 가 펼치기 때문이다.
-// 매크로에 넘기는 것(filter 에 주는 클로저 같은)은 crust 다.
+// define 의 본문은 crust 다(move (auto x) -> …). rustc 가 매크로를 부른 자리에 펼친다.
 use std::collections::BTreeMap;
 
-macro_rules! sum {
+define sum {
     () => { 0 };
-    ($x:expr $(, $rest:expr)*) => { $x + sum!($($rest),*) };
+    ($x:expr $(, $rest:expr)*) => { $x + sum!($( $rest ),*) };
 }
 
 // compose!(f, g, h)(x) is h(g(f(x))): the first function runs first.
 // compose!(f, g, h)(x) 는 h(g(f(x))) 다. 첫 함수가 먼저 돈다.
-macro_rules! compose {
+define compose {
     ($f:expr) => { $f };
-    ($f:expr, $($rest:expr),+) => { move |x| compose!($($rest),+)($f(x)) };
+    ($f:expr, $( $rest:expr ),+) => { move (auto x) -> compose!($( $rest ),+)($f(x)) };
 }
 
-macro_rules! prices {
-    ($($name:expr => $price:expr),* $(,)?) => {
-        [$(($name, $price)),*].into_iter().collect::<BTreeMap<&str, u32>>()
-    };
+define prices($( $name:expr => $price:expr ),* $(,)?) {
+    [$( ($name, $price) ),*].into_iter().collect::<BTreeMap<&str, u32>>()
 }
 
 i32 add_one(i32 x) { return(x + 1); }
