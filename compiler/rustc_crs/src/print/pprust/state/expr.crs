@@ -144,12 +144,13 @@ impl<'a> State<'a> {
 
     void print_expr_repeat(&mut self, &ast::Expr element,
         &ast::AnonConst count) {
+        // [x; n] is {x, n}.
         auto ib = self.ibox(INDENT_UNIT);
-        self.word("[");
+        self.word("{");
         self.print_expr(element, FixupContext::default());
-        self.word_space(";");
+        self.word_space(",");
         self.print_expr(&count.value, FixupContext::default());
-        self.word("]");
+        self.word("}");
         self.end(ib);
     }
 

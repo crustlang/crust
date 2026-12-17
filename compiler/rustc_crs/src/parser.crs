@@ -249,6 +249,60 @@ i32 nesting(&Parser parser, usize at) {
     });
 }
 
+// How a token changes the depth of ( ), [ ] and { } alone. A < may be a comparison, so it is not counted.
+// 토큰이 ( ), [ ], { } 의 깊이를 어떻게 바꾸는가. < 는 비교일 수 있어서 세지 않는다.
+i32 bracketStep(&Parser parser, usize at) {
+    return(choose(textOf(parser, parser.tokens[at])) {
+        "(" | "[" | "{" => 1,
+        ")" | "]" | "}" => -1,
+        _ => 0,
+    });
+}
+
+// The bracket that closes the one at `open`, by ( ), [ ] and { } alone.
+// open 의 괄호를 닫는 괄호. ( ), [ ], { } 만 센다.
+usize bracketClose(&Parser parser, usize open) {
+    mut i32 depth = 0;
+    mut usize at = open;
+    mut Option<usize> found = None;
+
+    while(found.is_none() && at < parser.tokens.len()) {
+        depth += bracketStep(parser, at);
+
+        if(depth <= 0) {
+            found = Some(at);
+        }
+
+        at++;
+    }
+
+    return(found.unwrap_or(parser.tokens.len() - 1));
+}
+
+// The first comma right inside the bracket at `open`, before any ; there. None when there is none.
+// open 의 괄호 바로 안의 첫 쉼표. 그 안의 ; 보다 앞이어야 한다. 없으면 None.
+Option<usize> topComma(&Parser parser, usize open) {
+    mut i32 depth = 0;
+    mut usize at = open;
+    mut Option<usize> found = None;
+    mut bool more = true;
+
+    while(more && at < parser.tokens.len()) {
+        &str text = textOf(parser, parser.tokens[at]);
+
+        depth += bracketStep(parser, at);
+
+        if(depth == 1 && text == ",") {
+            found = Some(at);
+        }
+
+        more = found.is_none() && depth > 0 && (depth > 1 || text != ";");
+        at++;
+    }
+
+    return(found);
+}
+
 // The first of `texts` in first..=last that is not inside brackets, or None.
 // first..=last 안에서 괄호 속이 아닌 첫 texts. 없으면 None.
 pub Option<usize> findOutside(&Parser parser, usize first, usize last, &[&str] texts) {
@@ -1469,7 +1523,9 @@ NodeId arm(&mut Parser parser, bool valued) {
 
     expect(parser, "=>");
 
-    bool block = isAt(parser, "{");
+    // A choose arm may give {value, count}; a switch arm always has a block.
+    // choose 갈래는 {값, 개수} 를 낼 수 있다. switch 갈래는 언제나 블록이다.
+    bool block = isAt(parser, "{") && (valued == false || isRepeatAt(parser) == false);
 
     usize start = parser.at;
     bool armBlock = valued && block;
@@ -1728,7 +1784,22 @@ pub NodeId arrayType(&mut Parser parser, NodeId element) {
 // A value where C writes one: a { … } list, or an expression.
 // C가 값을 쓰는 자리의 값: { … } 목록, 아니면 식.
 pub NodeId initial(&mut Parser parser) {
-    return(isAt(parser, "{") => bracedValue(parser) else expression(parser, ABOVE_ASSIGNMENT));
+    NodeId found;
+
+    // Rust's [x; n] where a declaration gives the type: the length is in the type, so {x}.
+    // 선언이 타입을 주는 자리의 Rust [x; n]: 길이는 타입에 있으니 {x} 다.
+    require usize semicolon = (isAt(parser, "[") => semicolonAt(parser) else None) {
+        usize open = parser.at;
+        String fix = format!("{{{}}}", sourceOf(parser, open + 1, semicolon - 1));
+
+        skipGroup(parser);
+        reportFix(parser, open, parser.at - 1, words("반복 배열 식(array repeat expression)은 쓰지 않습니다. 선언에서는 길이가 타입에 있으니 { 값 } 으로 채웁니다", "array repeat expressions are not used; a declaration has the length in its type, so fill with { value }"), words("u8 buf[80] = {0};", "u8 buf[80] = {0};"), Some(fix));
+        found = add(parser, Node::Array { items = Vec::new() });
+    } else {
+        found = isAt(parser, "{") => bracedValue(parser) else expression(parser, ABOVE_ASSIGNMENT);
+    }
+
+    return(found);
 }
 
 // { … }: the parser is at the { . A list of values as C writes it; see Braced in tree.crs.
@@ -2218,7 +2289,7 @@ NodeId choice(&mut Parser parser, NodeId condition) {
 // One branch of a choice: a block, or a value.
 // 선택의 갈래 하나: 블록이거나 값.
 NodeId branch(&mut Parser parser) {
-    return(isAt(parser, "{") => block(parser) else expression(parser, ABOVE_ASSIGNMENT));
+    return((isAt(parser, "{") && isRepeatAt(parser) == false) => block(parser) else expression(parser, ABOVE_ASSIGNMENT));
 }
 
 // A prefix operator takes the whole of what follows it at its own level: - - x, !list[0].done.
@@ -2571,7 +2642,9 @@ NodeId operand(&mut Parser parser, Token token) {
         Kind::Punctuation if text in ["|", "||"] => barClosure(parser),
         Kind::Identifier | Kind::Number | Kind::String | Kind::Char | Kind::Byte | Kind::ByteString | Kind::CString | Kind::RawString => leaf(parser, token),
         Kind::Punctuation if text == "(" && isClosureAt(parser, parser.at) => closure(parser),
+        Kind::Punctuation if text == "(" && isCompoundAt(parser) => compound(parser),
         Kind::Punctuation if text == "(" => group(parser),
+        Kind::Punctuation if text == "{" => repeatValue(parser),
         Kind::Punctuation if text == "::" => rootPath(parser, token),
         Kind::Punctuation if text == "<" => qualifiedValue(parser),
         Kind::Punctuation if text == "[" => array(parser),
@@ -2794,7 +2867,7 @@ NodeId closureBody(&mut Parser parser) {
 
     // An assignment is read in too, so that it can be pointed out with a fix.
     // 대입도 읽어 들인다. 그래야 고친 모양과 함께 짚어 줄 수 있다.
-    NodeId body = isAt(parser, "{") => block(parser) else expression(parser, ASSIGNMENT);
+    NodeId body = (isAt(parser, "{") && isRepeatAt(parser) == false) => block(parser) else expression(parser, ASSIGNMENT);
 
     parser.arms = arms;
 
@@ -2952,6 +3025,114 @@ NodeId group(&mut Parser parser) {
     return(found);
 }
 
+// {value, count}: the parser is at the { . See Repeat in tree.crs.
+// 파서는 { 에 서 있다. tree.crs 의 Repeat 참고.
+NodeId repeatValue(&mut Parser parser) {
+    usize open = parser.at;
+    bool outer = parser.noStruct;
+
+    parser.noStruct = false;
+    parser.at++;
+
+    NodeId value = expression(parser, ABOVE_ASSIGNMENT);
+    mut NodeId count = value;
+
+    if(isAt(parser, ",")) {
+        parser.at++;
+        count = expression(parser, ABOVE_ASSIGNMENT);
+
+        if(isAt(parser, ",")) {
+            usize close = bracketClose(parser, open);
+
+            reportFix(parser, open, close, words("배열 값(array literal)은 [a, b, c] 로 씁니다", "write an array literal as [a, b, c]"), words("{값, 개수} 는 한 값을 개수만큼 담습니다", "{value, count} holds one value count times"), Some(format!("[{}]", sourceOf(parser, open + 1, close - 1))));
+            parser.at = close;
+        }
+    } else {
+        reportFix(parser, open, parser.at, words("{값} 하나로 채우려면 길이를 줄 타입이 있어야 합니다", "a fill with {value} alone needs a type to give the length"), words("여기서는 {값, 개수} 나 (u8[4]){값} 으로 씁니다", "here, write {value, count} or (u8[4]){value}"), None);
+    }
+
+    expect(parser, "}");
+
+    parser.noStruct = outer;
+
+    return(add(parser, Node::Repeat { value, count }));
+}
+
+// Whether the { the parser is at opens {value, count} rather than a block: two values stand inside with
+// one comma between them, and nothing else. A block never looks so, since a comma ends no statement.
+// The parser reads ahead and then goes back to where it was.
+// 파서가 선 { 가 블록이 아니라 {값, 개수} 를 여는가: 안에 쉼표 하나를 사이에 둔 값 둘만 있다. 쉼표는
+// 문장을 끝내지 않으니 블록은 이렇게 생길 수 없다. 앞을 읽어 본 뒤 제자리로 돌아간다.
+bool isRepeatAt(&mut Parser parser) {
+    usize open = parser.at;
+    mut bool found = false;
+
+    if(topComma(parser, open).is_some()) {
+        usize close = bracketClose(parser, open);
+        usize nodes = parser.nodes.len();
+        usize problems = parser.problems.len();
+        bool outer = parser.noStruct;
+        bool half = parser.half;
+        bool openHalf = parser.openHalf;
+        bool bare = parser.bare;
+
+        parser.noStruct = false;
+        parser.at = open + 1;
+        expression(parser, ABOVE_ASSIGNMENT);
+
+        if(isAt(parser, ",")) {
+            parser.at++;
+            expression(parser, ABOVE_ASSIGNMENT);
+            found = parser.at == close && parser.problems.len() == problems;
+        }
+
+        parser.nodes.truncate(nodes);
+        parser.problems.truncate(problems);
+        parser.noStruct = outer;
+        parser.half = half;
+        parser.openHalf = openHalf;
+        parser.bare = bare;
+        parser.at = open;
+    }
+
+    return(found);
+}
+
+// (T[N]){ … }: a ( whose group ends with ] and has a { right after it. Not where a { after the value
+// belongs to something else (the value of require).
+// ( 의 묶음이 ] 로 끝나고 바로 뒤에 { 가 온다. 값 뒤의 { 가 다른 것의 것인 자리(require 의 값)는 빼고.
+bool isCompoundAt(&Parser parser) {
+    usize close = bracketClose(parser, parser.at);
+    usize next = close + 1;
+
+    return(parser.noStruct == false && close > parser.at + 1 && next < parser.tokens.len() && textOf(parser, parser.tokens[close - 1]) == "]" && textOf(parser, parser.tokens[next]) == "{");
+}
+
+// (T[N]){value}: the parser is at the ( . See Compound in tree.crs.
+// 파서는 ( 에 서 있다. tree.crs 의 Compound 참고.
+NodeId compound(&mut Parser parser) {
+    parser.at++;
+
+    NodeId declared = typeNode(parser);
+
+    expect(parser, ")");
+
+    usize open = parser.at;
+    NodeId value;
+
+    require usize comma = topComma(parser, open) {
+        usize close = bracketClose(parser, open);
+
+        reportFix(parser, open, close, words("크기는 타입에 이미 있습니다. 채울 값 하나만 씁니다", "the length is already in the type; write the one value to fill with"), words("타입 없이 쓸 때는 {값, 개수} 입니다", "without a type, write {value, count}"), Some(format!("{{{}}}", sourceOf(parser, open + 1, comma - 1))));
+        parser.at = close + 1;
+        value = add(parser, Node::Braced { items = Vec::new() });
+    } else {
+        value = bracedValue(parser);
+    }
+
+    return(add(parser, Node::Compound { declared, value }));
+}
+
 // [a, b, c]: the parser is at the [ .
 // 배열 식. 파서는 [ 에 서 있다.
 NodeId array(&mut Parser parser) {
@@ -2961,10 +3142,10 @@ NodeId array(&mut Parser parser) {
     // Rust 의 [x; n] 은 한 값으로 채운 배열이다. 여기서는 길이를 타입에서 가져온다.
     require usize semicolon = semicolonAt(parser) {
         usize open = parser.at;
-        String fix = format!("{{{}}}", sourceOf(parser, open + 1, semicolon - 1));
+        usize close = skipGroup(parser);
+        String fix = format!("{{{}, {}}}", sourceOf(parser, open + 1, semicolon - 1), sourceOf(parser, semicolon + 1, close - 1));
 
-        skipGroup(parser);
-        reportFix(parser, open, parser.at - 1, words("반복 배열 식(array repeat expression)은 쓰지 않습니다. 한 값으로 채울 때는 { 값 } 으로 씁니다", "array repeat expressions are not used; to fill with one value, write { value }"), words("길이는 타입에서 가져옵니다: u8 buf[80] = {0};", "the length comes from the type: u8 buf[80] = {0};"), Some(fix));
+        reportFix(parser, open, close, words("반복 배열 식(array repeat expression)은 {값, 개수} 로 씁니다", "write an array repeat expression as {value, count}"), words("선언에서는 길이가 타입에 있으니 {값} 만 씁니다: u8 buf[80] = {0};", "a declaration has the length in its type and writes {value} alone: u8 buf[80] = {0};"), Some(fix));
     } else {
         items = list(parser, "]");
     }

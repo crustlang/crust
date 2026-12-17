@@ -132,6 +132,14 @@ pub variant Node {
     // What it becomes (an array, a filled array, a struct) depends on the type it is given to.
     // C처럼 중괄호로 쓴 값의 목록. 무엇이 되는지(배열, 채운 배열, 구조체)는 그것을 받는 타입에 달렸다.
     Braced { Vec<NodeId> items; },
+    // {value, count}: count copies of value, Rust's [value; count]. It goes where no type gives the length:
+    // an argument, a return value. A declaration writes {value} and takes the length from its type.
+    // 값을 count 번 담은 배열. 길이를 줄 타입이 없는 자리(인자, 돌려주는 값)에 쓴다. 선언은 {값} 으로 쓴다.
+    Repeat { NodeId value; NodeId count; },
+    // (T[N]){value}: an array of the type written, filled with one value, as C99's compound literal.
+    // The braces are read as in a declaration of that type.
+    // 적은 타입의 배열을 한 값으로 채운다. C99 의 compound literal. 중괄호는 그 타입의 선언에서처럼 읽는다.
+    Compound { NodeId declared; NodeId value; },
     // name = value in braces, or a name alone (then the value is the variable of that name).
     // 중괄호 안의 name = value, 또는 이름만(그러면 값은 그 이름의 변수다).
     Named { Token name; Option<NodeId> value; },

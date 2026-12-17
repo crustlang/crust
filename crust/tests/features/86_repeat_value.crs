@@ -1,0 +1,48 @@
+// expect: 4 0|3|[None, None]|[7, 7, 7]|2 1|[[1, 1], [1, 1], [1, 1]]|5 5|16 255|[0, 0, 0, 0]
+// {value, count} is count copies of value, Rust's [value; count], where no type gives the length: an argument, a
+// return value, an arm. (T[N]){value} writes the type, as C99's compound literal. A declaration still writes {value}.
+// {값, 개수} 는 값을 개수만큼 담은 배열(Rust 의 [값; 개수])로, 길이를 줄 타입이 없는 자리에 쓴다. (T[N]){값} 은
+// 타입을 적는다(C99 의 compound literal). 선언은 여전히 {값} 으로 쓴다.
+
+usize sum_of(&[u8] bytes) {
+    return(bytes.iter().map((&u8 b) -> *b as usize).sum());
+}
+
+Option<u32>[2] empty() {
+    return({None, 2});
+}
+
+u8[3] sevens(bool yes) {
+    u8 found[3] = choose(yes) {
+        true => {7, 3},
+        false => {0, 3},
+    };
+    return(found);
+}
+
+const u8 ZEROS[4] = {0};
+
+void main() {
+    u8 buf[4] = {0};
+    println!("{} {}", buf.len(), sum_of(&{1, 3}) - 3);
+    println!("{}", sum_of(&{1, 3}));
+    println!("{:?}", empty());
+    println!("{:?}", sevens(true));
+
+    auto make = (usize n) -> {n, 2};
+    auto two = make(1);
+    println!("{} {}", two.len(), two[0]);
+
+    println!("{:?}", {{1u8, 2}, 3});
+
+    bool big = buf.len() > 2;
+    usize fives[2] = (big => {5, 2} else {0, 2});
+    println!("{} {}", fives[0], fives[1]);
+
+    auto bytes = (u8[16]){255};
+    println!("{} {}", bytes.len(), bytes[15]);
+
+    mut auto text = ZEROS;
+    text[0] = (u8[1]){0}[0];
+    println!("{:?}", text);
+}

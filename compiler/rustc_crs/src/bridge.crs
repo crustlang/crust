@@ -4042,6 +4042,25 @@ impl<'a> Bridge<'a> {
                                     item.span).unwrap_or(self.nowhere());
                     yield self.made(ExprKind::Array(items), span);
                 }
+                    // {value, count} is Rust's [value; count].
+                    Node::Repeat {
+                    &auto value, &auto count
+                    } => {
+                    auto item = self.expr(*value);
+                    auto span = item.span;
+                    auto count = self.expr(*count);
+                    yield self.made(ExprKind::Repeat(item,
+                            AnonConst { id = DUMMY_NODE_ID, value = count }), span);
+                }
+                    // (T[N]){value}: the braces read as in a declaration of T[N], and the value is given
+                    // that type, as type ascription does (rustc's ExprKind::Type).
+                    Node::Compound {
+                    &auto declared, &auto value
+                    } => {
+                    auto filled = self.typed(*value, Some(*declared));
+                    auto span = filled.span;
+                    yield self.made(ExprKind::Type(filled, self.ty(*declared)), span);
+                }
                     Node::Prefix {
                     &auto operator, &auto operand
                     } => self.prefix(*operator, *operand),

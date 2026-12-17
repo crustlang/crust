@@ -1,0 +1,8 @@
+// error: 크기는 타입에 이미
+// fix: {0}
+// (T[N]){value, count} writes the length twice: the fix keeps the type and drops the count.
+// 길이를 두 번 쓴 것: 고칠 방법은 타입을 두고 개수를 뺀다.
+void main() {
+    auto bytes = (u8[4]){0, 4};
+    println!("{:?}", bytes);
+}

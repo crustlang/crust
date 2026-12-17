@@ -1,0 +1,11 @@
+// error: 길이를 줄 타입
+// A fill with {value} alone where no type gives the length: {value, count} or (u8[4]){value}.
+// 길이를 줄 타입이 없는 자리의 {값}: {값, 개수} 나 (u8[4]){값} 으로 쓴다.
+usize count(&[u8] bytes) {
+    return(bytes.len());
+}
+
+void main() {
+    usize n = count(&{0});
+    println!("{}", n);
+}

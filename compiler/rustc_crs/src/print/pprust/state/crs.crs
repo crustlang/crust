@@ -192,19 +192,19 @@ pub(crate) bool pattern_binds(&ast::Pat pat) {
 }
 
 /// Looks for values to work out before a statement: a block or an unsafe block in the middle of an
-/// expression, an array filled with one value. Not inside closures or branches (they may not run).
+/// expression. Not inside closures or branches (they may not run). [x; n] needs none: it is {x, n}.
 /// 문장 앞에서 먼저 계산할 값을 찾는다. 클로저나 갈래 안은 보지 않는다 (안 돌 수도 있다).
 pub(crate) void hoistable<'e>(&'e ast::Expr e, bool top,
     &mut Vec<&'e ast::Expr> out) {
     use ast::ExprKind::*;
     switch(&e.kind) {
-        Block(_, None) | Repeat(..) if top => {}
+        Block(_, None) if top => {}
         If(&auto cond, ..) if top => { hoistable(cond, false, out); }
         Paren(&auto inner) if top => { hoistable(inner, true, out); }
         Ret(Some(&auto inner)) if top => { hoistable(inner, true, out); }
         Assign(&auto lhs, &auto rhs,
         _) if top && needs_sink(rhs) => { hoistable(lhs, false, out); }
-        Block(_, None) | Repeat(..) => { out.push(e); }
+        Block(_, None) => { out.push(e); }
         If(..) if !is_simple_if(e) && !if_value(e) => { out.push(e); }
         If(&auto cond, ..) => { hoistable(cond, false, out); }
         Match(&auto scrutinee, ..) => { hoistable(scrutinee, false, out); }
@@ -282,30 +282,6 @@ bool only_reads(&ast::Expr e) {
     };
 
     return(found);
-}
-
-// Whether e is lent out as &mut somewhere in root: &mut [0; 4].
-// root 안 어딘가에서 e 를 &mut 으로 빌려주는가.
-bool lent_mut(&ast::Expr root, &ast::Expr e) {
-    struct Lent<'x> {
-        &'x ast::Expr target;
-        bool found;
-    }
-    impl<'x, 'ast> Visitor<'ast> for Lent<'x> {
-        void visit_expr(&mut self, &'ast ast::Expr e) {
-            switch(&e.kind) {
-                ast::ExprKind::AddrOf(_, ast::Mutability::Mut, &auto inner) if std::ptr::eq(&**inner, self.target) => {
-                    self.found = true;
-                }
-                _ => {}
-            }
-            visit::walk_expr(self, e);
-        }
-    }
-    mut auto lent = Lent { target = e, found = false };
-    lent.visit_expr(root);
-
-    return(lent.found);
 }
 
 struct Hoist<'o, 'e> {
@@ -446,7 +422,7 @@ impl<'a> State<'a> {
     }
 
     /// Works out, before a statement, the values found by `hoistable`:
-    /// `auto hoisted1; unsafe { hoisted1 = …; }` and `auto hoisted2[n] = {x};`.
+    /// `auto hoisted1; unsafe { hoisted1 = …; }`.
     /// 문장 앞에서 값을 먼저 계산해 이름에 담는다.
     pub(crate) void print_hoists(&mut self, &ast::Expr root, bool top) {
         mut Vec<&ast::Expr> found = Vec::new();
@@ -456,17 +432,6 @@ impl<'a> State<'a> {
             auto name = format!("hoisted{}", self.hoist_count);
             self.space_if_not_bol();
             switch(&e.kind) {
-                ast::ExprKind::Repeat(&auto element,
-                &auto size) => {
-                // encode_utf8(&mut [0; 4]): the array is lent out to be changed, so it is mut.
-                // 바꾸라고 빌려주는 배열이면 mut 이다.
-                if(lent_mut(root, e)) { self.word("mut "); }
-                self.word(format!("auto {name}["));
-                self.print_expr(&size.value, FixupContext::default());
-                self.word("] = {");
-                self.print_fill(element);
-                self.word("};");
-            }
                 _ if is_unsafe_block(e) => {
                 self.word(format!("auto {name} = "));
                 self.print_unsafe_value(e);
@@ -1003,13 +968,18 @@ impl<'a> State<'a> {
             auto repeat = matches!(value.map(|v| &v.kind), Some(ast::ExprKind::Repeat(..)));
             switch((loc.ty.as_deref(), value.map((auto v) -> &v.kind))) {
                 (None,
-                Some(ast::ExprKind::Repeat(_,
-                &auto size))) => {
+                Some(ast::ExprKind::Repeat(..))) => {
                 self.word("auto ");
                 self.print_ident(*ident);
-                self.word("[");
-                self.print_expr(&size.value, FixupContext::default());
-                self.word("]");
+                // [[1u8; 2]; 3] writes every size, auto grid[3][2], so the inner fill knows its length too.
+                // 안쪽 채우기도 길이를 알도록 크기를 모두 적는다.
+                mut Option<&ast::Expr> at = value;
+                while(Some(ast::ExprKind::Repeat(&auto inner, &auto size)) = at.map((auto e) -> &e.kind)) {
+                    self.word("[");
+                    self.print_expr(&size.value, FixupContext::default());
+                    self.word("]");
+                    at = Some(&**inner);
+                }
             }
                 (auto ty,
                 _) => { self.print_decl(ty, (auto s) -> s.print_ident(*ident)); }
