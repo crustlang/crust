@@ -34,5 +34,7 @@ void main() {
         Err(String e) => { println!("{e}"); }
     }
 
-    with (void = ()) { println!("unit"); }
+    Option<void> seen = Some(void);
+
+    with (Some(void) = seen) { println!("unit"); }
 }
