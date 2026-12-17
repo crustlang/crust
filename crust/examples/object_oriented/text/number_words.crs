@@ -28,7 +28,7 @@ impl English {
         mut Vec<String> parts = Vec::new();
         mut u32 left = number;
 
-        for(&str scale in self.scales.iter()) {
+        for(&&str scale in self.scales.iter()) {
             u32 group = left % 1000;
 
             if(group > 0) { parts.insert(0, (scale.is_empty() => self.group(group) else format!("{} {scale}", self.group(group)))); }

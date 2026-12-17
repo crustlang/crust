@@ -17,9 +17,9 @@ variant Edit<'t> {
 impl fmt::Display for Edit<'_> {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
         return(choose(self) {
-            Edit::Same(&str line) => write!(f, "  {line}"),
-            Edit::Removed(&str line) => write!(f, "- {line}"),
-            Edit::Added(&str line) => write!(f, "+ {line}"),
+            Edit::Same(&&str line) => write!(f, "  {line}"),
+            Edit::Removed(&&str line) => write!(f, "- {line}"),
+            Edit::Added(&&str line) => write!(f, "+ {line}"),
         });
     }
 }

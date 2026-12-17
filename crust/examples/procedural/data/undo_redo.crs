@@ -65,7 +65,7 @@ void main() {
 
 String step_name(&Step step) {
     return(choose(step) {
-        Step::Type(&str typed) => format!("type \"{typed}\""),
+        Step::Type(&&str typed) => format!("type \"{typed}\""),
         Step::Delete(&usize count) => format!("delete {count}"),
         Step::Undo => String::from("undo"),
         Step::Redo => String::from("redo"),

@@ -44,7 +44,7 @@ struct Notes {
 impl Notes {
     std::io::Result<void> write(&self, &[&str] lines) {
         with (mut File file = File::create(&self.path)?) {
-            for(&str line in lines) { writeln!(file, "{line}")?; }
+            for(&&str line in lines) { writeln!(file, "{line}")?; }
         }
 
         return(Ok(void));
