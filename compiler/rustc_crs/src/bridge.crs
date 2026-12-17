@@ -1904,6 +1904,19 @@ impl<'a> Bridge<'a> {
                             yield (PatKind::Range(Some(low), Some(high),
                                     respan(self.span(*operator), end)), span);
                         }
+                            // 1.. and ..=9: a range with one end.
+                            Node::OpenRange {
+                            &auto from, &auto operator, &auto to
+                            } => {
+                            auto low = from.map((auto v) -> self.expr(v));
+                            auto high = to.map((auto v) -> self.expr(v));
+                            auto mark = self.span(*operator);
+                            auto first = low.as_ref().map((auto l) -> l.span).unwrap_or(mark);
+                            auto last = high.as_ref().map((auto h) -> h.span).unwrap_or(mark);
+                            auto end = (self.text(*operator) ==
+                                        "..=" => RangeEnd::Included(RangeSyntax::DotDotEq) else RangeEnd::Excluded);
+                            yield (PatKind::Range(low, high, respan(mark, end)), first.to(last));
+                        }
                             _ => {
                             auto value = self.expr(*value);
                             auto span = value.span;

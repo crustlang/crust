@@ -1,0 +1,43 @@
+// expect: none|small|big|byte 300|tiny 2|low|high|5
+// A range with one end in a pattern: 1.. (from 1 on), ..=4 (up to 4) and ..5 (below 5), alone, inside a variant and
+// after auto x @. A .. that a , or ) follows is still the rest, as in (auto first, ..).
+// 끝이 하나뿐인 범위 패턴: 1.. (1부터), ..=4 (4까지), ..5 (5 아래). 뒤에 , 나 ) 가 오는 .. 는 여전히 나머지다.
+
+const u32 LIMIT = 255;
+
+&'static str size_of(Option<u32> n) {
+    return(choose(n) {
+        None | Some(0) => "none",
+        Some(1..=9) => "small",
+        Some(10..) => "big",
+    });
+}
+
+String fits(u32 n) {
+    return(choose(n) {
+        auto tiny @ ..=3 => format!("tiny {tiny}"),
+        ..=LIMIT => String::from("byte"),
+        auto wide => format!("byte {wide}"),
+    });
+}
+
+&'static str side(i32 n) {
+    return(choose(n) {
+        ..0 => "low",
+        _ => "high",
+    });
+}
+
+void main() {
+    println!("{}", size_of(None));
+    println!("{}", size_of(Some(4)));
+    println!("{}", size_of(Some(40)));
+    println!("{}", fits(300));
+    println!("{}", fits(2));
+    println!("{}", side(-3));
+    println!("{}", side(3));
+    (u8, u8, u8) three = (5, 6, 7);
+    switch(three) {
+        (auto first, ..) => { println!("{first}"); }
+    }
+}

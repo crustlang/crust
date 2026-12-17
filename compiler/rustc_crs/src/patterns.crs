@@ -142,6 +142,18 @@ pub NodeId single(&mut Parser parser) {
         NodeId reference = add(parser, Node::PatternReference { mutable, inner });
 
         found = twice => add(parser, Node::PatternReference { mutable = false, inner = reference }) else reference;
+    } else if(isAt(parser, "..=") || (isAt(parser, "..") && nextText(parser) ~in [",", ")", "]", "}", "|"])) {
+        // ..=9 or ..9: a range with no start. A .. that something other than a range end follows stands
+        // for the rest, as in (auto first, ..).
+        // 시작이 없는 범위. 범위 끝이 아닌 것이 뒤따르는 .. 는 (auto first, ..) 처럼 나머지를 뜻한다.
+        Token operator = parser.tokens[parser.at];
+
+        parser.at++;
+
+        NodeId to = literal(parser);
+        NodeId range = add(parser, Node::OpenRange { from = None, operator, to = Some(to) });
+
+        found = add(parser, Node::PatternValue { value = range });
     } else if(isAt(parser, "..")) {
         Token token = parser.tokens[parser.at];
 
@@ -325,19 +337,40 @@ Option<NodeId> referenceToAuto(&mut Parser parser) {
 // A literal (maybe with - in front), or a range of literals: b'0'..=b'9', -5..0.
 // 리터럴(앞에 - 가 붙을 수 있다), 또는 리터럴의 범위.
 NodeId valueOf(&mut Parser parser) {
-    mut NodeId value = literal(parser);
+    NodeId first = literal(parser);
+    NodeId value = rangeAfter(parser, first);
+
+    return(add(parser, Node::PatternValue { value }));
+}
+
+// The rest of a range after its first end, when a .. or ..= stands there: 1..=9, b'a'..LAST, and 1.. with no
+// end (Rust's half-open range). With neither, the value comes back as it is.
+// 첫 끝 뒤에 .. 나 ..= 가 서 있으면 범위의 나머지. 1.. 처럼 끝이 없을 수도 있다(Rust 의 반쯤 열린 범위).
+// 둘 다 없으면 값을 그대로 돌려준다.
+NodeId rangeAfter(&mut Parser parser, NodeId value) {
+    mut NodeId found = value;
 
     if(textAt(parser) in ["..=", ".."]) {
         Token operator = parser.tokens[parser.at];
 
         parser.at++;
 
-        NodeId right = literal(parser);
+        if(textOf(parser, operator) == ".." && rangeEndsHere(parser)) {
+            found = add(parser, Node::OpenRange { from = Some(value), operator, to = None });
+        } else {
+            NodeId right = literal(parser);
 
-        value = add(parser, Node::Binary { operator, left = value, right });
+            found = add(parser, Node::Binary { operator, left = value, right });
+        }
     }
 
-    return(add(parser, Node::PatternValue { value }));
+    return(found);
+}
+
+// Whether no end of a range stands at the parser, only what follows a pattern.
+// 파서 자리에 범위의 끝이 없고, 패턴 뒤에 오는 것만 있는가.
+bool rangeEndsHere(&Parser parser) {
+    return(parser.at >= parser.tokens.len() || (textAt(parser) in [")", ",", "]", "}", "=>", "|", "=", "if"]));
 }
 
 // One literal, or a name standing for a constant (the end of a range: b'a'..=LAST).
@@ -411,7 +444,9 @@ NodeId pathShape(&mut Parser parser) {
                 reportFix(parser, parser.at - 1, parser.at - 1, words("패턴에서 생기는 이름(pattern binding)은 선언합니다", "a name made in a pattern must be declared"), words("`타입 이름`이나 `auto 이름`으로 씁니다", "write `Type name` or `auto name`"), Some(format!("auto {text}")));
             }
 
-            found = add(parser, Node::PatternValue { value = path });
+            NodeId value = rangeAfter(parser, path);
+
+            found = add(parser, Node::PatternValue { value });
         }
     }
 
