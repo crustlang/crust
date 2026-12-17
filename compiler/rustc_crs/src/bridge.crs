@@ -3724,12 +3724,14 @@ impl<'a> Bridge<'a> {
                     Node::TypeGroup {
                     auto open, auto inner, auto close
                     } => {
-                    // The parentheses only group, &(u8[4]): rustc gets the type inside, as Rust needs none there
-                    // and would warn about them.
-                    // 괄호는 묶기만 한다. rustc 에는 안쪽 타입을 넘긴다(Rust 는 거기 괄호가 필요 없어 경고한다).
+                    // The parentheses only group. Around dyn or impl, &(dyn Error + 'static), Rust needs them too, so
+                    // they stay. Elsewhere, &(u8[4]) or &(u32 fn()), Rust needs none and would warn: rustc gets the
+                    // type inside.
+                    // 괄호는 묶기만 한다. dyn 이나 impl 둘레에서는 Rust 도 괄호가 필요해 남긴다. 다른 곳(&(u8[4]),
+                    // &(u32 fn()))에서는 Rust 가 괄호 없이 읽고 경고하니 안쪽 타입을 넘긴다.
                     auto inner = self.ty(*inner);
                     auto span = self.span(*open).to(self.span(*close));
-                    yield (inner.kind, span);
+                    yield (matches!(inner.kind, TyKind::TraitObject(..) | TyKind::ImplTrait(..)) => (TyKind::Paren(inner), span) else (inner.kind, span));
                 }
                     Node::TypeTuple {
                     auto items
