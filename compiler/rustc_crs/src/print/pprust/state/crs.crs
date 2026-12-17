@@ -559,7 +559,7 @@ impl<'a> State<'a> {
             self.print_if_stmt(cond, then, els.as_deref(), sink);
         }
             Match(auto scrutinee, auto arms,
-            _) if needs_arm_chain(arms) && (sink == Sink::Drop || sink == Sink::Yield) => {
+            _) if needs_arm_chain(arms) => {
             self.print_arm_chain(scrutinee, arms, sink);
         }
             Match(auto scrutinee, auto arms,
