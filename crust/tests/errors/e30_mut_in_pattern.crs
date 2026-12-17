@@ -1,0 +1,8 @@
+// error: cannot assign twice
+// fix: Some(mut u32 n)
+void main() {
+    switch(Some(1u32)) {
+        Some(u32 n) => { n += 1; println!("{n}"); }
+        None => {}
+    }
+}

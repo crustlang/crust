@@ -519,7 +519,8 @@ impl<'tcx> MirBorrowckCtxt<'_, '_, 'tcx> {
                         }
                     } else {
                         err.span_suggestion_verbose(
-                            upvar_ident.span.shrink_to_lo(),
+                            crs_mut_place(self.infcx.tcx, upvar_hir_id, upvar_ident.span)
+                                .unwrap_or(upvar_ident.span.shrink_to_lo()),
                             "consider changing this to be mutable",
                             "mut ",
                             Applicability::MachineApplicable,
@@ -992,8 +993,11 @@ impl<'tcx> MirBorrowckCtxt<'_, '_, 'tcx> {
             return;
         }
 
+        // CRust: the place may be in front of the type, see crs_mut_place.
+        let place = crs_mut_place_in(self.infcx.tcx, def_id, local_decl.source_info.span)
+            .unwrap_or(local_decl.source_info.span.shrink_to_lo());
         err.span_suggestion_verbose(
-            local_decl.source_info.span.shrink_to_lo(),
+            place,
             "consider changing this to be mutable",
             "mut ",
             Applicability::MachineApplicable,
@@ -1814,6 +1818,64 @@ impl<'tcx> Visitor<'tcx> for BindingFinder {
             ControlFlow::Continue(())
         }
     }
+}
+
+// CRust: gathers the binding patterns with this span, in let statements and in parameters alike. There can be
+// two: Some(u32 n) binds n in the arm, and the arm body lets n again with its type, on the same span.
+// 이 span 의 바인딩 패턴을 모은다. 둘일 수 있다: 갈래의 n 과, 몸통에서 타입과 함께 다시 let 한 n.
+struct CrsBindingFinder {
+    span: Span,
+    found: Vec<hir::HirId>,
+}
+
+impl<'tcx> Visitor<'tcx> for CrsBindingFinder {
+    fn visit_pat(&mut self, pat: &'tcx hir::Pat<'tcx>) {
+        if pat.span == self.span && matches!(pat.kind, hir::PatKind::Binding(..)) {
+            self.found.push(pat.hir_id);
+        }
+        hir::intravisit::walk_pat(self, pat)
+    }
+}
+
+// CRust: crs_mut_place for the binding with this span, looked up in the body of `owner`.
+pub(super) fn crs_mut_place_in(tcx: TyCtxt<'_>, owner: DefId, binding: Span) -> Option<Span> {
+    let body = tcx.hir_maybe_body_owned_by(owner.as_local()?)?;
+    let mut finder = CrsBindingFinder { span: binding, found: Vec::new() };
+    finder.visit_body(body);
+    finder.found.into_iter().find_map(|hir_id| crs_mut_place(tcx, hir_id, binding))
+}
+
+// CRust: in a .crs file `mut` stands in front of the type (`mut Vec<u32> v`, `mut auto n`), not in front of the
+// name. So the "make it mutable" help points there. None outside .crs files, or when no such place turns up.
+// CRust 에서는 mut 이 이름이 아니라 타입 앞에 선다. 그래서 도움말도 그 자리를 가리킨다.
+fn crs_mut_place(tcx: TyCtxt<'_>, binding: hir::HirId, ident: Span) -> Option<Span> {
+    let source_map = tcx.sess.source_map();
+    let crs = source_map
+        .span_to_filename(ident)
+        .into_local_path()
+        .is_some_and(|path| path.extension().is_some_and(|found| found == "crs"));
+    if !crs {
+        return None;
+    }
+    let ty_span = match tcx.parent_hir_node(binding) {
+        Node::LetStmt(local) => local.ty.map(|ty| ty.span),
+        Node::Param(param) => Some(param.ty_span),
+        _ => None,
+    };
+    if let Some(ty_span) = ty_span
+        && ty_span.lo() < ident.lo()
+    {
+        return Some(ty_span.shrink_to_lo());
+    }
+    // auto n: the word auto stands where the type would be.
+    let before = source_map.span_to_prev_source(ident).ok()?;
+    let trimmed = before.trim_end();
+    if !trimmed.ends_with("auto") {
+        return None;
+    }
+    let back = (before.len() - trimmed.len() + "auto".len()) as u32;
+    let lo = ident.lo() - BytePos(back);
+    Some(ident.with_lo(lo).with_hi(lo))
 }
 
 fn mut_borrow_of_mutable_ref(local_decl: &LocalDecl<'_>, local_name: Option<Symbol>) -> bool {

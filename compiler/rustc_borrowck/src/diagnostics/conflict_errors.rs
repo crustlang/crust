@@ -4186,7 +4186,13 @@ impl<'diag, 'tcx> MirBorrowckCtxt<'_, 'diag, 'tcx> {
             {
                 (decl.source_info.span, format!("(mut {})", binding_name))
             } else {
-                (decl.source_info.span.shrink_to_lo(), "mut ".to_string())
+                // CRust: in a .crs file mut goes in front of the type.
+                let place = super::mutability_errors::crs_mut_place_in(
+                    self.infcx.tcx,
+                    self.body.source.def_id(),
+                    decl.source_info.span,
+                );
+                (place.unwrap_or(decl.source_info.span.shrink_to_lo()), "mut ".to_string())
             };
 
             err.span_suggestion_verbose(

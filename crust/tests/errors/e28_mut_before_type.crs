@@ -1,0 +1,6 @@
+// error: cannot borrow
+// fix: mut Vec<u32> w
+void main() {
+    Vec<u32> w = Vec::new();
+    w.push(2);
+}

@@ -1,0 +1,7 @@
+// error: cannot assign twice
+// fix: mut auto n
+void main() {
+    auto n = 0;
+    n += 1;
+    println!("{n}");
+}
