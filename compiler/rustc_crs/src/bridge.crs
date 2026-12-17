@@ -699,6 +699,9 @@ impl<'a> Bridge<'a> {
         NodeId body) {
         ThinVec<ast::Param> inputs = params.iter().map((auto found) ->
                         {
+                        // A type and then a pattern, as a function's parameter is: (&(i32, i32) (a, b)) -> …
+                        // 함수 매개변수처럼 타입 뒤에 패턴.
+                        if(self.state.nodes[*found] is Node::Param { .. }) { return(self.param(*found)); }
                         auto pat = self.pat(*found);
                         auto ty = self.pattern_type(*found);
                         auto span = pat.span;

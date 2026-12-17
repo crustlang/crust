@@ -2584,7 +2584,12 @@ NodeId closure(&mut Parser parser) {
     while(parser.at < parser.tokens.len() && isAt(parser, ")") == false) {
         usize before = parser.at;
 
-        params.push(single(parser));
+        // (&(i32, i32) (a, b)) -> …, (&_ *found) -> …: a & in front of ( [ or _ starts a type, since no pattern
+        // starts that way; the pattern comes after it, as in a function's parameter.
+        // & 뒤에 ( [ _ 가 오면 패턴이 아니라 타입이다. 함수 매개변수에서처럼 패턴이 그 뒤에 온다.
+        bool typed = isAt(parser, "&") && (nextText(parser) in ["(", "[", "_"]);
+
+        params.push((typed => valueParameter(parser) else single(parser)));
 
         if(isAt(parser, ",")) {
             parser.at++;
