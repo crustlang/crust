@@ -3966,6 +3966,12 @@ impl<'a> Bridge<'a> {
                     auto span = path.span;
                     yield self.made(ExprKind::Path(Some(qself), path), span);
                 }
+                    // The ( ) of (c => a else b) belong to that form in crust. Rust needs none, so rustc gets
+                    // the if alone.
+                    // (c => a else b) 의 ( ) 는 crust 의 그 형태에 딸린 것이다. Rust 는 필요 없으니 if 만 넘긴다.
+                    Node::Group {
+                    &auto inner
+                    } if (self.state.nodes[*inner] is Node::Choice { .. }) => self.expr(*inner),
                     Node::Group {
                     &auto inner
                     } => {
