@@ -583,6 +583,12 @@ impl<'a> State<'a> {
                         self.print_ident(field.ident.unwrap());
                         self.word_nbsp(":");
                         self.print_type(&field.ty);
+                        // CRust: a field's default value (default_field_values) is written too, so that
+                        // `S { a, .. }` still builds from Rust written back.
+                        if let Some(default) = field.default_value() {
+                            self.word(" = ");
+                            self.print_expr(&default.value, FixupContext::default());
+                        }
                         self.word(",");
                     }
                 }
