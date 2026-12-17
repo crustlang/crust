@@ -1121,6 +1121,11 @@ lint가 아니라서 `#![allow]`, `-A warnings`, `--cap-lints`로 끌 수 없다
 타입을 적은 이름은 경고가 필요 없다: `Kind::Name(String x)`는 타입 에러로 잡히고, `Kind::Name(&String x)`는 참조라고
 말하고 있다. 변환기는 타입을 모르니, 변환한 다음 빌드해서 이 경고의 고치는 법을 적는다(`crust/tests/mark-refs.mjs`).
 
+변환기는 Rust 의 `&mut P` 패턴을 같은 뜻의 다른 Rust 로 바꾼 다음에 쓴다(`print/mut_ref_pats.crs`, 2026-12-17).
+`let &mut P = e`, `if let &mut P = e`는 값 쪽에 `*`를 붙여 `P = *e`로 쓴다. 갈래가 모두 `&mut P`(또는 `_`)인 match 는
+`switch(*e)`가 된다. 클로저와 for 의 `|&mut P|`는 참조를 `taken`으로 통째로 받고, 몸통 첫머리에서 `P = *taken;`으로
+푼다. 패턴 깊은 곳의 `&mut`(`Some(&mut x)`)는 그대로 두어서, 파서가 규칙 4의 에러로 알린다.
+
 ---
 
 ## 10. 제어문

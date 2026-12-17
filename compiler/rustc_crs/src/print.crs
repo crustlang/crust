@@ -13,6 +13,7 @@ use rustc_span::source_map::SourceMap;
 
 pub mod pp;
 pub mod pprust;
+mod mut_ref_pats;
 mod vec_init;
 
 struct NoAnn;
@@ -25,6 +26,9 @@ pub String print_crate(&SourceMap sm, &ParseSess psess, &ast::Crate krate, FileN
     // vec![값; 크기] 를 먼저 Vec::init(값, 크기) 로 바꾼다. 나머지는 읽은 그대로 찍는다.
     mut ast::Crate ours = krate.clone();
     vec_init::VecInit { psess }.visit_crate(&mut ours);
+    // &mut P patterns have no CRust form: they become P with a * on the value (mut_ref_pats.crs).
+    // &mut P 패턴은 CRust 형태가 없다. 값에 * 를 붙이고 P 로 쓴다.
+    mut_ref_pats::MutRefPats { psess }.visit_crate(&mut ours);
 
     return(pprust::print_crate(sm, &ours, filename, input, &NoAnn, false,
             edition, g));

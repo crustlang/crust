@@ -1,0 +1,243 @@
+//! A Rust pattern that takes a mutable reference apart (&mut P) has no CRust form: no pattern takes a mutable
+//! reference apart (design notes 9, rule 4). Before the crate is printed, each one is turned into Rust that means
+//! the same thing and has a CRust form:
+//!   let &mut P = e;  if let &mut P = e          →  let P = *e;  if let P = *e
+//!   match e { &mut A => …, &mut B => … }          →  match *e { A => …, B => … }   (when every arm is &mut or _)
+//!   |&mut P| body,  for &mut P in list { … }      →  |taken| { let P = *taken; body },  for taken in list { let P = *taken; … }
+//! A &mut deeper inside a pattern is left as it is; the parser then reports it with its fix.
+//! Rust 의 &mut P 패턴(가변 참조를 푸는 패턴)은 CRust 형태가 없다(설계 노트 9, 규칙 4). 크레이트를 찍기 전에 같은 뜻의
+//! Rust 로 바꾼다: 값 쪽에 * 를 붙이거나, 참조를 통째로 받고 몸통 첫머리에서 * 로 푼다. 패턴 깊은 곳의 &mut 는 그대로
+//! 두고, 파서가 고칠 방법과 함께 알린다.
+
+use rustc_ast as ast;
+use rustc_ast::mut_visit::{self, MutVisitor};
+use rustc_session::parse::ParseSess;
+use rustc_span::{Ident, Span};
+use thin_vec::ThinVec;
+
+pub struct MutRefPats<'a> {
+    pub &'a ParseSess psess;
+}
+
+impl MutVisitor for MutRefPats<'_> {
+    // let &mut P = e;  →  let P = *e;  (with else too)
+    void visit_local(&mut self, &mut ast::Local local) {
+        require Box<ast::Pat> inner = taken_apart(&local.pat) {
+            switch(&mut local.kind) {
+                ast::LocalKind::Init(&mut auto value) => {
+                    local.pat = inner;
+                    *value = deref(value.clone());
+                }
+                ast::LocalKind::InitElse(&mut auto value, _) => {
+                    local.pat = inner;
+                    *value = deref(value.clone());
+                }
+                ast::LocalKind::Decl => {}
+            }
+        }
+        mut_visit::walk_local(self, local);
+    }
+
+    void visit_expr(&mut self, &mut ast::Expr e) {
+        switch(&mut e.kind) {
+            // if let &mut P = e, while let, let chains  →  P = *e
+            ast::ExprKind::Let(&mut auto pat, &mut auto value, _, _) => {
+                require Box<ast::Pat> inner = taken_apart(pat) {
+                    *pat = inner;
+                    *value = deref(value.clone());
+                }
+            }
+            ast::ExprKind::Match(&mut auto value, &mut auto arms, _) => {
+                bool all = arms.iter().all((&ast::Arm arm) -> arm_taken(&arm.pat));
+                bool some = arms.iter().any((&ast::Arm arm) -> has_mut_ref(&arm.pat));
+
+                if(all && some) {
+                    for(&mut ast::Arm arm in arms.iter_mut()) {
+                        arm.pat = Box::new(plain(&arm.pat));
+                    }
+                    *value = deref(value.clone());
+                }
+            }
+            ast::ExprKind::Closure(&mut auto closure) => { self.closure_params(closure); }
+            ast::ExprKind::ForLoop(&mut auto looped) => {
+                require Box<ast::Pat> inner = taken_apart(&looped.pat) {
+                    Span span = looped.pat.span;
+                    mut usize count = 0;
+                    Ident name = fresh(&self.text(looped.body.span), &mut count, span);
+                    looped.pat = Box::new(name_pat(name));
+                    looped.body.stmts.insert(0, let_stmt(inner, deref(name_expr(name)), span));
+                }
+            }
+            _ => {}
+        }
+        mut_visit::walk_expr(self, e);
+    }
+}
+
+impl MutRefPats<'_> {
+    // |&mut P| body: the parameter takes the reference whole, and the body begins with let P = *taken;.
+    // 매개변수는 참조를 통째로 받고, 몸통은 let P = *taken; 으로 시작한다.
+    void closure_params(&self, &mut ast::Closure closure) {
+        String body = self.text(closure.body.span);
+        mut usize count = 0;
+        mut ThinVec<ast::Stmt> lets = ThinVec::new();
+
+        for(&mut ast::Param param in closure.fn_decl.inputs.iter_mut()) {
+            require Box<ast::Pat> inner = taken_apart(&param.pat) {
+                Span span = param.pat.span;
+                Ident name = fresh(&body, &mut count, span);
+                param.pat = Box::new(name_pat(name));
+                lets.push(let_stmt(inner, deref(name_expr(name)), span));
+            }
+        }
+        if(!lets.is_empty()) {
+            put_first(&mut closure.body, lets);
+        }
+    }
+
+    // The source text under a span, or nothing when it has none.
+    // span 아래의 소스 글. 없으면 빈 글.
+    String text(&self, Span span) {
+        return(self.psess.source_map().span_to_snippet(span).unwrap_or_default());
+    }
+}
+
+// The pattern under a &mut at the top, if the pattern is one: &mut (a, b) gives (a, b).
+// 맨 위가 &mut 인 패턴이면 그 아래 패턴: &mut (a, b) 는 (a, b).
+Option<Box<ast::Pat>> taken_apart(&ast::Pat pat) {
+    return(choose(&pat.kind) {
+        ast::PatKind::Ref(&auto inner, ast::Pinnedness::Not, ast::Mutability::Mut) => Some(inner.clone()),
+        ast::PatKind::Paren(&auto inner) => taken_apart(inner),
+        _ => None,
+    });
+}
+
+// An arm pattern that still fits once the value is *e: &mut P, _, or a | of those.
+// 값이 *e 가 되어도 맞는 갈래 패턴: &mut P, _, 또는 그것들의 |.
+bool arm_taken(&ast::Pat pat) {
+    return(choose(&pat.kind) {
+        ast::PatKind::Ref(_, ast::Pinnedness::Not, ast::Mutability::Mut) | ast::PatKind::Wild => true,
+        ast::PatKind::Or(&auto pats) => pats.iter().all((&ast::Pat one) -> arm_taken(one)),
+        ast::PatKind::Paren(&auto inner) => arm_taken(inner),
+        _ => false,
+    });
+}
+
+// Is there a &mut at the top of this arm pattern (or of one side of its |)?
+// 이 갈래 패턴(또는 | 의 한쪽) 맨 위에 &mut 가 있는가?
+bool has_mut_ref(&ast::Pat pat) {
+    return(choose(&pat.kind) {
+        ast::PatKind::Ref(_, ast::Pinnedness::Not, ast::Mutability::Mut) => true,
+        ast::PatKind::Or(&auto pats) => pats.iter().any((&ast::Pat one) -> has_mut_ref(one)),
+        ast::PatKind::Paren(&auto inner) => has_mut_ref(inner),
+        _ => false,
+    });
+}
+
+// The arm pattern with the &mut at its top taken off: &mut A | &mut B gives A | B.
+// 맨 위의 &mut 를 뗀 갈래 패턴: &mut A | &mut B 는 A | B.
+ast::Pat plain(&ast::Pat pat) {
+    return(choose(&pat.kind) {
+        ast::PatKind::Ref(&auto inner, ast::Pinnedness::Not, ast::Mutability::Mut) => (**inner).clone(),
+        ast::PatKind::Or(&auto pats) => ast::Pat {
+            id = ast::DUMMY_NODE_ID,
+            kind = ast::PatKind::Or(pats.iter().map((&ast::Pat one) -> plain(one)).collect()),
+            span = pat.span,
+        },
+        ast::PatKind::Paren(&auto inner) => plain(inner),
+        _ => pat.clone(),
+    });
+}
+
+// *value, with ( ) around a value that would not stay whole under the *.
+// *값. * 아래에서 한 덩어리로 남지 않는 값은 ( ) 로 감싼다.
+Box<ast::Expr> deref(Box<ast::Expr> value) {
+    Span span = value.span;
+    bool whole = matches!(value.kind, ast::ExprKind::Path(..) | ast::ExprKind::MethodCall(..) | ast::ExprKind::Call(..) | ast::ExprKind::Field(..) | ast::ExprKind::Index(..) | ast::ExprKind::Paren(..) | ast::ExprKind::Unary(..) | ast::ExprKind::AddrOf(..));
+    Box<ast::Expr> inner = (whole => value else Box::new(plain_expr(ast::ExprKind::Paren(value), span)));
+
+    return(Box::new(plain_expr(ast::ExprKind::Unary(ast::UnOp::Deref, inner), span)));
+}
+
+// A name for the reference that the body does not use yet: taken, then taken2, taken3 ….
+// 몸통이 아직 쓰지 않는 참조 이름: taken, 그다음 taken2, taken3 ….
+Ident fresh(&str body, &mut usize count, Span span) {
+    *count += 1;
+    mut String name = numbered(*count);
+
+    while(uses(body, &name)) {
+        *count += 1;
+        name = numbered(*count);
+    }
+
+    return(Ident::from_str_and_span(&name, span));
+}
+
+// taken for the first, taken2, taken3 … after it.
+String numbered(usize count) {
+    return(count == 1 => String::from("taken") else format!("taken{count}"));
+}
+
+// Does the text use this name as a whole word?
+// 글이 이 이름을 한 낱말로 쓰는가?
+bool uses(&str text, &str name) {
+    mut bool found = false;
+
+    for((usize at, &str _) in text.match_indices(name)) {
+        bool before = text[..at].chars().next_back().is_some_and((char c) -> c.is_alphanumeric() || c == '_');
+        bool after = text[at + name.len()..].chars().next().is_some_and((char c) -> c.is_alphanumeric() || c == '_');
+        found = found || (!before && !after);
+    }
+
+    return(found);
+}
+
+// The statements put in front of a closure body; a body that is not a block becomes one.
+// 클로저 몸통 앞에 문장을 넣는다. 블록이 아닌 몸통은 블록으로 만든다.
+void put_first(&mut Box<ast::Expr> body, ThinVec<ast::Stmt> lets) {
+    switch(&mut body.kind) {
+        ast::ExprKind::Block(&mut auto block, None) if matches!(block.rules, ast::BlockCheckMode::Default) => {
+            for((usize at, ast::Stmt found) in lets.into_iter().enumerate()) {
+                block.stmts.insert(at, found);
+            }
+        }
+        _ => {
+            Span span = body.span;
+            mut ThinVec<ast::Stmt> stmts = lets;
+            stmts.push(ast::Stmt { id = ast::DUMMY_NODE_ID, kind = ast::StmtKind::Expr(body.clone()), span });
+            ast::Block block = ast::Block { stmts, id = ast::DUMMY_NODE_ID, rules = ast::BlockCheckMode::Default, span };
+            *body = Box::new(plain_expr(ast::ExprKind::Block(Box::new(block), None), span));
+        }
+    }
+}
+
+// let pattern = value;
+ast::Stmt let_stmt(Box<ast::Pat> pat, Box<ast::Expr> value, Span span) {
+    Box<ast::Local> local = Box::new(ast::Local {
+        id = ast::DUMMY_NODE_ID,
+        super_ = None,
+        pat,
+        ty = None,
+        kind = ast::LocalKind::Init(value),
+        span,
+        colon_sp = None,
+        attrs = ast::AttrVec::new(),
+        tokens = None,
+    });
+
+    return(ast::Stmt { id = ast::DUMMY_NODE_ID, kind = ast::StmtKind::Let(local), span });
+}
+
+// A plain name as a pattern: taken.
+ast::Pat name_pat(Ident name) {
+    return(ast::Pat { id = ast::DUMMY_NODE_ID, kind = ast::PatKind::Ident(ast::BindingMode::NONE, name, None), span = name.span });
+}
+
+// A plain name as a value: taken.
+Box<ast::Expr> name_expr(Ident name) {
+    return(Box::new(plain_expr(ast::ExprKind::Path(None, ast::Path::from_ident(name)), name.span)));
+}
+
+ast::Expr plain_expr(ast::ExprKind kind, Span span) {
+    return(ast::Expr { id = ast::DUMMY_NODE_ID, kind, span, attrs = ast::AttrVec::new(), tokens = None });
+}
