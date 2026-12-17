@@ -149,7 +149,6 @@ mod function;
 mod index;
 mod index_range;
 mod range;
-mod require;
 mod try_trait;
 mod unsize;
 
@@ -202,11 +201,6 @@ pub use self::try_trait::Yeet;
 pub(crate) use self::try_trait::{ChangeOutputType, NeverShortCircuit};
 #[unstable(feature = "try_trait_v2", issue = "84277", old_name = "try_trait")]
 pub use self::try_trait::{FromResidual, Try};
-// What CRust's require opens (an Option, a Result or a reference to either).
-// CRust 의 require 가 여는 것.
-#[stable(feature = "crust_require", since = "CURRENT_RUSTC_VERSION")]
-#[doc(hidden)]
-pub use self::require::Require;
 #[unstable(feature = "coerce_unsized", issue = "18598")]
 pub use self::unsize::CoerceUnsized;
 #[unstable(feature = "dispatch_from_dyn", issue = "none")]

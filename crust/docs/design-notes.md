@@ -1967,8 +1967,8 @@ require RoomId to = world::exit(self.room, dir) else {
   `if let`으로 내린다. 타입 검사가 값의 타입을 보고 이 패턴을 Option이면 `Some(x)`, Result면 `Ok(x)`로 정한다(4.6).
   그래서 const 함수 안에서도 된다. 값이 열 수 없는 타입이면 "`require` opens an `Option` or a `Result`, not `i32`"가 뜬다.
   `catch` 형태는 Result만 받으니 처음부터 `Ok`와 `Err`를 적은 match다. Rust로 되돌릴 때(`-Zunpretty=normal`)는 공식 Rust에
-  이 패턴이 없으니 `Some(x)`와 그 자리에 쓴 `CrsRequire` 트레이트로 쓴다. core의 `Require` 트레이트는 이제 다리가 쓰지
-  않는다. stage0이 이 방식으로 바뀐 뒤에 뺀다.
+  이 패턴이 없으니 `Some(x)`와 그 자리에 쓴 `CrsRequire` 트레이트로 쓴다. core에 넣었던 `Require` 트레이트는
+  뺐다(2026-12-17). core에서 우리가 바꾼 곳이 하나 줄었다.
 - 튜플을 풀어 받는다(2026-12-13): `require (usize at, &str text) = found else { return; }`. 보통 선언
   `(usize at, &str text) = pair;`(4장)와 같은 형태이고, `else`, `catch`, 블록, 묶음 어디에나 쓴다.
   괄호 안의 칸에 `= 값`이 있으면 묶음이고, 괄호 뒤에 `=`가 오면 튜플 풀기다.
