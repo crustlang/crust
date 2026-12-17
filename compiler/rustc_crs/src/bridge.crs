@@ -2040,6 +2040,9 @@ impl<'a> Bridge<'a> {
                     &auto first, &auto last
                     } if self.is_item(*first,
                         *last) => Some(self.verbatim_item(id)),
+                    Node::Define {
+                    ..
+                    } => Some(self.define_item(id)),
                     Node::Struct { .. } | Node::Enumeration { .. } |
                     Node::Alias { .. } | Node::Constant { ..
                     } => Some(self.declared_item(id)),
@@ -3053,7 +3056,7 @@ impl<'a> Bridge<'a> {
                     Node::Enumeration { .. } | Node::Alias { .. } |
                     Node::Constant { .. } | Node::Impl { .. } | Node::Trait { ..
                     } | Node::Extern { .. } | Node::Module { .. } |
-                    Node::TraitType { .. } | Node::Verbatim { .. } |
+                    Node::TraitType { .. } | Node::Verbatim { .. } | Node::Define { .. } |
                     Node::TraitAlias { .. } | Node::AttributesAlone { .. } => false,
                     _ => true,
                 });
@@ -3073,6 +3076,94 @@ impl<'a> Bridge<'a> {
             }
         }
         return(None);
+    }
+
+    // define name($x:expr) { … } or define name { (…) => { … }; … }: each body is CRust. It is read by our
+    // parser as a piece of its own, lowered and written out as Rust (define_body), and the whole is handed to
+    // rustc as macro_rules! name { (…) => { … }; … }. rustc expands it as it expands any macro.
+    // 각 본문은 CRust 다. 우리 파서로 따로 읽어 Rust 로 써내고(define_body), 전체를 macro_rules! 로 rustc 에 넘긴다.
+    Box<ast::Item> define_item(&self, NodeId id) {
+        (usize first, usize last) = choose(&self.state.nodes[id]) {
+                    Node::Define { &auto first, &auto last } => (*first, *last),
+                    _ => { self.psess.dcx().fatal("this is not a define"); }
+                };
+        auto tokens = &self.state.tokens;
+        &str name = self.text(tokens[first + 1]);
+        auto arms = self.define_arms(first, last);
+        mut String rust = format!("macro_rules! {name} {{\n");
+
+        for((usize matcher, usize body) in arms.into_iter()) {
+            usize close = self.group_end(body);
+            auto span = self.span(tokens[body]);
+            &str inner = &self.source[tokens[body].end..tokens[close].start];
+            String written = choose(define_body(self.psess, inner, span)) {
+                        Ok(auto text) => text,
+                        Err(auto problem) => { self.psess.dcx().span_fatal(span, problem); }
+                    };
+            &str pattern = &self.source[tokens[matcher].start..tokens[self.group_end(matcher)].end];
+            rust.push_str(&format!("    {pattern} => {{ {written} }};\n"));
+        }
+        rust.push_str("}\n");
+
+        mut auto parser = unwrap_or_emit_fatal(new_parser_from_source_str(self.psess,
+                    FileName::Custom(format!("define {name}")), rust, StripTokens::Nothing));
+        auto found = parser.parse_item(ForceCollect::No,
+                    AllowConstBlockItems::DoesNotMatter).unwrap_or_else((auto error) ->
+                    {
+                    error.emit();
+                    self.psess.dcx().abort_if_errors();
+                    return(self.psess.dcx().fatal("the define could not be written as a macro_rules!"));
+                });
+        return(found.unwrap_or_else(() -> self.psess.dcx().fatal("the define gave no macro_rules!")));
+    }
+
+    // The arms of a define as (the open bracket of its pattern, the open bracket of its body). One arm with no
+    // arrow, define name(…) { … }, or several, define name { (…) => { … }; … }.
+    // define 의 갈래들: (패턴의 여는 괄호, 본문의 여는 괄호). 화살표 없는 갈래 하나, 또는 => 로 잇는 여럿.
+    Vec<(usize, usize)> define_arms(&self, usize first, usize last) {
+        auto tokens = &self.state.tokens;
+        mut Vec<(usize, usize)> arms = Vec::new();
+        mut usize at = first + 2;
+
+        if(self.text(tokens[at]) == "(") {
+            arms.push((at, self.group_end(at) + 1));
+        } else {
+            at++;
+            while(at < last) {
+                usize arrow = self.group_end(at) + 1;
+                if(arrow >= last || self.text(tokens[arrow]) != "=>") {
+                    self.psess.dcx().span_fatal(self.span(tokens[at]),
+                        say("define 의 갈래는 (패턴) => { 본문 } 으로 씁니다", "an arm of a define is (pattern) => { body }"));
+                }
+                arms.push((at, arrow + 1));
+                at = self.group_end(arrow + 1) + 1;
+                if(at < last && self.text(tokens[at]) == ";") { at++; }
+            }
+        }
+
+        return(arms);
+    }
+
+    // The token that closes the bracket opened at `open`.
+    // open 에서 연 괄호를 닫는 토큰.
+    usize group_end(&self, usize open) {
+        auto tokens = &self.state.tokens;
+        mut usize depth = 0;
+        mut usize at = open;
+        mut bool more = true;
+
+        while(more && at < tokens.len()) {
+            &str text = self.text(tokens[at]);
+            if(text in ["(", "[", "{"]) {
+                depth++;
+            } else if(text in [")", "]", "}"]) {
+                depth--;
+            }
+            more = depth > 0;
+            if(more) { at++; }
+        }
+
+        return(at);
     }
 
     // A macro call kept as written, name!( … ), read as an item with the ; after it.
@@ -4869,4 +4960,143 @@ bool mentions(&str text, &str name) {
         if(!before && !after) { return(true); }
     }
     return(false);
+}
+
+// While a define body is read, $x stands as the plain name __crs_m_x, and $( … ) sep op as the call
+// __crs_rep_N!(). Both are put back in the Rust that comes out.
+// define 본문을 읽는 동안 $x 는 그냥 이름 __crs_m_x 로, $( … ) 반복은 __crs_rep_N!() 호출로 선다. 나온 Rust 에서 되돌린다.
+const &str META = "__crs_m_";
+const &str REPEAT = "__crs_rep_";
+
+// One body of a define, CRust, written out as Rust for macro_rules!.
+// define 본문 하나를 macro_rules! 에 넣을 Rust 로 써낸다.
+Result<String, String> define_body(&ParseSess psess, &str body, Span span) {
+    mut Vec<String> repeats = Vec::new();
+    String plain = set_apart(psess, body, span, &mut repeats)?;
+    mut String back = rust_of(psess, &plain, span)?.replace(META, "$");
+
+    for((usize at, &String found) in repeats.iter().enumerate()) {
+        back = back.replace(&format!("{REPEAT}{at}!();"), found).replace(&format!("{REPEAT}{at}!()"), found);
+    }
+
+    return(Ok(back));
+}
+
+// The body with $x made __crs_m_x and each $( … ) sep op made __crs_rep_N!() (with a ; when what it repeats
+// is statements). What a repetition holds is written out on its own and kept in `repeats`.
+// $x 는 __crs_m_x 로, $( … ) 반복은 __crs_rep_N!() 로 바꾼 본문. 반복 안쪽은 따로 써내서 repeats 에 둔다.
+Result<String, String> set_apart(&ParseSess psess, &str body, Span span, &mut Vec<String> repeats) {
+    Vec<Token> tokens = crate::lexer::scan(body);
+    mut String out = String::new();
+    mut usize copied = 0;
+    mut usize at = 0;
+
+    while(at < tokens.len()) {
+        Token token = tokens[at];
+        bool dollar = &body[token.start..token.end] == "$" && at + 1 < tokens.len();
+        Token next = tokens[(at + 1).min(tokens.len() - 1)];
+
+        if(dollar && &body[next.start..next.end] == "(") {
+            usize close = closing(body, &tokens, at + 1);
+            (String tail, usize after) = repeat_tail(body, &tokens, close)?;
+            &str inner = &body[next.end..tokens[close].start];
+            String done = define_body(psess, inner, span)?;
+            bool statements = inner.trim_end().ends_with(';') || inner.trim_end().ends_with('}');
+
+            out.push_str(&body[copied..token.start]);
+            out.push_str(&format!("{REPEAT}{}!(){}", repeats.len(), (statements => ";" else "")));
+            repeats.push(format!("$( {done} ){tail}"));
+            copied = tokens[after - 1].end;
+            at = after;
+        } else if(dollar && next.kind == Kind::Identifier && next.start == token.end) {
+            out.push_str(&body[copied..token.start]);
+            out.push_str(META);
+            copied = next.start;
+            at += 2;
+        } else {
+            at++;
+        }
+    }
+    out.push_str(&body[copied..]);
+
+    return(Ok(out));
+}
+
+// The token that closes the bracket opened at token `open`.
+// open 에서 연 괄호를 닫는 토큰.
+usize closing(&str body, &[Token] tokens, usize open) {
+    mut usize depth = 0;
+    mut usize at = open;
+    mut bool more = true;
+
+    while(more && at < tokens.len()) {
+        &str text = &body[tokens[at].start..tokens[at].end];
+        if(text in ["(", "[", "{"]) {
+            depth++;
+        } else if(text in [")", "]", "}"]) {
+            depth--;
+        }
+        more = depth > 0;
+        if(more) { at++; }
+    }
+
+    return(at.min(tokens.len() - 1));
+}
+
+// What follows the ) of $( … ): an optional separator and then *, + or ?. Gives that text and the token after it.
+// $( … ) 의 ) 뒤: 구분자(있으면)와 *, + 또는 ?. 그 글과 그 뒤 토큰의 자리를 준다.
+Result<(String, usize), String> repeat_tail(&str body, &[Token] tokens, usize close) {
+    &str first = (close + 1 < tokens.len() => &body[tokens[close + 1].start..tokens[close + 1].end] else "");
+    &str second = (close + 2 < tokens.len() => &body[tokens[close + 2].start..tokens[close + 2].end] else "");
+
+    return(choose(()) {
+        _ if first in ["*", "+", "?"] => Ok((first.to_string(), close + 2)),
+        _ if second in ["*", "+", "?"] => Ok((format!("{first}{second}"), close + 3)),
+        _ => Err(say("$( … ) 뒤에는 *, + 또는 ? 가 옵니다(앞에 구분자 하나를 둘 수 있습니다)", "$( … ) is followed by *, + or ?, with one separator in front if needed")),
+    });
+}
+
+// A plain CRust body as Rust: one value when the whole of it is an expression, else statements (which may be
+// items).
+// 평범한 CRust 본문을 Rust 로. 전체가 식 하나면 값, 아니면 문장들(항목일 수도 있다).
+Result<String, String> rust_of(&ParseSess psess, &str plain, Span span) {
+    if(plain.trim().is_empty()) { return(Ok(String::new())); }
+    Vec<Token> tokens = crate::lexer::scan(plain);
+    mut auto value_state = parser::start(plain, &tokens);
+    NodeId value = parser::expression(&mut value_state, parser::ABOVE_ASSIGNMENT);
+    if(value_state.problems.is_empty() && value_state.at >= tokens.len()) {
+        auto bridge = bridge_over(psess, plain, &value_state, span);
+        return(Ok(rustc_ast_pretty::pprust::expr_to_string(&bridge.expr(value))));
+    }
+
+    // The statements as they stand: blockInside reads a block whose braces are already gone.
+    // 문장들 그대로. blockInside 는 괄호가 이미 빠진 블록을 읽는다.
+    mut auto block_state = parser::start(plain, &tokens);
+    NodeId id = parser::blockInside(&mut block_state);
+    require &auto problem = block_state.problems.first() {
+        &str said = (english() => &problem.message.en else &problem.message.ko);
+        return(Err(say(&format!("define 의 본문을 CRust 로 읽지 못했습니다: {said}"), &format!("the body of this define is not CRust: {said}"))));
+    }
+    auto bridge = bridge_over(psess, plain, &block_state, span);
+    auto block = bridge.block(id);
+    Vec<String> lines = block.stmts.iter().map((&ast::Stmt one) -> rustc_ast_pretty::pprust::stmt_to_string(one)).collect();
+
+    return(Ok(lines.join("\n")));
+}
+
+// A bridge over a piece that is not the file: a define body.
+// 파일이 아닌 조각(define 본문) 위의 다리.
+Bridge<'a> bridge_over<'a>(&'a ParseSess psess, &'a str source, &'a Parser<'a> state, Span span) {
+    return(Bridge {
+            psess,
+            base = span.lo(),
+            source,
+            state,
+            labels = RefCell::new(Vec::new()),
+            label_used = RefCell::new(Vec::new()),
+            made_labels = Cell::new(0),
+            loops = RefCell::new(Vec::new()),
+            closures = Cell::new(0),
+            retyped = RefCell::new(Vec::new()),
+        });
 }

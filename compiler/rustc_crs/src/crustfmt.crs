@@ -516,10 +516,27 @@ bool continues(&str source, &[Piece] pieces, &[Option<usize>] partner, Option<us
                 && (isPunctuation(source, &pieces[open - 1], "#")
                     || (open > 1 && isPunctuation(source, &pieces[open - 1], "!") && isPunctuation(source, &pieces[open - 2], "#"))));
 
-        goesOn = !ends && !attribute;
+        goesOn = !ends && !attribute && !closesRepeat(source, pieces, partner, before);
     }
 
     return(goesOn);
+}
+
+// Is this piece the * , + or ? that closes a $( … ) of a define (with one separator before it, ),* )? Then it
+// ends the line: it is no operator waiting for more.
+// 이 조각이 define 의 $( … ) 반복을 닫는 * , + , ? 인가(앞에 구분자 하나가 있을 수 있다: ),* )? 그러면 줄이
+// 끝난다. 뒤를 기다리는 연산자가 아니다.
+bool closesRepeat(&str source, &[Piece] pieces, &[Option<usize>] partner, usize at) {
+    bool op = text(source, &pieces[at]) in ["*", "+", "?"];
+    mut usize close = at.saturating_sub(1);
+
+    if(op && close > 0 && isPunctuation(source, &pieces[close], ")") == false) {
+        close -= 1;
+    }
+
+    bool closed = op && at > 0 && isPunctuation(source, &pieces[close], ")");
+
+    return(closed && partner[close].is_some_and((usize open) -> open > 0 && text(source, &pieces[open - 1]) == "$"));
 }
 
 // The text again: each piece after its line breaks and indent, or after its gap.

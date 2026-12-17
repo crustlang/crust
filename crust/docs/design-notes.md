@@ -1934,6 +1934,43 @@ u8 code;
   길어지면 함수로 빼서 `return`으로 쓰는 쪽이 낫다.
 - Rust 꼴(`'done: { … break 'done 값; }`)도 그대로 지나간다.
 
+### 10.6 define: 본문이 CRust인 매크로 [구현, 2026-12-18]
+
+```c
+define square($x:expr) { $x * $x }              // 갈래 하나: 고를 게 없으니 화살표가 없다
+
+define max_of {                                  // 갈래 여럿: 고르니까 =>
+    ($x:expr) => { $x };
+    ($x:expr, $( $rest:expr ),+) => { ($x).max(max_of!($( $rest ),+)) };
+}
+
+define shape($name:ident, $field:ident) {       // 항목도 된다
+    struct $name {
+        f64 $field;
+    }
+}
+```
+
+- C의 `#define`을 이었다는 뜻으로 `define`이다(형님, 2026-12-18). 부르는 자리에 본문이 펼쳐지는 단순 매크로다. 컴파일 중에
+  코드를 돌리는 프로시저 매크로(`#[proc_macro]` 함수)는 새 문법이 필요 없다. 그냥 함수다.
+- C와 다른 점: `$x:expr`는 한 덩어리로 들어와서 `square!(1 + 2)`는 9다(C의 `#define SQ(x) x*x`는 5). 매크로 안의 이름은
+  부르는 쪽 이름과 섞이지 않는다(rustc의 위생).
+- 갈래 왼쪽(받는 틀: `$x:expr`, `$( … ),*`)은 `macro_rules!`와 같다. 본문은 CRust다. `$x`는 본문 어디에 와도 되고,
+  반복 `$( … ) 구분자 *`(`+`, `?`)도 된다.
+- `define`은 "이름 다음에 `(`나 `{`"일 때만 낱말이다. `define`이라는 이름은 그대로 쓸 수 있다.
+- 속: 파서는 `define`을 토큰으로 둔다. 다리(`define_item`)가 갈래마다 본문을 떼어, 수식 평가기 때처럼 `main` 없이 우리
+  파서로 읽는다. 읽는 동안 `$x`는 이름 `__crs_m_x`로, `$( … )`는 호출 `__crs_rep_N!()`로 서고, 반복 안쪽은 따로 바꾼다.
+  다리로 내린 것을 Rust 출력기(`rustc_ast_pretty`)로 써낸 뒤 둘을 되돌리고, `macro_rules! 이름 { … }`로 rustc에 넘긴다.
+  펼치기, 위생, 다른 크레이트로 내보내기(`#[macro_export]`)는 rustc가 한다. 본문 전체가 식 하나면 값으로, 아니면
+  문장들로 읽는다(`struct`, `impl` 같은 항목도 문장으로 읽힌다).
+- 본문이 CRust가 아니면 에러다: "define 의 본문을 CRust 로 읽지 못했습니다: let 선언(let statement)은 쓰지 않습니다".
+  Rust 본문은 지금처럼 `macro_rules!`로 쓴다.
+- 꼬리식은 CRust 규칙대로 안 된다. 블록을 받아 돌리는 매크로는 `for(usize _ in 0..$n) { $body; }`처럼 `;`를 붙인다.
+- 한계(1차): 펼친 코드 안의 에러는 CRust 원문이 아니라 바꿔 쓴 Rust 글(`<define 이름>`)을 가리킨다. 타입이나 패턴만 내는
+  본문(`($t:ty) => { Vec<$t> }`)은 식으로 읽혀서 아직 맞지 않을 수 있다. 쓸 일이 생기면 정한다. 본문 안의 `require`는
+  bootstrap 묶음과 같은 `CrsRequire` 방식으로 써진다(const 안에서는 안 된다).
+- 예제: `examples/{procedural,object_oriented,functional}/basics/macros.crs`가 `define`으로 바뀌었다. 시험 81, e36.
+
 ## 11. Option, Result, async
 
 ### 11.1 꺼내면서 검사하기
@@ -2238,4 +2275,4 @@ xenMud에 바로 써 볼 수 있는 순서로 잡는다.
 | select 이름 붙이기 | 11.2 | `as r` / `into r` / `-> r` |
 | ~~C식 `for`~~ | 10.2 | 2026-12-18 닫음: 넣지 않음(`for (n in 0..10)`, `loop`, `while`) |
 | ~~경로 구분자 `::`~~ | - | 2026-12-18 닫음: Rust 그대로 `::` |
-| `macro_rules!` 본문 | - | 2026-12-18 정함: CRust 본문을 쓰는 매크로는 `define name { (…) => { … }; }`(C를 이었다는 뜻, 형님: "c를 계승했다는 의미론만으로도 define 으로 가는 거지"). 본문은 수식 평가기 때처럼 우리 파서와 Rust 출력기를 거쳐 Rust 본문의 `macro_rules!`로 바뀌고, 펼치기는 rustc가 한다. `macro_rules!`는 Rust 본문 그대로 남는다. 구현은 아직 |
+| ~~`macro_rules!` 본문~~ | 10.6 | 2026-12-18 닫음, 구현: CRust 본문을 쓰는 매크로는 `define name { (…) => { … }; }`(C를 이었다는 뜻, 형님: "c를 계승했다는 의미론만으로도 define 으로 가는 거지"). 본문은 수식 평가기 때처럼 우리 파서와 Rust 출력기를 거쳐 Rust 본문의 `macro_rules!`로 바뀌고, 펼치기는 rustc가 한다. `macro_rules!`는 Rust 본문 그대로 남는다. 구현은 아직 |

@@ -1,0 +1,37 @@
+// expect: 9|9|n = 3|n + 1 = 4|2
+// define: a macro whose body is crust. One arm takes no arrow, define square($x:expr) { … }; several arms each
+// take =>, since they choose. $( … ),* repeats. rustc expands it where it is called, and an $x:expr comes in as
+// one piece: square!(1 + 2) is 9.
+// define: 본문이 crust 인 매크로. 갈래 하나는 화살표 없이, 여럿은 고르니까 => 로 잇는다. $( … ),* 는 반복이다.
+// rustc 가 부른 자리에 펼치고, $x:expr 는 한 덩어리로 들어온다: square!(1 + 2) 는 9 다.
+use std::collections::HashMap;
+
+define square($x:expr) { $x * $x }
+
+define max {
+    ($x:expr) => { $x };
+    ($x:expr, $( $rest:expr ),+) => { ($x).max(max!($( $rest ),+)) };
+}
+
+define show($( $x:expr ),*) {
+    $( println!("{} = {:?}", stringify!($x), $x); )*
+}
+
+define map($( $k:expr => $v:expr ),*) {
+    choose(()) {
+        _ => {
+            mut HashMap<&str, u32> made = HashMap::new();
+            $( made.insert($k, $v); )*
+            yield made;
+        }
+    }
+}
+
+void main() {
+    u32 n = 3;
+    println!("{}", square!(1 + 2));
+    println!("{}", max!(4, 9, 2));
+    show!(n, n + 1);
+    HashMap<&str, u32> ages = map!("a" => 1, "b" => 2);
+    println!("{}", ages["b"]);
+}

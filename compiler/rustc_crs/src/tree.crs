@@ -89,6 +89,11 @@ pub variant Node {
     // 쓴 그대로 두었다가 rustc 의 파서에게 넘기는 토큰들(first부터 last까지): use, mod, 매크로 호출.
     // 이것들은 Rust와 똑같이 쓴다(매크로 안쪽의 말은 그 매크로의 것이다).
     Verbatim { usize first; usize last; },
+    // define name($x:expr) { … } or define name { (…) => { … }; … }: a macro whose bodies are CRust. Tokens
+    // first..=last, from the define to the last } ; the bridge writes each body as Rust and hands rustc a
+    // macro_rules! (bridge.crs, define_item).
+    // 본문이 CRust 인 매크로. define 부터 마지막 } 까지의 토큰. 다리가 본문을 Rust 로 써서 macro_rules! 로 넘긴다.
+    Define { usize first; usize last; },
     // Attributes in front of an item, #[derive(Debug)]: each one is a Verbatim.
     // 항목 앞의 속성들. 하나하나가 Verbatim 이다.
     Attributed { Vec<NodeId> attributes; NodeId item; },

@@ -1,0 +1,8 @@
+// error: define
+// let is not crust: the body of a define is read as crust, and this one cannot be.
+// let 은 crust 가 아니다. define 의 본문은 crust 로 읽는데, 이 본문은 읽을 수 없다.
+define doubled($x:expr) { let v = $x; v * 2 }
+
+void main() {
+    println!("{}", doubled!(2));
+}

@@ -399,12 +399,47 @@ NodeId unsafeItem(&mut Parser parser) {
     });
 }
 
+// Looks ahead: define name( or define name { , a macro whose bodies are CRust? define is a word only in this
+// shape, so a name define stays free to use.
+// 미리 본다: define 이름( 또는 define 이름 { 인가? define 은 이 모양에서만 낱말이라, define 이라는 이름은 그대로 쓸 수 있다.
+bool isDefine(&Parser parser) {
+    usize at = parser.at;
+    bool word = at + 2 < parser.tokens.len() && textOf(parser, parser.tokens[at]) == "define" && parser.tokens[at + 1].kind == Kind::Identifier;
+
+    return(word && (textOf(parser, parser.tokens[at + 2]) in ["(", "{"]));
+}
+
+// define name($x:expr) { … } or define name { (…) => { … }; … }: kept as tokens here. The bridge reads the
+// bodies (bridge.crs, define_item). The parser is at define.
+// 여기서는 토큰으로 둔다. 본문은 다리가 읽는다. 파서는 define 에 서 있다.
+NodeId defineItem(&mut Parser parser) {
+    usize first = parser.at;
+
+    parser.at += 2;
+
+    if(isAt(parser, "(")) {
+        skipGroup(parser);
+    }
+
+    if(isAt(parser, "{") == false) {
+        report(parser, words("define 의 본문은 { } 안에 씁니다", "the body of a define goes in { }"));
+    }
+
+    usize last = skipGroup(parser);
+
+    return(add(parser, Node::Define { first, last }));
+}
+
 // A function, a macro call at the place of an item, or (in a script) a statement.
 // 함수, 항목 자리의 매크로 호출, 또는 (스크립트에서) 문장.
 NodeId otherItem(&mut Parser parser) {
     NodeId found;
 
-    if(isFunction(parser)) {
+    // define comes first: define square($x:expr) { … } has the shape of a function that gives back a define.
+    // define 이 먼저다. define square($x:expr) { … } 는 define 을 돌려주는 함수와 모양이 같다.
+    if(isDefine(parser)) {
+        found = defineItem(parser);
+    } else if(isFunction(parser)) {
         found = function(parser);
     } else if(isMacroItem(parser)) {
         found = macroItem(parser);
