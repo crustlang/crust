@@ -1137,13 +1137,17 @@ fn expr_ends_with_dot(expr: &ast::Expr) -> bool {
 }
 
 impl<'a> State<'a> {
-    /// CRust: the value of a require, written back as Rust: `{ trait CrsRequire … CrsRequire::crs_require(v) }`.
+    /// CRust: the value of a require, written back as Rust:
+    /// `match v { __crs_value => { trait CrsRequire … CrsRequire::crs_require(__crs_value) } }`.
+    /// The value goes into a match first, so what it borrows for a while (a `borrow_mut()` guard)
+    /// lives on to the end of the `if let`, as it does in the require itself. At the end of a plain
+    /// block it would be dropped there (Rust 2024).
     pub(super) fn print_crs_opened(&mut self, value: &ast::Expr) {
-        self.word("{ ");
-        self.word(CRS_REQUIRE_RS);
-        self.word(" CrsRequire::crs_require(");
+        self.word("match ");
         self.print_expr(value, FixupContext::default());
-        self.word(") }");
+        self.word(" { __crs_value => { ");
+        self.word(CRS_REQUIRE_RS);
+        self.word(" CrsRequire::crs_require(__crs_value) } }");
     }
 }
 
