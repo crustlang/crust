@@ -61,3 +61,13 @@ pub struct Token {
     pub u32     line;
     pub u32     column;
 }
+
+// The words that cannot be names.
+// 이름이 될 수 없는 단어들.
+// is and catch are not here: they stand only after a value (x is Some(_), require … catch(e)), so a
+// name of the same spelling, fn is(), never meets them in the same place.
+// is 와 catch 는 값 뒤에만 서서 같은 이름(fn is())과 같은 자리에서 만나지 않는다.
+pub const &str KEYWORDS[19] = [
+    "return", "break", "continue", "if", "else", "while", "for", "in", "switch",
+    "choose", "require", "loop", "yield", "as", "with", "_", "goto", "async", "await",
+];

@@ -61,7 +61,7 @@ impl VecInit<'_> {
 // 이 식이 vec! 매크로 호출이면 그것. 경로 없는 vec! 만 본다.
 Option<&ast::MacCall> called_vec(&ast::Expr e) {
     Option<&ast::MacCall> found = choose(&e.kind) {
-        ast::ExprKind::MacCall(auto mac) if mac.path.segments.len() == 1 && mac.path.segments[0].ident.name.as_str() == "vec" => Some(&**mac),
+        ast::ExprKind::MacCall(&auto mac) if mac.path.segments.len() == 1 && mac.path.segments[0].ident.name.as_str() == "vec" => Some(&**mac),
         _ => None,
     };
 

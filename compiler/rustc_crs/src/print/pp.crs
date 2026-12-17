@@ -366,7 +366,7 @@ impl Printer {
 
     pub(crate) void offset(&mut self, isize offset) {
         switch(&mut self.buf.last_mut()) {
-        Some(BufEntry { token = Token::Break(auto token), ..
+        Some(BufEntry { token = Token::Break(&mut auto token), ..
         }) => { token.offset += offset; }
         _ => {}
         }
@@ -389,15 +389,15 @@ impl Printer {
             auto left = self.buf.pop_first().unwrap();
 
             switch(&left.token) {
-                Token::String(auto string) => {
+                Token::String(&auto string) => {
                 self.left_total += string.len() as isize;
                 self.print_string(string);
             }
-                Token::Break(auto token) => {
+                Token::Break(&auto token) => {
                 self.left_total += token.blank_space;
                 self.print_break(*token, left.size);
             }
-                Token::Begin(auto token) => {
+                Token::Begin(&auto token) => {
                     self.print_begin(*token, left.size);
                 }
                 Token::End => { self.print_end(); }
@@ -410,7 +410,7 @@ impl Printer {
     }
 
     void check_stack(&mut self, mut usize depth) {
-        while(Some(&auto index) = self.scan_stack.back()) {
+        while(Some(*auto index) = self.scan_stack.back()) {
             auto entry = &mut self.buf[index];
             switch(entry.token) {
                 Token::Begin(_) => {

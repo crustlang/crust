@@ -1166,6 +1166,60 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
         err.emit_err()
     }
 
+    // CRust (.crs files only): `Kind::Name(auto x)` matched through a reference makes `x` a reference, and
+    // nothing in the source says so. That is always warned about: it is no lint, so nothing turns it off.
+    // The fix writes the reference, `&auto x` (or `&mut auto x`). A name with a written type needs no
+    // warning: its type is checked already (`Kind::Name(String x)` fails, `&String x` says it).
+    // CRust: 참조를 통해 매치된 auto 이름은 표시 없이 참조가 된다. 늘 경고한다(lint 가 아니라 끌 수 없다).
+    fn crs_implicit_borrow(&self, ident: Ident, mutbl: Mutability, expected: Ty<'tcx>) {
+        if ident.span.from_expansion() {
+            return;
+        }
+        let source_map = self.tcx.sess.source_map();
+        let crs = source_map
+            .span_to_filename(ident.span)
+            .into_local_path()
+            .is_some_and(|path| path.extension().is_some_and(|found| found == "crs"));
+        if !crs {
+            return;
+        }
+        let Ok(before) = source_map.span_to_prev_source(ident.span) else { return };
+        let trimmed = before.trim_end();
+        let Some(rest) = trimmed.strip_suffix("auto") else { return };
+        let rest = rest.trim_end();
+        // `&auto x`: the reference is written already. `xauto x` is no auto at all.
+        if rest.ends_with('&') || rest.ends_with("&mut") || rest.ends_with("& mut") {
+            return;
+        }
+        if rest.chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+            return;
+        }
+        let back = (before.len() - trimmed.len() + "auto".len()) as u32;
+        let at = ident.span.lo() - BytePos(back);
+        let place = ident.span.with_lo(at).with_hi(at);
+        let mark = if mutbl.is_mut() { "&mut " } else { "&" };
+        let ty = self.deeply_resolve_ignoring_regions_with_obligations(expected);
+        // A forced warning: -A warnings, --cap-lints and #![allow] leave it on.
+        let forced = rustc_errors::Level::Warning(Some(rustc_errors::EmissionOverride::Forced {
+            lint_id: None,
+        }));
+        rustc_errors::Diag::new(
+            self.dcx(),
+            forced,
+            format!(
+                "`{ident}` becomes a reference, `{mark}{ty}`, with no mark: its value is matched through a reference"
+            ),
+        )
+        .with_span(ident.span)
+        .with_span_suggestion_verbose(
+                place,
+            "write the reference",
+            mark,
+            Applicability::MachineApplicable,
+        )
+        .emit();
+    }
+
     fn check_pat_ident(
         &self,
         pat: &'tcx Pat<'tcx>,
@@ -1226,6 +1280,13 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
                 user_bind_annot
             }
         };
+
+        // CRust: an `auto` name that the match makes a reference with no mark in the source.
+        if let BindingMode(ByRef::No, _) = user_bind_annot
+            && let ByRef::Yes(_, def_br_mutbl) = def_br
+        {
+            self.crs_implicit_borrow(ident, def_br_mutbl, expected);
+        }
 
         // If there exists a pinned reference in the pattern but the binding is not pinned,
         // it means the binding is unpinned and thus requires an `Unpin` bound.

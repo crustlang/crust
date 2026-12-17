@@ -1,0 +1,49 @@
+// expect: mina|4|3 fizz|5 buzz|7 7 7|3|[(2, 2)]|7|copied 9
+// & always builds a reference type and * always takes a reference apart, in patterns too: &auto x names a
+// reference, *auto x and *(u32 a, u32 b) take the value out of one. There is no pattern for a mutable
+// reference: it is taken by name (&mut auto pair) and used through it. A name the match makes a reference
+// says so (&auto x).
+// & 는 늘 참조 타입을, * 는 늘 참조를 푸는 것을 뜻한다. 패턴 안에서도 같다. 가변 참조를 푸는 패턴은 없다.
+#![deny(unused_variables)]
+
+variant Kind {
+    Name(String),
+    Count(u32),
+}
+
+const (u32, &str) RULES[2] = [(3, "fizz"), (5, "buzz")];
+
+void main() {
+    Vec<Kind> kinds = Vec::from([Kind::Name(String::from("mina")), Kind::Count(4)]);
+
+    for(&Kind kind in kinds.iter()) {
+        switch(kind) {
+            Kind::Name(&auto x) => { println!("{x}"); }
+            Kind::Count(&u32 n) => { println!("{n}"); }
+        }
+    }
+
+    for(*(u32 divisor, &str word) in RULES.iter()) { println!("{divisor} {word}"); }
+
+    u32 v = 7;
+    &auto r = &v;
+    *auto copied = r;
+    auto plain = *r;
+
+    println!("{r} {copied} {plain}");
+
+    mut Vec<(u32, u32)> pairs = Vec::from([(1, 2)]);
+
+    pairs.iter().for_each((*(u32 a, u32 b)) -> println!("{}", a + b));
+
+    for(&mut auto pair in pairs.iter_mut()) { pair.0 += 1; }
+    println!("{:?}", pairs);
+
+    mut Option<u32> slot = Some(7);
+
+    with(Some(u32 inside) = *(&mut slot)) { println!("{inside}"); }
+
+    Option<&u32> found = Some(&9);
+
+    with(Some(*u32 value) = found) { println!("copied {value}"); }
+}

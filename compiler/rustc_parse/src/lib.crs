@@ -266,7 +266,7 @@ Option<TokenStream> fake_token_stream_for_file_mod(&ParseSess psess,
     &ast::Item item, Option<&ast::Attribute> attr_to_exclude) {
     auto spans = choose(&item.kind) { ast::ItemKind::Mod(_, _,
         ast::ModKind::Loaded(_, ast::Inline::No { .. },
-        auto spans)) => spans, _ => { return(None); } };
+        &auto spans)) => spans, _ => { return(None); } };
 
     auto attr = attr_to_exclude.expect("file modules must have an attribute to exclude");
     assert_eq!(attr.style, ast::AttrStyle::Inner);

@@ -101,7 +101,7 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
             if(Delimiter::Brace ==
                 open_delim) {
             switch(tts.iter().next()) {
-                Some(TokenTree::Token(auto tok,
+                Some(TokenTree::Token(&auto tok,
                 _)) => {
                 if(matches!(tok.kind, token::AndAnd | token::OrOr)) {
                 self.diag_info.if_let_chain_hint_spans.push(tok.span);
@@ -126,11 +126,11 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
             // delimiter. The previous unclosed delimiters could actually be
             // closed! The lexer just hasn't gotten to them yet.
             switch(self.diag_info.open_delimiters.last()) {
-            Some(&(_, auto sp)) => { unclosed_delimiter = Some(sp); }
+            Some(*(_, auto sp)) => { unclosed_delimiter = Some(sp); }
             _ => {}
             }
-            for((auto delimiter,
-                auto delimiter_span) in &self.diag_info.open_delimiters) {
+            for((&auto delimiter,
+                &auto delimiter_span) in &self.diag_info.open_delimiters) {
                 if(same_indentation_level(sm, self.token.span,
                         *delimiter_span) &&
                     delimiter ==
@@ -155,7 +155,7 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
             // fn foo() {
             //     bar(baz(
             // }  // Incorrect delimiter but matches the earlier `{`
-            close_spacing = (!self.diag_info.open_delimiters.iter().any((&(auto d,
+            close_spacing = (!self.diag_info.open_delimiters.iter().any((*(auto d,
                                 _)) -> d == close_delim) => self.bump_minimal() else 
                 // The choice of value here doesn't matter.
                 Spacing::Alone);
@@ -218,7 +218,7 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
 
         auto len = usize::min(UNCLOSED_DELIMITER_SHOW_LIMIT,
                 self.diag_info.open_delimiters.len());
-        for(&(_, auto span) in &self.diag_info.open_delimiters[..len]) {
+        for(*(_, auto span) in &self.diag_info.open_delimiters[..len]) {
             err.span_label(span, "unclosed delimiter");
             self.diag_info.unmatched_delims.push(UnmatchedDelim {
                     found_delim = None,
@@ -230,7 +230,7 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
 
         switch(self.diag_info.open_delimiters.get(UNCLOSED_DELIMITER_SHOW_LIMIT)) {
         Some((_,
-        auto span)) if self.diag_info.open_delimiters.len() >=
+        &auto span)) if self.diag_info.open_delimiters.len() >=
             UNCLOSED_DELIMITER_SHOW_LIMIT +
                 2 => {
         err.span_label(*span,
@@ -242,7 +242,7 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
         _ => {}
         }
         switch(self.diag_info.open_delimiters.last()) {
-        Some((auto delim,
+        Some((&auto delim,
         _)) => {
         report_suspicious_mismatch_block(&mut err, &self.diag_info,
             self.psess.source_map(), *delim);

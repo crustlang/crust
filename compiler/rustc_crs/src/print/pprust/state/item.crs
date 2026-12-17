@@ -34,17 +34,17 @@ impl<'a> State<'a> {
         self.maybe_print_comment(span.lo());
         self.print_outer_attributes(attrs);
         switch(kind) {
-            ast::ForeignItemKind::Fn(auto func) => {
+            ast::ForeignItemKind::Fn(&auto func) => {
             self.print_fn_full(vis, attrs, &*func);
         }
             ast::ForeignItemKind::Static(ast::StaticItem {
-            auto ident,
-            auto ty,
-            auto mutability,
-            auto expr,
-            auto safety,
-            auto define_opaque,
-            auto eii_impl
+            &auto ident,
+            &auto ty,
+            &auto mutability,
+            &auto expr,
+            &auto safety,
+            &auto define_opaque,
+            &auto eii_impl
             }) => {
                 self.print_item_const(*ident, Some(*mutability),
                     &ast::Generics::default(), ty, expr.as_deref(), vis,
@@ -52,17 +52,17 @@ impl<'a> State<'a> {
                     define_opaque.as_deref(), eii_impl.as_deref());
             }
             ast::ForeignItemKind::TyAlias(ast::TyAlias {
-            auto defaultness,
-            auto ident,
-            auto generics,
-            auto after_where_clause,
-            auto bounds,
-            auto ty
+            &auto defaultness,
+            &auto ident,
+            &auto generics,
+            &auto after_where_clause,
+            &auto bounds,
+            &auto ty
             }) => {
             self.print_associated_type(*ident, generics, after_where_clause,
                 bounds, ty.as_deref(), vis, *defaultness);
         }
-            ast::ForeignItemKind::MacCall(auto m) => {
+            ast::ForeignItemKind::MacCall(&auto m) => {
             self.print_mac(m);
             if(m.args.need_semicolon()) { self.word(";"); }
         }
@@ -164,13 +164,13 @@ impl<'a> State<'a> {
         self.print_outer_attributes(&item.attrs);
         self.ann.pre(self, AnnNode::Item(item));
         switch(&item.kind) {
-            ast::ItemKind::ExternCrate(auto orig_name,
-            auto ident) => {
+            ast::ItemKind::ExternCrate(&auto orig_name,
+            &auto ident) => {
             (auto cb,
                 auto ib) = self.head(visibility_qualified(&item.vis,
                         "extern crate"));
             switch(orig_name) {
-            &Some(auto orig_name) => {
+            *Some(auto orig_name) => {
             self.print_name(orig_name);
             self.space();
             self.word("as");
@@ -183,20 +183,20 @@ impl<'a> State<'a> {
             self.end(ib);
             self.end(cb);
         }
-            ast::ItemKind::Use(auto tree) => {
+            ast::ItemKind::Use(&auto tree) => {
             self.print_visibility(&item.vis);
             self.word_nbsp("use");
             self.print_use_tree(tree);
             self.word(";");
         }
             ast::ItemKind::Static(StaticItem {
-            auto ident,
-            auto ty,
-            auto safety,
-            mutability = auto mutbl,
-            expr = auto body,
-            auto define_opaque,
-            auto eii_impl
+            &auto ident,
+            &auto ty,
+            &auto safety,
+            mutability = &auto mutbl,
+            expr = &auto body,
+            &auto define_opaque,
+            &auto eii_impl
             }) => {
             self.print_safety(*safety);
             self.consts += 1;
@@ -207,7 +207,7 @@ impl<'a> State<'a> {
             self.consts -= 1;
         }
             ast::ItemKind::ConstBlock(ast::ConstBlockItem {
-            id = _, span = _, auto block
+            id = _, span = _, &auto block
             }) => {
             auto ib = self.ibox(INDENT_UNIT);
             self.word("const");
@@ -222,12 +222,12 @@ impl<'a> State<'a> {
             self.end(ib);
         }
             ast::ItemKind::Const(ast::ConstItem {
-            auto defaultness,
-            auto ident,
-            auto generics,
-            auto ty,
-            auto body,
-            auto define_opaque
+            &auto defaultness,
+            &auto ident,
+            &auto generics,
+            &auto ty,
+            &auto body,
+            &auto define_opaque
             }) => {
             self.consts += 1;
             self.print_item_const(*ident, None, generics, ty, body.as_deref(),
@@ -235,11 +235,11 @@ impl<'a> State<'a> {
                 define_opaque.as_deref(), None);
             self.consts -= 1;
         }
-            ast::ItemKind::Fn(auto func) => {
+            ast::ItemKind::Fn(&auto func) => {
             self.print_fn_full(&item.vis, &item.attrs, &*func);
         }
-            ast::ItemKind::Mod(auto safety, auto ident,
-            auto mod_kind) => {
+            ast::ItemKind::Mod(&auto safety, &auto ident,
+            &auto mod_kind) => {
             (auto cb,
                 auto ib) = self.head(Self::to_string((auto s) ->
                             {
@@ -250,7 +250,7 @@ impl<'a> State<'a> {
             self.print_ident(*ident);
 
             switch(mod_kind) {
-                ModKind::Loaded(auto items,
+                ModKind::Loaded(&auto items,
                 ..) => {
                 self.nbsp();
                 self.bopen(ib);
@@ -266,7 +266,7 @@ impl<'a> State<'a> {
             }
             }
         }
-            ast::ItemKind::ForeignMod(auto nmod) => {
+            ast::ItemKind::ForeignMod(&auto nmod) => {
             (auto cb,
                 auto ib) = self.head(Self::to_string((auto s) ->
                             { s.print_safety(nmod.safety); s.word("extern"); }));
@@ -279,7 +279,7 @@ impl<'a> State<'a> {
             auto empty = item.attrs.is_empty() && nmod.items.is_empty();
             self.bclose(item.span, empty, cb);
         }
-            ast::ItemKind::GlobalAsm(auto asm) => {
+            ast::ItemKind::GlobalAsm(&auto asm) => {
             // FIXME: Print `k#global_asm` once macro `global_asm` uses `internal_syntax`.
             (auto cb,
                 auto ib) = self.head(visibility_qualified(&item.vis,
@@ -290,23 +290,23 @@ impl<'a> State<'a> {
             self.end(cb);
         }
             ast::ItemKind::TyAlias(ast::TyAlias {
-            auto defaultness,
-            auto ident,
-            auto generics,
-            auto after_where_clause,
-            auto bounds,
-            auto ty
+            &auto defaultness,
+            &auto ident,
+            &auto generics,
+            &auto after_where_clause,
+            &auto bounds,
+            &auto ty
             }) => {
             self.print_associated_type(*ident, generics, after_where_clause,
                 bounds, ty.as_deref(), &item.vis, *defaultness);
         }
-            ast::ItemKind::Enum(auto ident, auto generics,
-            auto enum_definition) => {
+            ast::ItemKind::Enum(&auto ident, &auto generics,
+            &auto enum_definition) => {
             self.print_enum_def(enum_definition, generics, *ident, item.span,
                 &item.vis, &item.attrs);
         }
-            ast::ItemKind::Struct(auto ident, auto generics,
-            auto struct_def) => {
+            ast::ItemKind::Struct(&auto ident, &auto generics,
+            &auto struct_def) => {
             (auto cb,
                 auto ib) = self.head(visibility_qualified(&item.vis,
                         "struct"));
@@ -315,8 +315,8 @@ impl<'a> State<'a> {
         }
             // A union goes through as Rust writes it: copied from the source as it is.
             ast::ItemKind::Union(..) if self.print_verbatim(item.span) => {}
-            ast::ItemKind::Union(auto ident, auto generics,
-            auto struct_def) => {
+            ast::ItemKind::Union(&auto ident, &auto generics,
+            &auto struct_def) => {
             // A union stays in Rust's form (it goes through as written).
             (auto cb,
                 auto ib) = self.head(visibility_qualified(&item.vis,
@@ -325,11 +325,11 @@ impl<'a> State<'a> {
                 cb, ib, false);
         }
             ast::ItemKind::Impl(ast::Impl {
-            auto generics,
-            auto of_trait,
-            auto self_ty,
-            auto items,
-            auto constness
+            &auto generics,
+            &auto of_trait,
+            &auto self_ty,
+            &auto items,
+            &auto constness
             }) => {
             (auto cb, auto ib) = self.head("");
             self.print_visibility(&item.vis);
@@ -371,14 +371,14 @@ impl<'a> State<'a> {
             self.bclose(item.span, empty, cb);
         }
             ast::ItemKind::Trait(ast::Trait {
-            auto impl_restriction,
-            auto constness,
-            auto safety,
-            auto is_auto,
-            auto ident,
-            auto generics,
-            auto bounds,
-            auto items
+            &auto impl_restriction,
+            &auto constness,
+            &auto safety,
+            &auto is_auto,
+            &auto ident,
+            &auto generics,
+            &auto bounds,
+            &auto items
             }) => {
             (auto cb, auto ib) = self.head("");
             self.print_visibility(&item.vis);
@@ -406,7 +406,7 @@ impl<'a> State<'a> {
             self.bclose(item.span, empty, cb);
         }
             ast::ItemKind::TraitAlias(TraitAlias {
-            auto constness, auto ident, auto generics, auto bounds
+            &auto constness, &auto ident, &auto generics, &auto bounds
             }) => {
             (auto cb, auto ib) = self.head("");
             self.print_visibility(&item.vis);
@@ -424,25 +424,25 @@ impl<'a> State<'a> {
             self.end(ib);
             self.end(cb);
         }
-            ast::ItemKind::MacCall(auto mac) => {
+            ast::ItemKind::MacCall(&auto mac) => {
             self.print_mac(mac);
             if(mac.args.need_semicolon()) { self.word(";"); }
         }
-            ast::ItemKind::MacroDef(auto ident,
-            auto macro_def) if !self.print_verbatim(item.span) => {
+            ast::ItemKind::MacroDef(&auto ident,
+            &auto macro_def) if !self.print_verbatim(item.span) => {
             self.print_mac_def(macro_def, &ident, item.span,
                 (auto state) -> { return(state.print_visibility(&item.vis)); });
         }
             ast::ItemKind::MacroDef(..) => {}
-            ast::ItemKind::Delegation(auto deleg) => {
+            ast::ItemKind::Delegation(&auto deleg) => {
                 self.print_delegation(&item.attrs, &item.vis, &deleg.qself,
                     &deleg.path, DelegationKind::Single, &deleg.body);
             }
-            ast::ItemKind::DelegationMac(auto deleg) => {
+            ast::ItemKind::DelegationMac(&auto deleg) => {
                 self.print_delegation(&item.attrs, &item.vis, &deleg.qself,
                     &deleg.prefix,
                     choose(&deleg.suffixes) {
-                            ast::DelegationSuffixes::List(auto s) => DelegationKind::List(s),
+                            ast::DelegationSuffixes::List(&auto s) => DelegationKind::List(s),
                             ast::DelegationSuffixes::Glob(_) => DelegationKind::Glob,
                         }, &deleg.body);
             }
@@ -489,7 +489,7 @@ impl<'a> State<'a> {
         switch(&vis.kind) {
             ast::VisibilityKind::Public => { self.word_nbsp("pub"); }
             ast::VisibilityKind::Restricted {
-            auto path, auto shorthand,
+            &auto path, &auto shorthand,
             ..
             } => {
             auto path = Self::to_string((auto s) -> s.print_path(path, false, 0));
@@ -508,7 +508,7 @@ impl<'a> State<'a> {
         &ast::ImplRestriction impl_restriction) {
         switch(&impl_restriction.kind) {
             ast::RestrictionKind::Restricted {
-            auto path, auto shorthand,
+            &auto path, &auto shorthand,
             ..
             } => {
             auto path = Self::to_string((auto s) -> s.print_path(path, false, 0));
@@ -524,7 +524,7 @@ impl<'a> State<'a> {
         &ast::MutRestriction mut_restriction) {
         switch(&mut_restriction.kind) {
             ast::RestrictionKind::Restricted {
-            auto path, auto shorthand,
+            &auto path, &auto shorthand,
             ..
             } => {
             auto path = Self::to_string((auto s) -> s.print_path(path, false, 0));
@@ -569,7 +569,7 @@ impl<'a> State<'a> {
             self.end(cb);
         }
             ast::VariantData::Struct {
-            auto fields,
+            &auto fields,
             ..
             } => {
             self.print_where_clause(&generics.where_clause);
@@ -631,16 +631,16 @@ impl<'a> State<'a> {
         self.maybe_print_comment(span.lo());
         self.print_outer_attributes(attrs);
         switch(kind) {
-            ast::AssocItemKind::Fn(auto func) => {
+            ast::AssocItemKind::Fn(&auto func) => {
             self.print_fn_full(vis, attrs, &*func);
         }
             ast::AssocItemKind::Const(ast::ConstItem {
-            auto defaultness,
-            auto ident,
-            auto generics,
-            auto ty,
-            auto body,
-            auto define_opaque
+            &auto defaultness,
+            &auto ident,
+            &auto generics,
+            &auto ty,
+            &auto body,
+            &auto define_opaque
             }) => {
             self.consts += 1;
             self.print_item_const(*ident, None, generics, ty, body.as_deref(),
@@ -649,29 +649,29 @@ impl<'a> State<'a> {
             self.consts -= 1;
         }
             ast::AssocItemKind::Type(ast::TyAlias {
-            auto defaultness,
-            auto ident,
-            auto generics,
-            auto after_where_clause,
-            auto bounds,
-            auto ty
+            &auto defaultness,
+            &auto ident,
+            &auto generics,
+            &auto after_where_clause,
+            &auto bounds,
+            &auto ty
             }) => {
             self.print_associated_type(*ident, generics, after_where_clause,
                 bounds, ty.as_deref(), vis, *defaultness);
         }
-            ast::AssocItemKind::MacCall(auto m) => {
+            ast::AssocItemKind::MacCall(&auto m) => {
             self.print_mac(m);
             if(m.args.need_semicolon()) { self.word(";"); }
         }
-            ast::AssocItemKind::Delegation(auto deleg) => {
+            ast::AssocItemKind::Delegation(&auto deleg) => {
                 self.print_delegation(&item.attrs, vis, &deleg.qself,
                     &deleg.path, DelegationKind::Single, &deleg.body);
             }
-            ast::AssocItemKind::DelegationMac(auto deleg) => {
+            ast::AssocItemKind::DelegationMac(&auto deleg) => {
                 self.print_delegation(&item.attrs, vis, &deleg.qself,
                     &deleg.prefix,
                     choose(&deleg.suffixes) {
-                            ast::DelegationSuffixes::List(auto s) => DelegationKind::List(s),
+                            ast::DelegationSuffixes::List(&auto s) => DelegationKind::List(s),
                             ast::DelegationSuffixes::Glob(_) => DelegationKind::Glob,
                         }, &deleg.body);
             }
@@ -694,7 +694,7 @@ impl<'a> State<'a> {
             DelegationKind::List(auto suffixes) => {
             self.word("::");
             self.word("{");
-            for((auto i, (auto ident, auto rename)) in suffixes.iter().enumerate()) {
+            for((auto i, (&auto ident, &auto rename)) in suffixes.iter().enumerate()) {
                 self.print_ident(*ident);
                 require auto rename = rename {
                 self.nbsp();
@@ -721,14 +721,14 @@ impl<'a> State<'a> {
     void print_fn_full(&mut self, &ast::Visibility vis,
         &[ast::Attribute] attrs, &ast::Fn func) {
         ast::Fn {
-            auto defaultness,
-            auto ident,
-            auto generics,
-            auto sig,
-            auto contract,
-            auto body,
-            auto define_opaque,
-            auto eii_impl } = func;
+            &auto defaultness,
+            &auto ident,
+            &auto generics,
+            &auto sig,
+            &auto contract,
+            &auto body,
+            &auto define_opaque,
+            &auto eii_impl } = func;
 
         self.print_define_opaques(define_opaque.as_deref());
 
@@ -783,7 +783,7 @@ impl<'a> State<'a> {
         Option<&[(ast::NodeId, ast::Path)]> define_opaque) {
         require auto define_opaque = define_opaque {
         self.word("#[define_opaque(");
-        for((auto i, (_, auto path)) in define_opaque.iter().enumerate()) {
+        for((auto i, (_, &auto path)) in define_opaque.iter().enumerate()) {
             if(i != 0) { self.word_space(","); }
 
             self.print_path(path, false, 0);
@@ -857,14 +857,14 @@ impl<'a> State<'a> {
     pub void print_where_predicate(&mut self,
         &ast::WherePredicate predicate) {
         ast::WherePredicate {
-            auto attrs, auto kind, id = _, span = _, is_placeholder = _ } = predicate;
+            &auto attrs, &auto kind, id = _, span = _, is_placeholder = _ } = predicate;
         self.print_outer_attributes(attrs);
         switch(kind) {
-            ast::WherePredicateKind::BoundPredicate(auto where_bound_predicate) => {
+            ast::WherePredicateKind::BoundPredicate(&auto where_bound_predicate) => {
             self.print_where_bound_predicate(where_bound_predicate);
         }
             ast::WherePredicateKind::RegionPredicate(ast::WhereRegionPredicate {
-            auto lifetime, auto bounds, ..
+            &auto lifetime, &auto bounds, ..
             }) => {
             self.print_lifetime(*lifetime);
             self.word(":");
@@ -889,10 +889,10 @@ impl<'a> State<'a> {
 
     void print_use_tree(&mut self, &ast::UseTree tree) {
         switch(&tree.kind) {
-            ast::UseTreeKind::Simple(auto rename) => {
+            ast::UseTreeKind::Simple(&auto rename) => {
             self.print_path(&tree.prefix, false, 0);
             switch(rename) {
-            &Some(auto rename) => {
+            *Some(auto rename) => {
             self.nbsp();
             self.word_nbsp("as");
             self.print_ident(rename);
@@ -908,7 +908,7 @@ impl<'a> State<'a> {
             self.word("*");
         }
             ast::UseTreeKind::Nested {
-            auto items,
+            &auto items,
             ..
             } => {
             if(!tree.prefix.segments.is_empty()) {

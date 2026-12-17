@@ -232,7 +232,7 @@ pub NodeId enumeration(&mut Parser parser) {
         // An enum lists names only (8.4); a case that holds values belongs in a variant.
         // enum 은 이름만 나열한다. 값을 품는 케이스는 variant 의 것이다.
         bool holds = choose(&parser.nodes[case]) {
-            Node::Case { auto fields, auto types, .. } => !fields.is_empty() || !types.is_empty(),
+            Node::Case { &auto fields, &auto types, .. } => !fields.is_empty() || !types.is_empty(),
             _ => false,
         };
 

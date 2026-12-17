@@ -1,0 +1,5 @@
+// error: 가변 참조를 푸는 패턴은 없습니다
+void main() {
+    mut (u32, u32) q = (1, 2);
+    switch(&mut q) { *mut (u32 a, u32 b) => { println!("{a}{b}"); } }
+}

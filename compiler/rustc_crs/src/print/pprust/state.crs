@@ -120,7 +120,7 @@ Vec<Comment> gather_comments(&SourceMap sm, FileName path, String src) {
             rustc_lexer::TokenKind::Whitespace => {
             require mut auto idx = token_text.find('\n') {
             code_to_the_left = false;
-            while(Some(auto next_newline) = &token_text[idx +
+            while(Some(&auto next_newline) = &token_text[idx +
                                     1..].find('\n')) {
                 idx += 1 + next_newline;
                 comments.push(Comment {
@@ -371,7 +371,7 @@ bool space_between(&TokenTree tt1, &TokenTree tt2) {
         _)) if !is_punct(tt1) => { return(false); }
 
         // IDENT + `!`: `println!()`, but `if !x { ... }` needs a space after the `if`
-        (Tok(tk::Token { kind = tk::Ident(auto sym, auto kind), auto span },
+        (Tok(tk::Token { kind = tk::Ident(&auto sym, &auto kind), &auto span },
         _),
         Tok(tk::Token { kind = tk::Bang, .. },
         _)) if !Ident::new(*sym, *span).is_reserved() ||
@@ -379,7 +379,7 @@ bool space_between(&TokenTree tt1, &TokenTree tt2) {
 
         // IDENT|`fn`|`Self`|`pub` + `(`: `f(3)`, `fn(x: u8)`, `Self()`, `pub(crate)`,
         //      but `let (a, b) = (1, 2)` needs a space after the `let`
-        (&Tok(tk::Token { kind = tk::Ident(auto sym, auto kind), auto span },
+        (*Tok(tk::Token { kind = tk::Ident(auto sym, auto kind), auto span },
         _),
         Del(_, _, Parenthesis,
         _)) if kind == tk::IdentKind::Raw ||
@@ -569,7 +569,7 @@ pub trait PrintState<'a>: std::ops::Deref<Target = pp::Printer> +
             CommentStyle::BlankLine => {
             // We need to do at least one, possibly two hardbreaks.
             auto twice = choose(self.last_token()) {
-                        Some(pp::Token::String(auto s)) => ";" == s,
+                        Some(pp::Token::String(&auto s)) => ";" == s,
                         Some(pp::Token::Begin(_)) => true,
                         Some(pp::Token::End) => true,
                         _ => false,
@@ -675,7 +675,7 @@ pub trait PrintState<'a>: std::ops::Deref<Target = pp::Printer> +
         if(!is_inline) { self.hardbreak_if_not_bol(); }
         self.maybe_print_comment(attr.span.lo());
         switch(&attr.kind) {
-            ast::AttrKind::Normal(auto normal) => {
+            ast::AttrKind::Normal(&auto normal) => {
             switch(attr.style) {
                 ast::AttrStyle::Inner => { self.word("#!["); }
                 ast::AttrStyle::Outer => { self.word("#["); }
@@ -685,13 +685,13 @@ pub trait PrintState<'a>: std::ops::Deref<Target = pp::Printer> +
         }
             ast::AttrKind::Synthetic(..) => { unreachable!(); }
             // due to early return above
-            ast::AttrKind::DocComment(auto comment_kind,
-            auto data) => {
+            ast::AttrKind::DocComment(&auto comment_kind,
+            &auto data) => {
             self.word(doc_comment_to_string(tk::DocFragmentKind::Sugared(*comment_kind),
                     attr.style, *data));
             self.hardbreak();
         }
-            AttrKind::Generated(auto generated) => {
+            AttrKind::Generated(&auto generated) => {
                 self.word(generated.descr());
             }
         }
@@ -705,14 +705,14 @@ pub trait PrintState<'a>: std::ops::Deref<Target = pp::Printer> +
             ast::Safety::Default | ast::Safety::Safe(_) => {}
         }
         switch(&item.args) {
-            AttrArgs::Delimited(DelimArgs { dspan = _, auto delim, auto tokens
+            AttrArgs::Delimited(DelimArgs { dspan = _, &auto delim, &auto tokens
             }) => {
                 self.print_mac_common(Some(MacHeader::Path(&item.path)),
                     false, None, *delim, None, tokens, true, span);
             }
             AttrArgs::Empty => { self.print_path(&item.path, false, 0); }
             AttrArgs::Eq {
-            auto expr,
+            &auto expr,
             ..
             } => {
             self.print_path(&item.path, false, 0);
@@ -721,7 +721,7 @@ pub trait PrintState<'a>: std::ops::Deref<Target = pp::Printer> +
             // #[doc = r#"…"#]: rustc reads the attribute, so a raw string is written as a plain one.
             // 속성은 rustc 가 읽으니 날 문자열은 보통 문자열로 쓴다.
             auto token_str = choose(&expr.kind) {
-                        ast::ExprKind::Lit(auto lit) if matches!(lit.kind, tk::LitKind::StrRaw(_)) => {
+                        ast::ExprKind::Lit(&auto lit) if matches!(lit.kind, tk::LitKind::StrRaw(_)) => {
                         auto hoisted3;
                         mut tk::Lit updated4 = *lit;
                         updated4.kind = tk::LitKind::StrRaw(0);
@@ -749,8 +749,8 @@ pub trait PrintState<'a>: std::ops::Deref<Target = pp::Printer> +
     /// expression arguments as expressions). It can be done! I think.
     Spacing print_tt(&mut self, &TokenTree tt, bool convert_dollar_crate) {
         switch(tt) {
-            TokenTree::Token(auto token,
-            auto spacing) => {
+            TokenTree::Token(&auto token,
+            &auto spacing) => {
             auto token_str = self.token_to_string_ext(token,
                     convert_dollar_crate);
             self.word(token_str);
@@ -768,8 +768,8 @@ pub trait PrintState<'a>: std::ops::Deref<Target = pp::Printer> +
             if(token.kind is tk::DocComment(..)) { self.hardbreak(); }
             return(*spacing);
         }
-            TokenTree::Delimited(auto dspan, auto spacing, auto delim,
-            auto tts) => {
+            TokenTree::Delimited(&auto dspan, &auto spacing, &auto delim,
+            &auto tts) => {
             self.print_mac_common(None, false, None, *delim,
                 Some(spacing.open), tts, convert_dollar_crate,
                 dspan.entire());
@@ -1171,18 +1171,18 @@ impl<'a> PrintState<'a> for State<'a> {
         if(colons_before_params) { self.word("::"); }
 
         switch(args) {
-            ast::GenericArgs::AngleBracketed(auto data) => {
+            ast::GenericArgs::AngleBracketed(&auto data) => {
             self.word("<");
             self.commasep(Inconsistent, &data.args,
                 (auto s, auto arg) ->
                     choose(arg) {
-                            ast::AngleBracketedArg::Arg(auto a) => s.print_generic_arg(a),
-                            ast::AngleBracketedArg::Constraint(auto c) => s.print_assoc_item_constraint(c),
+                            ast::AngleBracketedArg::Arg(&auto a) => s.print_generic_arg(a),
+                            ast::AngleBracketedArg::Constraint(&auto c) => s.print_assoc_item_constraint(c),
                         });
             self.word(">");
         }
 
-            ast::GenericArgs::Parenthesized(auto data) => {
+            ast::GenericArgs::Parenthesized(&auto data) => {
             self.word("(");
             self.commasep(Inconsistent, &data.inputs,
                 (auto s, auto param) -> s.print_param(param, false));
@@ -1268,16 +1268,16 @@ impl<'a> State<'a> {
         self.space();
         switch(&constraint.kind) {
             ast::AssocItemConstraintKind::Equality {
-            auto term
+            &auto term
             } => {
             self.word_space("=");
             switch(term) {
-                Term::Ty(auto ty) => { self.print_type(ty); }
-                Term::Const(auto c) => { self.print_expr_anon_const(c, &[]); }
+                Term::Ty(&auto ty) => { self.print_type(ty); }
+                Term::Const(&auto c) => { self.print_expr_anon_const(c, &[]); }
             }
         }
             ast::AssocItemConstraintKind::Bound {
-            auto bounds
+            &auto bounds
             } => {
             if(!bounds.is_empty()) {
             self.word_nbsp(":");
@@ -1289,12 +1289,12 @@ impl<'a> State<'a> {
 
     pub void print_generic_arg(&mut self, &GenericArg generic_arg) {
         switch(generic_arg) {
-            GenericArg::Lifetime(auto lt) => { self.print_lifetime(*lt); }
-            GenericArg::Type(auto ty) => { self.print_type(ty); }
+            GenericArg::Lifetime(&auto lt) => { self.print_lifetime(*lt); }
+            GenericArg::Type(&auto ty) => { self.print_type(ty); }
             // A block stays a block here: ::<{ N - 16 }>.
-            GenericArg::Const(auto ct) => {
+            GenericArg::Const(&auto ct) => {
                 switch(&ct.value.kind) {
-                    ast::ExprKind::Block(auto blk,
+                    ast::ExprKind::Block(&auto blk,
                     None) if crs::lone_value(blk).is_some() => {
                     self.word("{ ");
                     self.print_expr(crs::lone_value(blk).unwrap(),
@@ -1311,8 +1311,8 @@ impl<'a> State<'a> {
 
     pub void print_ty_pat(&mut self, &ast::TyPat pat) {
         switch(&pat.kind) {
-            rustc_ast::TyPatKind::Range(auto start, auto end,
-            auto include_end) => {
+            rustc_ast::TyPatKind::Range(&auto start, &auto end,
+            &auto include_end) => {
             require auto start = start {
             self.print_expr_anon_const(start, &[]);
         }
@@ -1323,7 +1323,7 @@ impl<'a> State<'a> {
         }
         }
             rustc_ast::TyPatKind::NotNull => { self.word("!null"); }
-            rustc_ast::TyPatKind::Or(auto variants) => {
+            rustc_ast::TyPatKind::Or(&auto variants) => {
             mut auto first = true;
             for(auto pat in variants) {
                 if(first) { first = false; } else { self.word(" | "); }
@@ -1356,7 +1356,7 @@ impl<'a> State<'a> {
     void print_sized(&mut self, &ast::Ty ty) {
         mut Vec<&ast::AnonConst> sizes = Vec::new();
         mut &ast::Ty inner = ty;
-        while(ast::TyKind::Array(auto element, auto size) = &inner.kind) {
+        while(ast::TyKind::Array(&auto element, &auto size) = &inner.kind) {
             sizes.push(size);
             inner = &**element;
         }
@@ -1372,26 +1372,26 @@ impl<'a> State<'a> {
         self.maybe_print_comment(ty.span.lo());
         auto ib = self.ibox(0);
         switch(&ty.kind) {
-            ast::TyKind::Slice(auto ty) => {
+            ast::TyKind::Slice(&auto ty) => {
             self.word("[");
             self.print_type(ty);
             self.word("]");
         }
-            ast::TyKind::Ptr(auto ty,
-            auto mutbl) => {
+            ast::TyKind::Ptr(&auto ty,
+            &auto mutbl) => {
             self.word("*");
             self.print_mutability(*mutbl, true);
             self.print_pointed(ty);
         }
-            ast::TyKind::Ref(auto lifetime, auto ty,
-            auto mutbl) => {
+            ast::TyKind::Ref(&auto lifetime, &auto ty,
+            &auto mutbl) => {
             self.word("&");
             self.print_opt_lifetime(lifetime);
             self.print_mutability(*mutbl, false);
             self.print_pointed(ty);
         }
-            ast::TyKind::PinnedRef(auto lifetime, auto ty,
-            auto mutbl) => {
+            ast::TyKind::PinnedRef(&auto lifetime, &auto ty,
+            &auto mutbl) => {
             self.word("&");
             self.print_opt_lifetime(lifetime);
             self.word("pin ");
@@ -1402,23 +1402,23 @@ impl<'a> State<'a> {
             ast::TyKind::Never => { self.word("noreturn"); }
             // () is void where a type goes too: Result<void, String>.
             // 타입 자리의 () 도 void 다.
-            ast::TyKind::Tup(auto elts) if elts.is_empty() => { self.word("void"); }
-            ast::TyKind::Tup(auto elts) => {
+            ast::TyKind::Tup(&auto elts) if elts.is_empty() => { self.word("void"); }
+            ast::TyKind::Tup(&auto elts) => {
             self.popen();
             self.commasep(Inconsistent, elts, (auto s, auto ty) -> s.print_type(ty));
             if(elts.len() == 1) { self.word(","); }
             self.pclose();
         }
-            ast::TyKind::Paren(auto typ) => {
+            ast::TyKind::Paren(&auto typ) => {
             self.popen();
             self.print_type(typ);
             self.pclose();
         }
-            ast::TyKind::FnPtr(auto f) => {
+            ast::TyKind::FnPtr(&auto f) => {
             self.print_ty_fn(f.ext, f.safety, &f.decl, None,
                 &f.generic_params);
         }
-            ast::TyKind::UnsafeBinder(auto f) => {
+            ast::TyKind::UnsafeBinder(&auto f) => {
             auto ib = self.ibox(INDENT_UNIT);
             self.word("unsafe");
             self.print_generic_params(&f.generic_params);
@@ -1427,12 +1427,12 @@ impl<'a> State<'a> {
             self.end(ib);
         }
             ast::TyKind::Path(None,
-            auto path) => { self.print_path(path, false, 0); }
+            &auto path) => { self.print_path(path, false, 0); }
             // <T>::Name with T a plain name means just T::Name. Written that way, it cannot clash with
             // a bound in front of it: where Clone <T>::Name would read as Clone<T>.
             // T 가 이름 하나면 <T>::Name 은 T::Name 과 같다. 앞의 범위와 겹치지 않게 그렇게 쓴다.
-            ast::TyKind::Path(Some(auto qself),
-            auto path) if qself.position == 0 &&
+            ast::TyKind::Path(Some(&auto qself),
+            &auto path) if qself.position == 0 &&
                 is_plain_path(&qself.ty) => {
             self.print_type(&qself.ty);
             for(auto item_segment in &path.segments) {
@@ -1443,10 +1443,10 @@ impl<'a> State<'a> {
             }
             }
         }
-            ast::TyKind::Path(Some(auto qself),
-            auto path) => { self.print_qpath(path, qself, false); }
-            ast::TyKind::TraitObject(auto bounds,
-            auto syntax) => {
+            ast::TyKind::Path(Some(&auto qself),
+            &auto path) => { self.print_qpath(path, qself, false); }
+            ast::TyKind::TraitObject(&auto bounds,
+            &auto syntax) => {
             switch(syntax) {
                 ast::TraitObjectSyntax::Dyn => { self.word_nbsp("dyn"); }
                 ast::TraitObjectSyntax::None => {}
@@ -1454,7 +1454,7 @@ impl<'a> State<'a> {
             self.print_type_bounds(bounds);
         }
             ast::TyKind::ImplTrait(_,
-            auto bounds) => {
+            &auto bounds) => {
             self.word_nbsp("impl");
             self.print_type_bounds(bounds);
         }
@@ -1471,10 +1471,10 @@ impl<'a> State<'a> {
             self.pclose();
         }
             ast::TyKind::ImplicitSelf => { self.word("Self"); }
-            ast::TyKind::MacCall(auto m) => { self.print_mac(m); }
+            ast::TyKind::MacCall(&auto m) => { self.print_mac(m); }
             ast::TyKind::CVarArgs => { self.word("..."); }
-            ast::TyKind::Pat(auto ty,
-            auto pat) => {
+            ast::TyKind::Pat(&auto ty,
+            &auto pat) => {
             self.word("k#pattern_type");
             self.popen();
             self.print_type(ty);
@@ -1482,8 +1482,8 @@ impl<'a> State<'a> {
             self.print_ty_pat(pat);
             self.pclose();
         }
-            ast::TyKind::FieldOf(auto ty, auto variant,
-            auto field) => {
+            ast::TyKind::FieldOf(&auto ty, &auto variant,
+            &auto field) => {
             self.word("k#field_of");
             self.popen();
             auto ib = self.ibox(0);
@@ -1500,15 +1500,15 @@ impl<'a> State<'a> {
             self.end(ib);
             self.pclose();
         }
-            ast::TyKind::View(auto ty,
-            auto fields) => {
+            ast::TyKind::View(&auto ty,
+            &auto fields) => {
             self.word("k#view_type");
             self.popen();
             self.print_type(ty);
             self.print_view(fields);
             self.pclose();
         }
-            ast::TyKind::Gca(auto expr) => {
+            ast::TyKind::Gca(&auto expr) => {
             self.word("k#gca");
             self.popen();
             self.print_expr(expr, FixupContext::default());
@@ -1562,28 +1562,28 @@ impl<'a> State<'a> {
     void print_stmt(&mut self, &ast::Stmt st) {
         self.maybe_print_comment(st.span.lo());
         switch(&st.kind) {
-            ast::StmtKind::Let(auto loc) => {
+            ast::StmtKind::Let(&auto loc) => {
             self.print_outer_attributes(&loc.attrs);
             self.space_if_not_bol();
             auto ib1 = self.ibox(INDENT_UNIT);
             self.print_crs_let(loc);
             self.end(ib1);
         }
-            ast::StmtKind::Item(auto item) => { self.print_item(item); }
-            ast::StmtKind::Expr(auto expr) => {
+            ast::StmtKind::Item(&auto item) => { self.print_item(item); }
+            ast::StmtKind::Expr(&auto expr) => {
             self.space_if_not_bol();
             self.print_outer_attributes(&expr.attrs);
             self.print_tail(expr, Sink::Drop);
         }
-            ast::StmtKind::Semi(auto expr) => {
+            ast::StmtKind::Semi(&auto expr) => {
             self.space_if_not_bol();
             self.print_outer_attributes(&expr.attrs);
             switch(&expr.kind) {
                 // return if … / x = unsafe { … }: the value goes to its place from inside.
-                ast::ExprKind::Ret(Some(auto value)) if crs::needs_sink(value) => {
+                ast::ExprKind::Ret(Some(&auto value)) if crs::needs_sink(value) => {
                 self.print_tail(value, Sink::Return);
             }
-                ast::ExprKind::Assign(auto lhs, auto rhs,
+                ast::ExprKind::Assign(&auto lhs, &auto rhs,
                 _) if crs::needs_sink(rhs) => {
                 auto place = Self::to_string((auto s) ->
                             s.print_expr(lhs, FixupContext::default()));
@@ -1596,7 +1596,7 @@ impl<'a> State<'a> {
             self.space_if_not_bol();
             self.word(";");
         }
-            ast::StmtKind::MacCall(auto mac) => {
+            ast::StmtKind::MacCall(&auto mac) => {
             self.space_if_not_bol();
             self.print_outer_attributes(&mac.attrs);
             self.print_mac(&mac.mac);
@@ -1639,7 +1639,7 @@ impl<'a> State<'a> {
         Vec<Option<ast::Expr>> plains = blk.stmts.iter().enumerate().map(((auto i,
                             auto st)) ->
                         choose(&st.kind) {
-                                ast::StmtKind::Expr(auto e) if i >= tails &&
+                                ast::StmtKind::Expr(&auto e) if i >= tails &&
                                     !e.attrs.is_empty() => {
                                 mut auto plain = (**e).clone();
                                 plain.attrs = ast::AttrVec::new();
@@ -1654,28 +1654,28 @@ impl<'a> State<'a> {
         for((auto i, auto st) in blk.stmts.iter().enumerate()) {
             self.hoisted.truncate(known);
             switch(&st.kind) {
-                ast::StmtKind::Let(auto loc) => {
+                ast::StmtKind::Let(&auto loc) => {
                 require auto init = loc.kind.init() {
                 self.maybe_print_comment(st.span.lo());
                 self.print_hoists(init, true);
             }
             }
-                ast::StmtKind::Expr(auto e) |
-                ast::StmtKind::Semi(auto e) => {
+                ast::StmtKind::Expr(&auto e) |
+                ast::StmtKind::Semi(&auto e) => {
                 self.maybe_print_comment(st.span.lo());
                 self.print_hoists(plains[i].as_ref().unwrap_or(&**e), true);
             }
                 _ => {}
             }
             switch(&st.kind) {
-                ast::StmtKind::Expr(auto expr) if i >=
+                ast::StmtKind::Expr(&auto expr) if i >=
                     tails => {
                 self.maybe_print_comment(st.span.lo());
                 self.space_if_not_bol();
                 // The attributes go first, so a value under #[cfg(…)] keeps its #[cfg(…)].
                 // 속성을 먼저 쓴다. #[cfg(…)] 아래의 값은 그 #[cfg(…)] 를 그대로 단다.
                 switch(&plains[i]) {
-                    Some(auto plain) => {
+                    Some(&auto plain) => {
                     self.print_outer_attributes(&expr.attrs);
                     self.space_if_not_bol();
                     self.print_tail(plain, sink.clone());
@@ -1688,7 +1688,7 @@ impl<'a> State<'a> {
                 // A brace macro left last, quote! { … }: Rust takes it as the value of the block, the way it takes a
                 // tail expression, so it goes where the value goes (= , yield, return) and is not left as a statement.
                 // 마지막에 남은 중괄호 매크로는 블록의 값이다. 값이 가는 곳으로 보내고 문장으로 두지 않는다.
-                ast::StmtKind::MacCall(auto m) if i + 1 == blk.stmts.len() && sink != Sink::Drop &&
+                ast::StmtKind::MacCall(&auto m) if i + 1 == blk.stmts.len() && sink != Sink::Drop &&
                     m.style == ast::MacStmtStyle::Braces && m.attrs.is_empty() => {
                 self.maybe_print_comment(st.span.lo());
                 self.space_if_not_bol();
@@ -1756,10 +1756,10 @@ impl<'a> State<'a> {
         Vec<&'asm InlineAsmOperand>) inline_asm_template_and_operands<'asm>(&'asm ast::InlineAsm asm) {
         bool is_explicit_reg(&InlineAsmOperand op) {
             switch(op) {
-                InlineAsmOperand::In { auto reg, .. } |
-                InlineAsmOperand::Out { auto reg, .. } |
-                InlineAsmOperand::InOut { auto reg, .. } |
-                InlineAsmOperand::SplitInOut { auto reg, ..
+                InlineAsmOperand::In { &auto reg, .. } |
+                InlineAsmOperand::Out { &auto reg, .. } |
+                InlineAsmOperand::InOut { &auto reg, .. } |
+                InlineAsmOperand::SplitInOut { &auto reg, ..
                 } => {
                 return(matches!(reg, InlineAsmRegOrRegClass::Reg(_)));
             }
@@ -1777,7 +1777,7 @@ impl<'a> State<'a> {
         auto needs_reorder;
             {
             mut auto seen_explicit = false;
-            needs_reorder = asm.operands.iter().any(((auto op, _)) ->
+            needs_reorder = asm.operands.iter().any(((&auto op, _)) ->
                     {
                     if(is_explicit_reg(op)) {
                     seen_explicit = true;
@@ -1788,13 +1788,13 @@ impl<'a> State<'a> {
 
         if(!needs_reorder) {
         auto template = InlineAsmTemplatePiece::to_string(&asm.template);
-        auto operands = asm.operands.iter().map(((auto op, _)) -> op).collect();
+        auto operands = asm.operands.iter().map(((&auto op, _)) -> op).collect();
         return((template, operands));
     }
 
         mut auto non_explicit = Vec::new();
         mut auto explicit = Vec::new();
-        for((auto i, (auto op, _)) in asm.operands.iter().enumerate()) {
+        for((auto i, (&auto op, _)) in asm.operands.iter().enumerate()) {
             if(is_explicit_reg(op)) {
             explicit.push(i);
         } else { non_explicit.push(i); }
@@ -1811,7 +1811,7 @@ impl<'a> State<'a> {
         auto remapped = asm.template.iter().map((auto piece) ->
                         choose(piece) {
                                 InlineAsmTemplatePiece::Placeholder {
-                                auto operand_idx, auto modifier, auto span
+                                &auto operand_idx, &auto modifier, &auto span
                                 } => {
                                 yield InlineAsmTemplatePiece::Placeholder {
                                     operand_idx = old_to_new[*operand_idx],
@@ -1822,7 +1822,7 @@ impl<'a> State<'a> {
                                 auto other => other.clone(),
                             }).collect::<Vec<_>>();
         auto template = InlineAsmTemplatePiece::to_string(&remapped);
-        auto operands = order.iter().map((&auto idx) ->
+        auto operands = order.iter().map((*auto idx) ->
                         &asm.operands[idx].0).collect();
         return((template, operands));
     }
@@ -1839,7 +1839,7 @@ impl<'a> State<'a> {
             auto operands) = Self::inline_asm_template_and_operands(asm);
         mut auto args = vec![AsmArg::Template(template)];
         args.extend(operands.into_iter().map(AsmArg::Operand));
-        for((auto abi, _) in &asm.clobber_abis) {
+        for((&auto abi, _) in &asm.clobber_abis) {
             args.push(AsmArg::ClobberAbi(*abi));
         }
         if(!asm.options.is_empty()) {
@@ -1850,19 +1850,19 @@ impl<'a> State<'a> {
         self.commasep(Consistent, &args,
             (auto s, auto arg) ->
                 choose(arg) {
-                        AsmArg::Template(auto template) => s.print_string(template,
+                        AsmArg::Template(&auto template) => s.print_string(template,
                             ast::StrStyle::Cooked),
-                        AsmArg::Operand(auto op) => {
+                        AsmArg::Operand(&auto op) => {
                         auto print_reg_or_class = (&mut Self s,
                                 &InlineAsmRegOrRegClass r) ->
                                 choose(r) {
-                                        InlineAsmRegOrRegClass::Reg(auto r) => s.print_symbol(*r,
+                                        InlineAsmRegOrRegClass::Reg(&auto r) => s.print_symbol(*r,
                                             ast::StrStyle::Cooked),
-                                        InlineAsmRegOrRegClass::RegClass(auto r) => s.word(r.to_string()),
+                                        InlineAsmRegOrRegClass::RegClass(&auto r) => s.word(r.to_string()),
                                     };
                         switch(op) {
                             InlineAsmOperand::In {
-                            auto reg, auto expr
+                            &auto reg, &auto expr
                             } => {
                             s.word("in");
                             s.popen();
@@ -1872,7 +1872,7 @@ impl<'a> State<'a> {
                             s.print_expr(expr, FixupContext::default());
                         }
                             InlineAsmOperand::Out {
-                            auto reg, auto late, auto expr
+                            &auto reg, &auto late, &auto expr
                             } => {
                             s.word((*late => "lateout" else "out"));
                             s.popen();
@@ -1880,14 +1880,14 @@ impl<'a> State<'a> {
                             s.pclose();
                             s.space();
                             switch(expr) {
-                                Some(auto expr) => {
+                                Some(&auto expr) => {
                                     yield s.print_expr(expr, FixupContext::default());
                                 }
                                 None => { yield s.word("_"); }
                             }
                         }
                             InlineAsmOperand::InOut {
-                            auto reg, auto late, auto expr
+                            &auto reg, &auto late, &auto expr
                             } => {
                             s.word((*late => "inlateout" else "inout"));
                             s.popen();
@@ -1897,7 +1897,7 @@ impl<'a> State<'a> {
                             s.print_expr(expr, FixupContext::default());
                         }
                             InlineAsmOperand::SplitInOut {
-                            auto reg, auto late, auto in_expr, auto out_expr
+                            &auto reg, &auto late, &auto in_expr, &auto out_expr
                             } => {
                             s.word((*late => "inlateout" else "inout"));
                             s.popen();
@@ -1908,21 +1908,21 @@ impl<'a> State<'a> {
                             s.space();
                             s.word_space("=>");
                             switch(out_expr) {
-                                Some(auto out_expr) => {
+                                Some(&auto out_expr) => {
                                     yield s.print_expr(out_expr, FixupContext::default());
                                 }
                                 None => { yield s.word("_"); }
                             }
                         }
                             InlineAsmOperand::Const {
-                            auto anon_const
+                            &auto anon_const
                             } => {
                             s.word("const");
                             s.space();
                             s.print_expr(&anon_const.value, FixupContext::default());
                         }
                             InlineAsmOperand::Sym {
-                            auto sym
+                            &auto sym
                             } => {
                             s.word("sym");
                             s.space();
@@ -1931,24 +1931,24 @@ impl<'a> State<'a> {
                         } else { s.print_path(&sym.path, true, 0); }
                         }
                             InlineAsmOperand::Label {
-                            auto block
+                            &auto block
                             } => {
                             (auto cb, auto ib) = s.head("label");
                             s.print_block(block, cb, ib);
                         }
                         }
                     }
-                        AsmArg::ClobberAbi(auto abi) => {
+                        AsmArg::ClobberAbi(&auto abi) => {
                         s.word("clobber_abi");
                         s.popen();
                         s.print_symbol(*abi, ast::StrStyle::Cooked);
                         s.pclose();
                     }
-                        AsmArg::Options(auto opts) => {
+                        AsmArg::Options(&auto opts) => {
                         s.word("options");
                         s.popen();
                         s.commasep(Inconsistent, &opts.human_readable_names(),
-                            (auto s, &auto opt) -> { s.word(opt); });
+                            (auto s, *auto opt) -> { s.word(opt); });
                         s.pclose();
                     }
                     });
@@ -2010,8 +2010,8 @@ impl<'a> State<'a> {
             PatKind::Missing => { unreachable!(); }
             PatKind::Wild => { self.word("_"); }
             PatKind::Never => { self.word("!"); }
-            PatKind::Ident(BindingMode(auto by_ref, auto mutbl), auto ident,
-            auto sub) => {
+            PatKind::Ident(BindingMode(&auto by_ref, &auto mutbl), &auto ident,
+            &auto sub) => {
             if(mutbl.is_mut()) { self.word_nbsp("mut"); }
             // A name with mut or ref takes its own mark even inside a whole auto: auto (mut auto a, b).
             // mut 이나 ref 가 붙는 이름은 통째 auto 안에서도 제 표시를 단다.
@@ -2019,8 +2019,8 @@ impl<'a> State<'a> {
             auto marked = (self.marks || flagged) &&
                     crs::is_binding_name(*ident);
             switch(by_ref) {
-            ByRef::Yes(auto pinnedness,
-            auto rmutbl) => {
+            ByRef::Yes(&auto pinnedness,
+            &auto rmutbl) => {
             self.word_nbsp("ref");
             if(pinnedness.is_pinned()) { self.word_nbsp("pin"); }
             if(rmutbl.is_mut()) {
@@ -2037,8 +2037,8 @@ impl<'a> State<'a> {
             self.print_pat_paren_if_or(p);
         }
         }
-            PatKind::TupleStruct(auto qself, auto path,
-            auto elts) => {
+            PatKind::TupleStruct(&auto qself, &auto path,
+            &auto elts) => {
             require auto qself = qself {
             self.print_qpath(path, qself, true);
         } else { self.print_path(path, true, 0); }
@@ -2046,15 +2046,15 @@ impl<'a> State<'a> {
             self.commasep(Inconsistent, elts, (auto s, auto p) -> s.print_pat(p));
             self.pclose();
         }
-            PatKind::Or(auto pats) => {
+            PatKind::Or(&auto pats) => {
             self.strsep("|", true, Inconsistent, pats, (auto s, auto p) -> s.print_pat(p));
         }
             PatKind::Path(None,
-            auto path) => { self.print_path(path, true, 0); }
-            PatKind::Path(Some(auto qself),
-            auto path) => { self.print_qpath(path, qself, false); }
-            PatKind::Struct(auto qself, auto path, auto fields,
-            auto etc) => {
+            &auto path) => { self.print_path(path, true, 0); }
+            PatKind::Path(Some(&auto qself),
+            &auto path) => { self.print_qpath(path, qself, false); }
+            PatKind::Struct(&auto qself, &auto path, &auto fields,
+            &auto etc) => {
             require auto qself = qself {
             self.print_qpath(path, qself, true);
         } else { self.print_path(path, true, 0); }
@@ -2088,14 +2088,14 @@ impl<'a> State<'a> {
         }
             // () is void where a pattern goes too: Ok(void).
             // 패턴 자리의 () 도 void 다.
-            PatKind::Tuple(auto elts) if elts.is_empty() => { self.word("void"); }
-            PatKind::Tuple(auto elts) => {
+            PatKind::Tuple(&auto elts) if elts.is_empty() => { self.word("void"); }
+            PatKind::Tuple(&auto elts) => {
             self.popen();
             self.commasep(Inconsistent, elts, (auto s, auto p) -> s.print_pat(p));
             if(elts.len() == 1) { self.word(","); }
             self.pclose();
         }
-            PatKind::Deref(auto inner) => {
+            PatKind::Deref(&auto inner) => {
             // FIXME(deref_patterns, internal_syntax, forced_keywords, clippy):
             // This should render `k#deref(...)` but unfortunately Clippy uses `pat_to_string`
             // for the suggestions of its lint `unnested_or_patterns`. Smh fix Clippy to not
@@ -2106,9 +2106,12 @@ impl<'a> State<'a> {
             self.print_pat(inner);
             self.pclose();
         }
-            PatKind::Ref(auto inner, auto pinned,
-            auto mutbl) => {
-            self.word("&");
+            // Rust's &P takes a reference apart: CRust writes it *P (an & in a pattern builds a reference
+            // type there). There is no CRust pattern for &mut P; *mut P is written, and the parser says so.
+            // Rust 의 &P 는 CRust 의 *P 다. &mut P 에 맞는 패턴은 없어 *mut P 로 쓰고, 파서가 그 자리를 알린다.
+            PatKind::Ref(&auto inner, &auto pinned,
+            &auto mutbl) => {
+            self.word("*");
             if(pinned.is_pinned()) {
             self.word("pin ");
             if(mutbl.is_not()) { self.word("const "); }
@@ -2121,11 +2124,11 @@ impl<'a> State<'a> {
             self.pclose();
         } else { self.print_pat_paren_if_or(inner); }
         }
-            PatKind::Expr(auto e) => {
+            PatKind::Expr(&auto e) => {
                 self.print_expr(e, FixupContext::default());
             }
-            PatKind::Range(auto begin, auto end, Spanned {
-            node = auto end_kind, ..
+            PatKind::Range(&auto begin, &auto end, Spanned {
+            node = &auto end_kind, ..
             }) => {
             require auto e = begin {
             self.print_expr(e, FixupContext::default());
@@ -2143,8 +2146,8 @@ impl<'a> State<'a> {
             self.print_expr(e, FixupContext::default());
         }
         }
-            PatKind::Guard(auto subpat,
-            auto guard) => {
+            PatKind::Guard(&auto subpat,
+            &auto guard) => {
             self.popen();
             self.print_pat(subpat);
             self.space();
@@ -2152,18 +2155,18 @@ impl<'a> State<'a> {
             self.print_expr(&guard.cond, FixupContext::default());
             self.pclose();
         }
-            PatKind::Slice(auto elts) => {
+            PatKind::Slice(&auto elts) => {
             self.word("[");
             self.commasep(Inconsistent, elts, (auto s, auto p) -> s.print_pat(p));
             self.word("]");
         }
             PatKind::Rest => { self.word(".."); }
-            PatKind::Paren(auto inner) => {
+            PatKind::Paren(&auto inner) => {
             self.popen();
             self.print_pat(inner);
             self.pclose();
         }
-            PatKind::MacCall(auto m) => { self.print_mac(m); }
+            PatKind::MacCall(&auto m) => { self.print_mac(m); }
             PatKind::Err(_) => {
             self.popen();
             self.word("/*ERROR*/");
@@ -2175,27 +2178,27 @@ impl<'a> State<'a> {
 
     void print_explicit_self(&mut self, &ast::ExplicitSelf explicit_self) {
         switch(&explicit_self.node) {
-            SelfKind::Value(auto m) => {
+            SelfKind::Value(&auto m) => {
             self.print_mutability(*m, false);
             self.word("self");
         }
-            SelfKind::Region(auto lt,
-            auto m) => {
+            SelfKind::Region(&auto lt,
+            &auto m) => {
             self.word("&");
             self.print_opt_lifetime(lt);
             self.print_mutability(*m, false);
             self.word("self");
         }
-            SelfKind::Pinned(auto lt,
-            auto m) => {
+            SelfKind::Pinned(&auto lt,
+            &auto m) => {
             self.word("&");
             self.print_opt_lifetime(lt);
             self.word("pin ");
             self.print_mutability(*m, true);
             self.word("self");
         }
-            SelfKind::Explicit(auto typ,
-            auto m) => {
+            SelfKind::Explicit(&auto typ,
+            &auto m) => {
             self.print_mutability(*m, false);
             self.word("self");
             self.word_space(":");
@@ -2224,22 +2227,22 @@ impl<'a> State<'a> {
         } else { self.nbsp(); self.word_space("+"); }
 
             switch(bound) {
-                GenericBound::Trait(auto tref) => {
+                GenericBound::Trait(&auto tref) => {
                 self.print_poly_trait_ref(tref);
             }
-                GenericBound::Outlives(auto lt) => {
+                GenericBound::Outlives(&auto lt) => {
                     self.print_lifetime(*lt);
                 }
-                GenericBound::Use(auto args,
+                GenericBound::Use(&auto args,
                 _) => {
                 self.word("use");
                 self.word("<");
                 self.commasep(Inconsistent, args,
                     (auto s, auto arg) ->
                         choose(arg) {
-                                ast::PreciseCapturingArg::Arg(auto p,
+                                ast::PreciseCapturingArg::Arg(&auto p,
                                 _) => s.print_path(p, false, 0),
-                                ast::PreciseCapturingArg::Lifetime(auto lt) => s.print_lifetime(*lt),
+                                ast::PreciseCapturingArg::Lifetime(&auto lt) => s.print_lifetime(*lt),
                             });
                 self.word(">");
             }
@@ -2256,7 +2259,7 @@ impl<'a> State<'a> {
         for((auto i, auto bound) in bounds.iter().enumerate()) {
             if(i != 0) { self.word(" + "); }
             switch(bound) {
-                ast::GenericBound::Outlives(auto lt) => {
+                ast::GenericBound::Outlives(&auto lt) => {
                     self.print_lifetime(*lt);
                 }
                 _ => {
@@ -2289,7 +2292,7 @@ impl<'a> State<'a> {
                 }
                 }
                     ast::GenericParamKind::Type {
-                    auto default
+                    &auto default
                     } => {
                     if(!param.bounds.is_empty()) {
                     s.print_type_bounds(&param.bounds);
@@ -2303,7 +2306,7 @@ impl<'a> State<'a> {
                 }
                 }
                     ast::GenericParamKind::Const {
-                    auto ty, auto default,
+                    &auto ty, &auto default,
                     ..
                     } => {
                     s.word_space("const");
@@ -2353,8 +2356,8 @@ impl<'a> State<'a> {
             require auto eself = input.to_self() {
             switch(&eself.node) {
                 // self with its type written out: Pin<&Self> self
-                SelfKind::Explicit(auto ty,
-                auto m) => {
+                SelfKind::Explicit(&auto ty,
+                &auto m) => {
                 if(m.is_mut()) { self.word_nbsp("mut"); }
                 self.print_type(ty);
                 self.word(" self");
@@ -2369,7 +2372,7 @@ impl<'a> State<'a> {
                 switch(&input.pat.kind) {
                     // mut i32 n
                     PatKind::Ident(BindingMode(ByRef::No, ast::Mutability::Mut),
-                    auto ident,
+                    &auto ident,
                     None) => {
                     self.word_nbsp("mut");
                     self.print_type(&input.ty);
@@ -2398,7 +2401,7 @@ impl<'a> State<'a> {
 
     void print_fn_ret_ty(&mut self, &ast::FnRetTy fn_ret_ty) {
         switch(fn_ret_ty) {
-        ast::FnRetTy::Ty(auto ty) => {
+        ast::FnRetTy::Ty(&auto ty) => {
         self.space_if_not_bol();
         auto ib = self.ibox(INDENT_UNIT);
         self.word_space("->");
@@ -2512,10 +2515,10 @@ impl<'a> State<'a> {
 
     void print_meta_list_item(&mut self, &ast::MetaItemInner item) {
         switch(item) {
-            ast::MetaItemInner::MetaItem(auto mi) => {
+            ast::MetaItemInner::MetaItem(&auto mi) => {
                 self.print_meta_item(mi);
             }
-            ast::MetaItemInner::Lit(auto lit) => {
+            ast::MetaItemInner::Lit(&auto lit) => {
                 self.print_meta_item_lit(lit);
             }
         }
@@ -2533,13 +2536,13 @@ impl<'a> State<'a> {
             ast::MetaItemKind::Word => {
                 self.print_path(&item.path, false, 0);
             }
-            ast::MetaItemKind::NameValue(auto value) => {
+            ast::MetaItemKind::NameValue(&auto value) => {
             self.print_path(&item.path, false, 0);
             self.space();
             self.word_space("=");
             self.print_meta_item_lit(value);
         }
-            ast::MetaItemKind::List(auto items) => {
+            ast::MetaItemKind::List(&auto items) => {
             self.print_path(&item.path, false, 0);
             self.popen();
             self.commasep(Consistent, items,
@@ -2589,7 +2592,7 @@ impl<'a> State<'a> {
 bool is_plain_path(&ast::Ty ty) {
     return(choose(&ty.kind) {
                 ast::TyKind::Path(None,
-                auto path) => path.segments.iter().all((auto segment) ->
+                &auto path) => path.segments.iter().all((auto segment) ->
                         segment.args.is_none()),
                 _ => false,
             });
@@ -2618,7 +2621,7 @@ usize first_tail(&[ast::Stmt] stmts) {
 // ; 없이 남은 값인데 앞에 #[cfg(…)] 같은 속성이 붙은 것.
 bool marked_value(&ast::Stmt st) {
     bool found = choose(&st.kind) {
-        ast::StmtKind::Expr(auto e) => !e.attrs.is_empty(),
+        ast::StmtKind::Expr(&auto e) => !e.attrs.is_empty(),
         _ => false,
     };
 

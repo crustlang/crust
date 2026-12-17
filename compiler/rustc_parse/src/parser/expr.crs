@@ -830,7 +830,7 @@ impl<'a> Parser<'a> {
             slice5.len() ==
                 1) {
             switch(&slice5[0]) {
-                IdentLike(auto i) => {
+                IdentLike(&auto i) => {
                 return(DestructuredFloat::Single(Symbol::intern(i), span));
             }
                 _ => {}
@@ -841,7 +841,7 @@ impl<'a> Parser<'a> {
             slice5.len() ==
                 2) {
             switch(&slice5[0]) {
-                IdentLike(auto left) => {
+                IdentLike(&auto left) => {
                 switch(&slice5[1]) {
                     Punct('.') => {
                     auto hoisted6;
@@ -867,11 +867,11 @@ impl<'a> Parser<'a> {
             slice5.len() ==
                 3) {
             switch(&slice5[0]) {
-                IdentLike(auto left) => {
+                IdentLike(&auto left) => {
                 switch(&slice5[1]) {
                     Punct('.') => {
                     switch(&slice5[2]) {
-                        IdentLike(auto right) => {
+                        IdentLike(&auto right) => {
                         auto hoisted7;
                             if(can_take_span_apart()) {
                             auto left_span = span.with_hi(span.lo() +
@@ -1083,7 +1083,7 @@ impl<'a> Parser<'a> {
                                 1) {
                             switch(&slice9[0]) {
                                 PathSegment {
-                                auto ident, args = None,
+                                &auto ident, args = None,
                                 ..
                                 } => {
                                 trailing_dot = None;
@@ -1408,8 +1408,8 @@ impl<'a> Parser<'a> {
                 return(this.parse_expr_closure().map_err((mut auto err) ->
                         {
                         switch(this.psess.complete_stmt_exprs_before_bin_op_lookalike.borrow().get(&ParentlessSpan::new(lo))) {
-                        Some((auto sp,
-                        auto op)) => {
+                        Some((&auto sp,
+                        &auto op)) => {
                         err.subdiagnostic(crate::diagnostics::ExprParenthesesNeeded::surrounding(*sp,
                                 op.article(), op.name()));
                     }
@@ -1885,7 +1885,7 @@ impl<'a> Parser<'a> {
                         ExprKind::While(_, _, None) |
                         ExprKind::ForLoop(ForLoop { label = None, .. }) |
                         ExprKind::Loop(_, None, _) => true,
-                        ExprKind::Block(auto block,
+                        ExprKind::Block(&auto block,
                         None) => {
                         yield matches!(block.rules, BlockCheckMode::Default);
                     }
@@ -1906,14 +1906,14 @@ impl<'a> Parser<'a> {
             if(self.may_recover()) {
             switch(&expr.kind) {
                 ExprKind::Path(None,
-                auto p) => {
+                &auto p) => {
                 switch(&*p.segments) {
                     auto slice16 => {
                     if(slice16.len() ==
                         1) {
                     auto segment = &slice16[0];
                     switch(segment) {
-                        &ast::PathSegment {
+                        *ast::PathSegment {
                         auto ident, args = None,
                         ..
                         } => {
@@ -2168,7 +2168,7 @@ impl<'a> Parser<'a> {
                     {
                     switch(&expr.kind) {
                         ast::ExprKind::Unary(UnOp::Neg,
-                        auto inner) => {
+                        &auto inner) => {
                         switch(**inner) {
                             ast::Expr {
                             kind = ast::ExprKind::Lit(_),
@@ -2375,7 +2375,7 @@ impl<'a> Parser<'a> {
                     }
                 }
                     // Explicit return type (`->`) needs block `-> T { }`.
-                    FnRetTy::Ty(auto ty) => self.parse_closure_block_body(ty.span)?,
+                    FnRetTy::Ty(&auto ty) => self.parse_closure_block_body(ty.span)?,
                 };
         switch(coroutine_marker) {
         Some(auto coroutine_marker) if coroutine_marker.kind.is_gen() => {
@@ -2564,13 +2564,13 @@ impl<'a> Parser<'a> {
                         {
                             switch(&slice18) {
                                 ExprKind::Binary(Spanned { span = _, .. }, _,
-                                auto right_ref) => {
+                                &auto right_ref) => {
                                 switch(right_ref.kind) {
                                     ExprKind::Block(_,
                                     None) => {
                                     switch(slice18) {
-                                        ExprKind::Binary(Spanned { span = auto binop_span, .. }, _,
-                                        auto right) => {
+                                        ExprKind::Binary(Spanned { span = &mut auto binop_span, .. }, _,
+                                        &mut auto right) => {
                                         auto guar = this.dcx().emit_err(crate::diagnostics::IfExpressionMissingThenBlock {
                                                     if_span = lo,
                                                     missing_then_block_sub = crate::diagnostics::IfExpressionMissingThenBlockSub::UnfinishedCondition(cond_span.shrink_to_lo().to(*binop_span)),
@@ -2608,7 +2608,7 @@ impl<'a> Parser<'a> {
                     }
                     }
                 switch(&block.kind) {
-                ExprKind::Block(auto block,
+                ExprKind::Block(&auto block,
                 _) => { return(Some(block.clone())); }
                 _ => { unreachable!(); }
                 }
@@ -2889,12 +2889,12 @@ impl<'a> Parser<'a> {
         {
         switch(&cond.kind) {
             ExprKind::Binary(Spanned {
-            span = auto binop_span, node = auto binop }, _,
-            auto right) => {
+            span = &auto binop_span, node = &auto binop }, _,
+            &auto right) => {
             switch(binop) {
                 BinOpKind::And => {
                 switch(&right.kind) {
-                    ExprKind::If(auto cond,
+                    ExprKind::If(&auto cond,
                     ..) => {
                     return(Err(self.dcx().create_err(crate::diagnostics::UnexpectedIfWithIf(binop_span.shrink_to_hi().to(cond.span.shrink_to_lo())))));
                 }
@@ -3767,7 +3767,7 @@ impl<'a> Parser<'a> {
 
             // Peek the field's ident before parsing its expr in order to emit better diagnostics.
             auto peek = self.token.non_reserved_ident().filter((_) ->
-                        self.look_ahead(1, (&auto tok) -> tok == token::Colon));
+                        self.look_ahead(1, (*auto tok) -> tok == token::Colon));
 
             // We still want a field even if its expr didn't parse.
             auto field_ident = (&Self this, ErrorGuaranteed guar) ->
@@ -4324,8 +4324,8 @@ impl MutVisitor for CondChecker<'_> {
                 Option<(u32, &Path)> get_path_from_rhs(&Expr e) {
                     Option<(u32, &Path)> inner(&Expr e, u32 depth) {
                         return(choose(&e.kind) {
-                                ExprKind::Binary(_, auto lhs, _) => inner(lhs, depth + 1),
-                                ExprKind::Path(_, auto path) => Some((depth, path)),
+                                ExprKind::Binary(_, &auto lhs, _) => inner(lhs, depth + 1),
+                                ExprKind::Path(_, &auto path) => Some((depth, path)),
                                 _ => None,
                             });
                     }
@@ -4342,8 +4342,8 @@ impl MutVisitor for CondChecker<'_> {
                     switch(&expr.kind) {
                         ExprKind::Let(..) => { return(Some(expr)); }
 
-                        ExprKind::Binary(auto op, auto lhs,
-                        auto rhs) if op.node ==
+                        ExprKind::Binary(&auto op, &auto lhs,
+                        &auto rhs) if op.node ==
                             BinOpKind::And => {
                         return(find_let_some(lhs).or_else(() -> find_let_some(rhs)));
                     }
@@ -4379,7 +4379,7 @@ impl MutVisitor for CondChecker<'_> {
                 auto missing_let = self.missing_let;
                 switch(&lhs.kind) {
                     ExprKind::Binary(_, _,
-                    auto rhs) => {
+                    &auto rhs) => {
                     switch(rhs.kind) {
                         ExprKind::Path(_, _) | ExprKind::Struct(_) |
                         ExprKind::Call(_, _) |

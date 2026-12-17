@@ -1,0 +1,6 @@
+// error: * 로 씁니다
+// fix: *(u32 a, u32 b)
+void main() {
+    (u32, u32) p = (1, 2);
+    switch(&p) { &(u32 a, u32 b) => { println!("{a}{b}"); } }
+}

@@ -548,10 +548,10 @@ impl<'a> Parser<'a> {
         }
 
         switch(&self.prev_token.kind) {
-            TokenKind::Ident(auto prev,
+            TokenKind::Ident(&auto prev,
             _) => {
             switch(&self.token.kind) {
-                TokenKind::Ident(auto cur,
+                TokenKind::Ident(&auto cur,
                 _) => {
                 auto concat = Symbol::intern(&format!("{prev}{cur}"));
                 auto ident = Ident::new(concat, DUMMY_SP);
@@ -672,7 +672,7 @@ impl<'a> Parser<'a> {
 
         // Check for misspelled keywords if there are no suggestions added to the diagnostic.
         switch(&err.suggestions) {
-        Suggestions::Enabled(auto list) if list.is_empty() => {
+        Suggestions::Enabled(&auto list) if list.is_empty() => {
         self.check_for_misspelled_kw(&mut err, &expected);
     }
         _ => {}
@@ -822,7 +822,7 @@ impl<'a> Parser<'a> {
                 1) {
             auto attr = &slice7[0];
             switch(&attr.kind) {
-                ast::AttrKind::Normal(auto attr_kind) => {
+                ast::AttrKind::Normal(&auto attr_kind) => {
                 switch(&attr_kind.item.path.segments[..]) {
                     auto slice8 => {
                     if(slice8.len() ==
@@ -919,8 +919,8 @@ impl<'a> Parser<'a> {
         auto sm = self.psess.source_map();
         switch((&self.prev_token.kind, &self.token.kind)) {
             (TokenKind::Literal(Lit {
-            kind = LitKind::StrRaw(auto n_hashes) |
-                LitKind::ByteStrRaw(auto n_hashes), .. }),
+            kind = LitKind::StrRaw(&auto n_hashes) |
+                LitKind::ByteStrRaw(&auto n_hashes), .. }),
             TokenKind::Pound) if !sm.is_multiline(self.prev_token.span.shrink_to_hi().until(self.token.span.shrink_to_lo())) => {
             u8 n_hashes = *n_hashes;
             err.primary_message("too many `#` when terminating raw string");
@@ -1234,7 +1234,7 @@ impl<'a> Parser<'a> {
         ErrorGuaranteed> check_mistyped_turbofish_with_multiple_type_params(&mut self,
         mut Diag<'a> e, &mut Box<Expr> expr) {
         switch(&expr.kind) {
-            ExprKind::Binary(auto binop, _,
+            ExprKind::Binary(&auto binop, _,
             _) => {
             switch(binop.node) {
                 ast::BinOpKind::Lt => {
@@ -1312,8 +1312,8 @@ impl<'a> Parser<'a> {
         &mut ComparisonOperatorsCannotBeChained err, &Expr inner_op,
         &Spanned<AssocOp> outer_op) {
         switch(&inner_op.kind) {
-        ExprKind::Binary(auto op, auto l1,
-        auto r1) => {
+        ExprKind::Binary(&auto op, &auto l1,
+        &auto r1) => {
         switch(l1.kind) {
         ExprKind::Field(_,
         auto ident) if !ident.is_numeric() && !matches!(r1.kind, ExprKind::Lit(_)) => {
@@ -1435,8 +1435,8 @@ impl<'a> Parser<'a> {
                 Ok(Some(this.mk_expr(span, ExprKind::Err(guar))));
 
         switch(&inner_op.kind) {
-            ExprKind::Binary(auto op, auto l1,
-            auto r1) if op.node.is_comparison() => {
+            ExprKind::Binary(&auto op, &auto l1,
+            &auto r1) if op.node.is_comparison() => {
             mut auto err = ComparisonOperatorsCannotBeChained {
                     span = vec![op.span, self.prev_token.span],
                     suggest_turbofish = None,
@@ -1675,7 +1675,7 @@ impl<'a> Parser<'a> {
         self.bump(); // `+`
         auto _bounds = self.parse_generic_bounds()?;
         auto sub = choose(&ty.kind) {
-                    TyKind::Ref(auto _lifetime, auto inner_ty,
+                    TyKind::Ref(&auto _lifetime, &auto inner_ty,
                     _) => {
                     auto lo = inner_ty.span.shrink_to_lo();
                     auto hi = self.prev_token.span.shrink_to_hi();
@@ -2004,12 +2004,12 @@ impl<'a> Parser<'a> {
             1) {
         switch(&params[params.len() - 1]) {
             ast::GenericParam {
-            auto bounds,
+            &auto bounds,
             ..
             } => {
             switch(bounds.iter().filter_map((auto bound) ->
                             choose(bound) {
-                                    ast::GenericBound::Trait(auto poly) => Some(poly),
+                                    ast::GenericBound::Trait(&auto poly) => Some(poly),
                                     _ => None,
                                 }).next_back()) {
                 Some(auto poly) => {
@@ -2165,7 +2165,7 @@ impl<'a> Parser<'a> {
                         _ => {}
                     }
                     switch(&pat.kind) {
-                        PatKind::Ref(auto inner_pat_ref, _,
+                        PatKind::Ref(&auto inner_pat_ref, _,
                         _) => {
                         switch(
                             // Fix suggestions for multi-reference `self` parameters (e.g. `&&&self`)
@@ -2175,7 +2175,7 @@ impl<'a> Parser<'a> {
                             _) => {
                             switch(&pat.peel_refs().kind) {
                                 PatKind::Path(_,
-                                auto path) => {
+                                &auto path) => {
                                 switch(path.segments.as_slice()) {
                                     auto slice12 => {
                                     if(slice12.len() >=
@@ -2226,7 +2226,7 @@ impl<'a> Parser<'a> {
                     }
                     switch(&pat.kind) {
                         // Also catches `fn foo(&a)`.
-                        PatKind::Ref(auto inner_pat_ref, _,
+                        PatKind::Ref(&auto inner_pat_ref, _,
                         _) => {
                         switch(inner_pat_ref.clone().kind) {
                             PatKind::Ident(_, auto ident,
@@ -2362,7 +2362,7 @@ impl<'a> Parser<'a> {
     pub(super) Diag<'a> expected_expression_found(&self) {
         (auto span,
             auto msg) = choose((&self.token.kind, self.subparser_name)) {
-                    (&token::Eof,
+                    (*token::Eof,
                     Some(auto origin)) => {
                     auto sp = self.prev_token.span.shrink_to_hi();
                     yield (sp,
@@ -2374,8 +2374,8 @@ impl<'a> Parser<'a> {
         mut auto err = self.dcx().struct_span_err(span, msg);
         auto sp = ParentlessSpan::new(self.psess.source_map().start_point(self.token.span));
         switch(self.psess.complete_stmt_exprs_before_bin_op_lookalike.borrow().get(&sp)) {
-        Some((auto sp,
-        auto op)) => {
+        Some((&auto sp,
+        &auto op)) => {
         err.subdiagnostic(ExprParenthesesNeeded::surrounding(*sp,
                 op.article(), op.name()));
     }
@@ -2390,8 +2390,8 @@ impl<'a> Parser<'a> {
             // Not using `FxHashMap` due to `token::TokenKind: !Eq + !Hash`.
             &[(token::TokenKind, i64)] modifier) {
         while(acc > 0) {
-            switch(modifier.iter().find(((auto t, _)) -> self.token == *t)) {
-            Some((_, auto val)) => { acc += *val; }
+            switch(modifier.iter().find(((&auto t, _)) -> self.token == *t)) {
+            Some((_, &auto val)) => { acc += *val; }
             _ => {}
             }
             if(self.token == token::Eof) { break; }
@@ -2412,7 +2412,7 @@ impl<'a> Parser<'a> {
         mut auto seen_inputs = FxHashSet::default();
         for(auto input in fn_inputs.iter_mut()) {
             auto opt_ident; switch((&input.pat.kind, &input.ty.kind)) {
-                (PatKind::Ident(_, auto ident, _),
+                (PatKind::Ident(_, &auto ident, _),
                 TyKind::Err(_)) => { opt_ident = Some(*ident); }
                 _ => { opt_ident = None; } }
             require auto ident = opt_ident {
@@ -2506,7 +2506,7 @@ impl<'a> Parser<'a> {
         auto ident = param.ident.to_string();
         auto sugg = choose((ty_generics,
                         self.psess.source_map().span_to_snippet(param.span()))) {
-                    (Some(Generics { auto params, span = auto impl_generics, ..
+                    (Some(Generics { &auto params, span = &auto impl_generics, ..
                     }),
                     Ok(auto snippet)) => {
                     auto hoisted13;
@@ -2739,20 +2739,20 @@ impl<'a> Parser<'a> {
                 mut auto show_sugg = false;
                 // Try to construct a recovered pattern.
                 switch(&mut pat.kind) {
-                    PatKind::Struct(auto qself @ None, auto path, ..) |
-                    PatKind::TupleStruct(auto qself @ None, auto path, _) |
-                    PatKind::Path(auto qself @ None,
-                    auto path) => {
+                    PatKind::Struct(&mut auto qself @ None, &mut auto path, ..) |
+                    PatKind::TupleStruct(&mut auto qself @ None, &mut auto path, _) |
+                    PatKind::Path(&mut auto qself @ None,
+                    &mut auto path) => {
                         switch(&first_pat.kind) {
-                            PatKind::Ident(_, auto ident,
+                            PatKind::Ident(_, &auto ident,
                             _) => {
                             path.segments.insert(0, PathSegment::from_ident(*ident));
                             path.span = new_span;
                             show_sugg = true;
                             first_pat = pat;
                         }
-                            PatKind::Path(auto old_qself,
-                            auto old_path) => {
+                            PatKind::Path(&auto old_qself,
+                            &auto old_path) => {
                             path.segments =
                                 old_path.segments.iter().cloned().chain(take(&mut path.segments)).collect();
                             path.span = new_span;
@@ -2763,10 +2763,10 @@ impl<'a> Parser<'a> {
                             _ => {}
                         }
                     }
-                    PatKind::Ident(BindingMode::NONE, auto ident,
+                    PatKind::Ident(BindingMode::NONE, &mut auto ident,
                     None) => {
                     switch(&first_pat.kind) {
-                        PatKind::Ident(_, auto old_ident,
+                        PatKind::Ident(_, &auto old_ident,
                         _) => {
                         auto path = PatKind::Path(None,
                                 Path {
@@ -2779,8 +2779,8 @@ impl<'a> Parser<'a> {
                         first_pat = self.mk_pat(new_span, path);
                         show_sugg = true;
                     }
-                        PatKind::Path(auto old_qself,
-                        auto old_path) => {
+                        PatKind::Path(&auto old_qself,
+                        &auto old_path) => {
                         mut auto segments = old_path.segments.clone();
                         segments.push(PathSegment::from_ident(*ident));
                         auto path = PatKind::Path(old_qself.clone(),
@@ -2909,8 +2909,8 @@ impl<'a> Parser<'a> {
 
     pub(crate) PResult<'a,
         ()> maybe_recover_bounds_doubled_colon(&mut self, &Ty ty) {
-        (auto qself, auto path) = choose(&ty.kind) { TyKind::Path(auto qself,
-            auto path) => (qself, path), _ => { return(Ok(())); } };
+        (auto qself, auto path) = choose(&ty.kind) { TyKind::Path(&auto qself,
+            &auto path) => (qself, path), _ => { return(Ok(())); } };
         auto qself_position = qself.as_ref().map((auto qself) -> qself.position);
         for((auto i, auto segments) in path.segments.windows(2).enumerate()) {
             if(qself_position.is_some_and((auto pos) -> i < pos)) { continue; }

@@ -349,7 +349,7 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
                         if(
                         // Do not recover an identifier with emoji if the codepoint is a confusable
                         // with a recoverable substitution token, like `➖`.
-                        !UNICODE_ARRAY.iter().any((&(auto c, _, _)) ->
+                        !UNICODE_ARRAY.iter().any((*(auto c, _, _)) ->
                                     {
                                     auto sym = self.str_from(start);
                                     return(sym.chars().count() == 1 &&
@@ -854,13 +854,13 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
                                                     BytePos(c.len_utf8() as u32))));
                                     }));
                             }).collect();
-                auto characters = spans.iter().map((&(auto c, auto span)) ->
+                auto characters = spans.iter().map((*(auto c, auto span)) ->
                                 crate::diagnostics::UnicodeCharNoteSub {
                                     span,
                                     c_debug = format!("{c:?}"),
                                 }).collect();
                 auto suggestions = (!spans.is_empty()).then_some(crate::diagnostics::UnicodeTextFlowSuggestion {
-                            spans = spans.iter().map(((auto _c, auto span)) -> *span).collect(),
+                            spans = spans.iter().map(((&auto _c, &auto span)) -> *span).collect(),
                         });
                 return(crate::diagnostics::UnicodeTextFlow {
                         comment_span = span,
@@ -1051,7 +1051,7 @@ impl<'psess, 'src> Lexer<'psess, 'src> {
         CommentKind comment_kind, DocStyle doc_style) {
         if(content.contains('\r')) {
         for((auto idx,
-            _) in content.char_indices().filter((&(_, auto c)) -> c == '\r')) {
+            _) in content.char_indices().filter((*(_, auto c)) -> c == '\r')) {
             auto span = self.mk_sp(content_start + BytePos(idx as u32),
                     content_start + BytePos(idx as u32 + 1));
             auto block = matches!(comment_kind, CommentKind::Block);

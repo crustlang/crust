@@ -472,7 +472,7 @@ impl<'a> Parser<'a> {
             // has already emitted an error for the inner `'a` as it's not followed by `+`.
             // This way we indirectly suppress unhelpful follow-up diagnostics like E0178
             // ("bad `+` in type") and E0224 ("no trait bound in trait object type").
-            TyKind::TraitObject(auto bounds_ref,
+            TyKind::TraitObject(&auto bounds_ref,
             TraitObjectSyntax::None) => {
             if(outside_has_eligible_trailing_plus &&
                 !inside_has_trailing_plus) {
@@ -1038,7 +1038,7 @@ impl<'a> Parser<'a> {
         return(self.token.is_keyword(kw::Dyn) &&
             (self.token_uninterpolated_span().at_least_rust_2018() ||
                     self.look_ahead(1,
-                        (&auto t) -> can_begin_dyn_bound_in_rust_2015(t))));
+                        (*auto t) -> can_begin_dyn_bound_in_rust_2015(t))));
     }
 
     /// Parse a `dyn`-prefixed trait object type.
@@ -1423,7 +1423,7 @@ impl<'a> Parser<'a> {
                                 TyKind::Ref(..) => {
                                 switch(&ty.peel_refs().kind) {
                                     TyKind::Path(_,
-                                    auto path) => {
+                                    &auto path) => {
                                     hoisted11 =
                                         (ty.span.until(path.span),
                                             "consider removing the indirection", "", path,
@@ -1437,13 +1437,13 @@ impl<'a> Parser<'a> {
                             }
                             switch(&slice13) {
                                 TyKind::ImplTrait(_,
-                                auto bounds_ref) => {
+                                &auto bounds_ref) => {
                                 switch(bounds_ref.as_slice()) {
                                     auto slice14 => {
                                     if(slice14.len() >=
                                         1) {
                                     switch(&slice14[0]) {
-                                        GenericBound::Trait(auto tr,
+                                        GenericBound::Trait(&auto tr,
                                         ..) => {
                                         switch(slice13) {
                                             TyKind::ImplTrait(_,
@@ -1591,15 +1591,15 @@ impl<'a> Parser<'a> {
         }
         auto lifetimes; switch(&generic_args) {
             ast::GenericArgs::AngleBracketed(ast::AngleBracketedArgs {
-            span = _, auto args
+            span = _, &auto args
             }) => {
             lifetimes = args.into_iter().filter_map((auto arg) ->
                         {
                         {
                         switch(arg) {
-                            ast::AngleBracketedArg::Arg(auto generic_arg) => {
+                            ast::AngleBracketedArg::Arg(&auto generic_arg) => {
                             switch(generic_arg) {
-                                ast::GenericArg::Lifetime(auto lifetime) => {
+                                ast::GenericArg::Lifetime(&auto lifetime) => {
                                 return(Some(lifetime));
                             }
                                 _ => {}

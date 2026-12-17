@@ -3852,7 +3852,7 @@ impl Subdiagnostic for HiddenUnicodeCodepointsDiagSub {
             auto spans
             } => {
             diag.multipart_suggestion_with_style(msg!("if their presence wasn't intentional, you can remove them"),
-                spans.iter().map(((_, auto span)) ->
+                spans.iter().map(((_, &auto span)) ->
                             (*span, "".to_string())).collect(),
                 Applicability::MachineApplicable,
                 SuggestionStyle::HideCodeAlways);

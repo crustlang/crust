@@ -395,7 +395,7 @@ pub void send(mut Vec<u8> out) { ... }    // fn send(mut out: Vec<u8>)
 i32 added((i32, i32) (a, b)) { … }              // fn added((a, b): (i32, i32))
 i32 addedEach((i32 a, i32 b), i32 more) { … }   // fn addedEach((a, b): (i32, i32), more: i32)
 i32 spread(Point Point { x, y = top }) { … }    // fn spread(Point { x, y: top }: Point)
-i32 first(&(i32, bool) &(n, on)) { … }          // fn first(&(n, on): &(i32, bool))
+i32 first(&(i32, bool) *(n, on)) { … }          // fn first(&(n, on): &(i32, bool))
 ```
 
 - 매개변수는 `타입 이름`인데, 이름 자리에 패턴을 쓰면 받은 값을 풀어 받는다. Rust의 `패턴: 타입`을 `:`에서 앞뒤로 바꾼 꼴이다.
@@ -1075,15 +1075,51 @@ unsafe {
   `=> … else` 의 블록 갈래도 같다). 끝이 아닌 곳에 `yield` 가 있을 때만 라벨 블록을 만들어 그리로 빠져나간다:
   `unsafe { 'crs_yield_0: { …; break 'crs_yield_0 값; … } }`. 전에는 늘 라벨과 `break` 였다.
 
-## 9. 참조 [미정]
+## 9. 참조 [구현, 2026-12-17]
+
+`&`는 늘 타입, `*`는 늘 역참조다. 패턴 안에서도 같다.
+
+1. 참조 선언: `&`, `&mut`는 참조 타입을 구성한다.
+2. 값 분해: `(…)`, `[…]`, 구조체 및 variant 패턴은 값을 분해하여 바인딩한다.
+3. 역참조 분해: `*`를 패턴 앞에 붙여 공유 참조를 분해한다. 값을 복사하거나 바인딩할 때는 기존 소유권 규칙을 따른다.
+4. 가변 참조 분해: 가변 참조 전용 분해 패턴은 지원하지 않는다. 가변 참조를 명시적으로 선언한 뒤 역참조 또는 필드
+   접근을 사용한다.
+
+| CRust | 우변 타입 | x의 타입 | 동작 | Rust |
+|---|---|---|---|---|
+| `auto x = expr;` | `T` | `T` | 값 바인딩 | `let x = expr;` |
+| `auto x = expr;` | `&T` | `&T` | 참조 바인딩 | `let x = expr;` |
+| `&auto x = expr;` | `&T` | `&T` | 참조 타입을 명시 | `let x: &_ = expr;` |
+| `*auto x = expr;` | `&T` | `T` | 역참조 분해 | `let &x = expr;` |
+| `auto x = *expr;` | `&T` | `T` | 명시적 역참조 | `let x = *expr;` |
+| `auto x = &expr;` | `T` | `&T` | 명시적 빌림 | `let x = &expr;` |
+| `auto x = &mut expr;` | `T` | `&mut T` | 명시적 가변 빌림 | `let x = &mut expr;` |
+| `&mut auto x = expr;` | `&mut T` | `&mut T` | 가변 참조 타입을 명시 | `let x: &mut _ = expr;` |
 
 ```c
-&str name;        &mut Player p;        // 후보 A: Rust 그대로
-ref str name;     mut ref Player p;     // 후보 B: 낱말로
+for(*(u32 divisor, &str word) in RULES.iter()) { … }     // for &(divisor, word) in RULES.iter()
+pairs.iter().for_each((*(u32 a, u32 b)) -> …);            // .for_each(|&(a, b)| …)
+with(Rvalue::CopyForDeref(Place place) = *rvalue) { … }   // if let &mut Rvalue::CopyForDeref(place) = rvalue
+items.dedup_by_key((&mut (Span, u8) t) -> t.0.lo_hi());   // .dedup_by_key(|&mut (span, _)| span.lo_hi())
 ```
 
-B를 고르면 "참조 자체를 바꿀 수 있는가"와 "가리키는 것을 바꿀 수 있는가"를 구분하는 규칙이 필요하다.
-라이프타임(`&'a T`) 표기도 같이 정한다. Rust의 소유권과 빌림 규칙은 어느 쪽이든 그대로다.
+- `*` 뒤에 `mut`가 오면 에러다(4번). 원시 포인터 타입은 늘 `*const`, `*mut`이니 `*(`, `*auto`와 겹치지 않는다.
+  C의 `int *p`가 "`*p`는 int"라고 말하듯, `*(u32 d, u32 p)`는 "이것을 `*` 하면 (d, p)"로 읽힌다.
+- 이름에 붙는 `mut`는 괄호 안에 둔다: `*(mut u32 d, u32 p)`는 Rust의 `&(mut d, p)`.
+- 예전의 `&(u32 a, u32 b)`, `&auto x`(참조를 푸는 뜻)는 `*`로 옮겼다. `&` 뒤에 모양이 오면 에러이고, 고치는 법이 `*`로 쓴다.
+
+핵심 원칙:
+
+- `auto`는 타입 추론만 담당한다.
+- `&`는 참조를 나타낸다.
+- `*`는 역참조를 나타낸다.
+- 암묵적으로 참조를 생성하거나 분해하지 않는다.
+
+마지막 원칙을 위해, 참조를 통해 매치되어 `auto` 이름이 표시 없이 참조가 되면(Rust의 기본 바인딩 방식) 늘 경고한다:
+`switch(&kind) { Kind::Name(auto x) => … }`에서 x는 `&String`이 된다. 고치는 법은 `Kind::Name(&auto x)`다. 이 경고는
+lint가 아니라서 `#![allow]`, `-A warnings`, `--cap-lints`로 끌 수 없다(rustc_hir_typeck의 `crs_implicit_borrow`).
+타입을 적은 이름은 경고가 필요 없다: `Kind::Name(String x)`는 타입 에러로 잡히고, `Kind::Name(&String x)`는 참조라고
+말하고 있다. 변환기는 타입을 모르니, 변환한 다음 빌드해서 이 경고의 고치는 법을 적는다(`crust/tests/mark-refs.mjs`).
 
 ---
 

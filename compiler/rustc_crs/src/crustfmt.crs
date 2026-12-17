@@ -15,8 +15,7 @@
 //!  render()           the text again, from the pieces
 
 use crate::lexer::scanAll;
-use crate::token::{Kind, Token};
-use crate::types::KEYWORDS;
+use crate::token::{Kind, Token, KEYWORDS};
 
 const usize WIDTH = 100;
 const usize INDENT = 4;
@@ -461,9 +460,9 @@ Vec<usize> indentsOf(&str source, &[Piece] pieces, &[Option<usize>] partner) {
         bool closer = isCloser(source, &pieces[at]);
 
         if(pieces[at].breaks > 0) {
-            usize outer = open.last().map_or(0, ((auto _, auto base)) -> *base);
-            usize inner = open.last().map_or(0, ((auto _, auto base)) -> *base + INDENT);
-            bool inBlock = open.last().map_or(true, ((auto bracket, auto _)) -> isPunctuation(source, &pieces[*bracket], "{"));
+            usize outer = open.last().map_or(0, ((auto _, &auto base)) -> *base);
+            usize inner = open.last().map_or(0, ((auto _, &auto base)) -> *base + INDENT);
+            bool inBlock = open.last().map_or(true, ((&auto bracket, auto _)) -> isPunctuation(source, &pieces[*bracket], "{"));
             bool goesOn = !closer && !isComment(&pieces[at]) && inBlock && continues(source, pieces, partner, previous);
 
             line = closer => outer else (goesOn => inner + INDENT else inner);

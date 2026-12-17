@@ -14,21 +14,13 @@
 // 렉서는 >> 를 토큰 하나(시프트 연산자)로 자른다. Vec<Vec<u8>> 에서는 그것이 < 둘을 한꺼번에 닫으므로,
 // 파서가 반씩 나눠 가져간다.
 use crate::parser::{add, arrayType, current, expect, isClosureAt, expression, isAt, isKindAt, nextText, report, reportFix, sourceOf, textAt, textOf, words, ABOVE_ASSIGNMENT, ABOVE_COMPARISON, Parser};
-use crate::token::{Kind, Token};
+use crate::token::{Kind, Token, KEYWORDS};
 use crate::generics::{boundList, genericParams};
 use crate::items::afterPub;
 use crate::tree::{Node, NodeId};
 
 // Words that are never the name of a type. Without this, `return x;` would read as a declaration of x.
 // 타입의 이름이 될 수 없는 단어들. 이게 없으면 return x; 가 x 의 선언으로 읽힌다.
-// is and catch are not here: they stand only after a value (x is Some(_), require … catch(e)), so a
-// name of the same spelling, fn is(), never meets them in the same place.
-// is 와 catch 는 값 뒤에만 서서 같은 이름(fn is())과 같은 자리에서 만나지 않는다.
-pub const &str KEYWORDS[19] = [
-    "return", "break", "continue", "if", "else", "while", "for", "in", "switch",
-    "choose", "require", "loop", "yield", "as", "with", "_", "goto", "async", "await",
-];
-
 // ---- looking ahead ----------------------------------------------------------------------------
 
 // A place among the tokens while looking ahead. `half` is set when the token there is >> and its
@@ -169,8 +161,11 @@ pub bool isBinding(&Parser parser) {
         look = past(look);
     }
 
-    Option<Look> end = (textIn(parser, look) == "auto") => Some(past(look)) else skipType(parser, look);
-    bool autoInside = textIn(parser, look) == "&" && isAutoAfterRef(parser, look);
+    // &auto x, &mut auto x: a name whose type is a reference to what auto works out.
+    // 타입이 참조인 이름.
+    Look head = pastReferences(parser, look);
+    bool refAuto = head.at != look.at && textIn(parser, head) == "auto";
+    Option<Look> end = (textIn(parser, look) == "auto") => Some(past(look)) else (refAuto => Some(past(head)) else skipType(parser, look));
     bool named = choose(end) {
         // Type _ : a typed place with no name, as in a function's parameters: |&Self _, &Token token|.
         // Type _ : 이름 없는 자리. 함수 매개변수에서와 같다.
@@ -180,20 +175,27 @@ pub bool isBinding(&Parser parser) {
         None => false,
     };
 
-    return(named && autoInside == false);
+    return(named);
 }
 
-// &auto x or &mut auto x: auto stands alone, so this is a reference pattern with a name inside it,
-// not a binding of the type &auto.
-// auto 는 혼자 서므로 이것은 안에 이름을 담은 참조 패턴이다.
-bool isAutoAfterRef(&Parser parser, Look look) {
-    mut Look inside = past(look);
+// Past the & marks in front of a type: &, &&, a lifetime, mut.
+// 타입 앞의 & 표시들(&, &&, 라이프타임, mut)을 지난 자리.
+Look pastReferences(&Parser parser, Look start) {
+    mut Look look = start;
 
-    if(textIn(parser, inside) == "mut") {
-        inside = past(inside);
+    while(textIn(parser, look) in ["&", "&&"]) {
+        look = past(look);
+
+        if(look.at < parser.tokens.len() && parser.tokens[look.at].kind == Kind::Lifetime) {
+            look = past(look);
+        }
+
+        if(textIn(parser, look) == "mut") {
+            look = past(look);
+        }
     }
 
-    return(textIn(parser, inside) == "auto");
+    return(look);
 }
 
 // Looks ahead, at a ( in a parameter list: is it a type with a pattern after it, (i32, i32) (a, b)?
@@ -647,7 +649,7 @@ pub NodeId typeNode(&mut Parser parser) {
 // 함수가 돌려주는 타입 자리(앞)의 () 는 C 처럼 void 로 쓴다. 다른 자리에서는 () 와 void 둘 다 된다.
 pub void voidInFront(&mut Parser parser, usize first, NodeId returns) {
     bool unit = choose(&parser.nodes[returns]) {
-        Node::TypeTuple { auto items } => items.is_empty(),
+        Node::TypeTuple { &auto items } => items.is_empty(),
         _ => false,
     };
 

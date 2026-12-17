@@ -168,8 +168,8 @@ PResult<'a,
     hoisted1 = ast::InlineAsmOperand::Const { anon_const };
 } else if(p.eat_keyword(exp!(Sym))) {
     auto expr = p.parse_expr()?;
-    (auto qself, auto path) = choose(&expr.kind) { ast::ExprKind::Path(auto qself,
-        auto path) => (qself, path), _ => {
+    (auto qself, auto path) = choose(&expr.kind) { ast::ExprKind::Path(&auto qself,
+        &auto path) => (qself, path), _ => {
         auto err = dcx.create_err(diagnostics::AsmSymNoPath {
                     span = expr.span,
                 });

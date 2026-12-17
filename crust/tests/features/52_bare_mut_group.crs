@@ -7,7 +7,7 @@ void main() {
     Vec<u32> list = vec![1, 2, 3];
     mut usize read = 0;
 
-    while(Some(&(mut auto n)) = list.get(read)) {
+    while(Some(*(mut auto n)) = list.get(read)) {
         n += 10;
         read += 1;
         println!("{n}");

@@ -320,7 +320,7 @@ impl<'a> Parser<'a> {
         return(self.check_keyword_case(exp!(Fn), case) ||
                  // Definitely an `fn`.
                 // `$qual fn` or `$qual $qual`:
-                quals.iter().any((&auto exp) -> self.check_keyword_case(exp, case)) &&
+                quals.iter().any((*auto exp) -> self.check_keyword_case(exp, case)) &&
                     self.look_ahead(1,
                         // `$qual fn`, e.g. `const fn` or `async fn`.
                         // Two qualifiers `$qual $qual` is enough, e.g. `async unsafe`.
@@ -354,7 +354,7 @@ impl<'a> Parser<'a> {
                                 (auto tt) ->
                                     {
                                     return(choose(tt) {
-                                            TokenTree::Token(auto t,
+                                            TokenTree::Token(&auto t,
                                             _) => t.is_keyword_case(kw::Fn, case),
                                             TokenTree::Delimited(..) => false,
                                         });
@@ -368,7 +368,7 @@ impl<'a> Parser<'a> {
                                             (auto tt) ->
                                                 {
                                                 return(choose(tt) {
-                                                        TokenTree::Token(auto t,
+                                                        TokenTree::Token(&auto t,
                                                         _) => ALL_QUALS.iter().any((auto exp) ->
                                                                 { return(t.is_keyword(exp.kw)); }),
                                                         TokenTree::Delimited(..) => false,
@@ -378,7 +378,7 @@ impl<'a> Parser<'a> {
                                         (auto tt) ->
                                             {
                                             switch(tt) {
-                                                TokenTree::Token(auto t,
+                                                TokenTree::Token(&auto t,
                                                 _) => {
                                                 return(t.is_keyword_case(kw::Fn, case) ||
                                                     ALL_QUALS.iter().any((auto exp) ->
@@ -802,7 +802,7 @@ impl<'a> Parser<'a> {
                     mut auto ty = this.parse_ty_for_param();
                     require auto t = &ty {
                     switch(&t.kind) {
-                        TyKind::Path(_, Path { auto segments, ..
+                        TyKind::Path(_, Path { &auto segments, ..
                         }) => {
                         switch(segments.last()) {
                             Some(auto segment) => {
@@ -1030,7 +1030,7 @@ impl<'a> Parser<'a> {
 
     bool is_named_param(&self) {
         auto offset = choose(&self.token.kind) {
-                    token::OpenInvisible(auto origin) => choose(origin) {
+                    token::OpenInvisible(&auto origin) => choose(origin) {
                             InvisibleOrigin::MetaVar(MetaVarKind::Pat(_)) => {
                             return(self.check_noexpect_past_close_delim(&token::Colon));
                         }

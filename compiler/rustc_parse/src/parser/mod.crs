@@ -827,7 +827,7 @@ impl<'a> Parser<'a> {
     /// Checks if the next token is contained within `closes`, and returns `true` if so.
     bool expect_any_with_type(&mut self, &[ExpTokenPair] closes_expected,
         &[&TokenKind] closes_not_expected) {
-        return(closes_expected.iter().any((&auto close) -> self.check(close)) ||
+        return(closes_expected.iter().any((*auto close) -> self.check(close)) ||
             closes_not_expected.iter().any((auto k) -> self.check_noexpect(k)));
     }
 
@@ -1130,8 +1130,8 @@ impl<'a> Parser<'a> {
             Some(auto tree) => {
             // Indexing stayed within the current token tree.
             switch(tree) {
-                TokenTree::Token(auto token, _) => { return(looker(token)); }
-                &TokenTree::Delimited(auto dspan, _, auto delim,
+                TokenTree::Token(&auto token, _) => { return(looker(token)); }
+                *TokenTree::Delimited(auto dspan, _, auto delim,
                 _) => {
                 if(!delim.skip()) {
                 return(looker(&Token::new(delim.as_open_token_kind(),
@@ -1186,7 +1186,7 @@ impl<'a> Parser<'a> {
     /// Returns whether any of the given keywords are `dist` tokens ahead of the current one.
     pub(crate) bool is_keyword_ahead(&self, usize dist, &[Symbol] kws) {
         return(self.look_ahead(dist,
-            (auto t) -> kws.iter().any((&auto kw) -> t.is_keyword(kw))));
+            (auto t) -> kws.iter().any((*auto kw) -> t.is_keyword(kw))));
     }
 
     /// Parses optional coroutine marker: `async`/`gen`/`async gen`.
@@ -1718,8 +1718,8 @@ impl<'a> Parser<'a> {
     /// this if they keep spans or perform edition checks.
     pub Span token_uninterpolated_span(&self) {
         return(choose(&self.token.kind) {
-                token::NtIdent(auto ident, _) |
-                token::NtLifetime(auto ident, _) => ident.span,
+                token::NtIdent(&auto ident, _) |
+                token::NtLifetime(&auto ident, _) => ident.span,
                 token::OpenInvisible(InvisibleOrigin::MetaVar(_)) => self.look_ahead(1,
                     (auto t) -> t.span),
                 _ => self.token.span,
@@ -1729,8 +1729,8 @@ impl<'a> Parser<'a> {
     /// Like `token_uninterpolated_span`, but works on `self.prev_token`.
     pub Span prev_token_uninterpolated_span(&self) {
         return(choose(&self.prev_token.kind) {
-                token::NtIdent(auto ident, _) |
-                token::NtLifetime(auto ident, _) => ident.span,
+                token::NtIdent(&auto ident, _) |
+                token::NtLifetime(&auto ident, _) => ident.span,
                 token::OpenInvisible(InvisibleOrigin::MetaVar(_)) => self.look_ahead(0,
                     (auto t) -> t.span),
                 _ => self.prev_token.span,
@@ -1745,8 +1745,8 @@ impl<'a> Parser<'a> {
             expr.span.from_expansion()) { return(None); }
         auto sm = self.psess.source_map();
         switch(&expr.kind) {
-        ExprKind::Binary(auto op, auto lhs,
-        auto rhs) if sm.is_multiline(lhs.span.shrink_to_hi().until(rhs.span.shrink_to_lo())) && matches!(op.node, BinOpKind::Mul | BinOpKind::BitAnd) && classify::expr_requires_semi_to_be_stmt(rhs) => {
+        ExprKind::Binary(&auto op, &auto lhs,
+        &auto rhs) if sm.is_multiline(lhs.span.shrink_to_hi().until(rhs.span.shrink_to_lo())) && matches!(op.node, BinOpKind::Mul | BinOpKind::BitAnd) && classify::expr_requires_semi_to_be_stmt(rhs) => {
         auto lhs_end_span = lhs.span.shrink_to_hi();
         auto token_str = token_descr(&self.token);
         mut auto err = self.dcx().struct_span_err(lhs_end_span,

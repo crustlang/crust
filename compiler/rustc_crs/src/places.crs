@@ -45,7 +45,7 @@ Vec<TokenTree> walk(&ParseSess psess, Vec<TokenTree> trees) {
     for((auto at, auto tree) in trees.iter().enumerate()) {
         Option<String> caller = formatter_before(&trees, at);
         TokenTree found = choose(tree) {
-            TokenTree::Delimited(auto span, auto spacing, auto delim, auto inner) =>
+            TokenTree::Delimited(&auto span, &auto spacing, &auto delim, &auto inner) =>
                 TokenTree::Delimited(*span, *spacing, *delim, arguments(psess, caller, inner)),
             _ => tree.clone(),
         };
@@ -63,7 +63,7 @@ Option<String> formatter_before(&[TokenTree] trees, usize at) {
 
     if(at >= 2 && is_token(&trees[at - 1], TokenKind::Bang)) {
         switch(&trees[at - 2]) {
-            TokenTree::Token(auto token, _) => {
+            TokenTree::Token(&auto token, _) => {
                 String name = token.ident().map((auto pair) -> pair.0.name.to_string()).unwrap_or_default();
 
                 if(FORMATTERS.contains(&name.as_str())) {
@@ -184,9 +184,9 @@ bool is_exact(&TokenTree tree) {
     mut bool found = false;
 
     switch(tree) {
-        TokenTree::Token(auto token, _) => {
+        TokenTree::Token(&auto token, _) => {
             switch(&token.kind) {
-                TokenKind::Literal(auto lit) => {
+                TokenKind::Literal(&auto lit) => {
                     found = lit.kind == token::LitKind::Str && string_text(tree) == Some(lit.symbol);
                 }
                 _ => {}
@@ -204,7 +204,7 @@ bool is_comma(&TokenTree tree) {
 
 bool is_token(&TokenTree tree, TokenKind kind) {
     bool found = choose(tree) {
-        TokenTree::Token(auto token, _) => token.kind == kind,
+        TokenTree::Token(&auto token, _) => token.kind == kind,
         _ => false,
     };
 
@@ -217,9 +217,9 @@ Option<Symbol> string_text(&TokenTree tree) {
     mut Option<Symbol> found = None;
 
     switch(tree) {
-        TokenTree::Token(auto token, _) => {
+        TokenTree::Token(&auto token, _) => {
             switch(&token.kind) {
-                TokenKind::Literal(auto lit) => {
+                TokenKind::Literal(&auto lit) => {
                     switch(ast::LitKind::from_token_lit(*lit)) {
                         Ok(ast::LitKind::Str(auto symbol, _)) => {
                             found = Some(symbol);

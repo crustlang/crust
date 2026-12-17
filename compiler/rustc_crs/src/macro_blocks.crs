@@ -76,8 +76,8 @@ impl Swapper<'_> {
 
         for(auto tree in stream.iter()) {
             switch(tree) {
-                TokenTree::Delimited(auto dspan, auto spacing, auto delim,
-                auto inner) => {
+                TokenTree::Delimited(&auto dspan, &auto spacing, &auto delim,
+                &auto inner) => {
                 auto rust = (*delim ==
                             Delimiter::Brace => self.rust_for(inner) else None);
                 switch(rust) {

@@ -888,7 +888,7 @@ impl<'a> Parser<'a> {
                                             1) {
                                         auto bound = &slice8[0];
                                         switch(bound) {
-                                            GenericBound::Trait(auto poly_trait_ref) => {
+                                            GenericBound::Trait(&auto poly_trait_ref) => {
                                             // Suggest removing extra `impl` keyword:
                                             // `impl<T: Default> impl Default for Wrapper<T>`
                                             //                   ^^^^^
@@ -1006,7 +1006,7 @@ impl<'a> Parser<'a> {
         &mut AttrVec attrs, Defaultness defaultness) {
         mut auto impl_item = self.parse_item_impl(attrs, defaultness, true)?;
         (auto items, auto of_trait) = choose(&mut impl_item) { ItemKind::Impl(Impl {
-            auto items, auto of_trait, ..
+            &mut auto items, &mut auto of_trait, ..
             }) => (items, of_trait), _ => { unreachable!(); } };
 
         auto until_expr_span = span.to(self.prev_token.span);
@@ -1260,7 +1260,7 @@ impl<'a> Parser<'a> {
                                 (auto t) ->
                                     {
                                     switch(t) {
-                                    TokenTree::Token(auto token,
+                                    TokenTree::Token(&auto token,
                                     _) => { return(token.is_keyword(*kw)); }
                                     _ => { return(false); }
                                     }
@@ -1991,7 +1991,7 @@ impl<'a> Parser<'a> {
         // where-clause location on type aliases and associated types. See also #89122.
         if(before_where_clause.has_where_token) {
         switch(&rhs) {
-            Some(auto rhs) => {
+            Some(&auto rhs) => {
             self.dcx().emit_err(
                 // FIXME(generic_const_items): Provide a structured suggestion to merge the first
                 // where-clause into the second one.
@@ -2575,7 +2575,7 @@ impl<'a> Parser<'a> {
             auto msg = format!("expected `,`, or `}}`, found {}", super::token_descr(&self.token));
             // Try to recover extra trailing angle brackets
             switch(&a_var.ty.kind) {
-                TyKind::Path(_, Path { auto segments, ..
+                TyKind::Path(_, Path { &auto segments, ..
                 }) => {
                 switch(segments.last()) {
                     Some(auto last_segment) => {
@@ -2670,7 +2670,7 @@ impl<'a> Parser<'a> {
         auto ty = self.parse_ty()?;
         if(self.token == token::Colon &&
             self.look_ahead(1,
-                (&auto t) ->
+                (*auto t) ->
                     t !=
                         token::Colon)) {
         return(Err(self.dcx().struct_span_err(self.token.span,
@@ -3177,7 +3177,7 @@ impl<'a> Parser<'a> {
                     (auto token) ->
                         {
                         if(token.is_keyword(kw::Impl)) { return(Some(true)); }
-                        if(ALL_QUALS.iter().any((&auto qual) ->
+                        if(ALL_QUALS.iter().any((*auto qual) ->
                                 token.is_keyword(qual))) { return(None); }
                         return(Some(false));
                     });

@@ -260,7 +260,7 @@ impl<'a> Parser<'a> {
         auto colon = self.eat(exp!(Colon));
 
         switch(&pat.kind) {
-        PatKind::Or(auto pats) => {
+        PatKind::Or(&auto pats) => {
         auto span = pat.span;
         auto sub;
             {
@@ -599,7 +599,7 @@ impl<'a> Parser<'a> {
                             return;
                         }
                         switch(&stmt.kind) {
-                        StmtKind::Let(auto local) => {
+                        StmtKind::Let(&auto local) => {
                         switch(&local.kind) {
                             LocalKind::Decl | LocalKind::Init(_) => { return; }
                             LocalKind::InitElse(_, _) => {}
@@ -608,7 +608,7 @@ impl<'a> Parser<'a> {
                         _ => {}
                         }
                         switch(&self.arm) {
-                        Some(auto arm) if !is_range_bound => {
+                        Some(&auto arm) if !is_range_bound => {
                         (auto ident,
                             auto ident_span) = choose(self.field) {
                                     Some(auto field) => {
@@ -618,7 +618,7 @@ impl<'a> Parser<'a> {
                                     None => ("val".to_owned(), expr_span),
                                 };
                         auto expr = choose(&err.args["expr_precedence"]) {
-                                    DiagArgValue::Number(auto expr_precedence) => {
+                                    DiagArgValue::Number(&auto expr_precedence) => {
                                     yield (*expr_precedence <=
                                             ExprPrecedence::Compare as
                                                 i32 => format!("({expr})") else format!("{expr}"));
@@ -634,7 +634,7 @@ impl<'a> Parser<'a> {
                                     expr,
                                 });
                         }
-                            Some(auto guard) => {
+                            Some(&auto guard) => {
                             auto wrap_guard = guard.cond.precedence() <=
                                     ExprPrecedence::LAnd;
                             err.subdiagnostic(UnexpectedExpressionInPatternSugg::UpdateGuard {
@@ -691,14 +691,14 @@ impl<'a> Parser<'a> {
 
                     // Sub-patterns
                     // FIXME: this doesn't work with recursive subpats (`&mut &mut <err>`)
-                    PatKind::Ref(auto subpat, _,
+                    PatKind::Ref(&auto subpat, _,
                     _) if matches!(subpat.kind, PatKind::Err(_) | PatKind::Expr(_)) => {
                     return(self.maybe_add_suggestions_then_emit(subpat.span,
                         p.span, false));
                 }
 
                     // Sub-expressions
-                    PatKind::Range(auto start, auto end,
+                    PatKind::Range(&auto start, &auto end,
                     _) => {
                     require auto start = start {
                     self.maybe_add_suggestions_then_emit(start.span, start.span,
@@ -994,7 +994,7 @@ impl<'a> Parser<'a> {
         auto whole_span = lhs.span.to(rhs.span);
 
         switch(&mut rhs.kind) {
-        PatKind::Ident(_, _, auto sub @
+        PatKind::Ident(_, _, &mut auto sub @
         None) => {
         // The user inverted the order, so help them fix that.
         auto lhs_span = lhs.span;
@@ -1139,7 +1139,7 @@ impl<'a> Parser<'a> {
                         switch(self.parse_range_end()) {
                             Some(auto form) => {
                             switch(slice8) {
-                                PatKind::Expr(auto begin) => {
+                                PatKind::Expr(&auto begin) => {
                                 self.dcx().emit_err(UnexpectedParenInRangePat {
                                         span = vec![open_paren, close_paren],
                                         sugg = UnexpectedParenInRangePatSugg {
@@ -1168,7 +1168,7 @@ impl<'a> Parser<'a> {
                         switch(self.parse_range_end()) {
                             Some(auto form) => {
                             switch(slice8) {
-                                PatKind::Err(auto guar) => {
+                                PatKind::Err(&auto guar) => {
                                 self.dcx().emit_err(UnexpectedParenInRangePat {
                                         span = vec![open_paren, close_paren],
                                         sugg = UnexpectedParenInRangePatSugg {
@@ -1217,7 +1217,7 @@ impl<'a> Parser<'a> {
         auto close_paren = self.prev_token.span;
 
         // Point at every inline type annotation.
-        Vec<Span> ty_spans = tys.iter().map(((_, auto colon, auto ty)) ->
+        Vec<Span> ty_spans = tys.iter().map(((_, &auto colon, &auto ty)) ->
                         colon.to(ty.span)).collect();
         // `(a: T)` is a parenthesized pattern rather than a one element tuple.
         auto paren_pattern = fields.len() == 1 &&
@@ -1261,8 +1261,8 @@ impl<'a> Parser<'a> {
         mut auto ty_snippets = Vec::with_capacity(fields.len());
         mut auto tys = tys.iter().peekable();
         for((auto index, auto pat) in fields.iter().enumerate()) {
-            auto ty_snippet = choose(tys.next_if(((auto i, ..)) -> *i == index)) {
-                        Some((_, _, auto ty)) => self.span_to_snippet(ty.span),
+            auto ty_snippet = choose(tys.next_if(((&auto i, ..)) -> *i == index)) {
+                        Some((_, _, &auto ty)) => self.span_to_snippet(ty.span),
                         None => Ok("_".to_string()),
                     };
             (auto pat_snippet, auto ty_snippet) = choose((self.span_to_snippet(pat.span),
@@ -1316,7 +1316,7 @@ impl<'a> Parser<'a> {
 
         // If we don't have `mut $ident (@ pat)?`, error.
         switch(&mut pat.kind) {
-        PatKind::Ident(BindingMode(auto br @ ByRef::No, auto m @
+        PatKind::Ident(BindingMode(&mut auto br @ ByRef::No, &mut auto m @
         Mutability::Not),
         ..) => {
         // Don't recurse into the subpattern.
@@ -1343,7 +1343,7 @@ impl<'a> Parser<'a> {
         impl MutVisitor for AddMut {
             void visit_pat(&mut self, &mut Pat pat) {
                 switch(&mut pat.kind) {
-                PatKind::Ident(BindingMode(ByRef::No, auto m @
+                PatKind::Ident(BindingMode(ByRef::No, &mut auto m @
                 Mutability::Not),
                 ..) => { self.0 = true; *m = Mutability::Mut; }
                 _ => {}
@@ -1399,8 +1399,8 @@ impl<'a> Parser<'a> {
 
         auto sp = ParentlessSpan::new(self.psess.source_map().start_point(self.token.span));
         switch(self.psess.complete_stmt_exprs_before_bin_op_lookalike.borrow().get(&sp)) {
-        Some((auto sp,
-        auto op)) => {
+        Some((&auto sp,
+        &auto op)) => {
         err.subdiagnostic(ExprParenthesesNeeded::surrounding(*sp,
                 op.article(), op.name()));
     }
@@ -1486,7 +1486,7 @@ impl<'a> Parser<'a> {
         PatKind> parse_pat_range_to(&mut self, mut Spanned<RangeEnd> re) {
         auto end = self.parse_pat_range_end()?;
         switch(&mut re.node) {
-        RangeEnd::Included(auto syn @
+        RangeEnd::Included(&mut auto syn @
         RangeSyntax::DotDotDot) => {
         *syn = RangeSyntax::DotDotEq;
         self.dcx().emit_err(DotDotDotRangeToPatternNotAllowed {
@@ -1768,7 +1768,7 @@ impl<'a> Parser<'a> {
             mut auto etc_sp = self.token.span;
             if(first_etc_and_maybe_comma_span.is_none()) {
             require auto comma_tok = self.look_ahead(1,
-                (&auto t) ->
+                (*auto t) ->
                     (t ==
                             token::Comma => Some(t) else None)) {
             auto nw_span = self.psess.source_map().span_extend_to_line(comma_tok.span).trim_start(comma_tok.span.shrink_to_lo()).map((auto s) ->

@@ -498,7 +498,7 @@ impl<'a> Parser<'a> {
             auto output = self.parse_ret_ty(AllowPlus::No, RecoverQPath::No,
                         RecoverReturnSign::No)?;
             switch(&output) {
-            ast::FnRetTy::Ty(auto ret_ty) => { span = span.to(ret_ty.span); }
+            ast::FnRetTy::Ty(&auto ret_ty) => { span = span.to(ret_ty.span); }
             _ => {}
             }
             hoisted3 = ParenthesizedArgs {
@@ -921,7 +921,7 @@ impl<'a> Parser<'a> {
             }
             switch(slice5) {
                 ast::ExprKind::Unary(ast::UnOp::Neg,
-                auto expr) => {
+                &auto expr) => {
                 return(matches!(expr.kind, ast::ExprKind::Lit(_)));
             }
                 _ => {}
@@ -930,7 +930,7 @@ impl<'a> Parser<'a> {
                 // We can only resolve single-segment paths at the moment, because multi-segment paths
                 // require type-checking: see `visit_generic_arg` in `src/librustc_resolve/late.rs`.
                 ast::ExprKind::Path(None,
-                auto path_ref) => {
+                &auto path_ref) => {
                 switch(path_ref.segments.as_slice()) {
                     auto slice6 => {
                     if(slice6.len() ==
@@ -1079,11 +1079,11 @@ impl<'a> Parser<'a> {
     Result<(bool, Ident, Option<GenericArgs>),
         ()> get_ident_from_generic_arg(&self, &GenericArg gen_arg) {
         switch(gen_arg) {
-        GenericArg::Type(auto ty) => {
+        GenericArg::Type(&auto ty) => {
         {
         switch(&ty.kind) {
-            ast::TyKind::Path(auto qself,
-            auto path) => {
+            ast::TyKind::Path(&auto qself,
+            &auto path) => {
             if(qself.is_none()) {
             switch(path.segments.as_slice()) {
                 auto slice9 => {
@@ -1099,14 +1099,14 @@ impl<'a> Parser<'a> {
             _ => {}
         }
         switch(&ty.kind) {
-            ast::TyKind::TraitObject(auto bounds,
+            ast::TyKind::TraitObject(&auto bounds,
             ast::TraitObjectSyntax::None) => {
             switch(bounds.as_slice()) {
                 auto slice10 => {
                 if(slice10.len() ==
                     1) {
                 switch(&slice10[0]) {
-                    ast::GenericBound::Trait(auto trait_ref) => {
+                    ast::GenericBound::Trait(&auto trait_ref) => {
                     if(trait_ref.modifiers ==
                         ast::TraitBoundModifiers::NONE) {
                     switch(trait_ref.trait_ref.path.segments.as_slice()) {

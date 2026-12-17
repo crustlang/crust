@@ -137,7 +137,7 @@ impl<'a> Parser<'a> {
                 auto style = (this.eat(exp!(Bang)) => ast::AttrStyle::Inner else ast::AttrStyle::Outer);
                 mut auto bracket_res = this.expect(exp!(OpenBracket));
                 switch(&mut bracket_res) {
-                Err(auto err) if style ==
+                Err(&mut auto err) if style ==
                     ast::AttrStyle::Inner && pound_hi ==
                     not_lo => {
                 err.note("the token sequence `#!` here looks like the start of \

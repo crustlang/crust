@@ -26,7 +26,7 @@ void main() {
     };
     println!("{} {}", parse(" 3 ").unwrap(), parse("x").map_or("-", (auto _n) -> "?"));
 
-    Vec<(usize, char)> found = "abc".chars().enumerate().filter((&(usize at, auto _c)) -> at % 2 == 1).collect();
+    Vec<(usize, char)> found = "abc".chars().enumerate().filter((*(usize at, auto _c)) -> at % 2 == 1).collect();
     println!("{}", found[0].0 + 1);
     println!("{:?}", found.into_iter().map(((usize at, char c)) -> (at, c)).next().unwrap());
 

@@ -82,7 +82,7 @@ impl<'a> Parser<'a> {
                 return(choose(&token.kind) {
                         token::OpenBrace => true,
                         token::NtLifetime(..) => true,
-                        token::OpenInvisible(InvisibleOrigin::MetaVar(auto k)) => choose(k) {
+                        token::OpenInvisible(InvisibleOrigin::MetaVar(&auto k)) => choose(k) {
                                 MetaVarKind::Block | MetaVarKind::Stmt | MetaVarKind::Expr {
                                 .. } | MetaVarKind::Literal => true,
                                 MetaVarKind::Item | MetaVarKind::Pat(_) | MetaVarKind::Ty {
@@ -99,7 +99,7 @@ impl<'a> Parser<'a> {
                 return(choose(&token.kind) {
                         token::PathSep | token::Ident(..) |
                         token::NtIdent(..) => true,
-                        token::OpenInvisible(InvisibleOrigin::MetaVar(auto kind)) => may_be_ident(*kind),
+                        token::OpenInvisible(InvisibleOrigin::MetaVar(&auto kind)) => may_be_ident(*kind),
                         _ => false,
                     });
             }
@@ -256,5 +256,5 @@ impl<'a> Parser<'a> {
 /// The token is an identifier, but not `_`.
 /// We prohibit passing `_` to macros expecting `ident` for now.
 Option<(Ident, token::IdentKind)> get_macro_ident(&Token token) {
-    return(token.ident().filter(((auto ident, _)) -> ident.name != kw::Underscore));
+    return(token.ident().filter(((&auto ident, _)) -> ident.name != kw::Underscore));
 }

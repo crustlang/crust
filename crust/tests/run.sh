@@ -73,6 +73,7 @@ done
 # Rust brought over by the converter (examples/from-rust, also shown on wordpedia.net/crust): each .rs is converted
 # again and must give its .crs word for word, and both must print the same.
 # 변환기로 옮긴 Rust 예제. .rs 를 다시 바꾸면 .crs 와 똑같아야 하고, 둘의 출력도 같아야 한다.
+NODE="${NODE:-$(command -v node || ls -d "${HOME}"/.nvm/versions/node/*/bin/node 2> /dev/null | tail -1)}"
 for file in "${HERE}"/../examples/from-rust/*.rs; do
     name="from-rust/$(basename "${file}" .rs)"
     base="${file%.rs}"
@@ -81,6 +82,9 @@ for file in "${HERE}"/../examples/from-rust/*.rs; do
         echo "FAIL ${name}: the converter stopped"
         continue
     fi
+    # The converter sees no types: the reference marks rustc asks for (&auto x) are written in after it.
+    # 변환기는 타입을 모른다: rustc 가 요구하는 참조 표시(&auto x)는 변환 뒤에 넣는다.
+    CRUST_TMP="${OUT}" "${NODE}" "${HERE}/mark-refs.mjs" "${RUSTC}" "${out}.crs"
     if ! cmp -s "${out}.crs" "${base}.crs"; then
         echo "DIFF ${name}: the converter now writes it differently (diff ${out}.crs ${base}.crs)"
         continue

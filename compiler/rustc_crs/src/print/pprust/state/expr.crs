@@ -19,8 +19,8 @@ impl<'a> State<'a> {
         require auto _else = els {
         switch(&_else.kind) {
             // Another `else if` block.
-            ast::ExprKind::If(auto i, auto then,
-            auto e) => {
+            ast::ExprKind::If(&auto i, &auto then,
+            &auto e) => {
             auto cb = self.cbox(0);
             auto ib = self.ibox(0);
             self.word(" else if ");
@@ -30,7 +30,7 @@ impl<'a> State<'a> {
             self.print_else(e.as_deref());
         }
             // Final `else` block.
-            ast::ExprKind::Block(auto b,
+            ast::ExprKind::Block(&auto b,
             None) => {
             auto cb = self.cbox(0);
             auto ib = self.ibox(0);
@@ -120,10 +120,10 @@ impl<'a> State<'a> {
         switch(&expr.value.kind) {
         // const { N - 1 }: a block that is one value is written as that value in braces.
         // 값 하나뿐인 블록은 그 값을 중괄호에 넣어 쓴다.
-        ast::ExprKind::Block(auto block,
+        ast::ExprKind::Block(&auto block,
         None) if block.stmts.len() == 1 && matches!(block.stmts[0].kind, ast::StmtKind::Expr(_)) => {
         switch(&block.stmts[0].kind) {
-            ast::StmtKind::Expr(auto value) => {
+            ast::StmtKind::Expr(&auto value) => {
                 self.word("{ ");
                 self.print_expr(value, FixupContext::default());
                 self.word(" }");
@@ -131,7 +131,7 @@ impl<'a> State<'a> {
             _ => {}
         }
     }
-        ast::ExprKind::Block(auto block,
+        ast::ExprKind::Block(&auto block,
         None) => {
         auto cb = self.cbox(0);
         auto ib = self.ibox(0);
@@ -189,7 +189,7 @@ impl<'a> State<'a> {
         switch(rest) {
         // ...base: the fields left out come from base. Three dots, as .. alone means the defaults.
         // ...base: 빠진 필드는 base 에서 온다. 점 셋. .. 하나는 기본값이다.
-        ast::StructRest::Base(auto expr) => {
+        ast::StructRest::Base(&auto expr) => {
         self.word("...");
         self.print_expr(expr, FixupContext::default());
     }
@@ -322,7 +322,7 @@ impl<'a> State<'a> {
             // These cases need parens: `x as i32 < y` has the parser thinking that `i32 < y` is
             // the beginning of a path type. It starts trying to parse `x as (i32 < y ...` instead
             // of `(x as i32) < ...`. We need to convince it _not_ to do that.
-            (&ast::ExprKind::Cast { .. },
+            (*ast::ExprKind::Cast { .. },
             ast::BinOpKind::Lt |
             ast::BinOpKind::Shl) => { left_needs_paren = true; }
             // We are given `(let _ = a) OP b`.
@@ -333,7 +333,7 @@ impl<'a> State<'a> {
             // - Otherwise, e.g. when we have `(let a = b) < c` in AST,
             //   parens are required since the parser would interpret `let a = b < c` as
             //   `let a = (b < c)`. To achieve this, we force parens.
-            (&ast::ExprKind::Let { .. },
+            (*ast::ExprKind::Let { .. },
             _) if !parser::needs_par_as_let_scrutinee(binop_prec) => {
             left_needs_paren = true;
         }
@@ -441,41 +441,41 @@ impl<'a> State<'a> {
         self.ann.pre(self, AnnNode::Expr(expr));
 
         switch(&expr.kind) {
-            ast::ExprKind::Array(auto exprs) => {
+            ast::ExprKind::Array(&auto exprs) => {
             self.print_expr_vec(exprs);
         }
-            ast::ExprKind::ConstBlock(auto anon_const) => {
+            ast::ExprKind::ConstBlock(&auto anon_const) => {
             self.consts += 1;
             self.print_expr_anon_const(anon_const, attrs);
             self.consts -= 1;
         }
-            ast::ExprKind::Repeat(auto element,
-            auto count) => { self.print_expr_repeat(element, count); }
-            ast::ExprKind::Struct(auto se) => {
+            ast::ExprKind::Repeat(&auto element,
+            &auto count) => { self.print_expr_repeat(element, count); }
+            ast::ExprKind::Struct(&auto se) => {
             self.print_expr_struct(&se.qself, &se.path, &se.fields, &se.rest);
         }
-            ast::ExprKind::Tup(auto exprs) => { self.print_expr_tup(exprs); }
-            ast::ExprKind::Call(auto func,
-            auto args) => { self.print_expr_call(func, args, fixup); }
+            ast::ExprKind::Tup(&auto exprs) => { self.print_expr_tup(exprs); }
+            ast::ExprKind::Call(&auto func,
+            &auto args) => { self.print_expr_call(func, args, fixup); }
             ast::ExprKind::MethodCall(ast::MethodCall {
-            auto seg, auto receiver, auto args, ..
+            &auto seg, &auto receiver, &auto args, ..
             }) => { self.print_expr_method_call(seg, receiver, args, fixup); }
-            ast::ExprKind::Binary(auto op, auto lhs,
-            auto rhs) => { self.print_expr_binary(op.node, lhs, rhs, fixup); }
-            ast::ExprKind::Unary(auto op,
-            auto expr) => { self.print_expr_unary(*op, expr, fixup); }
-            ast::ExprKind::AddrOf(auto k, auto m,
-            auto expr) => { self.print_expr_addr_of(*k, *m, expr, fixup); }
-            ast::ExprKind::Lit(auto token_lit) => {
+            ast::ExprKind::Binary(&auto op, &auto lhs,
+            &auto rhs) => { self.print_expr_binary(op.node, lhs, rhs, fixup); }
+            ast::ExprKind::Unary(&auto op,
+            &auto expr) => { self.print_expr_unary(*op, expr, fixup); }
+            ast::ExprKind::AddrOf(&auto k, &auto m,
+            &auto expr) => { self.print_expr_addr_of(*k, *m, expr, fixup); }
+            ast::ExprKind::Lit(&auto token_lit) => {
             self.print_token_literal(*token_lit, expr.span);
         }
-            ast::ExprKind::IncludedBytes(auto byte_sym) => {
+            ast::ExprKind::IncludedBytes(&auto byte_sym) => {
             auto lit = token::Lit::new(token::ByteStr,
                     escape_byte_str_symbol(byte_sym.as_byte_str()), None);
             self.print_token_literal(lit, expr.span);
         }
-            ast::ExprKind::Cast(auto expr,
-            auto ty) => {
+            ast::ExprKind::Cast(&auto expr,
+            &auto ty) => {
             self.print_expr_cond_paren(expr,
                 expr.precedence() < ExprPrecedence::Cast,
                 fixup.leftmost_subexpression());
@@ -483,8 +483,8 @@ impl<'a> State<'a> {
             self.word_space("as");
             self.print_type(ty);
         }
-            ast::ExprKind::Type(auto expr,
-            auto ty) => {
+            ast::ExprKind::Type(&auto expr,
+            &auto ty) => {
             self.word("k#type_ascribe");
             self.popen();
             auto ib = self.ibox(0);
@@ -497,7 +497,7 @@ impl<'a> State<'a> {
             self.end(ib);
             self.pclose();
         }
-            ast::ExprKind::Let(auto pat, auto scrutinee, _,
+            ast::ExprKind::Let(&auto pat, &auto scrutinee, _,
             _) => { self.print_let(pat, scrutinee, fixup); }
             ast::ExprKind::If(..) => { self.print_value_if(expr); }
             // while(c && let P = v): a loop that tries the chain each round (see crs.rs).
@@ -508,13 +508,13 @@ impl<'a> State<'a> {
         }
             // A labelled loop is written with goto (see crs.rs).
             // 라벨 붙은 loop 는 goto 로 쓴다.
-            ast::ExprKind::While(_, _, Some(auto label)) |
-            ast::ExprKind::Loop(_, Some(auto label),
+            ast::ExprKind::While(_, _, Some(&auto label)) |
+            ast::ExprKind::Loop(_, Some(&auto label),
             _) => { self.print_labeled_loop(expr, label); }
-            ast::ExprKind::ForLoop(ast::ForLoop { label = Some(auto label), ..
+            ast::ExprKind::ForLoop(ast::ForLoop { label = Some(&auto label), ..
             }) => { self.print_labeled_loop(expr, label); }
-            ast::ExprKind::While(auto test, auto blk,
-            auto opt_label) => {
+            ast::ExprKind::While(&auto test, &auto blk,
+            &auto opt_label) => {
             auto cb = self.cbox(0);
             auto ib = self.ibox(0);
             self.word("while(");
@@ -522,7 +522,7 @@ impl<'a> State<'a> {
             crs::flatten_and(test, &mut parts);
             switch(&parts[0].kind) {
                 // while(Some(auto item) = stack.pop()), while(Some(auto item) = stack.pop(), item > 0)
-                ast::ExprKind::Let(auto pat, auto scrutinee,
+                ast::ExprKind::Let(&auto pat, &auto scrutinee,
                 ..) if crs::one_let_first(&parts) => {
                 auto old = std::mem::replace(&mut self.marks, true);
                 self.print_pat(pat);
@@ -541,7 +541,7 @@ impl<'a> State<'a> {
             self.print_block_with_attrs(blk, attrs, cb, ib);
         }
             ast::ExprKind::ForLoop(ast::ForLoop {
-            auto pat, auto iter, auto body, label = _, auto kind
+            &auto pat, &auto iter, &auto body, label = _, &auto kind
             }) => {
             auto cb = self.cbox(0);
             auto ib = self.ibox(0);
@@ -558,7 +558,7 @@ impl<'a> State<'a> {
             self.sink = Some(crs::Sink::Drop);
             self.print_block_with_attrs(body, attrs, cb, ib);
         }
-            ast::ExprKind::Loop(auto blk, auto opt_label,
+            ast::ExprKind::Loop(&auto blk, &auto opt_label,
             _) => {
             auto cb = self.cbox(0);
             auto ib = self.ibox(0);
@@ -568,12 +568,12 @@ impl<'a> State<'a> {
         }
             // Arms tried one after another cannot be a choose: a value block around the chain.
             // 차례로 해 보는 갈래는 choose 가 될 수 없다. 체인을 값 블록으로 감싼다.
-            ast::ExprKind::Match(_, auto arms,
+            ast::ExprKind::Match(_, &auto arms,
             MatchKind::Prefix) if crs::needs_arm_chain(arms) => { self.print_value_chain(expr); }
-            ast::ExprKind::Match(auto scrutinee, auto arms,
+            ast::ExprKind::Match(&auto scrutinee, &auto arms,
             MatchKind::Prefix) => { self.print_choose(scrutinee, arms); }
-            ast::ExprKind::Match(auto expr, auto arms,
-            auto match_kind) => {
+            ast::ExprKind::Match(&auto expr, &auto arms,
+            &auto match_kind) => {
             auto cb = self.cbox(0);
             auto ib = self.ibox(0);
 
@@ -598,13 +598,13 @@ impl<'a> State<'a> {
             self.bclose(expr.span, empty, cb);
         }
             ast::ExprKind::Closure(ast::Closure {
-            auto binder,
-            auto capture_clause,
-            auto constness,
-            auto coroutine_marker,
-            auto movability,
-            auto fn_decl,
-            auto body,
+            &auto binder,
+            &auto capture_clause,
+            &auto constness,
+            &auto coroutine_marker,
+            &auto movability,
+            &auto fn_decl,
+            &auto body,
             fn_decl_span = _,
             fn_arg_span = _
             }) => {
@@ -618,7 +618,7 @@ impl<'a> State<'a> {
             // [ReturnType] (params) -> body: the type it gives back stands in front, as for a function.
             // 돌려주는 타입은 함수처럼 앞에 선다.
             switch(&fn_decl.output) {
-                ast::FnRetTy::Ty(auto ty) => {
+                ast::FnRetTy::Ty(&auto ty) => {
                     self.print_type(ty);
                     self.nbsp();
                 }
@@ -629,8 +629,8 @@ impl<'a> State<'a> {
             self.space();
             self.print_closure_body(body);
         }
-            ast::ExprKind::Block(auto blk,
-            auto opt_label) => {
+            ast::ExprKind::Block(&auto blk,
+            &auto opt_label) => {
             require auto label = opt_label {
             // A labelled block: its label stands after it, where goto lands: { … } done:
             // 라벨 붙은 블록. 라벨은 goto 가 도착하는 자리, 블록 뒤에 선다.
@@ -643,8 +643,8 @@ impl<'a> State<'a> {
             self.word(":");
         } else { self.print_value_block(expr, blk); }
         }
-            ast::ExprKind::Gen(auto capture_clause, auto blk, auto kind,
-            auto _decl_span) => {
+            ast::ExprKind::Gen(&auto capture_clause, &auto blk, &auto kind,
+            &auto _decl_span) => {
             self.word_nbsp(kind.as_str());
             self.print_capture_clause(*capture_clause);
             // cbox/ibox in analogy to the `ExprKind::Block` arm above
@@ -655,26 +655,26 @@ impl<'a> State<'a> {
             self.print_block_with_attrs(blk, attrs, cb, ib);
             self.value_fn = outer;
         }
-            ast::ExprKind::Await(auto expr,
+            ast::ExprKind::Await(&auto expr,
             _) => {
             self.print_expr_cond_paren(expr,
                 expr.precedence() < ExprPrecedence::Unambiguous,
                 fixup.leftmost_subexpression_with_dot());
             self.word(".await");
         }
-            ast::ExprKind::Move(auto expr,
+            ast::ExprKind::Move(&auto expr,
             _) => {
             self.word("move(");
             self.print_expr(expr, FixupContext::default());
             self.word(")");
         }
-            ast::ExprKind::Use(auto expr,
+            ast::ExprKind::Use(&auto expr,
             _) => {
             self.print_expr_cond_paren(expr,
                 expr.precedence() < ExprPrecedence::Unambiguous, fixup);
             self.word(".use");
         }
-            ast::ExprKind::Assign(auto lhs, auto rhs,
+            ast::ExprKind::Assign(&auto lhs, &auto rhs,
             _) => {
             self.print_expr_cond_paren(lhs,
                 // Ranges are allowed on the right-hand side of assignment,
@@ -687,8 +687,8 @@ impl<'a> State<'a> {
                 fixup.precedence(rhs) < ExprPrecedence::Assign,
                 fixup.rightmost_subexpression());
         }
-            ast::ExprKind::AssignOp(auto op, auto lhs,
-            auto rhs) => {
+            ast::ExprKind::AssignOp(&auto op, &auto lhs,
+            &auto rhs) => {
             self.print_expr_cond_paren(lhs,
                 lhs.precedence() <= ExprPrecedence::Range,
                 fixup.leftmost_subexpression());
@@ -698,8 +698,8 @@ impl<'a> State<'a> {
                 fixup.precedence(rhs) < ExprPrecedence::Assign,
                 fixup.rightmost_subexpression());
         }
-            ast::ExprKind::Field(auto expr,
-            auto ident) => {
+            ast::ExprKind::Field(&auto expr,
+            &auto ident) => {
             auto needs_paren = expr.precedence() <
                     ExprPrecedence::Unambiguous;
             self.print_expr_cond_paren(expr, needs_paren,
@@ -708,7 +708,7 @@ impl<'a> State<'a> {
             self.word(".");
             self.print_ident(*ident);
         }
-            ast::ExprKind::Index(auto expr, auto index,
+            ast::ExprKind::Index(&auto expr, &auto index,
             _) => {
             auto expr_fixup = fixup.leftmost_subexpression_with_operator(true);
             self.print_expr_cond_paren(expr,
@@ -718,8 +718,8 @@ impl<'a> State<'a> {
             self.print_expr(index, FixupContext::default());
             self.word("]");
         }
-            ast::ExprKind::Range(auto start, auto end,
-            auto limits) => {
+            ast::ExprKind::Range(&auto start, &auto end,
+            &auto limits) => {
             // Special case for `Range`. `AssocOp` claims that `Range` has higher precedence
             // than `Assign`, but `x .. x = x` gives a parse error instead of `x .. (x = x)`.
             // Here we use a fake precedence value so that any child with lower precedence than
@@ -746,24 +746,24 @@ impl<'a> State<'a> {
         }
             ast::ExprKind::Underscore => { self.word("_"); }
             ast::ExprKind::Path(None,
-            auto path) => { self.print_path(path, true, 0); }
-            ast::ExprKind::Path(Some(auto qself),
-            auto path) => { self.print_qpath(path, qself, true); }
+            &auto path) => { self.print_path(path, true, 0); }
+            ast::ExprKind::Path(Some(&auto qself),
+            &auto path) => { self.print_qpath(path, qself, true); }
             // break 'outer and continue 'outer: goto to where the label stands (see print_labeled_loop).
             // break 'outer 와 continue 'outer 는 라벨이 선 곳으로 가는 goto 다.
-            ast::ExprKind::Break(Some(auto label),
-            Some(auto value)) if self.print_value_break(label, value) => {}
-            ast::ExprKind::Break(Some(auto label),
+            ast::ExprKind::Break(Some(&auto label),
+            Some(&auto value)) if self.print_value_break(label, value) => {}
+            ast::ExprKind::Break(Some(&auto label),
             None) => {
             self.word_nbsp("goto");
             self.word(crs::label_name(label));
         }
-            ast::ExprKind::Continue(Some(auto label)) => {
+            ast::ExprKind::Continue(Some(&auto label)) => {
             self.word_nbsp("goto");
             self.word(format!("{}_next", crs::label_name(label)));
         }
-            ast::ExprKind::Break(auto opt_label,
-            auto opt_expr) => {
+            ast::ExprKind::Break(&auto opt_label,
+            &auto opt_expr) => {
             self.word("break");
             require auto label = opt_label {
             self.space();
@@ -778,14 +778,14 @@ impl<'a> State<'a> {
                 fixup.rightmost_subexpression());
         }
         }
-            ast::ExprKind::Continue(auto opt_label) => {
+            ast::ExprKind::Continue(&auto opt_label) => {
             self.word("continue");
             require auto label = opt_label {
             self.space();
             self.print_ident(label.ident);
         }
         }
-            ast::ExprKind::Ret(auto result) => {
+            ast::ExprKind::Ret(&auto result) => {
             self.word("return");
             require auto expr = result {
             self.word("(");
@@ -793,7 +793,7 @@ impl<'a> State<'a> {
             self.word(")");
         }
         }
-            ast::ExprKind::Yeet(auto result) => {
+            ast::ExprKind::Yeet(&auto result) => {
             self.word("do");
             self.word(" ");
             self.word("yeet");
@@ -802,17 +802,17 @@ impl<'a> State<'a> {
             self.print_expr(expr, fixup.rightmost_subexpression());
         }
         }
-            ast::ExprKind::Become(auto result) => {
+            ast::ExprKind::Become(&auto result) => {
             self.word("become");
             self.word(" ");
             self.print_expr(result, fixup.rightmost_subexpression());
         }
-            ast::ExprKind::InlineAsm(auto a) => {
+            ast::ExprKind::InlineAsm(&auto a) => {
             // FIXME: Print `k#asm` once macro `asm` uses `internal_syntax`.
             self.word(format!("{}!", a.asm_macro.macro_name()));
             self.print_inline_asm(a);
         }
-            ast::ExprKind::FormatArgs(auto fmt) => {
+            ast::ExprKind::FormatArgs(&auto fmt) => {
             // FIXME: Print `k#format_args` once macro `format_args` uses `internal_syntax`.
             self.word("format_args!");
             self.popen();
@@ -825,8 +825,8 @@ impl<'a> State<'a> {
             self.end(ib);
             self.pclose();
         }
-            ast::ExprKind::OffsetOf(auto container,
-            auto fields) => {
+            ast::ExprKind::OffsetOf(&auto container,
+            &auto fields) => {
             self.word("k#offset_of");
             self.popen();
             auto ib = self.ibox(0);
@@ -835,11 +835,11 @@ impl<'a> State<'a> {
             self.space();
 
             switch(fields.split_first()) {
-            Some((&auto first,
+            Some((*auto first,
             auto rest)) => {
             self.print_ident(first);
 
-            for(&auto field in rest) {
+            for(*auto field in rest) {
                 self.word(".");
                 self.print_ident(field);
             }
@@ -849,7 +849,7 @@ impl<'a> State<'a> {
             self.end(ib);
             self.pclose();
         }
-            ast::ExprKind::RawHandle(auto expr) => {
+            ast::ExprKind::RawHandle(&auto expr) => {
             self.word("raw_handle!");
             self.popen();
             auto ib = self.ibox(0);
@@ -857,13 +857,13 @@ impl<'a> State<'a> {
             self.end(ib);
             self.pclose();
         }
-            ast::ExprKind::MacCall(auto m) => { self.print_mac(m); }
-            ast::ExprKind::Paren(auto e) => {
+            ast::ExprKind::MacCall(&auto m) => { self.print_mac(m); }
+            ast::ExprKind::Paren(&auto e) => {
             self.popen();
             self.print_expr(e, FixupContext::default());
             self.pclose();
         }
-            ast::ExprKind::Yield(YieldKind::Prefix(auto e)) => {
+            ast::ExprKind::Yield(YieldKind::Prefix(&auto e)) => {
             self.word("yield");
 
             require auto expr = e {
@@ -871,20 +871,20 @@ impl<'a> State<'a> {
             self.print_expr(expr, fixup.rightmost_subexpression());
         }
         }
-            ast::ExprKind::Yield(YieldKind::Postfix(auto e)) => {
+            ast::ExprKind::Yield(YieldKind::Postfix(&auto e)) => {
             self.print_expr_cond_paren(e,
                 e.precedence() < ExprPrecedence::Unambiguous,
                 fixup.leftmost_subexpression_with_dot());
             self.word(".yield");
         }
-            ast::ExprKind::Try(auto e) => {
+            ast::ExprKind::Try(&auto e) => {
             self.print_expr_cond_paren(e,
                 e.precedence() < ExprPrecedence::Unambiguous,
                 fixup.leftmost_subexpression_with_dot());
             self.word("?");
         }
-            ast::ExprKind::TryBlock(auto blk,
-            auto opt_ty) => {
+            ast::ExprKind::TryBlock(&auto blk,
+            &auto opt_ty) => {
             auto cb = self.cbox(0);
             auto ib = self.ibox(0);
             self.word_nbsp("try");
@@ -898,8 +898,8 @@ impl<'a> State<'a> {
             self.sink = Some(crs::Sink::Yield);
             self.print_block_with_attrs(blk, attrs, cb, ib);
         }
-            ast::ExprKind::UnsafeBinderCast(auto kind, auto expr,
-            auto ty) => {
+            ast::ExprKind::UnsafeBinderCast(&auto kind, &auto expr,
+            &auto ty) => {
             switch(kind) {
                 ast::UnsafeBinderCastKind::Wrap => {
                     self.word("k#wrap_binder");
@@ -921,8 +921,8 @@ impl<'a> State<'a> {
             self.end(ib);
             self.pclose();
         }
-            ast::ExprKind::Rescope(auto kind, auto label,
-            auto expr) => {
+            ast::ExprKind::Rescope(&auto kind, &auto label,
+            &auto expr) => {
             auto keyword_str = choose(kind) {
                         ast::RescopeKind::Scope => "k#rescope_scope",
                         ast::RescopeKind::Extend => "k#rescope_extend",
@@ -950,7 +950,7 @@ impl<'a> State<'a> {
             self.word("/*DUMMY*/");
             self.pclose();
         }
-            ast::ExprKind::Gca(auto expr) => {
+            ast::ExprKind::Gca(&auto expr) => {
             self.word("k#gca");
             self.popen();
             self.print_expr(expr, FixupContext::default());
@@ -984,8 +984,8 @@ impl<'a> State<'a> {
         self.word_space("=>");
 
         switch(&body.kind) {
-            ast::ExprKind::Block(auto blk,
-            auto opt_label) => {
+            ast::ExprKind::Block(&auto blk,
+            &auto opt_label) => {
             require auto label = opt_label {
             self.print_ident(label.ident);
             self.word_space(":");
@@ -1012,7 +1012,7 @@ impl<'a> State<'a> {
         switch(binder) {
             ast::ClosureBinder::NotPresent => {}
             ast::ClosureBinder::For {
-            auto generic_params,
+            &auto generic_params,
             ..
             } => { self.print_formal_generic_params(generic_params); }
         }
@@ -1042,13 +1042,13 @@ String reconstruct_format_args_template_string(&[FormatArgsPiece] pieces) {
     mut auto template = "\"".to_string();
     for(auto piece in pieces) {
         switch(piece) {
-            FormatArgsPiece::Literal(auto s) => {
+            FormatArgsPiece::Literal(&auto s) => {
             for(auto c in s.as_str().chars()) {
                 template.extend(c.escape_debug());
                 if(c is '{' | '}') { template.push(c); }
             }
         }
-            FormatArgsPiece::Placeholder(auto p) => {
+            FormatArgsPiece::Placeholder(&auto p) => {
             template.push('{');
             (Ok(auto n) | Err(auto n)) = p.argument.index;
             write!(template, "{n}").unwrap();
@@ -1071,22 +1071,22 @@ String reconstruct_format_args_template_string(&[FormatArgsPiece] pieces) {
             if(p.format_options.zero_pad) { template.push('0'); }
             require auto width = &p.format_options.width {
             switch(width) {
-                FormatCount::Literal(auto n) => {
+                FormatCount::Literal(&auto n) => {
                     write!(template, "{n}").unwrap();
                 }
                 FormatCount::Argument(FormatArgPosition {
-                index = Ok(auto n) | Err(auto n), ..
+                index = Ok(&auto n) | Err(&auto n), ..
                 }) => { write!(template, "{n}$").unwrap(); }
             }
         }
             require auto precision = &p.format_options.precision {
             template.push('.');
             switch(precision) {
-                FormatCount::Literal(auto n) => {
+                FormatCount::Literal(&auto n) => {
                     write!(template, "{n}").unwrap();
                 }
                 FormatCount::Argument(FormatArgPosition {
-                index = Ok(auto n) | Err(auto n), ..
+                index = Ok(&auto n) | Err(&auto n), ..
                 }) => { write!(template, "{n}$").unwrap(); }
             }
         }
@@ -1120,7 +1120,7 @@ String reconstruct_format_args_template_string(&[FormatArgsPiece] pieces) {
 /// `..=`) so that the dots don't merge (e.g. `0. ..45.` instead of `0...45.`).
 bool expr_ends_with_dot(&ast::Expr expr) {
     switch(&expr.kind) {
-        ast::ExprKind::Lit(auto token_lit) => {
+        ast::ExprKind::Lit(&auto token_lit) => {
         return(token_lit.kind == token::Float && token_lit.suffix.is_none() &&
             token_lit.symbol.as_str().ends_with('.'));
     }

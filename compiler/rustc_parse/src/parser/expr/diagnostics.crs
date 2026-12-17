@@ -21,8 +21,8 @@ impl<'a> Parser<'a> {
             };
         // A block on the LHS might have been intended to be an expression instead.
         switch(self.psess.complete_stmt_exprs_before_bin_op_lookalike.borrow().get(&ParentlessSpan::new(lo))) {
-        Some((auto sp,
-        auto op)) => {
+        Some((&auto sp,
+        &auto op)) => {
         err.add_parentheses =
             Some(diagnostics::ExprParenthesesNeeded::surrounding(*sp,
                     op.article(), op.name()));
@@ -484,7 +484,7 @@ impl<'a> Parser<'a> {
 
         auto tail = choose(&head.kind) {
                     ExprKind::Binary(_, _,
-                    auto rhs) => rhs.peel_parens_and_refs(),
+                    &auto rhs) => rhs.peel_parens_and_refs(),
                     _ => head.peel_parens_and_refs(),
                 };
 
@@ -496,10 +496,10 @@ impl<'a> Parser<'a> {
                     1) {
                 auto stmt = &slice1[0];
                 switch(&stmt.kind) {
-                    StmtKind::Expr(auto field) => {
+                    StmtKind::Expr(&auto field) => {
                     switch(&field.kind) {
                         ExprKind::Path(None,
-                        auto field) => {
+                        &auto field) => {
                         if(field.is_single_argless_ident()) {
                         auto span = tail.span.to(body.span);
                         return(Err(self.struct_literal_not_allowed_here_err(tail.span,

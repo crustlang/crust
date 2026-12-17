@@ -386,7 +386,7 @@ bool needs_tokens(&[ast::Attribute] attrs) {
         // because they have no token form.
         (auto attr) ->
             choose(&attr.kind) {
-                    AttrKind::Normal(auto normal) => {
+                    AttrKind::Normal(&auto normal) => {
                     switch(normal.item.name()) {
                         None => { yield true; }
                         Some(auto name) => {

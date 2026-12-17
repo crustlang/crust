@@ -64,7 +64,7 @@ impl<'a> Parser<'a> {
                 Ok(auto p) => {
                 switch(&p.kind) {
                 TyKind::ImplTrait(_,
-                auto bounds) => {
+                &auto bounds) => {
                 auto span = impl_span.to(self.token.span.shrink_to_lo());
                 mut auto err = self.dcx().struct_span_err(span,
                         "expected trait bound, found `impl Trait` type");
@@ -730,7 +730,7 @@ void suggest_replacing_equality_pred_with_assoc_item_constraint(&mut Diag<'_> di
                 _ => {}
             }
             switch(&qself) {
-                Some(auto qself_ref) => {
+                Some(&auto qself_ref) => {
                 switch(&segments[qself_ref.position..]) {
                     auto slice12 => {
                     if(slice12.len() ==
@@ -753,8 +753,8 @@ void suggest_replacing_equality_pred_with_assoc_item_constraint(&mut Diag<'_> di
                                     ": ".into()));
                             (auto span,
                                 auto snippet) = choose(&final_trait_seg.args) {
-                                        Some(auto args) => {
-                                        auto args = choose(args) { ast::GenericArgs::AngleBracketed(auto args) => args, _ => {
+                                        Some(&auto args) => {
+                                        auto args = choose(args) { ast::GenericArgs::AngleBracketed(&auto args) => args, _ => {
                                             return;
                                         } };
                                         require auto args = args.args.last() else { return; }

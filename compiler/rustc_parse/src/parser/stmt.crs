@@ -8,10 +8,10 @@ use rustc_ast::tokenstream::{TokenStream, TokenTree};
 /// The first token inside a token stream, a delimiter counted as a token: its place and its text.
 Option<(Span, String)> crs_first_token(&TokenStream inner) {
     return(choose(inner.iter().next()?) {
-                TokenTree::Token(auto token,
+                TokenTree::Token(&auto token,
                 _) => Some((token.span,
                         rustc_ast_pretty::pprust::token_to_string(token).to_string())),
-                TokenTree::Delimited(auto dspan, _, auto delim,
+                TokenTree::Delimited(&auto dspan, _, &auto delim,
                 _) => Some((dspan.open,
                         rustc_ast_pretty::pprust::token_kind_to_string(&delim.as_open_token_kind()).to_string())),
             });
@@ -20,10 +20,10 @@ Option<(Span, String)> crs_first_token(&TokenStream inner) {
 /// The last token inside a token stream: its place and its text.
 Option<(Span, String)> crs_last_token(&TokenStream inner) {
     return(choose(inner.iter().last()?) {
-                TokenTree::Token(auto token,
+                TokenTree::Token(&auto token,
                 _) => Some((token.span,
                         rustc_ast_pretty::pprust::token_to_string(token).to_string())),
-                TokenTree::Delimited(auto dspan, _, auto delim,
+                TokenTree::Delimited(&auto dspan, _, &auto delim,
                 _) => Some((dspan.close,
                         rustc_ast_pretty::pprust::token_kind_to_string(&delim.as_close_token_kind()).to_string())),
             });
@@ -420,7 +420,7 @@ impl<'a> Parser<'a> {
         auto init_wrapped = self.tree_look_ahead(2,
                     (auto tree) ->
                         choose(tree) {
-                                TokenTree::Token(auto tok, _) => tok.is_keyword(kw::Else),
+                                TokenTree::Token(&auto tok, _) => tok.is_keyword(kw::Else),
                                 TokenTree::Delimited(..) => false,
                             }).unwrap_or(false);
 
@@ -580,7 +580,7 @@ impl<'a> Parser<'a> {
                 1) {
             auto last = &slice6[slice6.len() - 1];
             auto suggest_to_outer = choose(&last.kind) {
-                        ast::AttrKind::Normal(auto attr) => attr.item.is_valid_for_outer_style(),
+                        ast::AttrKind::Normal(&auto attr) => attr.item.is_valid_for_outer_style(),
                         _ => false,
                     };
             self.error_on_forbidden_inner_attr(last.span,
@@ -652,7 +652,7 @@ impl<'a> Parser<'a> {
             {
                 switch(&slice8) {
                     (token::OpenBrace,
-                    StmtKind::Expr(auto expr_ref)) => {
+                    StmtKind::Expr(&auto expr_ref)) => {
                     switch(expr_ref.kind) {
                         ExprKind::Call(..) => {
                         switch(slice8) {
@@ -674,7 +674,7 @@ impl<'a> Parser<'a> {
                 }
                 switch(&slice8) {
                     (token::OpenBrace,
-                    StmtKind::Expr(auto expr_ref)) => {
+                    StmtKind::Expr(&auto expr_ref)) => {
                     switch(expr_ref.kind) {
                         ExprKind::Field(..) => {
                         switch(slice8) {
@@ -696,9 +696,9 @@ impl<'a> Parser<'a> {
                 }
                 switch(&slice8) {
                     (token::CloseBrace,
-                    StmtKind::Expr(auto expr_ref)) => {
+                    StmtKind::Expr(&auto expr_ref)) => {
                     switch(&expr_ref.kind) {
-                        ExprKind::Struct(auto expr) => {
+                        ExprKind::Struct(&auto expr) => {
                         switch(expr.qself) {
                             None => {
                             if(expr.path.segments.len() ==
@@ -728,7 +728,7 @@ impl<'a> Parser<'a> {
                 }
                 switch(&slice8) {
                     (token::OpenBrace,
-                    StmtKind::Expr(auto expr_ref)) => {
+                    StmtKind::Expr(&auto expr_ref)) => {
                     switch(expr_ref.kind) {
                         ExprKind::Lit(auto lit) => {
                         switch(lit.suffix) {
@@ -738,7 +738,7 @@ impl<'a> Parser<'a> {
                                 token::LitKind::Float => {
                                 switch(slice8) {
                                     (token::OpenBrace,
-                                    StmtKind::Expr(auto expr)) => {
+                                    StmtKind::Expr(&auto expr)) => {
                                     // for _ in x 0 {}
                                     // for _ in x 0.0 {}
                                     e.span_suggestion_verbose(between,
@@ -762,7 +762,7 @@ impl<'a> Parser<'a> {
                 }
                 switch(&slice8) {
                     (token::OpenBrace,
-                    StmtKind::Expr(auto expr_ref)) => {
+                    StmtKind::Expr(&auto expr_ref)) => {
                     switch(expr_ref.kind) {
                         ExprKind::Loop(..) | ExprKind::If(..) | ExprKind::While(..)
                         | ExprKind::Match(..) | ExprKind::ForLoop { .. } |
@@ -771,7 +771,7 @@ impl<'a> Parser<'a> {
                         ExprKind::Try(..) => {
                         switch(slice8) {
                             (token::OpenBrace,
-                            StmtKind::Expr(auto expr)) => {
+                            StmtKind::Expr(&auto expr)) => {
                             // These are more likely to have been meant as a block body.
                             e.multipart_suggestion("you might have meant to write this as part of a block",
                                 vec![
@@ -884,7 +884,7 @@ impl<'a> Parser<'a> {
         (auto last, auto last_text) = crs_last_token(&inner)?;
         auto file = self.psess.source_map().lookup_source_file(first.lo());
         auto written = choose(&file.name) {
-                    rustc_span::FileName::Real(auto real) => {
+                    rustc_span::FileName::Real(&auto real) => {
                     yield real.local_path().is_some_and((auto path) ->
                             path.extension().is_some_and((auto ext) -> ext == "crs"));
                 }
@@ -968,7 +968,7 @@ impl<'a> Parser<'a> {
                                     1) {
                                 auto prev = &slice9[slice9.len() - 1];
                                 switch(&prev.kind) {
-                                    StmtKind::Expr(auto expr) => {
+                                    StmtKind::Expr(&auto expr) => {
                                     switch(expr.kind) {
                                         ExprKind::Block(..) => {
                                         switch(stmts.pop()) {
@@ -1136,8 +1136,8 @@ impl<'a> Parser<'a> {
     Option<ErrorGuaranteed> try_recover_let_missing_semi(&mut self,
         &mut Local local) {
         auto expr = choose(&mut local.kind) {
-                    LocalKind::Init(auto expr) |
-                    LocalKind::InitElse(auto expr, _) => expr,
+                    LocalKind::Init(&mut auto expr) |
+                    LocalKind::InitElse(&mut auto expr, _) => expr,
                     LocalKind::Decl => { return(None); }
                 };
         switch(self.missing_semi_from_binop("`let` binding", expr,
@@ -1180,7 +1180,7 @@ impl<'a> Parser<'a> {
 
         switch(&mut stmt.kind) {
             // Expression without semicolon.
-            StmtKind::Expr(auto expr) if classify::expr_requires_semi_to_be_stmt(expr)
+            StmtKind::Expr(&mut auto expr) if classify::expr_requires_semi_to_be_stmt(expr)
                     && !expr.attrs.is_empty() &&
                 !matches!(self.token.kind, token::Eof | token::Semi | token::CloseBrace) => {
             // The user has written `#[attr] expr` which is unsupported. (#106020)
@@ -1191,7 +1191,7 @@ impl<'a> Parser<'a> {
         }
 
             // Expression without semicolon.
-            StmtKind::Expr(auto expr) if self.token != token::Eof &&
+            StmtKind::Expr(&mut auto expr) if self.token != token::Eof &&
                 classify::expr_requires_semi_to_be_stmt(expr) => {
             // Just check for errors and recover; do not eat semicolon yet.
 
@@ -1226,7 +1226,7 @@ impl<'a> Parser<'a> {
                     if(self.token ==
                         token::Colon) {
                     switch(&expr.kind) {
-                        ExprKind::Path(None, ast::Path { auto segments, ..
+                        ExprKind::Path(None, ast::Path { &auto segments, ..
                         }) => {
                         switch(segments.as_slice()) {
                             auto slice10 => {
@@ -1292,7 +1292,7 @@ impl<'a> Parser<'a> {
         }
         }
             StmtKind::Expr(_) | StmtKind::MacCall(_) => {}
-            StmtKind::Let(auto local) => {
+            StmtKind::Let(&mut auto local) => {
             if(self.try_recover_let_missing_semi(local).is_some()) {
             return(Ok(stmt));
         }
@@ -1300,8 +1300,8 @@ impl<'a> Parser<'a> {
             Err(mut auto e) => {
             // We might be at the `,` in `let x = foo<bar, baz>;`. Try to recover.
             switch(&mut local.kind) {
-                LocalKind::Init(auto expr) |
-                LocalKind::InitElse(auto expr,
+                LocalKind::Init(&mut auto expr) |
+                LocalKind::InitElse(&mut auto expr,
                 _) => {
                 self.check_mistyped_turbofish_with_multiple_type_params(e,
                             expr).map_err((mut auto e) ->
@@ -1352,7 +1352,7 @@ impl<'a> Parser<'a> {
                 } matched11:
                 if(suggest_eq) {
                 switch(&local.ty) {
-                    Some(auto ty) => {
+                    Some(&auto ty) => {
                     e.span_suggestion_verbose(local.pat.span.between(ty.span),
                         "use `=` if you meant to assign", " = ",
                         Applicability::MaybeIncorrect);

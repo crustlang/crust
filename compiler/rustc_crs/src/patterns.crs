@@ -87,12 +87,12 @@ pub NodeId pattern(&mut Parser parser) {
 pub bool hasBinding(&Parser parser, NodeId id) {
     return(choose(&parser.nodes[id]) {
         Node::PatternBinding { .. } => true,
-        Node::PatternTuple { auto items, .. } => items.iter().any((&NodeId item) -> hasBinding(parser, *item)),
-        Node::PatternSlice { auto items } => items.iter().any((&NodeId item) -> hasBinding(parser, *item)),
-        Node::PatternOr { auto items } => items.iter().any((&NodeId item) -> hasBinding(parser, *item)),
-        Node::PatternStruct { auto fields, .. } => fields.iter().any((&NodeId field) -> hasBinding(parser, *field)),
-        Node::PatternField { auto pattern, .. } => hasBinding(parser, *pattern),
-        Node::PatternReference { auto inner, .. } => hasBinding(parser, *inner),
+        Node::PatternTuple { &auto items, .. } => items.iter().any((&NodeId item) -> hasBinding(parser, *item)),
+        Node::PatternSlice { &auto items } => items.iter().any((&NodeId item) -> hasBinding(parser, *item)),
+        Node::PatternOr { &auto items } => items.iter().any((&NodeId item) -> hasBinding(parser, *item)),
+        Node::PatternStruct { &auto fields, .. } => fields.iter().any((&NodeId field) -> hasBinding(parser, *field)),
+        Node::PatternField { &auto pattern, .. } => hasBinding(parser, *pattern),
+        Node::PatternReference { &auto inner, .. } => hasBinding(parser, *inner),
         _ => false,
     });
 }
@@ -116,17 +116,26 @@ pub NodeId single(&mut Parser parser) {
 
         parser.at++;
         found = add(parser, Node::PatternWild { token });
+    } else if(isAt(parser, "*")) {
+        found = derefShape(parser);
     } else if(isAt(parser, "&") || isAt(parser, "&&")) {
-        // && in a pattern is two & (the lexer cuts it as one token, the and of conditions): &&(c, _).
-        // 패턴의 && 는 & 두 개다(렉서는 조건의 그리고로 한 토큰으로 자른다).
+        // & in a pattern builds a reference type (&auto x, &String x); taking a reference apart is written
+        // with *. An & with a shape after it is an error, and the fix writes the *.
+        // 패턴의 & 는 참조 타입을 만든다. 참조를 푸는 것은 * 로 쓴다. 뒤에 모양이 오는 & 는 에러이고, 고치는 법이 * 로 쓴다.
         bool twice = isAt(parser, "&&");
+        usize ampersand = parser.at;
 
         parser.at++;
 
         bool mutable = isAt(parser, "mut");
 
         if(mutable) {
+            reportFix(parser, ampersand, parser.at, words("가변 참조를 푸는 패턴은 없습니다", "there is no pattern that takes a mutable reference apart"),
+                words("가변 참조를 이름으로 받은 뒤(&mut auto r) 역참조(*r)나 필드(r.0)로 씁니다", "take the mutable reference by name (&mut auto r), then use *r or its fields (r.0)"), None);
             parser.at++;
+        } else {
+            reportFix(parser, ampersand, ampersand, words("참조를 푸는 패턴은 * 로 씁니다", "a pattern that takes a reference apart is written with *"),
+                words("& 는 참조 타입을 만듭니다(&auto x, &String x)", "& builds a reference type (&auto x, &String x)"), Some(String::from(twice => "**" else "*")));
         }
 
         NodeId inner = single(parser);
@@ -212,6 +221,8 @@ NodeId binding(&mut Parser parser) {
 
     if(isAt(parser, "auto")) {
         parser.at++;
+    } else if(isAt(parser, "&") || isAt(parser, "&&")) {
+        declared = Some(referenceToAuto(parser).unwrap_or_else(() -> typeNode(parser)));
     } else {
         declared = Some(typeNode(parser));
     }
@@ -238,6 +249,77 @@ NodeId binding(&mut Parser parser) {
     }
 
     return(add(parser, Node::PatternBinding { byRef, mutable, declared, name, shape }));
+}
+
+// *(u32 d, &str w), *auto x, *[auto a, ..]: a shared reference taken apart; what follows the * is the shape
+// of what it points at (as C's int *p says that *p is an int). The parser is at the *. There is no such
+// pattern for a mutable reference: *mut is an error.
+// 공유 참조를 푼다. * 뒤는 참조가 가리키는 것의 모양이다(C 의 int *p 가 *p 는 int 라고 말하듯). 파서는 * 에 서 있다.
+// 가변 참조를 푸는 패턴은 없다: *mut 는 에러다.
+NodeId derefShape(&mut Parser parser) {
+    usize star = parser.at;
+
+    parser.at++;
+
+    if(isAt(parser, "mut")) {
+        reportFix(parser, star, parser.at, words("가변 참조를 푸는 패턴은 없습니다", "there is no pattern that takes a mutable reference apart"),
+            words("가변 참조를 이름으로 받은 뒤(&mut auto r) 역참조(*r)나 필드(r.0)로 씁니다", "take the mutable reference by name (&mut auto r), then use *r or its fields (r.0)"), None);
+        parser.at++;
+    }
+
+    NodeId inner = single(parser);
+
+    return(add(parser, Node::PatternReference { mutable = false, inner }));
+}
+
+// &auto x, &mut auto x, &'a auto x: a name whose type is a reference to what auto works out; the parser is at
+// the first &. None when no auto follows the & marks (nothing is read then).
+// 타입이 참조인 이름(auto 가 가리키는 쪽을 알아낸다). 파서는 첫 & 에 서 있다. & 뒤에 auto 가 없으면 None.
+Option<NodeId> referenceToAuto(&mut Parser parser) {
+    usize start = parser.at;
+    mut Vec<(Token, Option<Token>, bool)> marks = Vec::new();
+    mut Option<NodeId> found = None;
+
+    while(isAt(parser, "&") || isAt(parser, "&&")) {
+        Token ampersand = parser.tokens[parser.at];
+        bool twice = isAt(parser, "&&");
+        mut Option<Token> lifetime = None;
+
+        parser.at++;
+
+        if(isKindAt(parser, Kind::Lifetime)) {
+            lifetime = Some(parser.tokens[parser.at]);
+            parser.at++;
+        }
+
+        bool mutable = isAt(parser, "mut");
+
+        if(mutable) {
+            parser.at++;
+        }
+
+        if(twice) {
+            marks.push((ampersand, None, false));
+        }
+
+        marks.push((ampersand, lifetime, mutable));
+    }
+
+    if(isAt(parser, "auto")) {
+        mut NodeId ty = add(parser, Node::TypeInfer { token = parser.tokens[parser.at] });
+
+        parser.at++;
+
+        for((Token ampersand, Option<Token> lifetime, bool mutable) in marks.into_iter().rev()) {
+            ty = add(parser, Node::TypeReference { ampersand, lifetime, mutable, inner = ty });
+        }
+
+        found = Some(ty);
+    } else {
+        parser.at = start;
+    }
+
+    return(found);
 }
 
 // A literal (maybe with - in front), or a range of literals: b'0'..=b'9', -5..0.
@@ -373,7 +455,7 @@ NodeId structField(&mut Parser parser) {
     if(isBinding(parser)) {
         NodeId bound = binding(parser);
         Token name = choose(&parser.nodes[bound]) {
-            Node::PatternBinding { auto name, .. } => *name,
+            Node::PatternBinding { &auto name, .. } => *name,
             _ => parser.tokens[parser.at - 1],
         };
 

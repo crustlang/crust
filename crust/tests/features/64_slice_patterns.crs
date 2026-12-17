@@ -16,8 +16,8 @@ impl Drop for Loud {
 String ends(&[u32] list) {
     String found = choose(list) {
         [] => String::from("empty"),
-        [auto one] => format!("only {one}"),
-        [auto first, auto middle @ .., auto last] => format!("{first} .. {last} ({} between)", middle.len()),
+        [&auto one] => format!("only {one}"),
+        [&auto first, &auto middle @ .., &auto last] => format!("{first} .. {last} ({} between)", middle.len()),
     };
 
     return(found);
@@ -47,6 +47,6 @@ void main() {
     Option<Loud> kept = first_of(Some([loud("x"), loud("y"), loud("z")]));
     println!("kept {}", kept.as_ref().map((auto l) -> l.name.as_str()).unwrap_or("-"));
 
-    i32 sum = [[4, 5]].iter().map((&[auto p, auto q]) -> p + q).sum();
+    i32 sum = [[4, 5]].iter().map((*[auto p, auto q]) -> p + q).sum();
     println!("{sum}");
 }

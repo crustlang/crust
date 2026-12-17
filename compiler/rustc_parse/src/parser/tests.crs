@@ -100,13 +100,13 @@ pub(crate) bool matches_codepattern(&str a, &str b) {
             auto b) = choose((a_iter.peek(), b_iter.peek())) {
                     (None, None) => { return(true); }
                     (None, _) => { return(false); }
-                    (Some(&auto a),
+                    (Some(*auto a),
                     None) => {
                     if(rustc_lexer::is_whitespace(a)) {
                     break; // Trailing whitespace check is out of loop for borrowck.
                 } else { return(false); }
                 }
-                    (Some(&auto a), Some(&auto b)) => (a, b),
+                    (Some(*auto a), Some(*auto b)) => (a, b),
                 };
 
         if(rustc_lexer::is_whitespace(a) &&

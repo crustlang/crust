@@ -514,7 +514,11 @@ NodeId valueParameter(&mut Parser parser) {
     mut Option<NodeId> declared = None;
     NodeId shape;
 
-    if(isAt(parser, "(") && isTypeFirst(parser) == false) {
+    // *(u32 a, u32 b): a reference taken apart; a raw pointer type always has const or mut after the *.
+    // 참조를 푸는 패턴. 원시 포인터 타입은 * 뒤에 늘 const 나 mut 가 온다.
+    bool derefs = isAt(parser, "*") && (nextText(parser) in ["const", "mut"]) == false;
+
+    if((isAt(parser, "(") && isTypeFirst(parser) == false) || derefs) {
         shape = pattern(parser);
     } else {
         bool mutable = isAt(parser, "mut");
@@ -813,7 +817,7 @@ NodeId unpackOr(&mut Parser parser) {
         found = declaration(parser);
     } else if(isAt(parser, "auto")) {
         found = unpack(parser);
-    } else if(isAt(parser, "(") || isAt(parser, "[") || isAt(parser, "ref") || isAt(parser, "&") || (isKindAt(parser, Kind::Identifier) && (nextText(parser) in ["(", "{", "::"]))) {
+    } else if(isAt(parser, "(") || isAt(parser, "[") || isAt(parser, "ref") || isAt(parser, "&") || isAt(parser, "*") || (isKindAt(parser, Kind::Identifier) && (nextText(parser) in ["(", "{", "::"]))) {
         // (auto a, auto b) = pair;  [auto first, ..] = list;  Point { auto x, auto y } = p;  Wrapper(auto inner) = w;
         // ref auto fields = *list;  &auto n = r;
         // tried as a pattern first; with no = after it, it is an expression after all.
@@ -1735,7 +1739,7 @@ NodeId spreadFields(&mut Parser parser) {
 // if(x) { … } 에서는 이름과 { 사이에 ) 가 선다.
 bool isNamed(&Parser parser, NodeId id) {
     bool named = choose(&parser.nodes[id]) {
-        Node::Leaf { auto token } => token.kind == Kind::Identifier,
+        Node::Leaf { &auto token } => token.kind == Kind::Identifier,
         Node::Path { .. } => true,
         _ => false,
     };
@@ -2679,7 +2683,7 @@ NodeId closureBody(&mut Parser parser) {
 // 이 노드가 대입인가?
 bool isAssignment(&Parser parser, NodeId id) {
     bool assigning = choose(&parser.nodes[id]) {
-        Node::Binary { auto operator, .. } => INFIX.iter().any((&Infix infix) -> infix.power == 1 && infix.text == textOf(parser, *operator)),
+        Node::Binary { &auto operator, .. } => INFIX.iter().any((&Infix infix) -> infix.power == 1 && infix.text == textOf(parser, *operator)),
         _ => false,
     };
 

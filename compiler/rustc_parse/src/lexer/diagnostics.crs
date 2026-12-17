@@ -66,13 +66,13 @@ pub(super) bool report_missing_open_delim(&mut Diag<'_> err,
 pub(super) void report_suspicious_mismatch_block(&mut Diag<'_> err,
     &TokenTreeDiagInfo diag_info, &SourceMap sm, Delimiter delim) {
     mut Vec<(Span,
-        bool)> matched_spans = diag_info.matching_block_spans.iter().map((&(auto open,
+        bool)> matched_spans = diag_info.matching_block_spans.iter().map((*(auto open,
                         auto close)) ->
                     (open.with_hi(close.lo()),
                         same_indentation_level(sm, open, close))).collect();
 
     // sort by `lo`, so the large block spans in the front
-    matched_spans.sort_by_key(((auto span, _)) -> span.lo());
+    matched_spans.sort_by_key(((&auto span, _)) -> span.lo());
 
     // We use larger block whose indentation is well to cover those inner mismatched blocks
     // O(N^2) here, but we are on error reporting path, so it is fine
@@ -88,7 +88,7 @@ pub(super) void report_suspicious_mismatch_block(&mut Diag<'_> err,
     }
 
     // Find the innermost span candidate for final report
-    auto candidate_span = matched_spans.into_iter().rev().find((&(_,
+    auto candidate_span = matched_spans.into_iter().rev().find((*(_,
                         auto same_ident)) -> !same_ident).map(((auto span, _)) -> span);
 
     require auto block_span = candidate_span {
@@ -111,7 +111,7 @@ pub(super) void report_suspicious_mismatch_block(&mut Diag<'_> err,
 } else {
     // If there is no suspicious span, give the last properly closed block may help
     switch(diag_info.matching_block_spans.last()) {
-    Some(auto parent) if diag_info.open_delimiters.last().is_none() && diag_info.empty_block_spans.iter().all((&auto sp) ->
+    Some(auto parent) if diag_info.open_delimiters.last().is_none() && diag_info.empty_block_spans.iter().all((*auto sp) ->
             sp !=
                 parent.0.to(parent.1)) => {
     err.span_label(parent.0, "this opening brace...");
