@@ -1097,6 +1097,7 @@
   "consider extracting the expression into a `const`": "式を `const` に抽出することを検討してください",
   "consider filing a feature request": "feature request を提出することを検討してください",
   "consider fully qualifying{$identically_named ->\n            [true] {\"\"}\n            *[false] {\" \"}and renaming\n        } the associated {$assoc_kind}": "関連 {$assoc_kind} を完全修飾{$identically_named ->\n            [true] {\"\"}\n            *[false] {\"して名前変更 \"}\n        }することを検討してください",
+  "consider giving `{$name}` an explicit type, in place of `auto`": "`{$name}` に明示的な型を指定することを検討してください。`auto` の位置に書きます",
   "consider immediately dropping the value": "値をすぐに drop することを検討してください",
   "consider immediately dropping the value using `drop(..)` after the `let` statement": "`let` 文の後で `drop(..)` を使用して値をすぐに drop することを検討してください",
   "consider increasing the recursion limit by adding a `#![recursion_limit = \"{$suggested_limit}\"]`": "`#![recursion_limit = \"{$suggested_limit}\"]` を追加して再帰制限を増やすことを検討してください",

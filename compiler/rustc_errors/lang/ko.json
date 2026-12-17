@@ -1097,6 +1097,7 @@
   "consider extracting the expression into a `const`": "표현식을 `const`로 추출하는 것을 고려하세요",
   "consider filing a feature request": "feature request를 제출하는 것을 고려하세요",
   "consider fully qualifying{$identically_named ->\n            [true] {\"\"}\n            *[false] {\" \"}and renaming\n        } the associated {$assoc_kind}": "연관 {$assoc_kind}를 완전 수식{$identically_named ->\n            [true] {\"\"}\n            *[false] {\"하고 이름 변경 \"}\n        }하는 것을 고려하세요",
+  "consider giving `{$name}` an explicit type, in place of `auto`": "`{$name}`에 명시적 타입을 지정하는 것을 고려하십시오. `auto` 자리에 씁니다",
   "consider immediately dropping the value": "값을 즉시 drop하는 것을 고려하세요",
   "consider immediately dropping the value using `drop(..)` after the `let` statement": "`let` 문 뒤에 `drop(..)`을 사용하여 값을 즉시 drop하는 것을 고려하세요",
   "consider increasing the recursion limit by adding a `#![recursion_limit = \"{$suggested_limit}\"]`": "`#![recursion_limit = \"{$suggested_limit}\"]`를 추가하여 재귀 제한을 늘리는 것을 고려하세요",

@@ -1,0 +1,8 @@
+// error: E0282
+// fix: Vec<T> made
+// A declaration whose type rustc cannot work out: the hint puts the type where auto stands, the crust way.
+// rustc 가 타입을 알아낼 수 없는 선언: 고칠 방법이 crust 식으로 auto 자리에 타입을 넣는다.
+void main() {
+    auto made = Vec::new();
+    println!("{}", made.len());
+}

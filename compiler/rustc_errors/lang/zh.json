@@ -1097,6 +1097,7 @@
   "consider extracting the expression into a `const`": "請考慮將運算式抽出成 `const`",
   "consider filing a feature request": "請考慮提交 feature request",
   "consider fully qualifying{$identically_named ->\n            [true] {\"\"}\n            *[false] {\" \"}and renaming\n        } the associated {$assoc_kind}": "請考慮完整限定{$identically_named ->\n            [true] {\"\"}\n            *[false] {\" \"}並重新命名\n        }關聯的 {$assoc_kind}",
+  "consider giving `{$name}` an explicit type, in place of `auto`": "考慮為 `{$name}` 指定明確的型別，寫在 `auto` 的位置",
   "consider immediately dropping the value": "請考慮立即丟棄該值",
   "consider immediately dropping the value using `drop(..)` after the `let` statement": "請考慮在 `let` 陳述式後使用 `drop(..)` 立即丟棄該值",
   "consider increasing the recursion limit by adding a `#![recursion_limit = \"{$suggested_limit}\"]`": "請考慮加入 `#![recursion_limit = \"{$suggested_limit}\"]` 來提高遞迴限制",

@@ -1882,8 +1882,12 @@ impl<'a> Bridge<'a> {
                                 ast::Path { span, segments }, items), span);
                     }
                         None => {
-                        auto span = items.first().map((auto item) ->
-                                        item.span).unwrap_or(self.nowhere());
+                        // From the first item to the last, not the first alone.
+                        // 첫 항목만이 아니라 첫 항목부터 마지막 항목까지.
+                        auto span = choose((items.first(), items.last())) {
+                                    (Some(&auto first), Some(&auto last)) => first.span.to(last.span),
+                                    _ => self.nowhere(),
+                                };
                         yield (PatKind::Tuple(items), span);
                     }
                     }

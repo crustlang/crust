@@ -731,6 +731,16 @@ impl<'tcx> InferSourceKind<'tcx> {
         'tcx: 'local,
     {
         let subdiag = match *self {
+            // CRust: the place is the `auto` of a .crs declaration (crs_auto_span): the type replaces it.
+            InferSourceKind::LetBinding { insert_span, pattern_name, ty, def_id }
+                if insert_span.lo() != insert_span.hi() =>
+            {
+                SourceKindSubdiag::CrsLetLike {
+                    span: insert_span,
+                    name: pattern_name.map(|name| name.to_string()).unwrap_or_else(String::new),
+                    type_name: ty_to_string(infcx, ty, def_id),
+                }
+            }
             InferSourceKind::LetBinding { insert_span, pattern_name, ty, def_id } => {
                 SourceKindSubdiag::LetLike {
                     span: insert_span,
@@ -1367,7 +1377,8 @@ impl<'a, 'tcx> Visitor<'tcx> for FindInferSourceVisitor<'a, 'tcx> {
                     self.update_infer_source(InferSource {
                         span: local.pat.span,
                         kind: InferSourceKind::LetBinding {
-                            insert_span: local.pat.span.shrink_to_hi(),
+                            insert_span: crs_auto_span(self.tecx.tcx, local.pat.span)
+                                .unwrap_or(local.pat.span.shrink_to_hi()),
                             pattern_name: local.pat.simple_ident(),
                             ty,
                             def_id: local.init.and_then(|expr| get_did(self.typeck_results, expr)),
@@ -1535,4 +1546,25 @@ impl<'a, 'tcx> Visitor<'tcx> for FindInferSourceVisitor<'a, 'tcx> {
             })
         }
     }
+}
+
+/// CRust: the `auto` in front of a name declared in a .crs file (`auto made = Vec::new();`), where the type
+/// goes. `None` for Rust, or when the name has a type written already.
+fn crs_auto_span(tcx: TyCtxt<'_>, pat: Span) -> Option<Span> {
+    let source_map = tcx.sess.source_map();
+    let crs = source_map
+        .span_to_filename(pat)
+        .into_local_path()
+        .is_some_and(|path| path.extension().is_some_and(|found| found == "crs"));
+    if !crs || pat.from_expansion() {
+        return None;
+    }
+    let before = source_map.span_to_prev_source(pat).ok()?;
+    let trimmed = before.trim_end();
+    let rest = trimmed.strip_suffix("auto")?;
+    if rest.chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+        return None;
+    }
+    let lo = pat.lo() - BytePos((before.len() - rest.len()) as u32);
+    Some(pat.with_lo(lo).with_hi(lo + BytePos(4)))
 }

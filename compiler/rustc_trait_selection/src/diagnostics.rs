@@ -273,6 +273,19 @@ pub(crate) struct InferenceBadError<'a> {
 
 #[derive(Subdiagnostic)]
 pub(crate) enum SourceKindSubdiag<'a> {
+    /// CRust: in a .crs file the type of a declaration goes in place of `auto`: `Vec<T> made = …`.
+    #[suggestion(
+        "consider giving `{$name}` an explicit type, in place of `auto`",
+        style = "verbose",
+        code = "{type_name}",
+        applicability = "has-placeholders"
+    )]
+    CrsLetLike {
+        #[primary_span]
+        span: Span,
+        name: String,
+        type_name: String,
+    },
     #[suggestion(
         "{$kind ->
             [with_pattern] consider giving `{$name}` an explicit type

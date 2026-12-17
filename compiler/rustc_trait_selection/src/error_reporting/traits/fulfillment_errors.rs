@@ -3941,6 +3941,32 @@ impl<'a, 'tcx> TypeErrCtxt<'a, 'tcx> {
             return;
         };
         let body = self.tcx.hir_body(closure.body);
+        // CRust: in a .crs file a parameter's type goes in front of it, `(&str name) -> …`, so the hint
+        // says that in words instead of putting Rust's `name: Type` into the code.
+        let crs = body.params.first().is_some_and(|param| {
+            self.tcx
+                .sess
+                .source_map()
+                .span_to_filename(param.pat.span)
+                .into_local_path()
+                .is_some_and(|path| path.extension().is_some_and(|found| found == "crs"))
+        });
+        if crs {
+            let types: Vec<String> = body
+                .params
+                .iter()
+                .zip(expected_input_tys)
+                .filter(|(param, ty)| param.ty_span == param.pat.span && ty.is_suggestable(self.tcx, false))
+                .map(|(_, ty)| format!("`{ty}`"))
+                .collect();
+            if !types.is_empty() {
+                err.help(format!(
+                    "the closure takes {}: write the type in front of each parameter, `(Type name) -> …`",
+                    types.join(", ")
+                ));
+            }
+            return;
+        }
         let suggestions: Vec<_> = body
             .params
             .iter()
