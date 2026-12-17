@@ -2825,6 +2825,7 @@ impl<'a> Parser<'a> {
                 ast::MacroDef {
                     body,
                     macro_rules = false,
+                    crs = false,
                     eii_declaration = None,
                 })));
     }
@@ -2880,6 +2881,7 @@ impl<'a> Parser<'a> {
                 ast::MacroDef {
                     body,
                     macro_rules = true,
+                    crs = false,
                     eii_declaration = None,
                 })));
     }

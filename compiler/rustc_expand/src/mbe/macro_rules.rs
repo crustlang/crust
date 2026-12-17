@@ -59,6 +59,8 @@ pub(crate) struct ParserAnyMacro<'a, 'b> {
     is_local: bool,
     bindings: &'b [MacroRule],
     matched_rule_bindings: &'b [MatcherLoc],
+    /// CRust: the expansion of a define, kept for the crust parser.
+    crs: Option<TokenStream>,
 }
 
 impl<'a, 'b> ParserAnyMacro<'a, 'b> {
@@ -76,7 +78,14 @@ impl<'a, 'b> ParserAnyMacro<'a, 'b> {
             is_local,
             bindings,
             matched_rule_bindings,
+            crs,
         } = *self;
+        // CRust: a define's expansion is crust, so the crust parser reads it, not the Rust one.
+        if let Some(tts) = crs
+            && let Some(fragment) = crs_fragment(parser.psess, tts, kind, site_span)
+        {
+            return fragment;
+        }
         let snapshot = &mut parser.create_snapshot_for_diagnostic();
         let fragment = match parse_ast_fragment(parser, kind) {
             Ok(f) => f,
@@ -130,8 +139,10 @@ impl<'a, 'b> ParserAnyMacro<'a, 'b> {
         // bindings and lhs is for diagnostics
         bindings: &'b [MacroRule],
         matched_rule_bindings: &'b [MatcherLoc],
+        crs: bool,
     ) -> Self {
         Self {
+            crs: crs.then(|| tts.clone()),
             parser: Parser::new(&cx.sess.psess, tts, None),
 
             // Pass along the original expansion site and the name of the macro
@@ -200,6 +211,8 @@ pub struct MacroRulesMacroExpander {
     kinds: MacroKinds,
     rules: Vec<MacroRule>,
     macro_rules: bool,
+    /// CRust: a define, whose bodies are crust (`ast::MacroDef::crs`).
+    crs: bool,
 }
 
 impl MacroRulesMacroExpander {
@@ -305,6 +318,7 @@ impl TTMacroExpander for MacroRulesMacroExpander {
             input,
             &self.rules,
             self.on_unmatched_args.as_ref(),
+            self.crs,
         ))
     }
 }
@@ -439,6 +453,7 @@ fn expand_macro<'cx, 'a: 'cx>(
     arg: TokenStream,
     rules: &'a [MacroRule],
     on_unmatched_args: Option<&Directive>,
+    crs: bool,
 ) -> Box<dyn MacResult + 'cx> {
     let psess = &cx.sess.psess;
 
@@ -482,7 +497,7 @@ fn expand_macro<'cx, 'a: 'cx>(
             }
 
             // Let the context choose how to interpret the result. Weird, but useful for X-macros.
-            Box::new(ParserAnyMacro::from_tts(cx, tts, sp, arm_span, is_local, name, rules, lhs))
+            Box::new(ParserAnyMacro::from_tts(cx, tts, sp, arm_span, is_local, name, rules, lhs, crs))
         }
         Err(CanRetry::No(guar)) => {
             debug!("Will not retry matching as an error was emitted already");
@@ -939,6 +954,7 @@ pub fn compile_declarative_macro(
         transparency,
         rules,
         macro_rules,
+        crs: macro_def.crs,
     };
     mk_syn_ext(SyntaxExtensionKind::MacroRules(Arc::new(exp)))
 }
@@ -1881,4 +1897,38 @@ pub(super) fn parser_from_cx(
 ) -> Parser<'_> {
     tts.desugar_doc_comments();
     Parser::new(psess, tts, rustc_parse::MACRO_ARGUMENTS).recovery(recovery)
+}
+
+/// CRust: the expansion of a define, read by the crust parser (`rustc_parse::CRS_FRAGMENT`) as what this
+/// place takes. `None` when no crust parser is set or the place takes items of a trait or an impl: then
+/// rustc's own parser reads it.
+fn crs_fragment(
+    psess: &ParseSess,
+    tts: TokenStream,
+    kind: AstFragmentKind,
+    site_span: Span,
+) -> Option<AstFragment> {
+    let hook = rustc_parse::CRS_FRAGMENT.get()?;
+    let wanted = match kind {
+        AstFragmentKind::Expr | AstFragmentKind::OptExpr | AstFragmentKind::MethodReceiverExpr => {
+            rustc_parse::CrsKind::Expr
+        }
+        AstFragmentKind::Stmts => rustc_parse::CrsKind::Stmts,
+        AstFragmentKind::Items => rustc_parse::CrsKind::Items,
+        AstFragmentKind::Ty => rustc_parse::CrsKind::Ty,
+        AstFragmentKind::Pat => rustc_parse::CrsKind::Pat,
+        _ => return None,
+    };
+    Some(match hook(psess, tts, wanted) {
+        Ok(rustc_parse::CrsFragment::Expr(expr)) => match kind {
+            AstFragmentKind::OptExpr => AstFragment::OptExpr(Some(expr)),
+            AstFragmentKind::MethodReceiverExpr => AstFragment::MethodReceiverExpr(expr),
+            _ => AstFragment::Expr(expr),
+        },
+        Ok(rustc_parse::CrsFragment::Stmts(stmts)) => AstFragment::Stmts(stmts.into_iter().collect()),
+        Ok(rustc_parse::CrsFragment::Items(items)) => AstFragment::Items(items.into_iter().collect()),
+        Ok(rustc_parse::CrsFragment::Ty(ty)) => AstFragment::Ty(ty),
+        Ok(rustc_parse::CrsFragment::Pat(pat)) => AstFragment::Pat(pat),
+        Err(guar) => kind.dummy(site_span, guar),
+    })
 }

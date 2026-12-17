@@ -24,7 +24,8 @@ use rustc_ast::{
     ByRef, MatchKind, PatField, PatFieldsRest, Pinnedness, RangeEnd,
     RangeSyntax,
 };
-use rustc_ast::tokenstream::{TokenStream, TokenTree};
+use rustc_ast::tokenstream::{DelimSpan, TokenStream, TokenTree};
+use rustc_errors::ErrorGuaranteed;
 use rustc_parse::parser::attr::InnerAttrPolicy;
 use rustc_parse::lexer::StripTokens;
 use rustc_parse::parser::{
@@ -96,6 +97,7 @@ Option<Box<ast::Block>> block_from_source(&ParseSess psess, Span span) {
             // 매크로 안에서 rustc 가 넘긴 블록은 Rust 클로저의 몸통일 수 있다. 값 블록이 받지 않는 yield 는 Rust 의 것이다.
             closures = Cell::new(1),
             retyped = RefCell::new(Vec::new()),
+            fragment = None,
         };
     auto block = bridge.block(id);
 
@@ -106,6 +108,8 @@ Option<Box<ast::Block>> block_from_source(&ParseSess psess, Span span) {
 ast::Crate read(&ParseSess psess, &Path path, bool script) {
     auto _ = rustc_parse::CRS_BLOCK.set(block_from_source as
                 Option<Box<ast::Block>> fn(&ParseSess, Span));
+    auto _ = rustc_parse::CRS_FRAGMENT.set(read_fragment as
+                Result<rustc_parse::CrsFragment, ErrorGuaranteed> fn(&ParseSess, TokenStream, rustc_parse::CrsKind));
     auto file = psess.source_map().load_file(path).unwrap_or_else((auto error) ->
                 {
                 return(psess.dcx().fatal(format!("couldn't read `{}`: {error}", path.display())));
@@ -126,6 +130,7 @@ ast::Crate read(&ParseSess psess, &Path path, bool script) {
             loops = RefCell::new(Vec::new()),
             closures = Cell::new(0),
             retyped = RefCell::new(Vec::new()),
+            fragment = None,
         };
 
     // Our parser's syntax errors, told by rustc with the place in the .crs file.
@@ -265,6 +270,9 @@ struct Bridge<'a> {
     // The names in patterns that typed_bindings lets again with their type: the let holds the mut, not the pattern.
     // typed_bindings 가 타입과 함께 다시 let 하는 패턴 속 이름들. mut 은 패턴이 아니라 그 let 이 갖는다.
     RefCell<Vec<NodeId>> retyped;
+    // In the expansion of a define, the tokens rustc handed over, with their places (fragment.crs). None in a file.
+    // define 의 펼친 결과를 읽을 때 rustc 가 넘긴 토큰과 그 자리. 파일을 읽을 때는 None.
+    Option<&'a crate::fragment::Fragment> fragment;
 }
 
 impl<'a> Bridge<'a> {
@@ -272,10 +280,33 @@ impl<'a> Bridge<'a> {
         return(&self.source[token.start..token.end]);
     }
 
-    // A token's place in rustc's own count of positions: the file's start plus the token's offsets.
+    // A token's place in rustc's own count of positions: the file's start plus the token's offsets. In a
+    // define's expansion, the place rustc gave the token.
+    // 토큰의 자리: 파일의 시작에 토큰의 오프셋을 더한 것. define 의 펼친 결과에서는 rustc 가 그 토큰에 준 자리.
     Span span(&self, Token token) {
-        return(Span::with_root_ctxt(self.base + BytePos(token.start as u32),
-                self.base + BytePos(token.end as u32)));
+        return(self.stretch(token.start, token.end));
+    }
+
+    // The place of the text from start to end.
+    // start 부터 end 까지의 글의 자리.
+    Span stretch(&self, usize start, usize end) {
+        require &auto fragment = self.fragment { return(fragment.span_of(start, end)); }
+        return(Span::with_root_ctxt(self.base + BytePos(start as u32), self.base + BytePos(end as u32)));
+    }
+
+    // An empty place at the start: for what the bridge makes itself.
+    // 처음의 빈 자리. 다리가 스스로 만드는 것에 쓴다.
+    Span nowhere(&self) {
+        require &auto fragment = self.fragment { return(fragment.nowhere()); }
+        return(Span::with_root_ctxt(self.base, self.base));
+    }
+
+    // The rustc tokens of the text from start to end: read again by rustc's lexer with their real places, or,
+    // in a define's expansion, the very tokens rustc handed over.
+    // start 부터 end 까지의 글의 rustc 토큰들: rustc 의 렉서로 다시 읽거나, define 의 펼친 결과면 rustc 가 넘긴 그 토큰들.
+    TokenStream piece_stream(&self, usize start, usize end) {
+        require &auto fragment = self.fragment { return(fragment.stream(start, end)); }
+        return(unwrap_or_emit_fatal(source_piece_to_stream(self.psess, &self.source[start..end], self.base + BytePos(start as u32))));
     }
 
     // The place of a line and column (both from 1, the column in characters).
@@ -283,9 +314,7 @@ impl<'a> Bridge<'a> {
     // and that stretch written the right way, shown as a suggestion.
     // 우리 파서의 구문 오류를 rustc 로 알린다: 짚는 범위, 고치는 법, 그 범위를 바르게 쓴 것(제안).
     void tell(&self, &crate::tree::Problem problem) {
-        auto lo = self.base + BytePos(problem.start as u32);
-        auto hi = self.base + BytePos(problem.end as u32);
-        auto span = Span::with_root_ctxt(lo, hi);
+        auto span = self.stretch(problem.start, problem.end);
         auto english = english();
         auto message = (english => &problem.message.en else &problem.message.ko);
         auto help = (english => &problem.help.en else &problem.help.ko);
@@ -310,9 +339,7 @@ impl<'a> Bridge<'a> {
         auto rest = &self.source[start.min(self.source.len())..];
         usize within = rest.chars().take(column as usize -
                             1).map((auto letter) -> letter.len_utf8()).sum();
-        auto at = self.base + BytePos((start + within) as u32);
-
-        return(Span::with_root_ctxt(at, at + BytePos(1)));
+        return(self.stretch(start + within, start + within + 1));
     }
 
     Box<ast::Expr> made(&self, ExprKind kind, Span span) {
@@ -460,7 +487,7 @@ impl<'a> Bridge<'a> {
         auto number = self.made_labels.get();
         self.made_labels.set(number + 1);
         mut auto label = Ident::new(Symbol::intern(&format!("'crs_yield_{number}")),
-                Span::with_root_ctxt(self.base, self.base));
+                self.nowhere());
         self.labels.borrow_mut().push(label);
         self.label_used.borrow_mut().push(false);
         mut auto block = self.inside_label(() -> self.block(body));
@@ -495,7 +522,7 @@ impl<'a> Bridge<'a> {
         auto number = self.made_labels.get();
         self.made_labels.set(number + 1);
         mut auto label = Ident::new(Symbol::intern(&format!("'crs_yield_{number}")),
-                Span::with_root_ctxt(self.base, self.base));
+                self.nowhere());
         self.labels.borrow_mut().push(label);
         self.label_used.borrow_mut().push(false);
         mut auto block = self.inside_label(() -> self.block(body));
@@ -574,7 +601,7 @@ impl<'a> Bridge<'a> {
         // The label takes its place from the block once it is made; place_of() would lower the block
         // early, before the label is there for its yield.
         mut auto label = Ident::new(Symbol::intern(&format!("'crs_yield_{number}")),
-                Span::with_root_ctxt(self.base, self.base));
+                self.nowhere());
         self.labels.borrow_mut().push(label);
         self.label_used.borrow_mut().push(false);
         mut auto block = self.inside_label(() -> self.block(body));
@@ -1027,7 +1054,7 @@ impl<'a> Bridge<'a> {
         auto number = self.made_labels.get();
         self.made_labels.set(number + 1);
         auto made = Ident::new(Symbol::intern(&format!("'crs_loop_{number}")),
-                Span::with_root_ctxt(self.base, self.base));
+                self.nowhere());
         self.loops.borrow_mut().push((made, 0, false));
         auto body = lower_body();
         (mut auto ident, _,
@@ -1069,18 +1096,17 @@ impl<'a> Bridge<'a> {
         auto list = choose(&self.state.nodes[id]) { Node::Require { &auto list,
             ..
             } => list, _ => {
-            return(Span::with_root_ctxt(self.base, self.base));
+            return(self.nowhere());
         } };
         return(list.first().map((auto found) ->
-                        self.place_of_required(*found)).unwrap_or(Span::with_root_ctxt(self.base,
-                    self.base)));
+                        self.place_of_required(*found)).unwrap_or(self.nowhere()));
     }
 
     Span place_of_required(&self, NodeId id) {
         auto pattern = choose(&self.state.nodes[id]) { Node::Required {
             &auto pattern, ..
             } => pattern, _ => {
-            return(Span::with_root_ctxt(self.base, self.base));
+            return(self.nowhere());
         } };
         return(self.pat(*pattern).span);
     }
@@ -1840,8 +1866,7 @@ impl<'a> Bridge<'a> {
                     ThinVec<ast::Pat> items = items.iter().map((auto item) ->
                                     *self.pat(*item)).collect();
                     auto span = items.first().map((auto item) ->
-                                    item.span.to(items.last().map((auto last) -> last.span).unwrap_or(item.span))).unwrap_or(Span::with_root_ctxt(self.base,
-                                self.base));
+                                    item.span.to(items.last().map((auto last) -> last.span).unwrap_or(item.span))).unwrap_or(self.nowhere());
                     yield (PatKind::Slice(items), span);
                 }
                     Node::PatternTuple {
@@ -1858,8 +1883,7 @@ impl<'a> Bridge<'a> {
                     }
                         None => {
                         auto span = items.first().map((auto item) ->
-                                        item.span).unwrap_or(Span::with_root_ctxt(self.base,
-                                    self.base));
+                                        item.span).unwrap_or(self.nowhere());
                         yield (PatKind::Tuple(items), span);
                     }
                     }
@@ -1908,8 +1932,7 @@ impl<'a> Bridge<'a> {
                     ThinVec<ast::Pat> items = items.iter().map((auto item) ->
                                     *self.pat(*item)).collect();
                     auto span = items.first().map((auto item) ->
-                                    item.span).unwrap_or(Span::with_root_ctxt(self.base,
-                                self.base));
+                                    item.span).unwrap_or(self.nowhere());
                     yield (PatKind::Or(items), span);
                 }
                     _ => self.psess.dcx().fatal("this is not a pattern"),
@@ -2138,8 +2161,7 @@ impl<'a> Bridge<'a> {
                 span = self.span(*word),
             });
     }
-        auto stream = unwrap_or_emit_fatal(source_piece_to_stream(self.psess,
-                    text, self.base + BytePos(word.start as u32)));
+        auto stream = self.piece_stream(word.start, word.end);
         mut auto parser = RustParser::new(self.psess, stream, None);
         auto found = parser.parse_visibility(FollowedByType::No).unwrap_or_else((auto error) ->
                     {
@@ -2369,8 +2391,7 @@ impl<'a> Bridge<'a> {
                     mut ThinVec<PathSegment> segments = names.iter().map((auto name) ->
                                     (self.text(*name) == "::") => PathSegment::path_root(self.span(*name)) else PathSegment::from_ident(self.ident(*name))).collect();
                     auto first = names.first().map((auto name) ->
-                                    self.span(*name)).unwrap_or(Span::with_root_ctxt(self.base,
-                                self.base));
+                                    self.span(*name)).unwrap_or(self.nowhere());
                     auto last = names.last().map((auto name) ->
                                     self.span(*name)).unwrap_or(first);
                     if(arguments.is_empty() ==
@@ -2388,8 +2409,7 @@ impl<'a> Bridge<'a> {
                     mut ThinVec<PathSegment> segments = names.iter().map((auto name) ->
                                     PathSegment::from_ident(self.ident(*name))).collect();
                     auto first = names.first().map((auto name) ->
-                                    self.span(*name)).unwrap_or(Span::with_root_ctxt(self.base,
-                                self.base));
+                                    self.span(*name)).unwrap_or(self.nowhere());
                     auto last = names.last().map((auto name) ->
                                     self.span(*name)).unwrap_or(first);
                     ThinVec<ast::Param> inputs = inputs.iter().map((auto found) ->
@@ -2702,8 +2722,7 @@ impl<'a> Bridge<'a> {
         ThinVec<Box<ast::Expr>> items = items.iter().map((auto item) ->
                         self.typed(*item, Some(*element))).collect();
         auto span = items.first().map((auto item) ->
-                        item.span).unwrap_or(Span::with_root_ctxt(self.base,
-                    self.base));
+                        item.span).unwrap_or(self.nowhere());
         return(self.made(ExprKind::Array(items), span));
     }
         _ => {}
@@ -2866,8 +2885,7 @@ impl<'a> Bridge<'a> {
                     Node::Braced {
                     &auto items
                     } => items.first().map((auto item) ->
-                                self.place_of(*item)).unwrap_or(Span::with_root_ctxt(self.base,
-                            self.base)),
+                                self.place_of(*item)).unwrap_or(self.nowhere()),
                     Node::Named {
                     &auto name,
                     ..
@@ -3078,70 +3096,64 @@ impl<'a> Bridge<'a> {
         return(None);
     }
 
-    // define name($x:expr) { … } or define name { (…) => { … }; … }: each body is CRust. It is read by our
-    // parser as a piece of its own, lowered and written out as Rust (define_body), and the whole is handed to
-    // rustc as macro_rules! name { (…) => { … }; … }. rustc expands it as it expands any macro.
-    // 각 본문은 CRust 다. 우리 파서로 따로 읽어 Rust 로 써내고(define_body), 전체를 macro_rules! 로 rustc 에 넘긴다.
+    // define name($x:expr) { … } or define name { (…) => { … }; … }: rustc's macro_rules!, its tokens as
+    // written, marked crs. When it expands, rustc hands the tokens to our parser (read_fragment), not to its
+    // own. One arm with no arrow gets its => here.
+    // rustc 의 macro_rules! 로, 토큰은 쓴 그대로, crs 표시를 단다. 펼칠 때 rustc 는 그 토큰을 제 파서가 아니라 우리
+    // 파서에게 넘긴다(read_fragment). 화살표 없는 갈래 하나는 여기서 => 를 넣는다.
     Box<ast::Item> define_item(&self, NodeId id) {
         (usize first, usize last) = choose(&self.state.nodes[id]) {
                     Node::Define { &auto first, &auto last } => (*first, *last),
                     _ => { self.psess.dcx().fatal("this is not a define"); }
                 };
         auto tokens = &self.state.tokens;
-        &str name = self.text(tokens[first + 1]);
-        auto arms = self.define_arms(first, last);
-        mut String rust = format!("macro_rules! {name} {{\n");
+        mut Vec<TokenTree> arms = Vec::new();
+        usize open = first + 2;
 
-        for((usize matcher, usize body) in arms.into_iter()) {
-            usize close = self.group_end(body);
-            auto span = self.span(tokens[body]);
-            &str inner = &self.source[tokens[body].end..tokens[close].start];
-            String written = choose(define_body(self.psess, inner, span)) {
-                        Ok(auto text) => text,
-                        Err(auto problem) => { self.psess.dcx().span_fatal(span, problem); }
-                    };
-            &str pattern = &self.source[tokens[matcher].start..tokens[self.group_end(matcher)].end];
-            rust.push_str(&format!("    {pattern} => {{ {written} }};\n"));
+        if(self.text(tokens[open]) == "(") {
+            usize body = self.group_end(open) + 1;
+            arms.extend(self.piece_stream(tokens[open].start, tokens[body - 1].end).iter().cloned());
+            arms.push(TokenTree::token_alone(token::TokenKind::FatArrow, self.span(tokens[body]).shrink_to_lo()));
+            arms.extend(self.piece_stream(tokens[body].start, tokens[self.group_end(body)].end).iter().cloned());
+        } else {
+            arms.extend(self.piece_stream(tokens[open].end, tokens[last].start).iter().cloned());
         }
-        rust.push_str("}\n");
 
-        mut auto parser = unwrap_or_emit_fatal(new_parser_from_source_str(self.psess,
-                    FileName::Custom(format!("define {name}")), rust, StripTokens::Nothing));
-        auto found = parser.parse_item(ForceCollect::No,
-                    AllowConstBlockItems::DoesNotMatter).unwrap_or_else((auto error) ->
-                    {
-                    error.emit();
-                    self.psess.dcx().abort_if_errors();
-                    return(self.psess.dcx().fatal("the define could not be written as a macro_rules!"));
+        auto span = self.span(tokens[first]).to(self.span(tokens[last]));
+        auto body = Box::new(ast::DelimArgs {
+                    dspan = DelimSpan::from_single(span),
+                    delim = token::Delimiter::Brace,
+                    tokens = TokenStream::new(arms),
                 });
-        return(found.unwrap_or_else(() -> self.psess.dcx().fatal("the define gave no macro_rules!")));
+        auto made = ast::MacroDef { body, macro_rules = true, crs = true, eii_declaration = None };
+
+        return(Box::new(ast::Item {
+                    attrs = AttrVec::new(),
+                    id = DUMMY_NODE_ID,
+                    span,
+                    vis = Visibility { kind = VisibilityKind::Inherited, span = span.shrink_to_lo() },
+                    kind = ItemKind::MacroDef(self.ident(tokens[first + 1]), made),
+                    tokens = None,
+                }));
     }
 
-    // The arms of a define as (the open bracket of its pattern, the open bracket of its body). One arm with no
-    // arrow, define name(…) { … }, or several, define name { (…) => { … }; … }.
-    // define 의 갈래들: (패턴의 여는 괄호, 본문의 여는 괄호). 화살표 없는 갈래 하나, 또는 => 로 잇는 여럿.
-    Vec<(usize, usize)> define_arms(&self, usize first, usize last) {
-        auto tokens = &self.state.tokens;
-        mut Vec<(usize, usize)> arms = Vec::new();
-        mut usize at = first + 2;
+    // The items of a define's expansion, read as statements: in a place for items each one must be an item.
+    // 문장으로 읽은 define 펼친 결과의 항목들. 항목 자리이니 하나하나가 항목이어야 한다.
+    Result<Vec<Box<ast::Item>>, ErrorGuaranteed> fragment_items(&self, NodeId id) {
+        Vec<NodeId> statements = choose(&self.state.nodes[id]) {
+                    Node::Block { &auto statements } => statements.clone(),
+                    _ => Vec::new(),
+                };
+        mut Vec<Box<ast::Item>> items = Vec::new();
 
-        if(self.text(tokens[at]) == "(") {
-            arms.push((at, self.group_end(at) + 1));
-        } else {
-            at++;
-            while(at < last) {
-                usize arrow = self.group_end(at) + 1;
-                if(arrow >= last || self.text(tokens[arrow]) != "=>") {
-                    self.psess.dcx().span_fatal(self.span(tokens[at]),
-                        say("define 의 갈래는 (패턴) => { 본문 } 으로 씁니다", "an arm of a define is (pattern) => { body }"));
-                }
-                arms.push((at, arrow + 1));
-                at = self.group_end(arrow + 1) + 1;
-                if(at < last && self.text(tokens[at]) == ";") { at++; }
+        for(NodeId found in statements.into_iter()) {
+            require Box<ast::Item> item = self.item(found) else {
+                return(Err(self.psess.dcx().span_err(self.place_of(found), say("이 define 은 항목 자리에서 펼쳐졌는데 이것은 항목이 아닙니다", "this define expands where items go, and this is no item"))));
             }
+            items.push(item);
         }
 
-        return(arms);
+        return(Ok(items));
     }
 
     // The token that closes the bracket opened at `open`.
@@ -3191,9 +3203,7 @@ impl<'a> Bridge<'a> {
     RustParser<'a> rust_parser_over(&self, usize first, usize last) {
         auto start = self.state.tokens[first].start;
         auto end = self.state.tokens[last].end;
-        auto stream = unwrap_or_emit_fatal(source_piece_to_stream(self.psess,
-                    &self.source[start..end],
-                    self.base + BytePos(start as u32)));
+        auto stream = self.piece_stream(start, end);
 
         return(RustParser::new(self.psess, stream, None));
     }
@@ -3207,9 +3217,7 @@ impl<'a> Bridge<'a> {
         } };
         auto start = self.state.tokens[*first].start;
         auto end = self.state.tokens[*last].end;
-        auto stream = unwrap_or_emit_fatal(source_piece_to_stream(self.psess,
-                    &self.source[start..end],
-                    self.base + BytePos(start as u32)));
+        auto stream = self.piece_stream(start, end);
 
         return(RustParser::new(self.psess, stream, None));
     }
@@ -3237,9 +3245,7 @@ impl<'a> Bridge<'a> {
         &[NodeId] arguments) {
         auto start = self.state.tokens[first].start;
         auto end = self.state.tokens[last].end;
-        auto stream = unwrap_or_emit_fatal(source_piece_to_stream(self.psess,
-                    &self.source[start..end],
-                    self.base + BytePos(start as u32)));
+        auto stream = self.piece_stream(start, end);
         // println!("{token.line}"): the wide places of a format string are named first (places.crs).
         // 서식 문자열의 넓은 자리에 먼저 이름을 붙인다.
         auto stream = crate::places::widened(self.psess, self.text(name),
@@ -3265,10 +3271,8 @@ impl<'a> Bridge<'a> {
                 &auto first, &auto last, &auto value
                 } => (first, last, value), _ => { continue; } };
             if(binds == false || self.is_still(*value)) { continue; }
-            auto lo = self.base +
-                    BytePos(self.state.tokens[*first].start as u32);
-            auto hi = self.base +
-                    BytePos(self.state.tokens[*last].end as u32);
+            auto lo = self.span(self.state.tokens[*first]).lo();
+            auto hi = self.span(self.state.tokens[*last]).hi();
             auto by_value = keeps ||
                     (index == 0 &&
                             matches!(self.text(name), "write" | "writeln"));
@@ -3513,7 +3517,7 @@ impl<'a> Bridge<'a> {
                     StmtKind::Item(&auto found) => found.span,
                     StmtKind::Expr(&auto found) |
                     StmtKind::Semi(&auto found) => found.span,
-                    _ => Span::with_root_ctxt(self.base, self.base),
+                    _ => self.nowhere(),
                 };
 
         return(ast::Stmt { id = DUMMY_NODE_ID, kind, span });
@@ -3534,8 +3538,7 @@ impl<'a> Bridge<'a> {
 
     Box<ast::Block> wrapped(&self, ThinVec<ast::Stmt> stmts) {
         auto first = stmts.first().map((auto found) ->
-                        found.span).unwrap_or(Span::with_root_ctxt(self.base,
-                    self.base));
+                        found.span).unwrap_or(self.nowhere());
         auto last = stmts.last().map((auto found) -> found.span).unwrap_or(first);
 
         return(Box::new(ast::Block {
@@ -3769,8 +3772,7 @@ impl<'a> Bridge<'a> {
                     ast::GenericBounds bounds = bounds.iter().map((auto found) ->
                                     self.bound(*found)).collect();
                     auto span = bounds.first().map((auto found) ->
-                                    found.span()).unwrap_or(Span::with_root_ctxt(self.base,
-                                self.base));
+                                    found.span()).unwrap_or(self.nowhere());
                     auto kind = (*dynamic => TyKind::TraitObject(bounds,
                                 ast::TraitObjectSyntax::Dyn) else TyKind::ImplTrait(DUMMY_NODE_ID,
                                 bounds));
@@ -3846,8 +3848,7 @@ impl<'a> Bridge<'a> {
                     ThinVec<Box<ast::Ty>> items = items.iter().map((auto item) ->
                                     self.ty(*item)).collect();
                     auto span = items.first().map((auto item) ->
-                                    item.span).unwrap_or(Span::with_root_ctxt(self.base,
-                                self.base));
+                                    item.span).unwrap_or(self.nowhere());
                     yield (TyKind::Tup(items), span);
                 }
                     // ReturnType fn(Type [name], …)  →  fn([name:] Type, …) -> ReturnType
@@ -3878,8 +3879,7 @@ impl<'a> Bridge<'a> {
                                     });
                                 }).collect();
                     auto span = inputs.first().map((auto found) ->
-                                    found.span).unwrap_or(Span::with_root_ctxt(self.base,
-                                self.base));
+                                    found.span).unwrap_or(self.nowhere());
                     auto output = self.returned(*returns, span);
                     auto decl = Box::new(FnDecl { inputs, output });
                     // unsafe extern "C" void fn(i32)  →  unsafe extern "C" fn(i32)
@@ -3978,8 +3978,7 @@ impl<'a> Bridge<'a> {
                     } => {
                     auto items = self.all(items);
                     auto span = items.first().map((auto item) ->
-                                    item.span).unwrap_or(Span::with_root_ctxt(self.base,
-                                self.base));
+                                    item.span).unwrap_or(self.nowhere());
                     yield self.made(ExprKind::Array(items), span);
                 }
                     Node::Prefix {
@@ -4159,8 +4158,7 @@ impl<'a> Bridge<'a> {
                     } => {
                     auto items = self.all(items);
                     auto span = items.first().map((auto item) ->
-                                    item.span).unwrap_or(Span::with_root_ctxt(self.base,
-                                self.base));
+                                    item.span).unwrap_or(self.nowhere());
                     yield self.made(ExprKind::Tup(items), span);
                 }
                     Node::Generic {
@@ -4962,141 +4960,68 @@ bool mentions(&str text, &str name) {
     return(false);
 }
 
-// While a define body is read, $x stands as the plain name __crs_m_x, and $( … ) sep op as the call
-// __crs_rep_N!(). Both are put back in the Rust that comes out.
-// define 본문을 읽는 동안 $x 는 그냥 이름 __crs_m_x 로, $( … ) 반복은 __crs_rep_N!() 호출로 선다. 나온 Rust 에서 되돌린다.
-const &str META = "__crs_m_";
-const &str REPEAT = "__crs_rep_";
 
-// One body of a define, CRust, written out as Rust for macro_rules!.
-// define 본문 하나를 macro_rules! 에 넣을 Rust 로 써낸다.
-Result<String, String> define_body(&ParseSess psess, &str body, Span span) {
-    mut Vec<String> repeats = Vec::new();
-    String plain = set_apart(psess, body, span, &mut repeats)?;
-    mut String back = rust_of(psess, &plain, span)?.replace(META, "$");
-
-    for((usize at, &String found) in repeats.iter().enumerate()) {
-        back = back.replace(&format!("{REPEAT}{at}!();"), found).replace(&format!("{REPEAT}{at}!()"), found);
+// The expansion of a define, crust, read by our parser as the kind its place takes, and made into rustc's tree.
+// rustc_expand hands the tokens over (rustc_parse::CRS_FRAGMENT); each keeps the place rustc gave it, and so its
+// hygiene: a name the define makes does not meet a name of the caller.
+// define 의 펼친 결과(crust)를 그 자리가 받는 종류로 우리 파서가 읽고 rustc 의 트리로 만든다. 토큰마다 rustc 가 준
+// 자리를 지키니 위생도 지켜진다: define 이 만든 이름은 부른 쪽 이름과 섞이지 않는다.
+Result<rustc_parse::CrsFragment, ErrorGuaranteed> read_fragment(&ParseSess psess, TokenStream tts, rustc_parse::CrsKind kind) {
+    auto fragment = crate::fragment::Fragment::of(&tts);
+    auto tokens = crate::lexer::scan(&fragment.text);
+    mut auto state = parser::start(&fragment.text, &tokens);
+    NodeId id = choose(kind) {
+            rustc_parse::CrsKind::Expr => parser::expression(&mut state, parser::ABOVE_ASSIGNMENT),
+            rustc_parse::CrsKind::Ty => crate::types::typeNode(&mut state),
+            rustc_parse::CrsKind::Pat => crate::patterns::pattern(&mut state),
+            rustc_parse::CrsKind::Stmts | rustc_parse::CrsKind::Items => parser::blockInside(&mut state),
+        };
+    // A ; after a value is let go, as rustc does for macro_rules! (m!() in a place for a value).
+    // 값 뒤의 ; 는 rustc 가 macro_rules! 에서 하듯 넘긴다.
+    if(kind is rustc_parse::CrsKind::Expr && state.at + 1 == tokens.len() && &fragment.text[tokens[state.at].start..tokens[state.at].end] == ";") {
+        state.at++;
     }
-
-    return(Ok(back));
-}
-
-// The body with $x made __crs_m_x and each $( … ) sep op made __crs_rep_N!() (with a ; when what it repeats
-// is statements). What a repetition holds is written out on its own and kept in `repeats`.
-// $x 는 __crs_m_x 로, $( … ) 반복은 __crs_rep_N!() 로 바꾼 본문. 반복 안쪽은 따로 써내서 repeats 에 둔다.
-Result<String, String> set_apart(&ParseSess psess, &str body, Span span, &mut Vec<String> repeats) {
-    Vec<Token> tokens = crate::lexer::scan(body);
-    mut String out = String::new();
-    mut usize copied = 0;
-    mut usize at = 0;
-
-    while(at < tokens.len()) {
-        Token token = tokens[at];
-        bool dollar = &body[token.start..token.end] == "$" && at + 1 < tokens.len();
-        Token next = tokens[(at + 1).min(tokens.len() - 1)];
-
-        if(dollar && &body[next.start..next.end] == "(") {
-            usize close = closing(body, &tokens, at + 1);
-            (String tail, usize after) = repeat_tail(body, &tokens, close)?;
-            &str inner = &body[next.end..tokens[close].start];
-            String done = define_body(psess, inner, span)?;
-            bool statements = inner.trim_end().ends_with(';') || inner.trim_end().ends_with('}');
-
-            out.push_str(&body[copied..token.start]);
-            out.push_str(&format!("{REPEAT}{}!(){}", repeats.len(), (statements => ";" else "")));
-            repeats.push(format!("$( {done} ){tail}"));
-            copied = tokens[after - 1].end;
-            at = after;
-        } else if(dollar && next.kind == Kind::Identifier && next.start == token.end) {
-            out.push_str(&body[copied..token.start]);
-            out.push_str(META);
-            copied = next.start;
-            at += 2;
-        } else {
-            at++;
-        }
-    }
-    out.push_str(&body[copied..]);
-
-    return(Ok(out));
-}
-
-// The token that closes the bracket opened at token `open`.
-// open 에서 연 괄호를 닫는 토큰.
-usize closing(&str body, &[Token] tokens, usize open) {
-    mut usize depth = 0;
-    mut usize at = open;
-    mut bool more = true;
-
-    while(more && at < tokens.len()) {
-        &str text = &body[tokens[at].start..tokens[at].end];
-        if(text in ["(", "[", "{"]) {
-            depth++;
-        } else if(text in [")", "]", "}"]) {
-            depth--;
-        }
-        more = depth > 0;
-        if(more) { at++; }
-    }
-
-    return(at.min(tokens.len() - 1));
-}
-
-// What follows the ) of $( … ): an optional separator and then *, + or ?. Gives that text and the token after it.
-// $( … ) 의 ) 뒤: 구분자(있으면)와 *, + 또는 ?. 그 글과 그 뒤 토큰의 자리를 준다.
-Result<(String, usize), String> repeat_tail(&str body, &[Token] tokens, usize close) {
-    &str first = (close + 1 < tokens.len() => &body[tokens[close + 1].start..tokens[close + 1].end] else "");
-    &str second = (close + 2 < tokens.len() => &body[tokens[close + 2].start..tokens[close + 2].end] else "");
-
-    return(choose(()) {
-        _ if first in ["*", "+", "?"] => Ok((first.to_string(), close + 2)),
-        _ if second in ["*", "+", "?"] => Ok((format!("{first}{second}"), close + 3)),
-        _ => Err(say("$( … ) 뒤에는 *, + 또는 ? 가 옵니다(앞에 구분자 하나를 둘 수 있습니다)", "$( … ) is followed by *, + or ?, with one separator in front if needed")),
-    });
-}
-
-// A plain CRust body as Rust: one value when the whole of it is an expression, else statements (which may be
-// items).
-// 평범한 CRust 본문을 Rust 로. 전체가 식 하나면 값, 아니면 문장들(항목일 수도 있다).
-Result<String, String> rust_of(&ParseSess psess, &str plain, Span span) {
-    if(plain.trim().is_empty()) { return(Ok(String::new())); }
-    Vec<Token> tokens = crate::lexer::scan(plain);
-    mut auto value_state = parser::start(plain, &tokens);
-    NodeId value = parser::expression(&mut value_state, parser::ABOVE_ASSIGNMENT);
-    if(value_state.problems.is_empty() && value_state.at >= tokens.len()) {
-        auto bridge = bridge_over(psess, plain, &value_state, span);
-        return(Ok(rustc_ast_pretty::pprust::expr_to_string(&bridge.expr(value))));
-    }
-
-    // The statements as they stand: blockInside reads a block whose braces are already gone.
-    // 문장들 그대로. blockInside 는 괄호가 이미 빠진 블록을 읽는다.
-    mut auto block_state = parser::start(plain, &tokens);
-    NodeId id = parser::blockInside(&mut block_state);
-    require &auto problem = block_state.problems.first() {
-        &str said = (english() => &problem.message.en else &problem.message.ko);
-        return(Err(say(&format!("define 의 본문을 CRust 로 읽지 못했습니다: {said}"), &format!("the body of this define is not CRust: {said}"))));
-    }
-    auto bridge = bridge_over(psess, plain, &block_state, span);
-    auto block = bridge.block(id);
-    Vec<String> lines = block.stmts.iter().map((&ast::Stmt one) -> rustc_ast_pretty::pprust::stmt_to_string(one)).collect();
-
-    return(Ok(lines.join("\n")));
-}
-
-// A bridge over a piece that is not the file: a define body.
-// 파일이 아닌 조각(define 본문) 위의 다리.
-Bridge<'a> bridge_over<'a>(&'a ParseSess psess, &'a str source, &'a Parser<'a> state, Span span) {
-    return(Bridge {
+    auto bridge = Bridge {
             psess,
-            base = span.lo(),
-            source,
-            state,
+            base = BytePos(0),
+            source = &fragment.text,
+            state = &state,
             labels = RefCell::new(Vec::new()),
             label_used = RefCell::new(Vec::new()),
             made_labels = Cell::new(0),
             loops = RefCell::new(Vec::new()),
             closures = Cell::new(0),
             retyped = RefCell::new(Vec::new()),
-        });
+            fragment = Some(&fragment),
+        };
+
+    for(&crate::tree::Problem problem in state.problems.iter()) {
+        bridge.tell(problem);
+    }
+    if(state.problems.is_empty() && state.at < tokens.len()) {
+        // In a place for one value, read again as statements to say what is wrong.
+        // 값 하나를 받는 자리라면 문장으로 다시 읽어서 무엇이 틀렸는지 말한다.
+        mut auto again = parser::start(&fragment.text, &tokens);
+        parser::blockInside(&mut again);
+        if(kind is rustc_parse::CrsKind::Expr && again.problems.is_empty() == false) {
+            for(&crate::tree::Problem problem in again.problems.iter()) {
+                bridge.tell(problem);
+            }
+        } else if(kind is rustc_parse::CrsKind::Expr) {
+            psess.dcx().span_err(bridge.span(tokens[state.at]), say("이 define 은 값 하나를 받는 자리에서 펼쳐졌는데, 본문이 값 하나가 아니라 문장들입니다", "this define expands where one value goes, and its body is statements, not one value"));
+        } else {
+            psess.dcx().span_err(bridge.span(tokens[state.at]), say("define 을 펼친 결과의 이 뒤를 읽지 못했습니다", "the expansion of this define goes on past what could be read"));
+        }
+    }
+    require ErrorGuaranteed failed = psess.dcx().has_errors() {
+        if(state.problems.is_empty() == false || state.at < tokens.len()) { return(Err(failed)); }
+    }
+
+    return(Ok(choose(kind) {
+            rustc_parse::CrsKind::Expr => rustc_parse::CrsFragment::Expr(bridge.expr(id)),
+            rustc_parse::CrsKind::Ty => rustc_parse::CrsFragment::Ty(bridge.ty(id)),
+            rustc_parse::CrsKind::Pat => rustc_parse::CrsFragment::Pat(bridge.pat(id)),
+            rustc_parse::CrsKind::Stmts => rustc_parse::CrsFragment::Stmts(bridge.block(id).stmts.into_iter().collect()),
+            rustc_parse::CrsKind::Items => rustc_parse::CrsFragment::Items(bridge.fragment_items(id)?),
+        }));
 }

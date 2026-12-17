@@ -510,7 +510,7 @@ impl<'hir> LoweringContext<'_, 'hir> {
                 );
                 hir::ItemKind::TraitAlias(constness, ident, generics, bounds)
             }
-            ItemKind::MacroDef(ident, MacroDef { body, macro_rules, eii_declaration: _ }) => {
+            ItemKind::MacroDef(ident, MacroDef { body, macro_rules, crs, eii_declaration: _ }) => {
                 let ident = self.lower_ident(*ident);
                 let body = body.clone();
                 let def_id = self.curr_owner.owner.def_id;
@@ -524,6 +524,7 @@ impl<'hir> LoweringContext<'_, 'hir> {
                 let macro_def = self.arena.alloc(ast::MacroDef {
                     body,
                     macro_rules: *macro_rules,
+                    crs: *crs,
                     eii_declaration: None,
                 });
                 hir::ItemKind::Macro(ident, macro_def, macro_kinds)

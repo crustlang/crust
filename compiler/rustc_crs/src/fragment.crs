@@ -1,0 +1,152 @@
+//! The expansion of a define, as rustc hands it over: a stream of rustc's tokens, each with its place (and
+//! so its hygiene). Our parser reads text, so the tokens are written out in a row, and every piece of that
+//! text remembers the token it came from. The bridge then takes each place from here, not from a file, and a
+//! macro call inside (println!(…)) gets back the very tokens rustc handed over.
+//! define 의 펼친 결과. rustc 가 넘기는 토큰 묶음이고, 토큰마다 제 자리(그리고 위생)가 있다. 우리 파서는 글을 읽으니
+//! 토큰을 한 줄로 써내고, 글의 조각마다 어느 토큰에서 왔는지 기억한다. 다리는 자리를 파일이 아니라 여기서 받고, 안쪽의
+//! 매크로 호출(println!(…))은 rustc 가 넘긴 바로 그 토큰을 돌려받는다.
+
+use rustc_ast::token::{Delimiter, InvisibleOrigin, MetaVarKind, Token as RustToken};
+use rustc_ast::tokenstream::{DelimSpacing, DelimSpan, Spacing, TokenStream, TokenTree};
+use rustc_ast_pretty::pprust;
+use rustc_span::{DUMMY_SP, Ident, Span, kw};
+
+// What a piece of the text was: a token, or the opening or closing bracket of a group.
+// 글의 조각이 무엇이었나: 토큰, 또는 묶음을 여는 괄호나 닫는 괄호.
+variant Was {
+    Token(RustToken, Spacing),
+    Open(Delimiter, DelimSpan, DelimSpacing),
+    Close,
+}
+
+// One piece of the text: where it stands in the text, the place rustc gave it, and what it was.
+// 글의 조각 하나: 글 속의 자리, rustc 가 준 자리, 무엇이었나.
+struct Piece {
+    usize start;
+    usize end;
+    Span span;
+    Was was;
+}
+
+pub struct Fragment {
+    pub String text;
+    Vec<Piece> pieces;
+}
+
+impl Fragment {
+    // The tokens written out in a row. A space goes between two tokens only where rustc had one, so x++
+    // stays two + side by side. An $x:expr comes in brackets that are not seen; here they are ( ), so the
+    // value stays one piece, as it does in rustc: square!(1 + 2) is (1 + 2) * (1 + 2).
+    // 토큰을 한 줄로 써낸다. rustc 에 띄어쓰기가 있던 자리에만 띄운다(x++ 의 + 둘은 붙어 있다). $x:expr 는
+    // 보이지 않는 괄호에 담겨 오는데, 여기서는 ( ) 로 써서 rustc 처럼 한 덩어리로 남긴다.
+    pub Fragment of(&TokenStream tts) {
+        mut Fragment made = Fragment { text = String::new(), pieces = Vec::new() };
+
+        made.add(tts);
+
+        return(made);
+    }
+
+    void add(&mut self, &TokenStream tts) {
+        for(&TokenTree tree in tts.iter()) {
+            switch(tree) {
+                TokenTree::Token(&RustToken token, &Spacing spacing) => {
+                    // $crate reads as crate: our parser knows no $.
+                    // $crate 는 crate 로 읽는다. 우리 파서는 $ 를 모른다.
+                    String written = (token.is_ident_named(kw::DollarCrate) => String::from("crate") else pprust::token_to_string(token).into_owned());
+                    self.put(written, place_of(token), Was::Token(token.clone(), *spacing), *spacing);
+                }
+                TokenTree::Delimited(&DelimSpan span, &DelimSpacing spacing, &Delimiter delim, &TokenStream inner) => {
+                    (&str open, &str close) = brackets(*delim);
+                    self.put(open.to_string(), span.open, Was::Open(*delim, *span, *spacing), spacing.open);
+                    self.add(inner);
+                    self.put(close.to_string(), span.close, Was::Close, spacing.close);
+                }
+            }
+        }
+    }
+
+    void put(&mut self, String written, Span span, Was was, Spacing spacing) {
+        usize start = self.text.len();
+
+        self.text.push_str(&written);
+        self.pieces.push(Piece { start, end = self.text.len(), span, was });
+        if(spacing == Spacing::Alone) {
+            self.text.push(' ');
+        }
+    }
+
+    // The place of the text from start to end: from the place of the piece it starts in to the place of the
+    // piece it ends in.
+    // start 부터 end 까지의 글의 자리: 시작하는 조각의 자리부터 끝나는 조각의 자리까지.
+    pub Span span_of(&self, usize start, usize end) {
+        Span first = self.at(start);
+        Span last = self.at(end.saturating_sub(1).max(start));
+
+        return((first.ctxt() == last.ctxt() => first.to(last) else first));
+    }
+
+    // The place of the piece that holds this offset of the text.
+    // 글의 이 자리를 담은 조각의 자리.
+    Span at(&self, usize offset) {
+        usize index = self.pieces.partition_point((&Piece one) -> one.start <= offset).saturating_sub(1);
+
+        return(self.pieces.get(index).map_or(DUMMY_SP, (&Piece one) -> one.span));
+    }
+
+    // A place with nothing in it, at the start of the expansion: for what the bridge makes itself.
+    // 펼친 결과의 처음에 있는 빈 자리. 다리가 스스로 만드는 것에 쓴다.
+    pub Span nowhere(&self) {
+        return(self.pieces.first().map_or(DUMMY_SP, (&Piece one) -> one.span.shrink_to_lo()));
+    }
+
+    // The very tokens rustc handed over for the text from start to end, with their groups put back.
+    // start 부터 end 까지의 글에 해당하는, rustc 가 넘긴 바로 그 토큰들. 묶음은 다시 짓는다.
+    pub TokenStream stream(&self, usize start, usize end) {
+        mut Vec<Vec<TokenTree>> levels = Vec::from([Vec::new()]);
+        mut Vec<(Delimiter, DelimSpan, DelimSpacing)> opened = Vec::new();
+
+        for(&Piece piece in self.pieces.iter()) {
+            if(piece.end > piece.start && (piece.start < start || piece.start >= end)) { continue; }
+            if(piece.end == piece.start && (piece.start < start || piece.start > end)) { continue; }
+            switch(&piece.was) {
+                Was::Token(&RustToken token, &Spacing spacing) => {
+                    require &mut auto level = levels.last_mut() { level.push(TokenTree::Token(token.clone(), *spacing)); }
+                }
+                Was::Open(&Delimiter delim, &DelimSpan span, &DelimSpacing spacing) => {
+                    opened.push((*delim, *span, *spacing));
+                    levels.push(Vec::new());
+                }
+                Was::Close => {
+                    require (Delimiter delim, DelimSpan span, DelimSpacing spacing) = opened.pop() else { continue; }
+                    Vec<TokenTree> inner = levels.pop().unwrap_or_default();
+                    require &mut auto level = levels.last_mut() { level.push(TokenTree::Delimited(span, spacing, delim, TokenStream::new(inner))); }
+                }
+            }
+        }
+
+        return(TokenStream::new(levels.into_iter().next().unwrap_or_default()));
+    }
+}
+
+// The text of a group's brackets. The unseen brackets of an $x:expr are ( ); other unseen ones have none.
+// 묶음 괄호의 글. $x:expr 의 보이지 않는 괄호는 ( ), 다른 보이지 않는 괄호는 글이 없다.
+(&'static str, &'static str) brackets(Delimiter delim) {
+    return(choose(delim) {
+        Delimiter::Parenthesis => ("(", ")"),
+        Delimiter::Bracket => ("[", "]"),
+        Delimiter::Brace => ("{", "}"),
+        Delimiter::Invisible(InvisibleOrigin::MetaVar(MetaVarKind::Expr { .. })) => ("(", ")"),
+        Delimiter::Invisible(_) => ("", ""),
+    });
+}
+
+// The place of a token. A name handed in as $x:ident comes in a token whose own place is the $x in the body,
+// while the name inside keeps the caller's place, and so the caller's hygiene: that place is the one taken.
+// 토큰의 자리. $x:ident 로 넘어온 이름은 본문의 $x 자리를 가진 토큰에 담겨 오고, 안의 이름은 부른 쪽의 자리(그리고
+// 위생)를 지닌다. 그 이름의 자리를 쓴다.
+Span place_of(&RustToken token) {
+    require (Ident name, _) = token.ident() { return(name.span); }
+    require (Ident name, _) = token.lifetime() { return(name.span); }
+    return(token.span);
+}

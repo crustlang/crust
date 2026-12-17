@@ -1958,18 +1958,29 @@ define shape($name:ident, $field:ident) {       // 항목도 된다
 - 갈래 왼쪽(받는 틀: `$x:expr`, `$( … ),*`)은 `macro_rules!`와 같다. 본문은 CRust다. `$x`는 본문 어디에 와도 되고,
   반복 `$( … ) 구분자 *`(`+`, `?`)도 된다.
 - `define`은 "이름 다음에 `(`나 `{`"일 때만 낱말이다. `define`이라는 이름은 그대로 쓸 수 있다.
-- 속: 파서는 `define`을 토큰으로 둔다. 다리(`define_item`)가 갈래마다 본문을 떼어, 수식 평가기 때처럼 `main` 없이 우리
-  파서로 읽는다. 읽는 동안 `$x`는 이름 `__crs_m_x`로, `$( … )`는 호출 `__crs_rep_N!()`로 서고, 반복 안쪽은 따로 바꾼다.
-  다리로 내린 것을 Rust 출력기(`rustc_ast_pretty`)로 써낸 뒤 둘을 되돌리고, `macro_rules! 이름 { … }`로 rustc에 넘긴다.
-  펼치기, 위생, 다른 크레이트로 내보내기(`#[macro_export]`)는 rustc가 한다. 본문 전체가 식 하나면 값으로, 아니면
-  문장들로 읽는다(`struct`, `impl` 같은 항목도 문장으로 읽힌다).
-- 본문이 CRust가 아니면 에러다: "define 의 본문을 CRust 로 읽지 못했습니다: let 선언(let statement)은 쓰지 않습니다".
-  Rust 본문은 지금처럼 `macro_rules!`로 쓴다.
+- 속(2026-12-18, 형님: "앞으로의 수정은 다 컴파일러 내부구현으로"): Rust 문법 레이어를 거치지 않는다.
+  ```text
+  llvm ─ rustc(AST → HIR → MIR) ─┬─ rust 문법 레이어  (.rs  → rustc_parse)
+                                 └─ crust 문법 레이어 (.crs → 우리 파서 → 다리)
+  ```
+  다리(`define_item`)는 `define`을 rustc의 `macro_rules!`로 만들되 토큰은 쓴 그대로 두고 `ast::MacroDef::crs` 표시를
+  단다(크레이트 메타데이터에도 `is_crs_define`으로 간다). 펼칠 때 rustc_expand(`mbe/macro_rules.rs`,
+  `ParserAnyMacro::make`)가 이 표시를 보고, 펼친 토큰을 Rust 파서가 아니라 `rustc_parse::CRS_FRAGMENT`로 넘긴다. 그
+  자리가 받는 종류(식, 문장, 항목, 타입, 패턴)도 함께 넘긴다. 다리의 `read_fragment`가 토큰을 한 줄 글로 써서
+  (`fragment.crs`) 우리 파서로 그 종류대로 읽고 rustc 트리를 바로 만든다. 토큰마다 rustc가 준 자리를 그대로 들고 다니니
+  위생이 지켜지고(define이 만든 `held`는 부른 쪽 `held`와 섞이지 않는다, 시험 82), 에러는 CRust 원문(본문이나 부른
+  자리)을 가리킨다. 안쪽의 매크로 호출(`println!(…)`)은 다시 읽지 않고 rustc가 넘긴 그 토큰을 돌려받는다. `$x:expr`는
+  rustc가 보이지 않는 괄호로 싸서 넘기는데, 글에서는 `( )`로 써서 한 덩어리로 남긴다.
+- 처음 만든 날(같은 날 새벽)에는 본문을 Rust 글로 써냈다가 다시 읽는 바깥 길이었다. 형님이 짚어서 위처럼 바꿨다.
+- 본문이 CRust가 아니면 펼치는 자리에서 우리 파서의 에러가 본문을 가리킨다: "let 선언(let statement)은 쓰지 않습니다"
+  (시험 e36). 값 자리에서 펼쳐졌는데 본문이 문장들이면 "본문이 값 하나가 아니라 문장들입니다". Rust 본문은 지금처럼
+  `macro_rules!`로 쓴다.
 - 꼬리식은 CRust 규칙대로 안 된다. 블록을 받아 돌리는 매크로는 `for(usize _ in 0..$n) { $body; }`처럼 `;`를 붙인다.
-- 한계(1차): 펼친 코드 안의 에러는 CRust 원문이 아니라 바꿔 쓴 Rust 글(`<define 이름>`)을 가리킨다. 타입이나 패턴만 내는
-  본문(`($t:ty) => { Vec<$t> }`)은 식으로 읽혀서 아직 맞지 않을 수 있다. 쓸 일이 생기면 정한다. 본문 안의 `require`는
-  bootstrap 묶음과 같은 `CrsRequire` 방식으로 써진다(const 안에서는 안 된다).
-- 예제: `examples/{procedural,object_oriented,functional}/basics/macros.crs`가 `define`으로 바뀌었다. 시험 81, e36.
+- 남은 것: 타입·패턴 자리에서 펼치는 `define`은 길은 있지만(rustc가 종류를 알려 준다) 아직 시험하지 않았다. trait·impl
+  항목 자리는 아직 rustc 파서로 간다. `$crate`는 `crate`로 읽는다(다른 크레이트로 내보낸 define 안의 `$crate`는 아직
+  부른 쪽 크레이트를 가리킨다). Rust로 되돌려 쓰는 bootstrap 묶음은 공식 Rust가 CRust 본문을 못 읽으니, 컴파일러 소스가
+  `define`을 쓰게 되면 그쪽 길을 따로 낸다.
+- 예제: `examples/{procedural,object_oriented,functional}/basics/macros.crs`가 `define`으로 바뀌었다. 시험 81, 82, e36.
 
 ## 11. Option, Result, async
 

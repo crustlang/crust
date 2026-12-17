@@ -1,0 +1,18 @@
+// expect: 2 1
+// A define is hygienic, as rustc's macro_rules! is: the held it makes is not the caller's held, though both are
+// named held. Each token keeps the place rustc gave it, so a name handed in stays the caller's.
+// define 은 rustc 의 macro_rules! 처럼 위생적이다. define 이 만든 held 는 같은 이름이라도 부른 쪽의 held 가 아니다.
+// 토큰마다 rustc 가 준 자리를 지키니, 넘겨받은 이름은 부른 쪽의 것으로 남는다.
+
+define swap($a:ident, $b:ident) {
+    auto held = $a;
+    $a = $b;
+    $b = held;
+}
+
+void main() {
+    mut i32 held = 1;
+    mut i32 other = 2;
+    swap!(held, other);
+    println!("{held} {other}");
+}

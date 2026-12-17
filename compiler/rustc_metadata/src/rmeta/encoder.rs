@@ -2073,6 +2073,7 @@ impl<'tcx> EncodeContext<'tcx> {
 
         let (_, macro_def, _) = tcx.hir_expect_item(def_id).expect_macro();
         self.table_writer().is_macro_rules(def_id, macro_def.macro_rules);
+        self.table_writer().is_crs_define(def_id, macro_def.crs);
         self.table_writer().macro_definition(def_id, &*macro_def.body);
     }
 

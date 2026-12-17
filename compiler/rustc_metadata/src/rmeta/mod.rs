@@ -626,6 +626,8 @@ define_tables! {
 - defaulted:
     intrinsic: Table<Option<LazyValue<ty::IntrinsicDef>>>,
     is_macro_rules: Table<bool>,
+    // CRust: a define, whose bodies are crust.
+    is_crs_define: Table<bool>,
     type_alias_is_checked: Table<bool>,
     attr_flags: Table<AttrFlags>,
     // The u64 is the crate-local part of the DefPathHash. All hashes in this crate have the same

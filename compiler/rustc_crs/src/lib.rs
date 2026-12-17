@@ -9,6 +9,7 @@
 mod items;
 mod lexer;
 mod bridge;
+mod fragment;
 mod crustfmt;
 mod macro_blocks;
 mod parser;

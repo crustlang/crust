@@ -2164,6 +2164,9 @@ pub struct MacroDef {
     pub body: Box<DelimArgs>,
     /// `true` if macro was defined with `macro_rules`.
     pub macro_rules: bool,
+    /// CRust: `true` for a `define` written in a .crs file. Its bodies are crust: when it expands, its
+    /// tokens go to the crust parser (`rustc_parse::CRS_FRAGMENT`), not to the Rust one.
+    pub crs: bool,
 
     /// Corresponds to `#[eii_declaration(...)]`.
     /// `#[eii_declaration(...)]` is a built-in attribute macro, not a built-in attribute,

@@ -520,6 +520,7 @@ fn generate_attribute_macro_to_implement(
                     ]),
                 }),
                 macro_rules: false,
+                crs: false,
                 // #[eii_declaration(foreign_item_ident)]
                 eii_declaration: Some(ast::EiiDecl {
                     foreign_item: ast::Path::from_ident(foreign_item_name),

@@ -46,6 +46,31 @@ pub static
         Span)> CRS_BLOCK =
     std::sync::OnceLock::new();
 
+// CRust: the expansion of a define is crust. rustc_expand hands its tokens here with the kind its place takes,
+// and the crust parser gives back rustc's tree (rustc_crs, fragment.crs).
+// define 의 펼친 결과는 crust 다. rustc_expand 가 그 토큰과 자리가 받는 종류를 넘기면, crust 파서가 rustc 의 트리를 돌려준다.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub variant CrsKind {
+    Expr,
+    Stmts,
+    Items,
+    Ty,
+    Pat,
+}
+
+pub variant CrsFragment {
+    Expr(Box<ast::Expr>),
+    Stmts(Vec<ast::Stmt>),
+    Items(Vec<Box<ast::Item>>),
+    Ty(Box<ast::Ty>),
+    Pat(Box<ast::Pat>),
+}
+
+pub static
+    std::sync::OnceLock<Result<CrsFragment, rustc_errors::ErrorGuaranteed> fn(&ParseSess,
+        TokenStream, CrsKind)> CRS_FRAGMENT =
+    std::sync::OnceLock::new();
+
 pub mod lexer;
 
 mod diagnostics;
