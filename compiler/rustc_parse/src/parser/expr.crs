@@ -1879,7 +1879,7 @@ impl<'a> Parser<'a> {
             if(self.token != token::OpenBrace ||
                 !self.restrictions.contains(Restrictions::NO_STRUCT_LITERAL)) {
             mut auto expr = self.parse_expr_opt()?;
-            require auto expr = &mut expr {
+            require &mut auto expr = &mut expr {
             if(label.is_some() &&
                 choose(&expr.kind) {
                         ExprKind::While(_, _, None) |

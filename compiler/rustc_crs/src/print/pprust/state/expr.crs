@@ -155,7 +155,7 @@ impl<'a> State<'a> {
 
     void print_expr_struct(&mut self, &Option<Box<ast::QSelf>> qself,
         &ast::Path path, &[ast::ExprField] fields, &ast::StructRest rest) {
-        require auto qself = qself {
+        require &auto qself = qself {
         self.print_qpath(path, qself, true);
     } else { self.print_path(path, true, 0); }
         self.nbsp();
@@ -282,7 +282,7 @@ impl<'a> State<'a> {
         if(!needs_paren && expr_ends_with_dot(receiver)) { self.word(" "); }
         self.word(".");
         self.print_ident(segment.ident);
-        require auto args = &segment.args {
+        require &auto args = &segment.args {
         self.print_generic_args(args, true);
     }
         self.print_call_post(base_args);
@@ -634,7 +634,7 @@ impl<'a> State<'a> {
         }
             ast::ExprKind::Block(&auto blk,
             &auto opt_label) => {
-            require auto label = opt_label {
+            require &auto label = opt_label {
             // A labelled block: its label stands after it, where goto lands: { … } done:
             // 라벨 붙은 블록. 라벨은 goto 가 도착하는 자리, 블록 뒤에 선다.
             auto cb = self.cbox(0);
@@ -728,7 +728,7 @@ impl<'a> State<'a> {
             // Here we use a fake precedence value so that any child with lower precedence than
             // a "normal" binop gets parenthesized. (`LOr` is the lowest-precedence binop.)
             auto fake_prec = ExprPrecedence::LOr;
-            require auto e = start {
+            require &auto e = start {
             auto start_fixup = fixup.leftmost_subexpression_with_operator(true);
             auto needs_paren = start_fixup.precedence(e) < fake_prec;
             self.print_expr_cond_paren(e, needs_paren, start_fixup);
@@ -742,7 +742,7 @@ impl<'a> State<'a> {
                 ast::RangeLimits::HalfOpen => { self.word(".."); }
                 ast::RangeLimits::Closed => { self.word("..="); }
             }
-            require auto e = end {
+            require &auto e = end {
             self.print_expr_cond_paren(e, fixup.precedence(e) < fake_prec,
                 fixup.rightmost_subexpression());
         }
@@ -768,11 +768,11 @@ impl<'a> State<'a> {
             ast::ExprKind::Break(&auto opt_label,
             &auto opt_expr) => {
             self.word("break");
-            require auto label = opt_label {
+            require &auto label = opt_label {
             self.space();
             self.print_ident(label.ident);
         }
-            require auto expr = opt_expr {
+            require &auto expr = opt_expr {
             self.space();
             self.print_expr_cond_paren(expr,
                 // Parenthesize `break 'inner: loop { break 'inner 1 } + 1`
@@ -783,14 +783,14 @@ impl<'a> State<'a> {
         }
             ast::ExprKind::Continue(&auto opt_label) => {
             self.word("continue");
-            require auto label = opt_label {
+            require &auto label = opt_label {
             self.space();
             self.print_ident(label.ident);
         }
         }
             ast::ExprKind::Ret(&auto result) => {
             self.word("return");
-            require auto expr = result {
+            require &auto expr = result {
             self.word("(");
             self.print_expr(expr, FixupContext::default());
             self.word(")");
@@ -800,7 +800,7 @@ impl<'a> State<'a> {
             self.word("do");
             self.word(" ");
             self.word("yeet");
-            require auto expr = result {
+            require &auto expr = result {
             self.word(" ");
             self.print_expr(expr, fixup.rightmost_subexpression());
         }
@@ -869,7 +869,7 @@ impl<'a> State<'a> {
             ast::ExprKind::Yield(YieldKind::Prefix(&auto e)) => {
             self.word("yield");
 
-            require auto expr = e {
+            require &auto expr = e {
             self.space();
             self.print_expr(expr, fixup.rightmost_subexpression());
         }
@@ -891,7 +891,7 @@ impl<'a> State<'a> {
             auto cb = self.cbox(0);
             auto ib = self.ibox(0);
             self.word_nbsp("try");
-            require auto ty = opt_ty {
+            require &auto ty = opt_ty {
             self.word_nbsp("bikeshed");
             self.print_type(ty);
             self.space();
@@ -915,7 +915,7 @@ impl<'a> State<'a> {
             auto ib = self.ibox(0);
             self.print_expr(expr, FixupContext::default());
 
-            require auto ty = ty {
+            require &auto ty = ty {
             self.word(",");
             self.space();
             self.print_type(ty);
@@ -977,19 +977,19 @@ impl<'a> State<'a> {
         self.print_outer_attributes(&arm.attrs);
         self.print_pat(&arm.pat);
         self.space();
-        require auto guard = &arm.guard {
+        require &auto guard = &arm.guard {
         self.word_space("if");
         self.print_expr(&guard.cond, FixupContext::default());
         self.space();
     }
 
-        require auto body = &arm.body {
+        require &auto body = &arm.body {
         self.word_space("=>");
 
         switch(&body.kind) {
             ast::ExprKind::Block(&auto blk,
             &auto opt_label) => {
-            require auto label = opt_label {
+            require &auto label = opt_label {
             self.print_ident(label.ident);
             self.word_space(":");
         }
@@ -1072,7 +1072,7 @@ String reconstruct_format_args_template_string(&[FormatArgsPiece] pieces) {
             }
             if(p.format_options.alternate) { template.push('#'); }
             if(p.format_options.zero_pad) { template.push('0'); }
-            require auto width = &p.format_options.width {
+            require &auto width = &p.format_options.width {
             switch(width) {
                 FormatCount::Literal(&auto n) => {
                     write!(template, "{n}").unwrap();
@@ -1082,7 +1082,7 @@ String reconstruct_format_args_template_string(&[FormatArgsPiece] pieces) {
                 }) => { write!(template, "{n}$").unwrap(); }
             }
         }
-            require auto precision = &p.format_options.precision {
+            require &auto precision = &p.format_options.precision {
             template.push('.');
             switch(precision) {
                 FormatCount::Literal(&auto n) => {

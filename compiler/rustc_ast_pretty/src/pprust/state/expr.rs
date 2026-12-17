@@ -1136,6 +1136,17 @@ fn expr_ends_with_dot(expr: &ast::Expr) -> bool {
     }
 }
 
+impl<'a> State<'a> {
+    /// CRust: the value of a require, written back as Rust: `{ trait CrsRequire … CrsRequire::crs_require(v) }`.
+    pub(super) fn print_crs_opened(&mut self, value: &ast::Expr) {
+        self.word("{ ");
+        self.word(CRS_REQUIRE_RS);
+        self.word(" CrsRequire::crs_require(");
+        self.print_expr(value, FixupContext::default());
+        self.word(") }");
+    }
+}
+
 // core::ops::Require written as items of its own, for Rust written back from CRust (print_expr_call above).
 // Rust 로 되돌릴 때 core::ops::Require 대신 그 자리에 쓰는 트레이트.
 const CRS_REQUIRE_RS: &str = "trait CrsRequire<T> { fn crs_require(self) -> ::core::option::Option<T>; } \

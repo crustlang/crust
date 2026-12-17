@@ -338,17 +338,25 @@ bool_comparison = "allow"
 | `(T a) -> 몸통` | 클로저 | 정확 |
 | `const u32 f()`, `async`, `unsafe`, `extern "C"` 함수 | `const fn` 등 그대로 | 정확 |
 | `x in [a, b..=c]`, `x in list` | `x == a \|\| (b <= x && x <= c)`, `list.contains(&x)` | 정의 |
-| `require T x = v else { }` | `let Some(x): Option<T> = core::ops::Require::open(v) else { }` | **흉내** |
+| `require T x = v else { }`, `require T x = v { }` | `let <_>::crs_require(x) = v else { }`, `if let …` (타입 검사가 `Some`/`Ok`를 고른다) | 정확 (2026-12-17부터) |
+| `require T x = v catch(E e) { }` | `match v { Ok(x) => …, Err(e) => { } }` | 정확 |
 | 패턴 안에서 타입을 적은 이름: `for (&str s in …)`, `Some(u32 n) =>`, `while (Some(u32 n) = …)` | 이름만 묶고 블록 첫머리에 `let n: u32 = n;` | **흉내** |
 | 매크로 인자 안의 `is`: `println!("{}", n is 0..=9)` | `match (&(match n { … }),) { (__crs0,) => println!("{}", *__crs0) }` | **흉내** |
 
-흉내 셋의 어긋남:
+흉내였다가 옮긴 것:
 
-- **`require`**: 값을 `Require::open`(우리가 core에 넣은 트레이트)으로 연다. Option인지 Result인지는 타입 검사 때에야
-  알 수 있어서다. 이 트레이트는 const 트레이트로는 아직 불안정하다. 그래서 const 함수 안의 `require`는 에러가 나는데,
-  같은 뜻의 Rust `let Some(n) = v else { … }`는 stable에서 된다. `?`처럼 span에 "내부 불안정 기능 허용" 표시를 붙여 봤지만,
-  const 검사는 그 표시로 통과시켜 주지 않았다(2026-12-17 시험). 변환기는 const 함수의 let-else를
-  `choose(v) { Some(auto n) => n, _ => { return(0); } }`로 쓴다. 이것도 let-else가 아니라 match다.
+- **`require`** (2026-12-17 옮김): 전에는 값을 `Require::open`(우리가 core에 넣은 트레이트)으로 열었다. Option인지
+  Result인지는 타입 검사 때에야 알 수 있어서다. 그 트레이트가 const 트레이트로는 불안정해서 const 함수 안의 `require`가
+  에러였다(같은 뜻의 Rust `let Some(n) = v else`는 stable에서 된다). `?`처럼 span에 "내부 불안정 기능 허용" 표시를 붙여
+  봤지만 const 검사가 통과시켜 주지 않았다. 지금은 rustc 안에 자리를 두었다. 다리는 `let <_>::crs_require(x) = v else`를
+  내리고, 타입 검사(`rustc_hir_typeck/src/pat.rs`, `crs_require_ctor`)가 값의 타입을 보고 이 패턴을 `Some(x)`나 `Ok(x)`로
+  정한다. `Self::Variant(x)`가 타입을 본 뒤에 정해지는 것과 같은 장치라, 그 뒤(MIR, 빠진 갈래 검사)는 손대지 않았다.
+  그래서 Rust의 let-else, if-let 그대로이고 const 함수 안에서도 된다. 참조(`&Option<T>`)는 Rust 패턴의 참조 규칙 그대로라,
+  표시 없이 참조가 되는 이름에는 9장의 경고가 뜬다(`require &auto x = &v`). 변환기도 const 함수의 let-else를 `require`로
+  쓴다. Rust로 되돌릴 때(bootstrap 묶음)만 공식 Rust에 이 패턴이 없어서 `Some(x)`와 `CrsRequire` 트레이트로 쓴다.
+
+흉내로 남은 둘의 어긋남:
+
 - **패턴 안의 타입**: rustc에는 패턴 안에 타입을 적는 자리가 없다(let 전체 타입만 있다). 그래서 블록 첫머리에서 같은
   이름을 그 타입으로 다시 묶는다. 다시 묶는 let은 강제 변환 자리라서, 적은 타입이 검사가 아니라 변환이 된다.
   `for (&str name in names.iter())`는 `&String` 항목을 `&str`로 바꿔 받으며 통과한다. 이름이 가드나 뒤 항목에서만
@@ -1955,12 +1963,12 @@ require RoomId to = world::exit(self.room, dir) else {
 - 값은 `if` 조건처럼 읽는다(2026-12-10). 그래서 값 안의 구조체 리터럴(`Point { x = 1 }`)은 괄호로 묶는다.
   값 바로 뒤의 `{`는 아래 블록 모양의 시작이다.
 - 참조도 된다: `require &Text guide = &room.guide …`는 `&Option<Text>`에서 `&Text`를 꺼낸다.
-- 속(2026-12-17): 다리는 `require` 를 `core::ops::Require::open(값)` 으로 내린다. Rust 의 `?` 가
-  `core::ops::Try` 로 Option 과 Result 를 함께 받는 것과 같은 길이다. 어느 impl 인지는 타입 검사기가 고른다.
-  전에는 다리가 파일마다 `CrsRequire` 트레이트를 글자로 끼워 넣었다. 이제 core 안의 const 트레이트라 const 함수
-  안에서도 된다(`?` 처럼 `#![feature(const_try)]`). `Try` 를 그대로 쓰지 않은 것은 `Try` 가 참조(`&Option<T>`)를
-  받지 않아서다. 값이 열 수 없는 타입이면 "`require` opens an `Option` or a `Result` … not `i32`" 가 그 값에 뜬다.
-  Rust 로 되돌릴 때(`-Zunpretty=normal`)는 공식 Rust 의 core 에 없으니 그 자리에 트레이트를 함께 써서, 어디서나 빌드된다.
+- 속(2026-12-17 바꿈): 다리는 `require T x = v else`를 Rust의 let-else `let <_>::crs_require(x) = v else`로, 블록 형태를
+  `if let`으로 내린다. 타입 검사가 값의 타입을 보고 이 패턴을 Option이면 `Some(x)`, Result면 `Ok(x)`로 정한다(4.6).
+  그래서 const 함수 안에서도 된다. 값이 열 수 없는 타입이면 "`require` opens an `Option` or a `Result`, not `i32`"가 뜬다.
+  `catch` 형태는 Result만 받으니 처음부터 `Ok`와 `Err`를 적은 match다. Rust로 되돌릴 때(`-Zunpretty=normal`)는 공식 Rust에
+  이 패턴이 없으니 `Some(x)`와 그 자리에 쓴 `CrsRequire` 트레이트로 쓴다. core의 `Require` 트레이트는 이제 다리가 쓰지
+  않는다. stage0이 이 방식으로 바뀐 뒤에 뺀다.
 - 튜플을 풀어 받는다(2026-12-13): `require (usize at, &str text) = found else { return; }`. 보통 선언
   `(usize at, &str text) = pair;`(4장)와 같은 형태이고, `else`, `catch`, 블록, 묶음 어디에나 쓴다.
   괄호 안의 칸에 `= 값`이 있으면 묶음이고, 괄호 뒤에 `=`가 오면 튜플 풀기다.

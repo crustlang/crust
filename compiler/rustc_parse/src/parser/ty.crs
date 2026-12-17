@@ -1582,7 +1582,7 @@ impl<'a> Parser<'a> {
         &mut ast::Path fn_path, &mut ThinVec<GenericParam> lifetime_defs) {
         auto fn_path_segment = fn_path.segments.last_mut().unwrap();
         auto generic_args;
-            require auto p_args = &fn_path_segment.args {
+            require &auto p_args = &fn_path_segment.args {
             generic_args = *p_args.clone();
         } else {
             // Normally it wouldn't come here because the upstream should have parsed

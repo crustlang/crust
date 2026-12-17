@@ -700,12 +700,12 @@ impl<'a> Parser<'a> {
                     // Sub-expressions
                     PatKind::Range(&auto start, &auto end,
                     _) => {
-                    require auto start = start {
+                    require &auto start = start {
                     self.maybe_add_suggestions_then_emit(start.span, start.span,
                         true);
                 }
 
-                    require auto end = end {
+                    require &auto end = end {
                     self.maybe_add_suggestions_then_emit(end.span, end.span,
                         true);
                 }

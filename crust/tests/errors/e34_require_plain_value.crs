@@ -1,0 +1,8 @@
+// error: Option
+// require opens an Option or a Result: a plain value is an error, at the name it would make.
+// require 는 Option 이나 Result 를 연다. 그냥 값은 에러다.
+void main() {
+    i32 plain = 3;
+    require i32 n = plain else { return; }
+    println!("{n}");
+}

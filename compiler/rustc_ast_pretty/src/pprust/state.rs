@@ -1537,7 +1537,23 @@ impl<'a> State<'a> {
                 let ib2 = self.ibox(INDENT_UNIT);
                 self.print_local_decl(loc);
                 self.end(ib2);
-                if let Some((init, els)) = loc.kind.init_else_opt() {
+                if let Some((init, els)) = loc.kind.init_else_opt()
+                    && crs_require_inner(&loc.pat).is_some()
+                {
+                    // CRust: let <_>::crs_require(x) = v else { … } (see crs_require_inner). The opened value
+                    // ends in a } , which Rust does not take right before else: it goes in ( ).
+                    self.nbsp();
+                    self.word_space("=");
+                    self.popen();
+                    self.print_crs_opened(init);
+                    self.pclose();
+                    if let Some(els) = els {
+                        let cb = self.cbox(INDENT_UNIT);
+                        let ib = self.ibox(INDENT_UNIT);
+                        self.word(" else ");
+                        self.print_block(els, cb, ib);
+                    }
+                } else if let Some((init, els)) = loc.kind.init_else_opt() {
                     self.nbsp();
                     self.word_space("=");
                     self.print_expr_cond_paren(
@@ -1666,6 +1682,10 @@ impl<'a> State<'a> {
         self.print_pat(pat);
         self.space();
         self.word_space("=");
+        if crs_require_inner(pat).is_some() {
+            self.print_crs_opened(expr);
+            return;
+        }
         self.print_expr_cond_paren(
             expr,
             fixup.needs_par_as_let_scrutinee(expr),
@@ -1949,6 +1969,14 @@ impl<'a> State<'a> {
                     self.word_space("@");
                     self.print_pat_paren_if_or(p);
                 }
+            }
+            // CRust: require's pattern is written back as Some(x), with the value opened by
+            // CrsRequire (print_crs_opened).
+            PatKind::TupleStruct(..) if let Some(inner) = crs_require_inner(pat) => {
+                self.word("::core::option::Option::Some");
+                self.popen();
+                self.print_pat(inner);
+                self.pclose();
             }
             PatKind::TupleStruct(qself, path, elts) => {
                 if let Some(qself) = qself {
@@ -2435,5 +2463,21 @@ impl<'a> State<'a> {
 
     pub(crate) fn attribute_to_string(&self, attr: &ast::Attribute) -> String {
         Self::to_string(|s| s.print_attribute(attr))
+    }
+}
+
+/// CRust: the pattern `require` lowers to, `<_>::crs_require(x)`: rustc's type check picks `Some`
+/// or `Ok` for it by the type of the value. Official Rust has no such pattern, so Rust written back
+/// from CRust matches `Some(x)` and opens the value through `CrsRequire` (expr.rs).
+fn crs_require_inner(pat: &ast::Pat) -> Option<&ast::Pat> {
+    if let PatKind::TupleStruct(Some(qself), path, pats) = &pat.kind
+        && matches!(qself.ty.kind, ast::TyKind::Infer)
+        && let [segment] = &path.segments[..]
+        && segment.ident.name.as_str() == "crs_require"
+        && let [inner] = &pats[..]
+    {
+        Some(inner)
+    } else {
+        None
     }
 }

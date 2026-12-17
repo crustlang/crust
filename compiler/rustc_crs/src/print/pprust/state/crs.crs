@@ -356,7 +356,7 @@ impl<'a> State<'a> {
     /// with their own layout and comments. Gives back false when the piece has no source text.
     /// 소스의 한 조각을 쓰인 그대로 옮긴다. 매크로는 Rust 그대로, 주석과 줄 바꿈도 그대로.
     pub(crate) bool print_verbatim(&mut self, rustc_span::Span span) {
-        require auto comments = &self.comments else { return(false); }
+        require &auto comments = &self.comments else { return(false); }
         if(span.from_expansion() || span.is_dummy()) { return(false); }
         require auto text = comments.sm.span_to_snippet(span) else {
             return(false);
@@ -787,7 +787,7 @@ impl<'a> State<'a> {
         auto old = std::mem::replace(&mut self.marks, true);
         self.print_pat(&arm.pat);
         self.marks = old;
-        require auto guard = &arm.guard {
+        require &auto guard = &arm.guard {
         self.word(" if ");
         self.print_expr(&guard.cond, FixupContext::default());
     }
@@ -896,13 +896,6 @@ impl<'a> State<'a> {
         if(self.print_all_kinds(loc)) { return; }
         auto init = loc.kind.init_else_opt();
         switch(init) {
-        // In a const the pattern stays a match: require goes through a trait that const code cannot call yet.
-        // const 안에서는 패턴이 match 로 남는다. require 는 const 코드가 아직 못 부르는 트레이트를 거친다.
-        Some((auto init,
-        Some(auto els))) if self.consts > 0 => {
-        self.print_let_else_choose(&loc.pat, init, els);
-        return;
-    }
         Some((auto init,
         Some(auto els))) => {
         switch(require_binding(&loc.pat)) {
@@ -1154,7 +1147,7 @@ impl<'a> State<'a> {
     /// Does the source of this value hold the name as a word of its own (in macro calls too)?
     /// 이 값의 소스에 그 이름이 한 단어로 나오는가.
     bool mentions(&self, &ast::Expr e, &str name) {
-        require auto comments = &self.comments else { return(true); }
+        require &auto comments = &self.comments else { return(true); }
         require auto text = comments.sm.span_to_snippet(e.span) else {
             return(true);
         }
@@ -1602,7 +1595,7 @@ impl<'a> State<'a> {
         mut thin_vec::ThinVec<ast::Stmt> stmts = thin_vec::ThinVec::new();
         mut auto caught = false;
         for((auto at, auto arm) in arms.iter().enumerate()) {
-            require auto body = &arm.body else { continue; }
+            require &auto body = &arm.body else { continue; }
             auto block = choose(&body.kind) {
                         ast::ExprKind::Block(&auto blk, None) => (**blk).clone(),
                         _ => *block_of(thin_vec::thin_vec![stmt_of(ast::StmtKind::Expr(body.clone()), body.span)],
@@ -1662,7 +1655,7 @@ impl<'a> State<'a> {
         }
             { self.pattern_steps(&arm.pat, &value, &mut steps); }
         } matched3:
-            require auto cond = &guard {
+            require &auto cond = &guard {
             mut auto parts = Vec::new();
             flatten_and(cond, &mut parts);
             for(auto part in parts) { self.part_steps(part, &mut steps); }

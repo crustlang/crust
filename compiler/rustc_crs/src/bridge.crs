@@ -636,7 +636,7 @@ impl<'a> Bridge<'a> {
                     span = ident.span,
                 });
         }
-            require auto inner = shape { self.typed_bindings(*inner, lets); }
+            require &auto inner = shape { self.typed_bindings(*inner, lets); }
         }
             Node::PatternTuple { &auto items, .. } | Node::PatternOr {
             &auto items
@@ -1086,11 +1086,16 @@ impl<'a> Bridge<'a> {
     }
 
     // require …, by its form:
-    //   T x = v else { … }           let Some(x): Option<T> = opened(v) else { … };   (one for each in a list)
+    //   T x = v else { … }           let <_>::crs_require(x) = v else { … }; let x: T = x;   (one for each in a list)
     //   T x = v catch(E e) { … }     let x: T = match v { Ok(held) => held, Err(e) => { let e: E = e; … } };
-    //   T x = v { … } else { … }     if let Some(x) = opened(v) && … { let x: T = x; … } else { … }
+    //   T x = v { … } else { … }     if let <_>::crs_require(x) = v && … { let x: T = x; … } else { … }
     //   T x = v { … } catch(E e) {…} match v { Ok(x) => { let x: T = x; … } Err(e) => { … } }  (one inside the next)
-    // opened() lets an Option, a Result and a reference to either be opened the same way.
+    // <_>::crs_require(x) is a pattern of rustc's own: its type check makes it Some(x) for an Option and Ok(x)
+    // for a Result (rustc_hir_typeck pat.rs, crs_require_ctor). So the forms with else are Rust's let-else and
+    // if-let as they are, in a const fn too. catch takes a Result alone, so it names Ok and Err itself.
+    // <_>::crs_require(x) 는 rustc 의 패턴이다. 타입 검사가 Option 이면 Some(x), Result 면 Ok(x) 로 만든다.
+    // 그래서 else 가 붙는 형태는 Rust 의 let-else, if-let 그대로다(const fn 안에서도). catch 는 Result 만 받으니
+    // Ok 와 Err 를 직접 적는다.
     Vec<ast::Stmt> r#require(&self, NodeId id) {
         (auto list, auto body, auto error, auto otherwise) = choose(&self.state.nodes[id]) { Node::Require {
             &auto list, &auto body, &auto error, &auto otherwise
@@ -1110,9 +1115,13 @@ impl<'a> Bridge<'a> {
                     (None,
                     None) => pairs.iter().flat_map(((&auto pattern, &auto value)) ->
                                 {
+                                // The typed names first: then the pattern leaves their mut to the second let.
+                                // 타입 적은 이름을 먼저 모은다. 그래야 패턴이 mut 를 두 번째 let 에 맡긴다.
+                                mut Vec<ast::Stmt> lets = Vec::new();
+                                self.typed_bindings(*pattern, &mut lets);
                                 mut Vec<ast::Stmt> stmts = Vec::new();
-                                auto value = self.lent(*value, &mut stmts);
-                                stmts.push(self.let_else(*pattern, value, otherwise.unwrap()));
+                                stmts.push(self.let_else(*pattern, self.expr(*value), otherwise.unwrap()));
+                                stmts.extend(lets);
                                 return(stmts);
                             }).collect(),
                     (None,
@@ -1139,9 +1148,9 @@ impl<'a> Bridge<'a> {
             });
     }
 
-    // A value of require … else: &something is first let to a hidden name, as Rust's let Some(x) = &temp() else
-    // keeps temp to the end of the block. Inside Require::open(…) it would be dropped at the end of the statement.
-    // require … else 의 값. &무엇 은 먼저 숨은 이름에 let 으로 받는다. Rust 의 let-else 처럼 임시값이 블록 끝까지 산다.
+    // A value of require … catch: &something is first let to a hidden name, so that temp lives to the end of the
+    // block, as with Rust's let x = &temp();.
+    // require … catch 의 값. &무엇 은 먼저 숨은 이름에 let 으로 받는다. 그래야 임시값이 블록 끝까지 산다.
     Box<ast::Expr> lent(&self, NodeId value, &mut Vec<ast::Stmt> stmts) {
         auto made = self.expr(value);
         if(!(&self.state.nodes[self.unwrapped(value)] is Node::Borrow { .. })) { return(made); }
@@ -1171,20 +1180,16 @@ impl<'a> Bridge<'a> {
 
     ast::Stmt let_else(&self, NodeId pattern, Box<ast::Expr> value,
         NodeId otherwise) {
-        auto pat = self.some_pat(self.pat(pattern), "option", "Option",
-                "Some");
+        auto pat = self.taken_pat(self.pat(pattern));
         auto span = pat.span;
-        auto ty = self.global_ty(&["core", "option", "Option"],
-                self.pattern_type(pattern), span);
-        auto init = self.opened(value, span, None);
         mut auto otherwise = self.block(otherwise);
         ends_in_value(&mut otherwise);
         auto local = Box::new(ast::Local {
                     id = DUMMY_NODE_ID,
                     super_ = None,
                     pat,
-                    ty = Some(ty),
-                    kind = LocalKind::InitElse(init, otherwise),
+                    ty = None,
+                    kind = LocalKind::InitElse(value, otherwise),
                     span,
                     colon_sp = None,
                     attrs = AttrVec::new(),
@@ -1315,7 +1320,7 @@ impl<'a> Bridge<'a> {
                     Node::Declaration {
                     &auto mutable, &auto declared, &auto name, &auto value
                     } => {
-                    require auto found = declared {
+                    require &auto found = declared {
                         lets.push(self.retyped(*name, *mutable, *found));
                     }
                     auto pat = self.binding(*name, *mutable && declared.is_none());
@@ -1472,17 +1477,16 @@ impl<'a> Bridge<'a> {
             });
     }
 
-    // if let Some(a) = opened(x, A) && let Some(b) = opened(y, B) { … } else { … }
+    // if let <_>::crs_require(a) = x && let <_>::crs_require(b) = y { let a: A = a; let b: B = b; … } else { … }
     Box<ast::Expr> if_present(&self, &[(NodeId, NodeId)] pairs, NodeId run,
         Option<NodeId> otherwise) {
         mut Option<Box<ast::Expr>> test = None;
+        mut Vec<ast::Stmt> lets = Vec::new();
         for((&auto pattern, &auto value) in pairs.iter()) {
-            auto pat = self.some_pat(self.pat(*pattern), "option", "Option",
-                    "Some");
+            self.typed_bindings(*pattern, &mut lets);
+            auto pat = self.taken_pat(self.pat(*pattern));
             auto span = pat.span;
-            auto opened = self.opened(self.expr(*value), span,
-                    Some(self.pattern_type(*pattern)));
-            auto one = self.made(ExprKind::Let(pat, opened, span,
+            auto one = self.made(ExprKind::Let(pat, self.expr(*value), span,
                         Recovered::No), span);
             test =
                 Some(choose(test) {
@@ -1496,7 +1500,10 @@ impl<'a> Bridge<'a> {
         }
         auto test = test.unwrap_or_else(() ->
                     self.psess.dcx().fatal("require has nothing to take"));
-        auto block = self.block(run);
+        mut auto block = self.block(run);
+        for((auto at, auto found) in lets.into_iter().enumerate()) {
+            block.stmts.insert(at, found);
+        }
         auto span = test.span.to(block.span);
         auto otherwise = otherwise.map((auto found) ->
                     {
@@ -1596,84 +1603,26 @@ impl<'a> Bridge<'a> {
                 }));
     }
 
-    // ::core::ops::Require::open(value): an Option, a Result, or a reference to either, opened as an Option.
-    // Each kind has one impl in core, so rustc picks the one that fits, as it picks Try for ? .
-    // core 의 Require 로 연다. 종류마다 impl 이 하나라 rustc 가 맞는 것을 고른다(? 의 Try 처럼).
-    // With a type, the value is first held under that type: { …; let __crs_found: Option<T> = …; __crs_found }.
-    // So the name a require makes is checked where it is taken out, and needs no second let in the block.
-    Box<ast::Expr> opened(&self, Box<ast::Expr> value, Span span,
-        Option<Box<ast::Ty>> ty) {
-        mut ThinVec<ast::Stmt> stmts = ThinVec::new();
-        auto callee = self.global_path(&["core", "ops", "Require", "open"], span);
-        auto taken = self.made(ExprKind::Path(None,
-                    ast::Path::from_ident(Ident::new(Symbol::intern(VALUE),
-                            span))), span);
-        auto call = self.made(ExprKind::Call(self.made(ExprKind::Path(None,
-                            callee), span), ThinVec::from([taken])), span);
-        auto last = choose(ty) {
-                    Some(auto found) => {
-                    auto held = Ident::new(Symbol::intern(FOUND), span);
-                    auto local = Box::new(ast::Local {
-                                id = DUMMY_NODE_ID,
-                                super_ = None,
-                                pat = Box::new(ast::Pat {
-                                        id = DUMMY_NODE_ID,
-                                        kind = PatKind::Ident(BindingMode::NONE, held, None),
-                                        span,
-                                    }),
-                                ty = Some(self.global_ty(&["core", "option", "Option"],
-                                        found, span)),
-                                kind = LocalKind::Init(call),
-                                span,
-                                colon_sp = None,
-                                attrs = AttrVec::new(),
-                                tokens = None,
-                            });
-                    stmts.push(ast::Stmt {
-                            id = DUMMY_NODE_ID,
-                            kind = StmtKind::Let(local),
-                            span,
-                        });
-                    yield self.made(ExprKind::Path(None,
-                            ast::Path::from_ident(held)), span);
-                }
-                    None => call,
-                };
-        stmts.push(ast::Stmt {
-                id = DUMMY_NODE_ID,
-                kind = StmtKind::Expr(last),
-                span,
-            });
-        auto block = Box::new(ast::Block {
-                    stmts,
-                    id = DUMMY_NODE_ID,
-                    rules = BlockCheckMode::Default,
-                    span,
+    // <_>::crs_require(inner): rustc's type check makes it Some(inner) for an Option and Ok(inner) for a Result,
+    // by the type of the value (rustc_hir_typeck pat.rs, crs_require_ctor).
+    // 타입 검사가 값의 타입을 보고 Option 이면 Some(inner), Result 면 Ok(inner) 로 만든다.
+    Box<ast::Pat> taken_pat(&self, Box<ast::Pat> inner) {
+        auto span = inner.span;
+        auto qself = Box::new(ast::QSelf {
+                    ty = Box::new(ast::Ty { id = DUMMY_NODE_ID, kind = TyKind::Infer, span }),
+                    path_span = span,
+                    position = 0,
                 });
-
-        // The value goes into a match first, not into the block: then what it borrows for a while (a
-        // borrow_mut() guard) lives on to the end of the if, as in Rust's if let. In the last line of a block
-        // it would be dropped at the end of the block (Rust 2024).
-        // 값은 블록이 아니라 match 에 먼저 넣는다. 그래야 잠깐 빌린 것(borrow_mut() 가드)이 Rust 의 if let
-        // 처럼 if 가 끝날 때까지 산다. 블록의 마지막 줄에 두면 블록이 끝날 때 버려진다(Rust 2024).
-        auto inner = self.made(ExprKind::Block(block, None), span);
-        auto named = Ident::new(Symbol::intern(VALUE), span);
-        auto arm = ast::Arm {
-                attrs = AttrVec::new(),
-                pat = Box::new(ast::Pat {
-                        id = DUMMY_NODE_ID,
-                        kind = PatKind::Ident(BindingMode::NONE, named, None),
-                        span,
-                    }),
-                guard = None,
-                body = Some(inner),
+        auto path = ast::Path {
                 span,
-                id = DUMMY_NODE_ID,
-                is_placeholder = false,
+                segments = ThinVec::from([PathSegment::from_ident(Ident::new(Symbol::intern(REQUIRED), span))]),
             };
 
-        return(self.made(ExprKind::Match(value, ThinVec::from([arm]),
-                    MatchKind::Prefix), span));
+        return(Box::new(ast::Pat {
+                    id = DUMMY_NODE_ID,
+                    kind = PatKind::TupleStruct(Some(qself), path, ThinVec::from([*inner])),
+                    span,
+                }));
     }
 
     // <T, 'a, …> of ours as rustc's generic arguments.
@@ -2172,7 +2121,7 @@ impl<'a> Bridge<'a> {
 
     // pub as it was written: pub(crate), pub(in path) and the rest are read by rustc itself.
     Visibility visibility(&self, &Option<Token> public, Span at) {
-        require auto word = public else {
+        require &auto word = public else {
             return(Visibility {
                     kind = VisibilityKind::Inherited,
                     span = at.shrink_to_lo(),
@@ -2966,7 +2915,7 @@ impl<'a> Bridge<'a> {
         header.safety = Safety::Unsafe(ident.span.shrink_to_lo());
     }
         // extern "C" u32 doubled(…)  →  extern "C" fn doubled(…) -> u32
-        require auto found = abi {
+        require &auto found = abi {
         auto span = self.span(*found);
         auto text = self.text(*found);
         auto symbol = Symbol::intern(&text[1..text.len() - 1]);
@@ -3667,7 +3616,7 @@ impl<'a> Bridge<'a> {
         mut auto span = target.span;
         mut ThinVec<PathSegment> segments = ThinVec::new();
         mut auto position = 0;
-        require auto found = traitPath {
+        require &auto found = traitPath {
             auto path = self.type_path(*found);
             position = path.segments.len();
             span = span.to(path.span);
@@ -4317,8 +4266,8 @@ impl<'a> Bridge<'a> {
                     auto from = from.map((auto found) -> self.expr(found));
                     auto to = to.map((auto found) -> self.expr(found));
                     mut auto span = self.span(*operator);
-                    require auto found = &from { span = found.span.to(span); }
-                    require auto found = &to { span = span.to(found.span); }
+                    require &auto found = &from { span = found.span.to(span); }
+                    require &auto found = &to { span = span.to(found.span); }
                     yield self.made(ExprKind::Range(from, to, limits), span);
                 }
                     Node::Cast {
@@ -4703,8 +4652,8 @@ impl<'a> Bridge<'a> {
 // Names the bridge makes up for require: the hidden name of a value held for a moment, and the trait
 // and the method that open what is required. (Constants, as rustc wants for a fixed text it interns.)
 const &str HELD = "__crs_held";
-const &str FOUND = "__crs_found";
-const &str VALUE = "__crs_value";
+// The name of require's pattern, <_>::crs_require(x): rustc's type check looks for it.
+const &str REQUIRED = "crs_require";
 
 // A yield as the last statement of its own block becomes the block's tail value, as Rust writes it: { …; v }.
 // Says whether some other yield still breaks out to the label (one inside an if, a loop …).

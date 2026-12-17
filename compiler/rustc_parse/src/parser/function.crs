@@ -800,7 +800,7 @@ impl<'a> Parser<'a> {
                     debug!("parse_param_general ident_to_pat");
                     auto parser_snapshot_before_ty = this.create_snapshot_for_diagnostic();
                     mut auto ty = this.parse_ty_for_param();
-                    require auto t = &ty {
+                    require &auto t = &ty {
                     switch(&t.kind) {
                         TyKind::Path(_, Path { &auto segments, ..
                         }) => {

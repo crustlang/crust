@@ -881,7 +881,7 @@ pub trait PrintState<'a>: std::ops::Deref<Target = pp::Printer> +
 
     void print_mac_def(&mut self, &ast::MacroDef macro_def, &Ident ident,
         Span sp, impl FnOnce(&mut Self) print_visibility) {
-        require auto eii_decl = &macro_def.eii_declaration {
+        require &auto eii_decl = &macro_def.eii_declaration {
         self.word("#[eii_declaration(");
         self.print_path(&eii_decl.foreign_item, false, 0);
         if(eii_decl.impl_unsafe) {
@@ -920,7 +920,7 @@ pub trait PrintState<'a>: std::ops::Deref<Target = pp::Printer> +
         if(segment.ident.name !=
             kw::PathRoot) {
         self.print_ident(segment.ident);
-        require auto args = &segment.args {
+        require &auto args = &segment.args {
         self.print_generic_args(args, colons_before_params);
     }
     }
@@ -1313,11 +1313,11 @@ impl<'a> State<'a> {
         switch(&pat.kind) {
             rustc_ast::TyPatKind::Range(&auto start, &auto end,
             &auto include_end) => {
-            require auto start = start {
+            require &auto start = start {
             self.print_expr_anon_const(start, &[]);
         }
             self.word("..");
-            require auto end = end {
+            require &auto end = end {
             if(include_end.node is RangeEnd::Included(_)) { self.word("="); }
             self.print_expr_anon_const(end, &[]);
         }
@@ -1438,7 +1438,7 @@ impl<'a> State<'a> {
             for(auto item_segment in &path.segments) {
                 self.word("::");
                 self.print_ident(item_segment.ident);
-                require auto args = &item_segment.args {
+                require &auto args = &item_segment.args {
                 self.print_generic_args(args, false);
             }
             }
@@ -1491,7 +1491,7 @@ impl<'a> State<'a> {
             self.word(",");
             self.space();
 
-            require auto variant = variant {
+            require &auto variant = variant {
             self.print_ident(*variant);
             self.word(".");
         }
@@ -1926,7 +1926,7 @@ impl<'a> State<'a> {
                             } => {
                             s.word("sym");
                             s.space();
-                            require auto qself = &sym.qself {
+                            require &auto qself = &sym.qself {
                             s.print_qpath(&sym.path, qself, true);
                         } else { s.print_path(&sym.path, true, 0); }
                         }
@@ -1957,7 +1957,7 @@ impl<'a> State<'a> {
 
     void print_local_decl(&mut self, &ast::Local loc) {
         self.print_pat(&loc.pat);
-        require auto ty = &loc.ty {
+        require &auto ty = &loc.ty {
         self.word_space(":");
         self.print_type(ty);
     }
@@ -1983,7 +1983,7 @@ impl<'a> State<'a> {
         for(auto item_segment in &path.segments[qself.position..]) {
             self.word("::");
             self.print_ident(item_segment.ident);
-            require auto args = &item_segment.args {
+            require &auto args = &item_segment.args {
             self.print_generic_args(args, colons_before_params);
         }
         }
@@ -2031,7 +2031,7 @@ impl<'a> State<'a> {
             }
             if(marked) { self.word_nbsp("auto"); }
             self.print_ident(*ident);
-            require auto p = sub {
+            require &auto p = sub {
             self.space();
             self.word_space("@");
             self.print_pat_paren_if_or(p);
@@ -2039,7 +2039,7 @@ impl<'a> State<'a> {
         }
             PatKind::TupleStruct(&auto qself, &auto path,
             &auto elts) => {
-            require auto qself = qself {
+            require &auto qself = qself {
             self.print_qpath(path, qself, true);
         } else { self.print_path(path, true, 0); }
             self.popen();
@@ -2055,7 +2055,7 @@ impl<'a> State<'a> {
             &auto path) => { self.print_qpath(path, qself, false); }
             PatKind::Struct(&auto qself, &auto path, &auto fields,
             &auto etc) => {
-            require auto qself = qself {
+            require &auto qself = qself {
             self.print_qpath(path, qself, true);
         } else { self.print_path(path, true, 0); }
             self.nbsp();
@@ -2130,7 +2130,7 @@ impl<'a> State<'a> {
             PatKind::Range(&auto begin, &auto end, Spanned {
             node = &auto end_kind, ..
             }) => {
-            require auto e = begin {
+            require &auto e = begin {
             self.print_expr(e, FixupContext::default());
         }
             switch(end_kind) {
@@ -2142,7 +2142,7 @@ impl<'a> State<'a> {
                 }
                 RangeEnd::Excluded => { self.word(".."); }
             }
-            require auto e = end {
+            require &auto e = end {
             self.print_expr(e, FixupContext::default());
         }
         }
@@ -2299,7 +2299,7 @@ impl<'a> State<'a> {
                     s.nbsp();
                 }
                     s.print_ident(param.ident);
-                    require auto default = default {
+                    require &auto default = default {
                     s.space();
                     s.word_space("=");
                     s.print_type(default);
@@ -2317,7 +2317,7 @@ impl<'a> State<'a> {
                     s.word_nbsp(":");
                     s.print_type_bounds(&param.bounds);
                 }
-                    require auto default = default {
+                    require &auto default = default {
                     s.space();
                     s.word_space("=");
                     s.print_expr(&default.value, FixupContext::default());

@@ -1011,7 +1011,7 @@ impl<'a> Parser<'a> {
 
         auto until_expr_span = span.to(self.prev_token.span);
 
-        require auto of_trait = of_trait else {
+        require &mut auto of_trait = of_trait else {
             return(Err(self.dcx().create_err(diagnostics::ImplReuseInherentImpl {
                             span = until_expr_span,
                         })));
@@ -3198,7 +3198,7 @@ impl<'a> Parser<'a> {
     Option<Box<Expr>> try_recover_const_missing_semi(&mut self,
         &Option<Box<Expr>> rhs, Span const_span) {
         if(self.token == TokenKind::Semi) { return(None); }
-        require auto rhs = rhs else { return(None); }
+        require &auto rhs = rhs else { return(None); }
         if(!self.in_fn_body || !self.may_recover() ||
             rhs.span.from_expansion()) { return(None); }
         switch(self.missing_semi_from_binop("const", rhs,

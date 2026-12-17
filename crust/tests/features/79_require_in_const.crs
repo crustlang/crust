@@ -1,0 +1,43 @@
+// expect: 8 42 0 3|7 seven|got 5|both 3
+// require T x = v else { … } is Rust's let-else: rustc's type check picks Some for an Option and Ok for a Result by the
+// type of the value, so it works in a const fn too. The block forms are if let, and a list ( … ) joins them with &&.
+// require 는 Rust 의 let-else 다. 타입 검사가 값의 타입을 보고 Option 이면 Some, Result 면 Ok 를 고른다. 그래서 const fn
+// 안에서도 된다. 블록 형태는 if let 이고, ( … ) 목록은 && 로 잇는다.
+
+const u32 first(Option<u32> v) {
+    require u32 n = v else { return(0); }
+    return(n);
+}
+
+const u32 second(Result<u32, u8> v) {
+    require auto n = v else { return(1); }
+    return(n);
+}
+
+const u32 X = first(Some(3)) + second(Ok(4)) + second(Err(9));
+
+u32 parsed(&str text) {
+    require mut u32 n = text.parse() else { return(0); }
+    n += 1;
+    return(n);
+}
+
+usize sized(&Option<String> held) {
+    require &String text = held else { return(0); }
+    return(text.len());
+}
+
+void main() {
+    println!("{X} {} {} {}", parsed("41"), parsed("x"), sized(&Some(String::from("abc"))));
+    Option<(u32, &str)> pair = Some((7, "seven"));
+    require (u32 at, &str word) = pair else { return; }
+    println!("{at} {word}");
+    require u32 n = Some(5) {
+        println!("got {n}");
+    } else {
+        println!("none");
+    }
+    require (u32 a = Some(1), u32 b = "2".parse()) {
+        println!("both {}", a + b);
+    }
+}

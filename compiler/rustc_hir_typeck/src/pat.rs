@@ -410,7 +410,9 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
                 Some(self.resolve_pat_path(*hir_id, *span, qpath))
             }
             PatKind::Struct(ref qpath, ..) => Some(self.resolve_pat_struct(pat, qpath)),
-            PatKind::TupleStruct(ref qpath, ..) => Some(self.resolve_pat_tuple_struct(pat, qpath)),
+            PatKind::TupleStruct(ref qpath, ..) => {
+                Some(self.resolve_pat_tuple_struct(pat, qpath, expected))
+            }
             _ => None,
         };
         let adjust_mode = self.calc_adjust_mode(pat, opt_path_res);
@@ -1171,6 +1173,61 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
     // The fix writes the reference, `&auto x` (or `&mut auto x`). A name with a written type needs no
     // warning: its type is checked already (`Kind::Name(String x)` fails, `&String x` says it).
     // CRust: 참조를 통해 매치된 auto 이름은 표시 없이 참조가 된다. 늘 경고한다(lint 가 아니라 끌 수 없다).
+    /// CRust: `require T x = v else { … }` and `require T x = v { … }` come from the bridge as
+    /// `let <_>::crs_require(x) = v else { … }` and `if let <_>::crs_require(x) = v { … }`.
+    /// The type of the value picks the variant here: `Some` for an `Option`, `Ok` for a `Result`,
+    /// looking through references (match ergonomics then peels them, as for a written `Some(x)`).
+    /// After that it is Rust's own let-else or if-let, so it works in a const fn too.
+    /// `None` for every other path.
+    fn crs_require_ctor(
+        &self,
+        pat: &'tcx Pat<'tcx>,
+        qpath: &'tcx hir::QPath<'tcx>,
+        expected: Ty<'tcx>,
+    ) -> Option<
+        Result<
+            (Res, Option<crate::fn_ctxt::LoweredTy<'tcx>>, &'tcx [hir::PathSegment<'tcx>]),
+            ErrorGuaranteed,
+        >,
+    > {
+        let hir::QPath::TypeRelative(qself, segment) = *qpath else { return None };
+        if !matches!(qself.kind, hir::TyKind::Infer(())) || segment.ident.as_str() != "crs_require"
+        {
+            return None;
+        }
+        let tcx = self.tcx;
+        let mut ty = self.deeply_resolve_ignoring_regions_with_obligations(expected);
+        while let ty::Ref(_, inner, _) = ty.kind() {
+            ty = self.deeply_resolve_ignoring_regions_with_obligations(inner);
+        }
+        let name = match ty.kind() {
+            ty::Adt(def, _) if tcx.is_lang_item(def.did(), LangItem::Option) => sym::Some,
+            ty::Adt(def, _) if tcx.is_diagnostic_item(sym::Result, def.did()) => sym::Ok,
+            _ => {
+                let guar = match ty.error_reported() {
+                    Err(guar) => guar,
+                    Ok(()) if ty.is_ty_var() => self.dcx().span_err(
+                        pat.span,
+                        "the type of the value `require` opens must be known here",
+                    ),
+                    Ok(()) => self.dcx().span_err(
+                        pat.span,
+                        format!("`require` opens an `Option` or a `Result`, not `{ty}`"),
+                    ),
+                };
+                return Some(Err(guar));
+            }
+        };
+        let item = Ident::new(name, segment.ident.span);
+        let result = self
+            .resolve_fully_qualified_call(pat.span, item, ty, qself.span, pat.hir_id)
+            .map_err(|_| self.dcx().span_delayed_bug(pat.span, "`require` found no variant"));
+        self.write_resolution(pat.hir_id, result);
+        let res = result.map_or(Res::Err, |(kind, def_id)| Res::Def(kind, def_id));
+        let lowered = crate::fn_ctxt::LoweredTy { raw: ty, normalized: ty };
+        Some(Ok((res, Some(lowered), std::slice::from_ref(segment))))
+    }
+
     fn crs_implicit_borrow(&self, ident: Ident, mutbl: Mutability, expected: Ty<'tcx>) {
         if ident.span.from_expansion() {
             return;
@@ -1186,12 +1243,13 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
         let Ok(before) = source_map.span_to_prev_source(ident.span) else { return };
         let trimmed = before.trim_end();
         let Some(rest) = trimmed.strip_suffix("auto") else { return };
-        let rest = rest.trim_end();
-        // `&auto x`: the reference is written already. `xauto x` is no auto at all.
-        if rest.ends_with('&') || rest.ends_with("&mut") || rest.ends_with("& mut") {
+        // `xauto x` is no auto at all: look at what stands right in front of `auto`.
+        if rest.chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_') {
             return;
         }
-        if rest.chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+        let rest = rest.trim_end();
+        // `&auto x`: the reference is written already.
+        if rest.ends_with('&') || rest.ends_with("&mut") || rest.ends_with("& mut") {
             return;
         }
         let back = (before.len() - trimmed.len() + "auto".len()) as u32;
@@ -1863,6 +1921,7 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
         &self,
         pat: &'tcx Pat<'tcx>,
         qpath: &'tcx hir::QPath<'tcx>,
+        expected: Ty<'tcx>,
     ) -> Result<ResolvedPat<'tcx>, ErrorGuaranteed> {
         let tcx = self.tcx;
         let report_unexpected_res = |res: Res| {
@@ -1878,8 +1937,11 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
         };
 
         // Resolve the path and check the definition for errors.
-        let (res, opt_ty, segments) =
-            self.resolve_ty_and_res_fully_qualified_call(qpath, pat.hir_id, pat.span);
+        // CRust: the pattern of `require` picks its variant by the type of the value.
+        let (res, opt_ty, segments) = match self.crs_require_ctor(pat, qpath, expected) {
+            Some(found) => found?,
+            None => self.resolve_ty_and_res_fully_qualified_call(qpath, pat.hir_id, pat.span),
+        };
         if res == Res::Err {
             let e = self.dcx().span_delayed_bug(pat.span, "`Res::Err` but no error emitted");
             self.set_tainted_by_errors(e);
