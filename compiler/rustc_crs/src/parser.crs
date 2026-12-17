@@ -1101,42 +1101,21 @@ NodeId whileStatement(&mut Parser parser) {
     parser.at++;
 
     // while(Some(auto item) = stack.pop()): a pattern, an = and a value go round for as long as the value has
-    // that shape. An = standing alone in the parentheses tells it from a plain test.
-    // 패턴, =, 값: 값이 그 모양인 동안 돈다. 괄호 안에 홀로 선 = 가 그냥 조건과 가른다.
-    if(nextText(parser) != "auto" && hasLoneEqual(parser, parser.at)) {
+    // that shape. An = standing alone in the parentheses tells it from a plain test. Patterns and conditions
+    // may stand in any place, split by commas, and are tried in the order they are written:
+    // while(at != start, Some(Cell before) = came_from[at]).
+    // 패턴, =, 값: 값이 그 모양인 동안 돈다. 괄호 안에 홀로 선 = 가 그냥 조건과 가른다. 패턴과 조건은 쉼표로
+    // 나눠 어느 자리에든 올 수 있고, 쓴 순서대로 따진다.
+    if(nextText(parser) == "auto" || hasLoneEqual(parser, parser.at)) {
         parser.at++;
 
-        NodeId shape = pattern(parser);
-
-        expect(parser, "=");
-
-        NodeId value = expression(parser, ABOVE_ASSIGNMENT);
-        Vec<NodeId> guards = whileGuards(parser);
+        Vec<NodeId> items = whileItems(parser);
 
         expect(parser, ")");
 
         NodeId inside = braced(parser);
 
-        found = add(parser, Node::WhileMatches { pattern = shape, value, guards, body = inside });
-    } else if(nextText(parser) == "auto") {
-        parser.at++;
-
-        if(isDeclaration(parser)) {
-            explain(parser, words("while 의 조건(while condition)에 이름 하나만 쓸 수는 없습니다. 이름 하나는 늘 맞아서 조건이 못 됩니다", "a while condition cannot be a single name: a lone name always matches"), words("패턴을 씁니다: while (Some(auto x) = 값)", "use a pattern: while (Some(auto x) = value)"));
-        }
-
-        NodeId shape = headPattern(parser);
-
-        expect(parser, "=");
-
-        NodeId value = expression(parser, ABOVE_ASSIGNMENT);
-        Vec<NodeId> guards = whileGuards(parser);
-
-        expect(parser, ")");
-
-        NodeId inside = braced(parser);
-
-        found = add(parser, Node::WhileMatches { pattern = shape, value, guards, body = inside });
+        found = add(parser, Node::WhileMatches { items, body = inside });
     } else {
         NodeId test = condition(parser);
         NodeId inside = braced(parser);
@@ -1147,18 +1126,49 @@ NodeId whileStatement(&mut Parser parser) {
     return(found);
 }
 
-// while(Some(auto x) = stack.pop(), x > 0): conditions after commas, tested in order once the value has the
-// shape, as in with. The parser is after the value.
-// 쉼표 뒤의 조건들. 값이 그 모양일 때 차례로 따진다(with 에서처럼). 파서는 값 뒤에 서 있다.
-Vec<NodeId> whileGuards(&mut Parser parser) {
-    mut Vec<NodeId> guards = Vec::new();
+// while(Some(auto x) = stack.pop(), x > 0): the items split by commas, each a pattern = value (a Take) or a
+// condition, as in with. The parser is after the (.
+// 쉼표로 나뉜 항목들. 저마다 패턴 = 값(Take) 이거나 조건이다(with 에서처럼). 파서는 ( 뒤에 서 있다.
+Vec<NodeId> whileItems(&mut Parser parser) {
+    mut Vec<NodeId> items = Vec::new();
+    mut bool more = true;
 
-    while(isAt(parser, ",")) {
-        parser.at++;
-        guards.push(expression(parser, ABOVE_ASSIGNMENT));
+    while(more && parser.at < parser.tokens.len() && isAt(parser, ")") == false) {
+        items.push(whileItem(parser));
+
+        if(isAt(parser, ",")) {
+            parser.at++;
+        } else {
+            more = false;
+        }
     }
 
-    return(guards);
+    return(items);
+}
+
+// One item of a while: auto pattern = value, pattern = value, or a condition. A lone name is no test: it
+// always matches.
+// while 의 항목 하나: auto 패턴 = 값, 패턴 = 값, 또는 조건. 이름 하나는 늘 맞아서 조건이 못 된다.
+NodeId whileItem(&mut Parser parser) {
+    NodeId found;
+
+    if(isAt(parser, "auto") || loneEqualBefore(parser, parser.at)) {
+        if(isAt(parser, "auto") && isDeclaration(parser)) {
+            explain(parser, words("while 의 조건(while condition)에 이름 하나만 쓸 수는 없습니다. 이름 하나는 늘 맞아서 조건이 못 됩니다", "a while condition cannot be a single name: a lone name always matches"), words("패턴을 씁니다: while (Some(auto x) = 값)", "use a pattern: while (Some(auto x) = value)"));
+        }
+
+        NodeId shape = (isAt(parser, "auto") => headPattern(parser) else pattern(parser));
+
+        expect(parser, "=");
+
+        NodeId value = expression(parser, ABOVE_ASSIGNMENT);
+
+        found = add(parser, Node::Take { pattern = shape, value });
+    } else {
+        found = expression(parser, ABOVE_ASSIGNMENT);
+    }
+
+    return(found);
 }
 
 // Looks ahead over a statement: does an @ come before its first = (or ;)? Then it starts with a name bound to a

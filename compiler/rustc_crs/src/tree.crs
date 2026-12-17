@@ -209,9 +209,10 @@ pub variant Node {
     Unpack { NodeId pattern; NodeId value; },
     // while(auto pattern = value) { … }: goes round for as long as the value has that shape.
     // 값이 그 모양인 동안 돈다.
-    // guards: while(Some(auto x) = v, x > 0, x < 9), the conditions after the commas, as in with.
-    // guards: 쉼표 뒤의 조건들. with 에서처럼.
-    WhileMatches { NodeId pattern; NodeId value; Vec<NodeId> guards; NodeId body; },
+    // items: while(at != end, Some(auto x) = v, x > 0), each a Take or a condition, tried in their order, as in
+    // with.
+    // items: 저마다 Take 이거나 조건이고, 쓴 순서대로 따진다. with 에서처럼.
+    WhileMatches { Vec<NodeId> items; NodeId body; },
     // (a, b): a tuple value.
     // 튜플 값.
     Tuple { Vec<NodeId> items; },

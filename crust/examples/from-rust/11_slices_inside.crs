@@ -25,11 +25,7 @@ void main() {
     println!("{low} {high} {sums:?}");
 
     mut auto stack = vec![1, 2, 3];
-    loop {
-        with (stack.len() > 1, Some(auto top) = stack.pop()) {
-            println!("took {top}");
-            continue;
-        }
-        break;
+    while(stack.len() > 1, Some(auto top) = stack.pop()) {
+        println!("took {top}");
     }
 }

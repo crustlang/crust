@@ -1433,7 +1433,7 @@ pub(crate) Option<ast::Expr> tangled_while(&ast::Expr expr) {
     mut Vec<&ast::Expr> parts = Vec::new();
     flatten_and(test, &mut parts);
     auto lets = parts.iter().filter((auto part) -> matches!(part.kind, ast::ExprKind::Let(..))).count();
-    if(lets == 0 || parts.len() == 1 || one_let_first(&parts)) {
+    if(lets == 0 || flat_let_chain(&parts)) {
         return(None);
     }
     auto span = expr.span;
@@ -1448,13 +1448,13 @@ pub(crate) Option<ast::Expr> tangled_while(&ast::Expr expr) {
     return(Some(made(ast::ExprKind::Loop(round, label.clone(), span), span)));
 }
 
-/// let P = v && a && b: one let, first, and plain conditions after it. Such a while is written
-/// while(P = v, a, b) { … }.
-/// let 하나가 맨 앞에 있고 뒤는 그냥 조건들이다. 그런 while 은 while(P = v, a, b) 로 쓴다.
-pub(crate) bool one_let_first(&[&ast::Expr] parts) {
-    bool first = parts.first().is_some_and((auto part) -> matches!(part.kind, ast::ExprKind::Let(..)));
+/// a && let P = v && b: lets and plain conditions, in any order, and at least one let. Such a while is
+/// written while(a, P = v, b) { … }.
+/// let 과 그냥 조건들이 어떤 순서로든 있고 let 이 하나 이상이다. 그런 while 은 while(a, P = v, b) 로 쓴다.
+pub(crate) bool flat_let_chain(&[&ast::Expr] parts) {
+    bool one = parts.iter().any((auto part) -> matches!(part.kind, ast::ExprKind::Let(..)));
 
-    return(first && parts.iter().skip(1).all((auto part) -> !has_let(part)));
+    return(one && parts.iter().all((auto part) -> matches!(part.kind, ast::ExprKind::Let(..)) || !has_let(part)));
 }
 
 ast::Expr made(ast::ExprKind kind, rustc_span::Span span) {

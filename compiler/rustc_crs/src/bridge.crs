@@ -406,12 +406,17 @@ impl<'a> Bridge<'a> {
     }
 
     // The same for a block: the first `retyped` statements are the re-lets, and `body` is where the written body
-    // stands (a made block may reach further). Also used by while(pattern = v, cond).
+    // stands (a made block may reach further).
     // 블록에 대해 같은 일을 한다. 앞의 retyped 개 문장이 다시 묶는 let 이고, body 는 쓴 몸통의 자리다.
     void quiet_guard_names(&self, &mut Box<ast::Block> block, usize retyped, Span guard, Span body) {
-        auto source = self.psess.source_map();
-        auto guard_text = source.span_to_snippet(guard).unwrap_or_default();
-        auto body_text = source.span_to_snippet(body).unwrap_or_default();
+        auto guard_text = self.psess.source_map().span_to_snippet(guard).unwrap_or_default();
+        self.quiet_names_used_in(block, retyped, &guard_text, body);
+    }
+
+    // The same with the guard as text. while(a, P = v, b) hands in the text of what comes after its first item.
+    // 가드를 글로 받는다. while 은 첫 항목 뒤에 오는 것들의 글을 넘긴다.
+    void quiet_names_used_in(&self, &mut Box<ast::Block> block, usize retyped, &str guard_text, Span body) {
+        auto body_text = self.psess.source_map().span_to_snippet(body).unwrap_or_default();
         for(auto found in block.stmts.iter_mut().take(retyped)) {
             switch(&mut found.kind) {
                 StmtKind::Let(&mut auto local) => {
@@ -419,7 +424,7 @@ impl<'a> Bridge<'a> {
                         PatKind::Ident(_, &auto ident, None) => ident.name,
                         _ => { continue; }
                     };
-                    if(mentions(&guard_text, name.as_str()) && !mentions(&body_text, name.as_str())) {
+                    if(mentions(guard_text, name.as_str()) && !mentions(&body_text, name.as_str())) {
                         local.pat = Box::new(ast::Pat { id = DUMMY_NODE_ID, kind = PatKind::Wild, span = local.pat.span });
                     }
                 }
@@ -1321,6 +1326,56 @@ impl<'a> Bridge<'a> {
                 }
                     _ => self.condition(item),
                 });
+    }
+
+    // The test of while(…): its items joined by &&, in their order. A Take is let pattern = value, a condition
+    // is itself. The typed names of the patterns go into lets, and `later` picks up the text of what comes
+    // after the first item (a name only that text reads is not a stray). The span is the first item's.
+    // while 의 검사: 항목들을 쓴 순서대로 && 로 잇는다. Take 는 let, 조건은 그대로. 패턴의 타입 적은 이름은 lets 에,
+    // 첫 항목 뒤의 글은 later 에 모은다. span 은 첫 항목의 것이다.
+    (Box<ast::Expr>, Span) while_chain(&self, &[NodeId] items, &mut Vec<ast::Stmt> lets,
+        &mut String later) {
+        auto source = self.psess.source_map();
+        mut Option<Box<ast::Expr>> test = None;
+        mut Option<Span> first = None;
+        for(auto item in items.iter()) {
+            (auto one, auto read) = choose(&self.state.nodes[*item]) {
+                        Node::Take {
+                        &auto pattern, &auto value
+                        } => {
+                        self.typed_bindings(*pattern, lets);
+                        auto pat = self.pat(*pattern);
+                        auto value = self.expr(*value);
+                        auto read = value.span;
+                        auto span = pat.span.to(value.span);
+                        yield (self.made(ExprKind::Let(pat, value, span, Recovered::No), span), read);
+                    }
+                        _ => {
+                        auto cond = self.expr(*item);
+                        auto read = cond.span;
+                        yield (cond, read);
+                    }
+                    };
+            if(first.is_some()) {
+                later.push_str(&source.span_to_snippet(read).unwrap_or_default());
+                later.push('\n');
+            }
+            first = first.or(Some(one.span));
+            test =
+                Some(choose(test) {
+                            None => one,
+                            Some(auto before) => {
+                            auto joined = before.span.to(one.span);
+                            yield self.made(ExprKind::Binary(respan(one.span,
+                                        BinOpKind::And), before, one), joined);
+                        }
+                        });
+        }
+        auto test = test.unwrap_or_else(() ->
+                    self.psess.dcx().fatal("while has nothing to test"));
+        auto span = first.unwrap_or(test.span);
+
+        return((test, span));
     }
 
     // with (Ok(auto x) = v) { … } catch(E e) { … }: a match of the one pattern and the error.
@@ -4013,29 +4068,22 @@ impl<'a> Bridge<'a> {
                 }
                     // while(auto pattern = value) { … }  →  while let pattern = value { … }
                     // while(pattern = value, a, b) { … }  →  while let pattern = value && a && b { … }
+                    // while(a, pattern = value, b) { … }  →  while a && let pattern = value && b { … }
                     Node::WhileMatches {
-                    &auto pattern, &auto value, &auto guards, &auto body
+                    &auto items, &auto body
                     } => {
-                    auto value = self.expr(*value);
                     mut Vec<ast::Stmt> lets = Vec::new();
-                    self.typed_bindings(*pattern, &mut lets);
+                    mut String later = String::new();
+                    (auto test, auto span) = self.while_chain(items, &mut lets, &mut later);
                     usize retyped = lets.len();
-                    auto pat = self.pat(*pattern);
-                    auto span = pat.span.to(value.span);
-                    mut auto test = self.made(ExprKind::Let(pat, value, span,
-                                Recovered::No), span);
-                    mut Option<Span> guard_span = None;
-                    for(auto found in guards.iter()) {
-                        auto cond = self.expr(*found);
-                        auto whole = span.to(cond.span);
-                        guard_span = Some(guard_span.map_or(cond.span, (Span first) -> first.to(cond.span)));
-                        test = self.made(ExprKind::Binary(respan(cond.span, BinOpKind::And), test, cond), whole);
-                    }
                     (auto body,
                         auto label) = self.looped(() -> {
-                                mut auto block = self.block_with_types(*body, *pattern);
+                                mut auto block = self.block(*body);
                                 auto written = block.span;
-                                require Span at = guard_span { self.quiet_guard_names(&mut block, retyped, at, written); }
+                                for((auto at, auto found) in lets.into_iter().enumerate()) {
+                                    block.stmts.insert(at, found);
+                                }
+                                self.quiet_names_used_in(&mut block, retyped, &later, written);
                                 return(block);
                             });
                     yield self.made(ExprKind::While(test, body, label), span);

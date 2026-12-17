@@ -520,21 +520,24 @@ impl<'a> State<'a> {
             self.word("while(");
             mut Vec<&ast::Expr> parts = Vec::new();
             crs::flatten_and(test, &mut parts);
-            switch(&parts[0].kind) {
-                // while(Some(auto item) = stack.pop()), while(Some(auto item) = stack.pop(), item > 0)
-                ast::ExprKind::Let(&auto pat, &auto scrutinee,
-                ..) if crs::one_let_first(&parts) => {
-                auto old = std::mem::replace(&mut self.marks, true);
-                self.print_pat(pat);
-                self.marks = old;
-                self.word(" = ");
-                self.print_expr(scrutinee, FixupContext::default());
-                for(auto part in parts.iter().skip(1)) {
-                    self.word(", ");
-                    self.print_expr(part, FixupContext::default());
+            // while(Some(auto item) = stack.pop()), while(Some(auto item) = stack.pop(), item > 0),
+            // while(at != start, Some(auto before) = from[at]): the items in their order.
+            if(crs::flat_let_chain(&parts)) {
+                for((auto at, auto part) in parts.iter().enumerate()) {
+                    if(at > 0) { self.word(", "); }
+                    switch(&part.kind) {
+                        ast::ExprKind::Let(&auto pat, &auto scrutinee, ..) => {
+                            auto old = std::mem::replace(&mut self.marks, true);
+                            self.print_pat(pat);
+                            self.marks = old;
+                            self.word(" = ");
+                            self.print_expr(scrutinee, FixupContext::default());
+                        }
+                        _ => { self.print_expr(part, FixupContext::default()); }
+                    }
                 }
-            }
-                _ => { self.print_expr(test, FixupContext::default()); }
+            } else {
+                self.print_expr(test, FixupContext::default());
             }
             self.word(") ");
             self.sink = Some(crs::Sink::Drop);

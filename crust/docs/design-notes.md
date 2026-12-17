@@ -1499,8 +1499,12 @@ switch (tree) {                                     // 갈래 하나를 꺼내�
 
 - **`if`는 묻기만 한다.** ( ) 안에는 조건이 온다. `if (auto 패턴 = 값)`은 에러다: "if의 헤더에서는 값을 꺼낼 수 없습니다.
   갈래를 꺼내려면 switch (값) { 갈래(x) => { … } _ => {} }, Option과 Result는 require를 쓰세요".
-- **`while`은 조건 대신 선언 하나를 받을 수 있다.** `while (auto 패턴 = 값)`은 값이 패턴에 맞는 동안 돈다.
-  Rust로는 `while let 패턴 = 값 { … }`다. 선언과 조건을 한 헤더에 섞으면 에러다.
+- **`while`은 조건 대신 `패턴 = 값`을 받을 수 있다.** `while (Some(auto x) = 값)`은 값이 패턴에 맞는 동안 돈다.
+  Rust로는 `while let 패턴 = 값 { … }`다. 쉼표로 패턴과 조건을 여럿 이을 수 있고, 어느 자리에 와도 된다. 쓴 순서대로
+  따지며, 하나라도 안 맞으면 루프가 끝난다. Rust로는 `while a && let 패턴 = 값 && b { … }`다(45단계, 2026-12-17):
+  `while (at != start, Some(Cell before) = came_from[at])`는 `at != start`를 먼저 보고 나서 `came_from[at]`을 읽는다.
+  패턴이 만든 이름은 그 뒤의 항목과 블록에서 쓴다. 전에는 패턴이 맨 앞에 하나만 올 수 있어서, 조건을 먼저 봐야 하는
+  루프는 블록 안의 `require … else { break; }`로 돌아가야 했다.
   이름만 쓴 선언(`while (auto b = alive())`)도 에러다. 언제나 맞아서 조건이 못 되고, C++의 "b가 참인 동안"과 헷갈린다.
 - **논리식 안에서는 이름이 생기지 않는다.** `if (on && auto Tree::Leaf(n) = tree)`, `if (let …)`, 가드의
   `1 if let Tree::Leaf(n) = tree => …` 모두 에러다. `let`은 CRust의 낱말이 아니다. 가드에서는 `is`로 묻는다.

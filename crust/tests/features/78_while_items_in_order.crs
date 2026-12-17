@@ -1,0 +1,44 @@
+// expect: 3 2 1|4 6|a1 b2|5
+// while(…, …): patterns and conditions may stand in any place, split by commas, and are tried in the order they
+// are written; Rust's while a && let P = v && b. A name a pattern makes is there for the items after it and for
+// the body. The first loop tests at != 0 before it reads from[at], so it never reads from[0].
+// while(…, …): 패턴과 조건은 쉼표로 나눠 어느 자리에든 오고, 쓴 순서대로 따진다. 패턴이 만든 이름은 그 뒤의
+// 항목과 몸통에서 쓴다. 첫 루프는 from[at] 을 읽기 전에 at != 0 을 본다.
+#![deny(unused_variables)]
+
+void main() {
+    Option<usize> from[4] = [None, Some(0), Some(1), Some(2)];
+    mut usize at = 3;
+    mut Vec<String> way = Vec::from([at.to_string()]);
+
+    while(at != 0, Some(usize before) = from[at], before + 1 == at) {
+        at = before;
+        if(at > 0) { way.push(at.to_string()); }
+    }
+    println!("{}", way.join(" "));
+
+    mut Vec<u32> stack = Vec::from([1, 6, 4]);
+    mut Vec<String> even = Vec::new();
+
+    while(stack.len() > 1, Some(u32 top) = stack.pop(), top % 2 == 0) {
+        even.push(top.to_string());
+    }
+    println!("{}", even.join(" "));
+
+    mut std::vec::IntoIter<char> letters = Vec::from(['a', 'b']).into_iter();
+    mut std::vec::IntoIter<u32> numbers = Vec::from([1, 2, 3]).into_iter();
+    mut Vec<String> pairs = Vec::new();
+
+    while(Some(char letter) = letters.next(), Some(u32 number) = numbers.next()) {
+        pairs.push(format!("{letter}{number}"));
+    }
+    println!("{}", pairs.join(" "));
+
+    mut u32 count = 0;
+    mut std::ops::Range<u32> range = 0..9;
+
+    while(count < 5, Some(u32 step) = range.next(), step < 100) {
+        count++;
+    }
+    println!("{count}");
+}
