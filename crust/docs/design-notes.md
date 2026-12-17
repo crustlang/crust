@@ -310,6 +310,53 @@ bool_comparison = "allow"
 
 ---
 
+### 4.6 rustc 구조와의 대응 [표, 2026-12-17]
+
+원칙(2026-12-17, 형님): CRust 형태는 같은 뜻의 rustc 구조로 바로 내려서, 임시값 스코프, 강제 변환, const 규칙 같은 rustc의
+규칙을 그대로 물려받는다. `match`나 보조 트레이트로 흉내 내지 않는다. 판정은 셋이다: **정확**(rustc 구조 그대로),
+**흉내**(같은 뜻을 다른 구조로 꾸민 것, 어긋나는 곳이 있다), **정의**(Rust에 없는 연산이라 뜻을 우리가 정한 것).
+
+| CRust 형태 | 다리가 내리는 것 | 판정 |
+|---|---|---|
+| `T x = v;`, `auto x = v;` | `let x: T = v;` | 정확 |
+| `P = v;` (패턴으로 풀기) | `let P: (패턴에 적은 타입들) = v;` | 정확 |
+| `if (c) { } else { }` | `if c { } else { }` | 정확 |
+| `if (선언; c) { }` | `{ let …; if c { } }` | 정확 |
+| `c => a else b` | `if c { a } else { b }` (값) | 정확 |
+| `with (선언, P = v, c) { } else { }` | `if let P = v && c { } else { }` (let 체인) | 정확 |
+| `with (P = v) { } catch(E e) { }` | `match v { Ok(P) => { } Err(e) => { } }` | 정확 |
+| `while (c)`, `while (c, P = v, d)` | `while c`, `while c && let P = v && d` | 정확 |
+| `for (auto x in it)` | `for x in it` | 정확 |
+| `loop { }`, `{ } done:`, `goto done;` | `loop`, `'done: { }`, `break 'done;` | 정확 |
+| `switch (v) { }` / `choose (v) { }` | `match v { }` (문장 / 값) | 정확 |
+| 블록 갈래, `unsafe`, `try` 안의 `yield v;` | 라벨 블록과 `break 'crs_yield_N v` | 정확 |
+| `try { …; yield v; }` | rustc의 try 블록 | 정확 |
+| `x is P` (조건 안) / (그 밖) | `let P = x` / `match x { P => true, _ => false }` (= `matches!`) | 정확 |
+| `Type in [A, B];` (문장) | `let (A \| B): Type;` (빠진 갈래를 rustc가 잡는다) | 정확 |
+| `x++`, `x--` | `x += 1`, `x -= 1` | 정확 |
+| `return(v)`, `break`, `continue` | 그대로 | 정확 |
+| `(T a) -> 몸통` | 클로저 | 정확 |
+| `const u32 f()`, `async`, `unsafe`, `extern "C"` 함수 | `const fn` 등 그대로 | 정확 |
+| `x in [a, b..=c]`, `x in list` | `x == a \|\| (b <= x && x <= c)`, `list.contains(&x)` | 정의 |
+| `require T x = v else { }` | `let Some(x): Option<T> = core::ops::Require::open(v) else { }` | **흉내** |
+| 패턴 안에서 타입을 적은 이름: `for (&str s in …)`, `Some(u32 n) =>`, `while (Some(u32 n) = …)` | 이름만 묶고 블록 첫머리에 `let n: u32 = n;` | **흉내** |
+| 매크로 인자 안의 `is`: `println!("{}", n is 0..=9)` | `match (&(match n { … }),) { (__crs0,) => println!("{}", *__crs0) }` | **흉내** |
+
+흉내 셋의 어긋남:
+
+- **`require`**: 값을 `Require::open`(우리가 core에 넣은 트레이트)으로 연다. Option인지 Result인지는 타입 검사 때에야
+  알 수 있어서다. 이 트레이트는 const 트레이트로는 아직 불안정하다. 그래서 const 함수 안의 `require`는 에러가 나는데,
+  같은 뜻의 Rust `let Some(n) = v else { … }`는 stable에서 된다. `?`처럼 span에 "내부 불안정 기능 허용" 표시를 붙여 봤지만,
+  const 검사는 그 표시로 통과시켜 주지 않았다(2026-12-17 시험). 변환기는 const 함수의 let-else를
+  `choose(v) { Some(auto n) => n, _ => { return(0); } }`로 쓴다. 이것도 let-else가 아니라 match다.
+- **패턴 안의 타입**: rustc에는 패턴 안에 타입을 적는 자리가 없다(let 전체 타입만 있다). 그래서 블록 첫머리에서 같은
+  이름을 그 타입으로 다시 묶는다. 다시 묶는 let은 강제 변환 자리라서, 적은 타입이 검사가 아니라 변환이 된다.
+  `for (&str name in names.iter())`는 `&String` 항목을 `&str`로 바꿔 받으며 통과한다. 이름이 가드나 뒤 항목에서만
+  쓰이면 안 쓰는 이름 경고를 막는 보조 코드도 따로 든다(`quiet_guard_names`, `touched`).
+- **매크로 인자 안의 `is`**: 매크로 인자는 토큰이라 Rust 파서가 읽는다. 그래서 `is`를 매크로 밖으로 꺼내 match로 감싼다.
+  인자를 계산하는 순서와 임시값의 수명이 Rust에서 그 매크로를 직접 쓸 때와 조금 다를 수 있다.
+
+
 ## 5. 함수
 
 ### 5.1 선언 [구현]
