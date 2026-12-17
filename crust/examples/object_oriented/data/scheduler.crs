@@ -1,0 +1,76 @@
+// expect: run backup (priority 3, came 2nd)|run deploy (priority 3, came 5th)|run email (priority 2, came 1st)|run report (priority 2, came 4th)|run cleanup (priority 1, came 3rd)|5 tasks done
+// A scheduler, object-oriented: a Task knows how it ranks against another (Ord): higher priority first, then the
+// one that came first. The Scheduler hides the heap; it numbers the tasks as they come (submit) and hands out the
+// next one to run (next). The order lives in one place, the Ord of Task, and nowhere else.
+// 스케줄러를 객체지향으로. Task 는 다른 Task 와 견준 자기 순위를 안다(Ord): 우선순위가 높은 것 먼저, 그 다음 먼저 온
+// 것. Scheduler 는 힙을 숨기고, 오는 대로 일에 번호를 매기며(submit) 다음에 돌 일을 내준다(next). 순서는 한 곳, Task 의
+// Ord 에만 있다.
+
+use std::cmp::Ordering;
+use std::collections::BinaryHeap;
+
+#[derive(PartialEq, Eq)]
+struct Task {
+    &'static str name;
+    u8 priority;
+    usize arrival;
+}
+
+impl Ord for Task {
+    // Larger runs first: higher priority, then the earlier arrival.
+    // 큰 것이 먼저 돈다. 우선순위가 높은 것, 그 다음 먼저 온 것.
+    Ordering cmp(&self, &Task other) {
+        return(self.priority.cmp(&other.priority).then(other.arrival.cmp(&self.arrival)));
+    }
+}
+
+impl PartialOrd for Task {
+    Option<Ordering> partial_cmp(&self, &Task other) {
+        return(Some(self.cmp(other)));
+    }
+}
+
+#[derive(Default)]
+struct Scheduler {
+    BinaryHeap<Task> waiting;
+    usize arrived;
+}
+
+impl Scheduler {
+    void submit(&mut self, &'static str name, u8 priority) {
+        self.arrived += 1;
+        self.waiting.push(Task { name, priority, arrival = self.arrived });
+    }
+
+    Option<Task> next(&mut self) {
+        return(self.waiting.pop());
+    }
+}
+
+void main() {
+    mut Scheduler scheduler = Scheduler::default();
+
+    for((&str name, u8 priority) in [("email", 2), ("backup", 3), ("cleanup", 1), ("report", 2), ("deploy", 3)]) {
+        scheduler.submit(name, priority);
+    }
+
+    mut usize done = 0;
+
+    while(Some(Task task) = scheduler.next()) {
+        println!("run {} (priority {}, came {})", task.name, task.priority, ordinal(task.arrival));
+        done += 1;
+    }
+    println!("{done} tasks done");
+}
+
+// 1st, 2nd, 3rd, 4th …
+String ordinal(usize number) {
+    &str suffix = choose(number % 10) {
+        1 if number % 100 != 11 => "st",
+        2 if number % 100 != 12 => "nd",
+        3 if number % 100 != 13 => "rd",
+        _ => "th",
+    };
+
+    return(format!("{number}{suffix}"));
+}

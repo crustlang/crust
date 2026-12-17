@@ -1,0 +1,58 @@
+// expect: stage 1: 4 workers met|stage 2: 4 workers met|worker 0 read part 1: 46|worker 1 read part 2: 86|worker 2 read part 3: 126|worker 3 read part 0: 6
+// A barrier, functional: a worker is a function of its number that runs its stages one after another, and each
+// stage is a function too. The stages are a list of steps, each followed by a meeting at the barrier, so the worker
+// folds over the list. Workers are mapped out of their numbers into scoped threads, and their sums mapped to lines.
+// 장벽을 함수형으로. 일꾼은 제 번호의 함수이고 단계를 차례로 돌린다. 단계마다도 함수다. 단계들은 걸음의 목록이고
+// 걸음마다 뒤에 장벽에서의 만남이 따른다. 그래서 일꾼은 그 목록을 fold 한다. 일꾼들은 번호에서 scoped 스레드로 map
+// 하고, 그 합들은 줄로 map 한다.
+
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Barrier;
+use std::thread;
+
+const usize WORKERS = 4;
+const usize PART = 4;
+
+typedef Vec<AtomicU32> Table;
+
+void main() {
+    Table table = (0..WORKERS * PART).map((usize _) -> AtomicU32::new(0)).collect();
+    Barrier barrier = Barrier::new(WORKERS);
+    (&Table, &Barrier) shared = (&table, &barrier);
+    Vec<u32> sums = thread::scope((&thread::Scope<'_, '_> scope) ->
+        (0..WORKERS).map((usize worker) -> scope.spawn(move () -> work(shared.0, shared.1, worker)))
+        .collect::<Vec<thread::ScopedJoinHandle<'_, u32>>>()
+        .into_iter()
+        .map((thread::ScopedJoinHandle<'_, u32> h) -> h.join().unwrap_or(0))
+        .collect());
+
+    sums.iter().enumerate().for_each(((usize worker, &u32 sum)) -> println!("worker {worker} read part {}: {sum}", next(worker)));
+}
+
+usize next(usize worker) {
+    return((worker + 1) % WORKERS);
+}
+
+// Fill, meet, read, meet: the sum carried from step to step.
+// 채우고, 만나고, 읽고, 만난다. 합은 걸음에서 걸음으로 넘어간다.
+u32 work(&Table table, &Barrier barrier, usize worker) {
+    u32 fn(&Table, usize, u32) steps[2] = [fill, read];
+
+    return(steps.into_iter().zip(1..).fold(0, (u32 sum, (u32 fn(&Table, usize, u32) step, usize stage)) -> {
+        u32 after = step(table, worker, sum);
+
+        if(barrier.wait().is_leader()) { println!("stage {stage}: {WORKERS} workers met"); }
+
+        return(after);
+    }));
+}
+
+u32 fill(&Table table, usize worker, u32 sum) {
+    (0..PART).for_each((usize i) -> table[worker * PART + i].store((worker * 10 + i) as u32, Ordering::Relaxed));
+
+    return(sum);
+}
+
+u32 read(&Table table, usize worker, u32 _) {
+    return((0..PART).map((usize i) -> table[next(worker) * PART + i].load(Ordering::Relaxed)).sum());
+}

@@ -1,0 +1,56 @@
+// expect: December 2026|Su Mo Tu We Th Fr Sa|       1  2  3  4  5| 6  7  8  9 10 11 12|13 14 15 16 17 18 19|20 21 22 23 24 25 26|27 28 29 30 31|2026-12-25 is a Friday|February 2028 has 29 days, February 2100 has 28
+// A month calendar, procedural: the day of the week comes from Zeller's congruence, a single formula from the year,
+// month and day (January and February count as months 13 and 14 of the year before). A leap year divides by 4, but
+// not by 100 unless also by 400. The month is printed as a grid of seven columns, starting on Sunday.
+// 달력을 절차형으로. 요일은 젤러의 공식에서 나온다. 해, 달, 날에서 나오는 공식 하나다(1 월과 2 월은 앞 해의 13 월과 14
+// 월로 센다). 윤년은 4 로 나뉘지만, 400 으로도 나뉘지 않는 한 100 으로는 나뉘지 않는다. 달은 일요일에서 시작하는 일곱
+// 칸의 격자로 찍는다.
+
+const &str MONTHS[12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const &str DAYS[7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+void main() {
+    i32 year = 2026;
+    usize month = 12;
+    usize first = weekday(year, month, 1);
+
+    println!("{} {year}", MONTHS[month - 1]);
+    println!("Su Mo Tu We Th Fr Sa");
+
+    mut String line = "   ".repeat(first);
+
+    for(usize day in 1..=days_in(year, month)) {
+        line.push_str(&format!("{day:2}"));
+        if((first + day) % 7 == 0) {
+            println!("{line}");
+            line = String::new();
+        } else {
+            line.push(' ');
+        }
+    }
+    if(!line.trim().is_empty()) { println!("{}", line.trim_end()); }
+    println!("2026-12-25 is a {}", DAYS[weekday(2026, 12, 25)]);
+    println!("February 2028 has {} days, February 2100 has {}", days_in(2028, 2), days_in(2100, 2));
+}
+
+// 0 for Sunday up to 6 for Saturday.
+// 일요일 0 부터 토요일 6 까지.
+usize weekday(i32 year, usize month, usize day) {
+    i32 y = (month < 3 => year - 1 else year);
+    i32 m = (month < 3 => month + 12 else month) as i32;
+    i32 k = y % 100;
+    i32 j = y / 100;
+    i32 h = (day as i32 + 13 * (m + 1) / 5 + k + k / 4 + j / 4 + 5 * j) % 7;
+
+    return(((h + 6) % 7) as usize);
+}
+
+bool leap(i32 year) {
+    return(year % 4 == 0 && (year % 100 != 0 || year % 400 == 0));
+}
+
+usize days_in(i32 year, usize month) {
+    usize lengths[12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+    return((month == 2 && leap(year) => 29 else lengths[month - 1]));
+}

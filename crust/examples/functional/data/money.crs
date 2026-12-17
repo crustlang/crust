@@ -1,0 +1,55 @@
+// expect: coffee 3 x 4.50 = 13.50|bagel 5 x 2.99 = 14.95|beans 1 x 32.99 = 32.99|subtotal 61.44|tax 10% 6.14|total 67.58|split 3 ways: 22.53 22.53 22.52
+// The same bill, functional: no mut. The order is a list of lines; its subtotal is a sum over the lines, the
+// tax and the total are made from that, and the split is a range of part numbers mapped to their share. Every
+// value is made once from the ones before it; the amounts are whole cents in an i128, never a float.
+// 같은 계산서를 함수형으로. mut 이 없다. 주문은 줄의 목록이고, 소계는 줄들의 합이다. 세금과 합계는 그것으로 만들고,
+// 나누기는 몫 번호의 범위를 각자의 몫으로 바꾼 것이다. 모든 값은 앞의 값들로 한 번만 만든다. 금액은 i128 센트다.
+
+struct Line {
+    &'static str name;
+    i128 cents;
+    i128 count;
+}
+
+const Line ORDER[3] = [
+    Line { name = "coffee", cents = 450, count = 3 },
+    Line { name = "bagel", cents = 299, count = 5 },
+    Line { name = "beans", cents = 3299, count = 1 },
+];
+
+void main() {
+    ORDER.iter().for_each((&Line line) ->
+        println!("{} {} x {} = {}", line.name, line.count, shown(line.cents), shown(cost(line))));
+
+    i128 subtotal = ORDER.iter().map(cost).sum();
+    i128 tax = percent(subtotal, 10);
+    i128 total = subtotal + tax;
+    Vec<String> parts = split(total, 3).map(shown).collect();
+
+    println!("subtotal {}", shown(subtotal));
+    println!("tax 10% {}", shown(tax));
+    println!("total {}", shown(total));
+    println!("split 3 ways: {}", parts.join(" "));
+}
+
+i128 cost(&Line line) {
+    return(line.cents * line.count);
+}
+
+// rate percent of an amount, rounded half up to the cent.
+// 금액의 rate 퍼센트. 센트에서 반올림한다.
+i128 percent(i128 cents, i128 rate) {
+    return((cents * rate + 50) / 100);
+}
+
+// Part number at gets the even share, and one cent more while cents are left over.
+// at 번째 몫은 고른 몫을 받고, 남는 센트가 있는 동안은 1센트를 더 받는다.
+impl Iterator<Item = i128> split(i128 cents, i128 parts) {
+    return((0..parts).map(move (i128 at) -> cents / parts + ((at < cents % parts) => 1 else 0)));
+}
+
+// 1234 cents is shown as 12.34.
+// 1234 센트는 12.34 로 보인다.
+String shown(i128 cents) {
+    return(format!("{}.{:02}", cents / 100, cents % 100));
+}

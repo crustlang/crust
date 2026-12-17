@@ -1,0 +1,49 @@
+// expect: to B: 7 via A-B|to C: 9 via A-C|to D: 20 via A-C-D|to E: 20 via A-C-F-E|to F: 11 via A-C-F
+// Shortest paths, functional: the state of the search is a value, the best (distance, path) found for each town
+// and the set of towns already settled. One step takes the nearest town not settled and returns a new state in
+// which its neighbours may have shorter paths. The search is that step repeated by recursion until nothing is open.
+// 최단 경로를 함수형으로. 찾기의 상태는 값이다: 마을마다 찾은 가장 좋은 (거리, 경로)와, 이미 정한 마을들의 집합. 한
+// 걸음은 아직 정하지 않은 가장 가까운 마을을 골라, 그 이웃들의 경로가 짧아졌을 수 있는 새 상태를 돌려준다. 찾기는 열린
+// 것이 없을 때까지 그 걸음을 재귀로 되풀이한 것이다.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+const (char, char, u32) ROADS[9] = [
+    ('A', 'B', 7), ('A', 'C', 9), ('A', 'F', 14), ('B', 'C', 10), ('B', 'D', 15),
+    ('C', 'D', 11), ('C', 'F', 2), ('D', 'E', 6), ('E', 'F', 9),
+];
+
+typedef BTreeMap<char, (u32, String)> Best;
+
+void main() {
+    Best found = search(Best::from([('A', (0, String::from("A")))]), BTreeSet::new());
+
+    found.iter().filter((&(&char, &(u32, String)) entry) -> *entry.0 != 'A')
+        .for_each(((&char town, &(u32, String) way)) -> println!("to {town}: {} via {}", way.0, way.1));
+}
+
+// Settles towns one by one until every town reached is settled.
+// 닿은 마을이 모두 정해질 때까지 하나씩 정한다.
+Best search(Best best, BTreeSet<char> settled) {
+    Option<(char, u32, String)> nearest = best.iter()
+        .filter((&(&char, &(u32, String)) entry) -> !settled.contains(entry.0))
+        .min_by_key((&(&char, &(u32, String)) entry) -> entry.1.0)
+        .map(((&char town, &(u32, String) way)) -> (*town, way.0, way.1.clone()));
+
+    return(nearest.map_or(best.clone(), ((char town, u32 distance, String path)) ->
+        search(neighbours(town).fold(best.clone(), (Best kept, (char next, u32 length)) -> shorter(kept, next, distance + length, &path)),
+            settled.iter().copied().chain(std::iter::once(town)).collect())));
+}
+
+impl Iterator<Item = (char, u32)> neighbours(char town) {
+    return(ROADS.iter().filter_map(move (&(char a, char b, u32 length)) ->
+        (a == town => Some((b, length)) else (b == town => Some((a, length)) else None))));
+}
+
+// The map with the way to next through path, if it is shorter than what was there.
+// path 를 거쳐 next 로 가는 길이 있던 것보다 짧으면 그 길을 넣은 맵.
+Best shorter(Best best, char next, u32 distance, &str path) {
+    bool better = best.get(&next).map_or(true, (&(u32, String) known) -> distance < known.0);
+
+    return((better => best.into_iter().chain(std::iter::once((next, (distance, format!("{path}-{next}"))))).collect() else best));
+}

@@ -1,0 +1,92 @@
+// expect: 200: 4|404: 1|500: 1|slowest: GET /report 840 ms|/home avg 30 ms (2)|/login avg 115 ms (2)|/report avg 840 ms (1)|/missing avg 5 ms (1)|unreadable lines: 1
+// A log summary, object-oriented: a Request is made from one line (Request::parse, which may fail). A Summary
+// takes requests one at a time and keeps its own tallies: a count per status, the slowest request so far, and a
+// PathTime per path that knows its own average. The summary prints itself; nobody else touches its insides.
+// 기록 요약을 객체지향으로. Request 는 한 줄에서 만든다(Request::parse, 실패할 수 있다). Summary 는 요청을 하나씩 받아
+// 제 집계를 든다: 상태별 개수, 지금까지 가장 느린 요청, 그리고 경로마다 제 평균을 아는 PathTime. 요약은 스스로를 찍고,
+// 다른 누구도 그 속을 만지지 않는다.
+
+use std::collections::BTreeMap;
+
+const &str LOG = "GET /home 200 25
+POST /login 200 120
+GET /report 200 840
+GET /home 200 35
+POST /login 500 110
+GET /missing 404 5
+garbage line";
+
+#[derive(Clone)]
+struct Request {
+    String method;
+    String path;
+    u16 status;
+    u64 millis;
+}
+
+impl Request {
+    Option<Request> parse(&str line) {
+        Vec<&str> fields = line.split(' ').collect();
+
+        if(fields.len() != 4) { return(None); }
+        require u16 status = fields[2].parse::<u16>().ok() else { return(None); }
+        require u64 millis = fields[3].parse::<u64>().ok() else { return(None); }
+
+        return(Some(Request { method = fields[0].to_string(), path = fields[1].to_string(), status, millis }));
+    }
+}
+
+struct PathTime {
+    String path;
+    u64 total;
+    usize count;
+}
+
+impl PathTime {
+    u64 average(&self) {
+        return(self.total / self.count as u64);
+    }
+}
+
+#[derive(Default)]
+struct Summary {
+    BTreeMap<u16, usize> statuses;
+    Vec<PathTime> paths;
+    Option<Request> slowest;
+    usize unreadable;
+}
+
+impl Summary {
+    void take(&mut self, &str line) {
+        require Request request = Request::parse(line) else {
+            self.unreadable += 1;
+            return;
+        }
+
+        *self.statuses.entry(request.status).or_insert(0) += 1;
+        if(self.slowest.as_ref().is_none_or((&Request seen) -> request.millis > seen.millis)) {
+            self.slowest = Some(request.clone());
+        }
+        switch(self.paths.iter_mut().find((&&mut PathTime entry) -> entry.path == request.path)) {
+            Some(&mut PathTime entry) => {
+                entry.total += request.millis;
+                entry.count += 1;
+            }
+            None => { self.paths.push(PathTime { path = request.path, total = request.millis, count = 1 }); }
+        }
+    }
+
+    void print(&self) {
+        for((&u16 status, &usize count) in self.statuses.iter()) { println!("{status}: {count}"); }
+        require &Request slow = self.slowest.as_ref() { println!("slowest: {} {} {} ms", slow.method, slow.path, slow.millis); }
+        for(&PathTime entry in self.paths.iter()) { println!("{} avg {} ms ({})", entry.path, entry.average(), entry.count); }
+        println!("unreadable lines: {}", self.unreadable);
+    }
+}
+
+void main() {
+    mut Summary summary = Summary::default();
+
+    for(&str line in LOG.lines()) { summary.take(line); }
+    summary.print();
+}

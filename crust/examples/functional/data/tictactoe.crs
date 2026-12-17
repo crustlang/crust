@@ -1,0 +1,52 @@
+// expect: XXXOO....: X wins|XOXOXOOXO: draw|XO.XO....: not over|best move for X on X.O.O..X.: square 6, wins
+// Tic-tac-toe, functional: a board is a String that is never changed; a move makes a new String. The winner is a
+// find_map over the eight lines; minimax is a recursion that maps every empty square to the (negated) outcome of the
+// board after it and takes the max. The best move is a fold that keeps the first square with the best score.
+// 틱택토를 함수형으로. 판은 바뀌지 않는 String 이고, 수 하나가 새 String 을 만든다. 승자는 여덟 줄에 대한
+// find_map 이다. 미니맥스는 재귀이고, 빈칸마다 그 뒤 판의 (부호를 뒤집은) 결과로 map 해 max 를 고른다. 가장 좋은 수는
+// 가장 좋은 점수의 첫 칸을 남기는 fold 다.
+
+typedef usize Line[3];
+
+const Line LINES[8] = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+
+void main() {
+    ["XXXOO....", "XOXOXOOXO", "XO.XO...."].into_iter().for_each((&str b) -> println!("{b}: {}", winner(b).map_or(
+        (b.contains('.') => String::from("not over") else String::from("draw")), (char w) -> format!("{w} wins"))));
+
+    &str board = "X.O.O..X.";
+
+    best_move(board, 'X').into_iter().for_each(((usize square, i32 score)) ->
+        println!("best move for X on {board}: square {square}, {}", ["loses", "draws", "wins"][(score + 1) as usize]));
+}
+
+Option<char> winner(&str board) {
+    Vec<char> c = board.chars().collect();
+
+    return(LINES.iter().find_map((&Line l) -> (c[l[0]] != '.' && c[l[0]] == c[l[1]] && c[l[1]] == c[l[2]] => Some(c[l[0]]) else None)));
+}
+
+String played(&str board, usize square, char who) {
+    return(board.chars().enumerate().map(((usize i, char c)) -> (i == square => who else c)).collect());
+}
+
+char other(char who) {
+    return((who == 'X' => 'O' else 'X'));
+}
+
+Vec<usize> empty(&str board) {
+    return(board.chars().enumerate().filter((&(usize, char) c) -> c.1 == '.').map(((usize i, char _)) -> i).collect());
+}
+
+// For `who`, about to move, with best play on both sides: 1 a win, 0 a draw, -1 a loss.
+// 둘 차례인 who 에게, 둘 다 가장 잘 둘 때: 1 이김, 0 비김, -1 짐.
+i32 outcome(&str board, char who) {
+    return(winner(board).map_or_else(
+        () -> empty(board).iter().map((&usize s) -> -outcome(&played(board, *s, who), other(who))).max().unwrap_or(0),
+        (char w) -> (w == who => 1 else -1)));
+}
+
+Option<(usize, i32)> best_move(&str board, char who) {
+    return(empty(board).iter().map((&usize s) -> (*s, -outcome(&played(board, *s, who), other(who))))
+        .fold(None, (Option<(usize, i32)> best, (usize s, i32 score)) -> (best.is_some_and(((usize _, i32 b)) -> b >= score) => best else Some((s, score)))));
+}

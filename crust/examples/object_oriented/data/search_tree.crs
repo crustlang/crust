@@ -1,0 +1,93 @@
+// expect: in order: 20 30 35 40 50 60 70 80|height 4, smallest 20, largest 80|has 35: yes|has 65: no
+// A binary search tree, object-oriented: a generic Tree<T> for any ordered T. Each Node owns its children in boxes, and
+// the work is done by the nodes themselves: a node inserts below itself, says whether it holds a value, how tall it
+// is, and adds its values to a list in order. The Tree holds only the root and passes each question on.
+// 이진 탐색 트리를 객체지향으로. 차례가 있는 어떤 T 에도 쓰는 제네릭 Tree<T> 다. Node 마다 자식들을 상자에 들고, 일은
+// 노드가 스스로 한다: 자기 아래에 넣고, 값을 가졌는지, 키가 얼마인지 말하고, 제 값들을 차례대로 목록에 더한다. Tree 는
+// 뿌리만 들고 물음마다 넘긴다.
+
+use std::cmp::Ordering;
+
+struct Node<T> {
+    T value;
+    Option<Box<Node<T>>> left;
+    Option<Box<Node<T>>> right;
+}
+
+impl<Ord + Copy T> Node<T> {
+    void insert(&mut self, T value) {
+        &mut Option<Box<Node<T>>> side = (value < self.value => &mut self.left else &mut self.right);
+
+        switch(side) {
+            Some(&mut Box<Node<T>> child) => { child.insert(value); }
+            None => { *side = Some(Box::new(Node { value, left = None, right = None })); }
+        }
+    }
+
+    bool contains(&self, T wanted) {
+        return(choose(wanted.cmp(&self.value)) {
+            Ordering::Equal => true,
+            Ordering::Less => self.left.as_ref().is_some_and((&Box<Node<T>> n) -> n.contains(wanted)),
+            Ordering::Greater => self.right.as_ref().is_some_and((&Box<Node<T>> n) -> n.contains(wanted)),
+        });
+    }
+
+    usize height(&self) {
+        usize left = self.left.as_ref().map_or(0, (&Box<Node<T>> n) -> n.height());
+        usize right = self.right.as_ref().map_or(0, (&Box<Node<T>> n) -> n.height());
+
+        return(1 + left.max(right));
+    }
+
+    void in_order(&self, &mut Vec<T> out) {
+        require &Box<Node<T>> left = self.left.as_ref() { left.in_order(out); }
+        out.push(self.value);
+        require &Box<Node<T>> right = self.right.as_ref() { right.in_order(out); }
+    }
+}
+
+struct Tree<T> {
+    Option<Box<Node<T>>> root;
+}
+
+impl<Ord + Copy T> Tree<T> {
+    Tree<T> from_values(&[T] values) {
+        mut Tree<T> tree = Tree { root = None };
+
+        for(&T value in values) { tree.insert(*value); }
+
+        return(tree);
+    }
+
+    void insert(&mut self, T value) {
+        switch(&mut self.root) {
+            Some(&mut Box<Node<T>> root) => { root.insert(value); }
+            None => { self.root = Some(Box::new(Node { value, left = None, right = None })); }
+        }
+    }
+
+    bool contains(&self, T wanted) {
+        return(self.root.as_ref().is_some_and((&Box<Node<T>> n) -> n.contains(wanted)));
+    }
+
+    usize height(&self) {
+        return(self.root.as_ref().map_or(0, (&Box<Node<T>> n) -> n.height()));
+    }
+
+    Vec<T> values(&self) {
+        mut Vec<T> out = Vec::new();
+
+        require &Box<Node<T>> root = self.root.as_ref() { root.in_order(&mut out); }
+
+        return(out);
+    }
+}
+
+void main() {
+    Tree<i32> tree = Tree::from_values(&[50, 30, 70, 20, 40, 60, 80, 35]);
+    Vec<i32> values = tree.values();
+
+    println!("in order: {}", values.iter().map((&i32 v) -> v.to_string()).collect::<Vec<String>>().join(" "));
+    println!("height {}, smallest {}, largest {}", tree.height(), values.first().copied().unwrap_or(0), values.last().copied().unwrap_or(0));
+    for(i32 wanted in [35, 65]) { println!("has {wanted}: {}", (tree.contains(wanted) => "yes" else "no")); }
+}

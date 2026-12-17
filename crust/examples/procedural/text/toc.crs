@@ -1,0 +1,51 @@
+// expect: - Intro (#intro)|  - Install on Linux (#install-on-linux)|  - First steps (#first-steps)|- Rules & forms (#rules--forms)|    - The `require` form (#the-require-form)|5 headings, 1 inside code skipped
+// A table of contents, procedural: the lines of a Markdown text are read one by one. A line of ``` opens or closes
+// a code block, and a # inside a code block is not a heading. A heading's level is its number of #s and sets its
+// indent; its link is a slug, as GitHub makes them: lower case, letters, digits, spaces and dashes kept, spaces made
+// dashes.
+// 목차를 절차형으로. 마크다운 글의 줄을 하나씩 읽는다. ``` 줄은 코드 블록을 열거나 닫고, 코드 블록 안의 # 은 제목이
+// 아니다. 제목의 단계는 # 의 개수이고 들여쓰기를 정한다. 링크는 GitHub 이 만드는 대로의 슬러그다: 소문자로, 글자, 숫자,
+// 빈칸, 대시만 남기고, 빈칸은 대시로.
+
+const &str TEXT = "# Intro\nSome text.\n## Install on Linux\n```\n# not a heading\n```\n## First steps\n# Rules & forms\n### The `require` form\n";
+
+void main() {
+    mut bool in_code = false;
+    mut usize headings = 0;
+    mut usize skipped = 0;
+
+    for(&str line in TEXT.lines()) {
+        if(line.starts_with("```")) {
+            in_code = !in_code;
+            continue;
+        }
+
+        usize level = line.len() - line.trim_start_matches('#').len();
+
+        if(level == 0 || !line[level..].starts_with(' ')) { continue; }
+        if(in_code) {
+            skipped += 1;
+            continue;
+        }
+
+        &str title = &line[level + 1..];
+
+        println!("{}- {title} (#{})", "  ".repeat(level - 1), slug(title));
+        headings += 1;
+    }
+    println!("{headings} headings, {skipped} inside code skipped");
+}
+
+String slug(&str title) {
+    mut String out = String::new();
+
+    for(char c in title.chars()) {
+        if(c.is_alphanumeric() || c == '-') {
+            out.push(c.to_ascii_lowercase());
+        } else if(c == ' ') {
+            out.push('-');
+        }
+    }
+
+    return(out);
+}

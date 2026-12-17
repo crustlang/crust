@@ -1,0 +1,44 @@
+// expect: f(a[i], {b}) -> balanced|(]) -> at 2: ] does not close (|(() -> at 1: ( is never closed|{[()()]} -> balanced|x) -> at 2: ) has nothing to close
+// Brackets, functional: the stack of open brackets is carried through a try_fold. Each letter gives back the next
+// stack, or stops the fold with the mistake (Err). If the fold gets to the end, whatever is left open decides: the
+// last bracket still open is the mistake, or the text is balanced. Every stack is a new value; nothing is mutated.
+// 괄호를 함수형으로. 열린 괄호의 스택을 try_fold 가 넘긴다. 글자마다 다음 스택을 돌려주거나, 실수로 fold 를
+// 멈춘다(Err). fold 가 끝까지 가면 남은 열린 괄호가 정한다: 아직 열린 마지막 괄호가 실수이거나, 균형이 맞다. 스택은
+// 매번 새 값이다. 바꾸는 것이 없다.
+
+typedef Vec<(usize, char)> Open;
+
+void main() {
+    ["f(a[i], {b})", "(])", "(()", "{[()()]}", "x)"].into_iter().for_each((&str text) ->
+        println!("{text} -> {}", checked(text).err().unwrap_or(String::from("balanced"))));
+}
+
+Result<void, String> checked(&str text) {
+    return(text.chars().enumerate().try_fold(Open::new(), ((Open open), (usize at, char letter)) -> step(open, at + 1, letter))
+        .and_then((Open left) -> left.last().map_or(Ok(void), (&(usize, char) unclosed) ->
+            Err(format!("at {}: {} is never closed", unclosed.0, unclosed.1)))));
+}
+
+// The open brackets after one more letter, or the mistake it makes.
+// 글자 하나 뒤의 열린 괄호들, 또는 그 글자가 낸 실수.
+Result<Open, String> step(Open open, usize place, char letter) {
+    Result<Open, String> next = choose(letter) {
+        '(' | '[' | '{' => Ok(open.into_iter().chain(std::iter::once((place, letter))).collect()),
+        ')' | ']' | '}' => choose(open.split_last()) {
+            None => Err(format!("at {place}: {letter} has nothing to close")),
+            Some((&(usize _, char last), _)) if partner(last) != letter => Err(format!("at {place}: {letter} does not close {last}")),
+            Some((_, &[(usize, char)] rest)) => Ok(rest.to_vec()),
+        },
+        _ => Ok(open),
+    };
+
+    return(next);
+}
+
+char partner(char opening) {
+    return(choose(opening) {
+        '(' => ')',
+        '[' => ']',
+        _ => '}',
+    });
+}

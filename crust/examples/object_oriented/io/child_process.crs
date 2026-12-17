@@ -1,0 +1,64 @@
+// expect: sort gave: apple, banana, cherry|wc counted 3 lines|no-such-program: not found
+// Child processes, object-oriented: a Program is built step by step (its name, then arg() for each argument) and
+// then fed some input; feed() hides the pipes and the waiting and hands back a Reply. A Reply knows its text and
+// its lines; a failure to start stays an io::Error that the caller can ask about.
+// 자식 프로세스를 객체지향으로. Program 은 한 걸음씩 짓고(이름, 그 다음 인자마다 arg()), 입력을 먹인다. feed() 가
+// 파이프와 기다림을 숨기고 Reply 를 돌려준다. Reply 는 제 글과 줄들을 안다. 띄우기 실패는 부르는 쪽이 물어볼 수 있는
+// io::Error 로 남는다.
+
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+struct Program {
+    String name;
+    Vec<String> args;
+}
+
+impl Program {
+    Program named(&str name) {
+        return(Program { name = name.to_string(), args = Vec::new() });
+    }
+
+    Program arg(self, &str value) {
+        mut Program program = self;
+
+        program.args.push(value.to_string());
+
+        return(program);
+    }
+
+    std::io::Result<Reply> feed(&self, &str input) {
+        mut std::process::Child child = Command::new(&self.name).args(&self.args).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
+
+        require mut std::process::ChildStdin stdin = child.stdin.take() { stdin.write_all(input.as_bytes())?; }
+
+        return(Ok(Reply { text = String::from_utf8_lossy(&child.wait_with_output()?.stdout).into_owned() }));
+    }
+}
+
+struct Reply {
+    String text;
+}
+
+impl Reply {
+    Vec<&str> lines(&self) {
+        return(self.text.lines().collect());
+    }
+
+    &str trimmed(&self) {
+        return(self.text.trim());
+    }
+}
+
+std::io::Result<void> main() {
+    &str words = "cherry\napple\nbanana\n";
+
+    println!("sort gave: {}", Program::named("sort").feed(words)?.lines().join(", "));
+    println!("wc counted {} lines", Program::named("wc").arg("-l").feed(words)?.trimmed());
+    switch(Program::named("no-such-program").feed("")) {
+        Ok(Reply _) => { println!("no-such-program: it ran"); }
+        Err(std::io::Error e) => { println!("no-such-program: {}", (e.kind() == std::io::ErrorKind::NotFound => "not found" else "failed")); }
+    }
+
+    return(Ok(void));
+}

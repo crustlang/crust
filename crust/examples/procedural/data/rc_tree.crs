@@ -55,7 +55,7 @@ void attach(&Rc<Node> parent, &Rc<Node> child) {
 // 노드와 그 아래 모두의 크기. 재귀 대신 스택으로 더한다.
 u32 total(&Rc<Node> top) {
     mut u32 sum = 0;
-    mut Vec<Rc<Node>> waiting = vec![Rc::clone(top)];
+    mut Vec<Rc<Node>> waiting = Vec::from([Rc::clone(top)]);
 
     while(Some(auto node) = waiting.pop()) {
         sum += node.size;
@@ -71,7 +71,7 @@ u32 total(&Rc<Node> top) {
 // Every folder (a node with children) with its total, indented by depth.
 // 폴더(자식이 있는 노드)마다 합계를, 깊이만큼 들여 쓴다.
 void show(&Rc<Node> root) {
-    mut Vec<(Rc<Node>, usize)> waiting = vec![(Rc::clone(root), 0)];
+    mut Vec<(Rc<Node>, usize)> waiting = Vec::from([(Rc::clone(root), 0)]);
 
     while(Some((auto node, auto depth)) = waiting.pop()) {
         if(!node.children.borrow().is_empty()) {

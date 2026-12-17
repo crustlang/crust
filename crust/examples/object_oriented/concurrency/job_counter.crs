@@ -1,0 +1,64 @@
+// expect: 100 jobs on 4 threads|sum of squares 338350|every job done once: true
+// A job counter, object-oriented: a JobBoard hands out job numbers through take(), which is a single atomic
+// fetch_add, so any number of threads can share one &JobBoard with no lock. The board also keeps a done-mark per job
+// and a running sum, and answers at the end whether every job was done exactly once.
+// 일 번호 세기를 객체지향으로. JobBoard 는 take() 로 일 번호를 나눠 주는데, take() 는 atomic fetch_add 하나라 몇 개의
+// 스레드든 잠금 없이 &JobBoard 하나를 함께 쓸 수 있다. 판은 일마다 끝남 표시와 누적 합도 들고, 끝에 모든 일이 꼭 한
+// 번씩 됐는지 답한다.
+
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::thread;
+
+struct JobBoard {
+    usize jobs;
+    AtomicUsize next;
+    Vec<AtomicBool> done;
+    AtomicUsize repeats;
+    AtomicU64 sum;
+}
+
+impl JobBoard {
+    JobBoard with_jobs(usize jobs) {
+        return(JobBoard {
+            jobs, next = AtomicUsize::new(1), done = (0..=jobs).map((usize _) -> AtomicBool::new(false)).collect(),
+            repeats = AtomicUsize::new(0), sum = AtomicU64::new(0)
+        });
+    }
+
+    // The next job number, or None when all have been handed out.
+    // 다음 일 번호. 다 나눠 줬으면 None.
+    Option<usize> take(&self) {
+        usize job = self.next.fetch_add(1, Ordering::Relaxed);
+
+        return((job <= self.jobs => Some(job) else None));
+    }
+
+    void finish(&self, usize job, u64 result) {
+        self.sum.fetch_add(result, Ordering::Relaxed);
+        if(self.done[job].swap(true, Ordering::Relaxed)) { self.repeats.fetch_add(1, Ordering::Relaxed); }
+    }
+
+    bool each_once(&self) {
+        return(self.repeats.load(Ordering::Relaxed) == 0 && self.done[1..].iter().all((&AtomicBool d) -> d.load(Ordering::Relaxed)));
+    }
+}
+
+struct Worker;
+
+impl Worker {
+    void run(&self, &JobBoard board) {
+        while(Some(usize job) = board.take()) { board.finish(job, (job * job) as u64); }
+    }
+}
+
+void main() {
+    JobBoard board = JobBoard::with_jobs(100);
+    Worker workers[4] = [Worker, Worker, Worker, Worker];
+
+    thread::scope((&thread::Scope<'_, '_> scope) -> {
+        for(&Worker worker in workers.iter()) { scope.spawn(() -> worker.run(&board)); }
+    });
+    println!("{} jobs on {} threads", board.jobs, workers.len());
+    println!("sum of squares {}", board.sum.load(Ordering::Relaxed));
+    println!("every job done once: {}", board.each_once());
+}

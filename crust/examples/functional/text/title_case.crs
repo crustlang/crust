@@ -1,0 +1,27 @@
+// expect: The Lord of the Rings|A Tale of Two Cities|War and Peace|To Be or Not to Be|Of Mice and Men
+// Title case, functional: a title maps its words, with their places, through one rule: a small word in the middle
+// stays as it is, any other word is capitalized. Capitalizing is the first char upper-cased chained with the rest.
+// Small words are a const list asked with in.
+// 제목 대소문자를 함수형으로. 제목은 자리와 함께 단어들을 규칙 하나에 거쳐 map 한다: 가운데의 작은 단어는 그대로 두고,
+// 다른 단어는 대문자로 시작하게 한다. 대문자로 시작하게 하기는 첫 char 를 대문자로 한 것에 나머지를 chain 한 것이다.
+// 작은 단어는 in 으로 묻는 const 목록이다.
+
+const &str SMALL[8] = ["a", "an", "the", "and", "or", "of", "to", "in"];
+
+void main() {
+    ["the lord of the rings", "a tale of two cities", "war and peace", "to be or not to be", "of mice and men"].into_iter()
+        .for_each((&str t) -> println!("{}", titled(t)));
+}
+
+String titled(&str title) {
+    usize last = title.split_whitespace().count().saturating_sub(1);
+
+    return(title.split_whitespace().enumerate()
+        .map(((usize i, &str w)) -> (i != 0 && i != last && w in SMALL => w.to_string() else capitalized(w)))
+        .collect::<Vec<String>>()
+        .join(" "));
+}
+
+String capitalized(&str word) {
+    return(word.chars().take(1).flat_map(char::to_uppercase).chain(word.chars().skip(1)).collect());
+}

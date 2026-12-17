@@ -1,0 +1,49 @@
+// expect: owner rw- = 0o6|group r-- = 0o4|after chmod g+w: rw-|after chmod o=rx: r-x|0o754 = rwxr-xr--|can group write? no|can owner run? yes
+// Bit flags, functional: a mode is a plain number that is never changed. Each chmod is a function from a mode to a
+// new mode (granted, only), and they chain by passing the result on. Showing a mode maps the nine bits, from the
+// highest, to a letter or a dash and collects them into a string.
+// 비트 플래그를 함수형으로. 모드는 바뀌지 않는 그냥 숫자다. chmod 마다 모드를 받아 새 모드를 내는 함수이고(granted,
+// only), 결과를 넘기며 이어진다. 모드를 보일 때는 아홉 비트를 높은 쪽부터 글자나 - 로 바꿔 문자열로 모은다.
+
+const u32 OWNER = 6;
+const u32 GROUP = 3;
+const u32 OTHERS = 0;
+
+void main() {
+    u16 mode = 0o640;
+    u16 written = granted(mode, GROUP, 0o2);
+    u16 opened = only(written, OTHERS, 0o5);
+    u16 other = 0o754;
+
+    println!("owner {} = 0o{:o}", letters(of(mode, OWNER)), of(mode, OWNER));
+    println!("group {} = 0o{:o}", letters(of(mode, GROUP)), of(mode, GROUP));
+    println!("after chmod g+w: {}", letters(of(written, GROUP)));
+    println!("after chmod o=rx: {}", letters(of(opened, OTHERS)));
+    println!("0o{:o} = {}", other, [OWNER, GROUP, OTHERS].map((u32 whose) -> letters(of(other, whose))).concat());
+    println!("can group write? {}", yes(of(other, GROUP) & 0o2 != 0));
+    println!("can owner run? {}", yes(of(other, OWNER) & 0o1 != 0));
+}
+
+u16 of(u16 mode, u32 whose) {
+    return((mode >> whose) & 0o7);
+}
+
+// The mode with these bits added for whose.
+// whose 에게 이 비트들을 더한 모드.
+u16 granted(u16 mode, u32 whose, u16 rights) {
+    return(mode | (rights << whose));
+}
+
+// The mode with whose given these bits and no others.
+// whose 에게 이 비트들만 준 모드.
+u16 only(u16 mode, u32 whose, u16 rights) {
+    return((mode & !(0o7 << whose)) | (rights << whose));
+}
+
+String letters(u16 three) {
+    return([(4, 'r'), (2, 'w'), (1, 'x')].into_iter().map(((u16 bit, char letter)) -> (three & bit != 0 => letter else '-')).collect());
+}
+
+&'static str yes(bool answer) {
+    return((answer => "yes" else "no"));
+}

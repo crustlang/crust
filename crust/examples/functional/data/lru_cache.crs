@@ -1,0 +1,48 @@
+// expect: get a: miss, load 1|get b: miss, load 2|get a: hit 1|get c: miss, load 3, drop b|get b: miss, load 2, drop a|get c: hit 3|kept (newest first): c b
+// A cache that keeps the last used, functional: the cache is a value, a list of (key, value) from the most lately
+// used to the least, and a lookup is a pure function from a cache and a key to a new cache and a line of story.
+// The whole run is a fold of the keys through that function: the cache goes in, a new one comes out, and the lines
+// pile up on the way. Nothing is changed; every cache is made new.
+// 최근에 쓴 것을 남기는 캐시를 함수형으로. 캐시는 값이다. 가장 최근에 쓴 것부터의 (키, 값) 목록이다. 찾기는 캐시와 키를
+// 받아 새 캐시와 이야기 한 줄을 내는 순수 함수다. 전체 실행은 키들을 그 함수에 차례로 넣는 fold 다. 캐시가 들어가고 새
+// 캐시가 나오며, 줄들이 쌓인다. 바뀌는 것은 없다. 캐시는 매번 새로 만든다.
+
+typedef Vec<(char, u32)> Cache;
+
+const usize ROOM = 2;
+
+void main() {
+    (Cache cache, Vec<String> lines) = ['a', 'b', 'a', 'c', 'b', 'c'].into_iter()
+        .fold((Cache::new(), Vec::new()), ((Cache cache, Vec<String> lines), char key) -> {
+            (Cache next, String line) = looked_up(cache, key);
+
+            return((next, lines.into_iter().chain(std::iter::once(line)).collect()));
+        });
+    Vec<String> kept = cache.iter().map((&(char, u32) entry) -> entry.0.to_string()).collect();
+
+    lines.iter().for_each((&String line) -> println!("{line}"));
+    println!("kept (newest first): {}", kept.join(" "));
+}
+
+// The key and its value in front, then the others without it, cut to ROOM; and what happened.
+// 키와 그 값을 맨 앞에, 그 뒤에 그 키를 뺀 나머지를 두고 ROOM 만큼 자른다. 그리고 무슨 일이 있었는지.
+(Cache, String) looked_up(Cache cache, char key) {
+    Option<u32> found = cache.iter().find((&&(char, u32) entry) -> entry.0 == key).map((&(char, u32) entry) -> entry.1);
+    u32 value = found.unwrap_or(load(key));
+    Cache others = cache.into_iter().filter((&(char, u32) entry) -> entry.0 != key).collect();
+    Option<char> dropped = (found.is_none() && others.len() == ROOM => others.last().map((&(char, u32) entry) -> entry.0) else None);
+    Cache next = std::iter::once((key, value)).chain(others).take(ROOM).collect();
+    String line = choose((found, dropped)) {
+        (Some(u32 hit), _) => format!("get {key}: hit {hit}"),
+        (None, Some(char oldest)) => format!("get {key}: miss, load {value}, drop {oldest}"),
+        (None, None) => format!("get {key}: miss, load {value}"),
+    };
+
+    return((next, line));
+}
+
+// The slow way to get a value: a stands for 1, b for 2 and so on.
+// 값을 얻는 느린 길: a 는 1, b 는 2 …
+u32 load(char key) {
+    return(key as u32 - 'a' as u32 + 1);
+}

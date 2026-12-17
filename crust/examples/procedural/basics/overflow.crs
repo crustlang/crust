@@ -1,0 +1,43 @@
+// expect: checked: 230, then 230 + 30 does not fit|wrapping: 230 4 34|saturating: 230 255 255
+// Overflow, procedural: a u8 holds 0 to 255. Starting at 200 and adding 30 three times goes past it, and crust (like
+// Rust) makes you say what should happen then; a plain + that overflows stops the program in a debug build. Three
+// ways: checked_add gives None and lets the program stop, wrapping_add goes round past 255 to 0, saturating_add
+// stays at 255.
+// 넘침을 절차형으로. u8 은 0 부터 255 까지 든다. 200 에서 시작해 30 을 세 번 더하면 그것을 넘는데, crust 는 (Rust 처럼)
+// 그때 어떻게 할지를 말하게 한다. 넘치는 그냥 + 는 디버그 빌드에서 프로그램을 멈춘다. 세 가지 방법: checked_add 는
+// None 을 주어 프로그램이 멈출 수 있게 하고, wrapping_add 는 255 를 넘어 0 으로 돌아가며, saturating_add 는 255 에
+// 머문다.
+
+const u8 START = 200;
+const u8 STEP = 30;
+
+void main() {
+    mut u8 value = START;
+    mut String line = String::from("checked:");
+
+    for(usize _ in 0..3) {
+        require u8 next = value.checked_add(STEP) else {
+            line.push_str(&format!(", then {value} + {STEP} does not fit"));
+            break;
+        }
+        value = next;
+        line.push_str(&format!(" {value}"));
+    }
+    println!("{line}");
+
+    value = START;
+    line = String::from("wrapping:");
+    for(usize _ in 0..3) {
+        value = value.wrapping_add(STEP);
+        line.push_str(&format!(" {value}"));
+    }
+    println!("{line}");
+
+    value = START;
+    line = String::from("saturating:");
+    for(usize _ in 0..3) {
+        value = value.saturating_add(STEP);
+        line.push_str(&format!(" {value}"));
+    }
+    println!("{line}");
+}

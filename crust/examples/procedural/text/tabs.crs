@@ -1,0 +1,43 @@
+// expect: a...bc..def.g|....indent|name....x|widths: 13 10 9
+// Tabs to spaces, procedural: a tab moves to the next tab stop (every 4 columns here), so how many spaces it becomes
+// depends on the column it stands in. One loop keeps the column as it copies the chars and fills each tab with just
+// enough spaces. Spaces are shown as dots so they can be counted.
+// 탭을 빈칸으로 절차형으로. 탭은 다음 탭 자리(여기서는 4 칸마다)로 간다. 그래서 몇 칸의 빈칸이 되는지는 그것이 선 칸에
+// 달렸다. 루프 하나가 char 를 옮기며 칸을 세고, 탭마다 딱 필요한 만큼 빈칸으로 채운다. 빈칸은 셀 수 있게 점으로 보인다.
+
+const usize STOP = 4;
+
+void main() {
+    mut Vec<usize> widths = Vec::new();
+
+    for(&str line in ["a\tbc\tdef\tg", "\tindent", "name\tx"]) {
+        String expanded = expand(line);
+
+        println!("{}", expanded.replace(' ', "."));
+        widths.push(expanded.chars().count());
+    }
+
+    mut String shown = String::new();
+
+    for(usize w in widths) { shown.push_str(&format!(" {w}")); }
+    println!("widths:{shown}");
+}
+
+String expand(&str line) {
+    mut String out = String::new();
+    mut usize column = 0;
+
+    for(char c in line.chars()) {
+        if(c == '\t') {
+            usize spaces = STOP - column % STOP;
+
+            out.push_str(&" ".repeat(spaces));
+            column += spaces;
+        } else {
+            out.push(c);
+            column += 1;
+        }
+    }
+
+    return(out);
+}

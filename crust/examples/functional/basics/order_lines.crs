@@ -1,0 +1,33 @@
+// expect: line 1: 3 apple at 1200 = 3600|line 2: count "x" is not a number (invalid digit found in string)|line 3: kiwi needs a price above 0|line 4: unknown item "plum"|line 5: 1 melon at 15000 = 15000|line 6: needs 3 fields, got 4|total 18600
+// Checking order lines, functional: each check is a step in one chain of Results. The field count and the known
+// item (item in [ … ], a value like any other bool) are turned into Results with then_some and ok_or; the count
+// parse maps its error to words; the price is filtered to above 0. The total is a sum over the lines that passed.
+// 주문 줄 검사를 함수형으로. 검사마다 Result 사슬 하나의 걸음이다. 필드 수와 아는 품목(item in [ … ], 다른 bool 과
+// 같은 값)은 then_some 과 ok_or 로 Result 가 된다. 개수 해석은 제 에러를 말로 map 하고, 값은 0 보다 큰 것만 filter
+// 한다. 합계는 통과한 줄들에 대한 sum 이다.
+
+struct Line {
+    u32 count;
+    &'static str item;
+    u32 price;
+}
+
+const &str LINES[6] = ["3 apple 1200", "x pear 900", "2 kiwi 0", "4 plum 300", "1 melon 15000", "5 pear 300 extra"];
+
+void main() {
+    Vec<Result<Line, String>> checked = LINES.iter().map((&&'static str line) -> checked(line)).collect();
+
+    checked.iter().enumerate().for_each(((usize i, &Result<Line, String> result)) -> println!("line {}: {}", i + 1,
+        result.as_ref().map_or_else((&String why) -> why.clone(), (&Line l) -> format!("{} {} at {} = {}", l.count, l.item, l.price, l.count * l.price))));
+    println!("total {}", checked.iter().flatten().map((&Line l) -> l.count * l.price).sum::<u32>());
+}
+
+Result<Line, String> checked(&'static str line) {
+    Vec<&str> fields = line.split_whitespace().collect();
+
+    return((fields.len() == 3).then_some(&fields).ok_or(format!("needs 3 fields, got {}", fields.len()))
+        .and_then((&Vec<&str> f) -> (f[1] in ["apple", "pear", "kiwi", "melon"]).then_some(f).ok_or(format!("unknown item \"{}\"", f[1])))
+        .and_then((&Vec<&str> f) -> f[0].parse::<u32>().map((u32 count) -> (count, f)).map_err((std::num::ParseIntError e) -> format!("count \"{}\" is not a number ({e})", f[0])))
+        .and_then(((u32 count, &Vec<&str> f)) -> f[2].parse::<u32>().ok().filter((&u32 p) -> *p > 0).map((u32 price) -> Line { count, item = f[1], price })
+            .ok_or(format!("{} needs a price above 0", f[1]))));
+}

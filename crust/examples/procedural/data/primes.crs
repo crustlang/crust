@@ -1,0 +1,61 @@
+// expect: below 50: 2 3 5 7 11 13 17 19 23 29 31 37 41 43 47|15 primes below 50|360 = 2^3 * 3^2 * 5|91 = 7 * 13|97 = 97|twins: (3,5) (5,7) (11,13) (17,19) (29,31) (41,43)
+// Primes, procedural: the sieve of Eratosthenes keeps an array of flags, one per number, and crosses out the
+// multiples of each prime from its square up. Factoring divides by 2, 3, 4, ... while the divisor squared is not past
+// what is left, counting how often each one goes in; what is left at the end is a prime too.
+// 소수를 절차형으로. 에라토스테네스의 체는 수마다 깃발 하나의 배열을 두고, 소수마다 그 제곱부터 배수를 지운다.
+// 소인수분해는 2, 3, 4, ... 로 나누되 나누는 수의 제곱이 남은 것을 넘지 않는 동안 하고, 저마다 몇 번 들어가는지 센다.
+// 끝에 남은 것도 소수다.
+
+const usize LIMIT = 50;
+
+void main() {
+    mut bool prime[LIMIT] = {true};
+
+    prime[0] = false;
+    prime[1] = false;
+    for(usize i in 2..LIMIT) {
+        if(!prime[i]) { continue; }
+        for(usize j in (i * i..LIMIT).step_by(i)) { prime[j] = false; }
+    }
+
+    mut String list = String::new();
+    mut String twins = String::new();
+    mut usize count = 0;
+
+    for(usize n in 2..LIMIT) {
+        if(!prime[n]) { continue; }
+        list.push_str(&format!(" {n}"));
+        count += 1;
+        if(n + 2 < LIMIT && prime[n + 2]) { twins.push_str(&format!(" ({n},{})", n + 2)); }
+    }
+    println!("below {LIMIT}:{list}");
+    println!("{count} primes below {LIMIT}");
+    for(u64 n in [360, 91, 97]) { println!("{n} = {}", factors(n)); }
+    println!("twins:{twins}");
+}
+
+String factors(u64 number) {
+    mut String out = String::new();
+    mut u64 left = number;
+    mut u64 d = 2;
+
+    while(d * d <= left) {
+        mut u32 times = 0;
+
+        while(left % d == 0) {
+            left /= d;
+            times += 1;
+        }
+        if(times > 0) {
+            if(!out.is_empty()) { out.push_str(" * "); }
+            out.push_str(&(times == 1 => d.to_string() else format!("{d}^{times}")));
+        }
+        d += 1;
+    }
+    if(left > 1) {
+        if(!out.is_empty()) { out.push_str(" * "); }
+        out.push_str(&left.to_string());
+    }
+
+    return(out);
+}

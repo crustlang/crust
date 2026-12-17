@@ -1,0 +1,57 @@
+// expect: [database] host = db.local|[database] port = 5432|[server] port = 8080|[server] workers = 4|line 2: setting outside a section|line 10: no '=' in "verbose"|server.port + 1 = 8081|missing: cache.size
+// An INI file, functional: the open section is carried line to line by scan, so every line comes out paired with
+// the section it stands in. Each line then becomes a Result: a setting, or a problem with its line number (blank
+// lines and comments are filtered out first). partition splits the two, and the settings are collected into a map.
+// INI 파일을 함수형으로. 열린 구역을 scan 이 줄에서 줄로 넘긴다. 그래서 줄마다 자기가 놓인 구역과 짝지어 나온다. 그
+// 다음 줄마다 Result 가 된다: 설정, 또는 줄 번호가 붙은 문제(빈 줄과 주석은 먼저 걸러 낸다). partition 이 둘을 가르고,
+// 설정은 맵에 모은다.
+
+use std::collections::BTreeMap;
+
+const &str TEXT = "; settings for the shop
+timeout = 5
+[database]
+host = db.local
+port = 5432
+
+# the web side
+[server]
+port = 8080
+verbose
+workers = 4";
+
+typedef Result<(String, String), String> Read;
+
+void main() {
+    (Vec<Read> good, Vec<Read> bad) = TEXT.lines().map(str::trim).enumerate()
+        .scan(None, (&mut Option<String> open, (usize index, &str line)) -> Some(placed(open, index + 1, line)))
+        .flatten()
+        .partition((&Read found) -> found.is_ok());
+    BTreeMap<String, String> settings = good.into_iter().flatten().collect();
+
+    settings.iter().for_each(((&String key, &String value)) ->
+        println!("{}", key.split_once('.').map_or(String::new(), ((&str part, &str name)) -> format!("[{part}] {name} = {value}"))));
+    bad.into_iter().filter_map((Read found) -> found.err()).for_each((String problem) -> println!("{problem}"));
+    settings.get("server.port").and_then((&String text) -> text.parse::<u32>().ok())
+        .into_iter().for_each((u32 port) -> println!("server.port + 1 = {}", port + 1));
+    (!settings.contains_key("cache.size")).then(() -> println!("missing: cache.size"));
+}
+
+// One line, where the open section is: a new section opens (and gives nothing), a setting is read, a broken line is
+// a problem, and a blank line or a comment gives nothing.
+// 한 줄. 열린 구역이 있는 곳에서: 새 구역은 열리고(아무것도 내지 않는다), 설정은 읽히고, 깨진 줄은 문제이고, 빈 줄과
+// 주석은 아무것도 내지 않는다.
+Option<Read> placed(&mut Option<String> open, usize number, &str line) {
+    bool quiet = line.is_empty() || line.starts_with(';') || line.starts_with('#');
+    bool opens = line.starts_with('[') && line.ends_with(']');
+
+    if(opens) { *open = Some(line[1..line.len() - 1].to_string()); }
+
+    return((quiet || opens => None else Some(setting(open.as_deref(), number, line))));
+}
+
+Read setting(Option<&str> open, usize number, &str line) {
+    return(line.split_once('=').ok_or(format!("line {number}: no '=' in \"{line}\"")).and_then(((&str name, &str value)) ->
+        open.map((&str part) -> (format!("{part}.{}", name.trim()), value.trim().to_string()))
+        .ok_or(format!("line {number}: setting outside a section"))));
+}

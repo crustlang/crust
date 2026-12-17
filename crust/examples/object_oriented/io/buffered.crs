@@ -1,0 +1,81 @@
+// expect: wrote 1000 lines, 16436 bytes|read 1000 lines|100 squares end in 25|last: line 1000: 1000000|file gone: true
+// Buffered files, object-oriented: a LineLog owns its path and is the only way to the file: write_all() sends lines
+// out through a BufWriter, scan() reads them back through a BufReader and hands each line to a Tally, and Drop
+// removes the file. Tally is a trait, so other questions about the lines would be other Tally types.
+// 버퍼 파일을 객체지향으로. LineLog 는 제 경로를 들고 파일로 가는 유일한 길이다: write_all() 은 BufWriter 로 줄을
+// 내보내고, scan() 은 BufReader 로 다시 읽어 줄마다 Tally 에 넘기며, Drop 이 파일을 지운다. Tally 는 트레이트라, 줄에
+// 대한 다른 물음은 다른 Tally 타입이면 된다.
+
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::path::PathBuf;
+
+trait Tally {
+    void take(&mut self, &str line);
+}
+
+#[derive(Default)]
+struct Squares {
+    usize count;
+    usize ending;
+    String last;
+}
+
+impl Tally for Squares {
+    void take(&mut self, &str line) {
+        self.count += 1;
+        if(line.ends_with("25")) { self.ending += 1; }
+        self.last = line.to_string();
+    }
+}
+
+struct LineLog {
+    PathBuf path;
+}
+
+impl LineLog {
+    LineLog at(PathBuf path) {
+        return(LineLog { path });
+    }
+
+    // Writes the lines and answers how many bytes the file holds.
+    // 줄들을 쓰고 파일이 몇 바이트를 드는지 답한다.
+    std::io::Result<u64> write_all(&self, impl Iterator<Item = String> lines) {
+        mut BufWriter<File> out = BufWriter::new(File::create(&self.path)?);
+
+        for(String line in lines) { writeln!(out, "{line}")?; }
+        out.flush()?;
+
+        return(Ok(fs::metadata(&self.path)?.len()));
+    }
+
+    std::io::Result<void> scan(&self, &mut impl Tally tally) {
+        for(std::io::Result<String> line in BufReader::new(File::open(&self.path)?).lines()) { tally.take(&line?); }
+
+        return(Ok(void));
+    }
+}
+
+impl Drop for LineLog {
+    void drop(&mut self) {
+        if(fs::remove_file(&self.path).is_err()) { eprintln!("could not remove {}", self.path.display()); }
+    }
+}
+
+std::io::Result<void> main() {
+    PathBuf path = std::env::temp_dir().join(format!("crust_buffered_object_{}.txt", std::process::id()));
+
+    with (LineLog log = LineLog::at(path.clone())) {
+        u64 bytes = log.write_all((1..=1000).map((u64 n) -> format!("line {n}: {}", n * n)))?;
+        mut Squares squares = Squares::default();
+
+        println!("wrote 1000 lines, {bytes} bytes");
+        log.scan(&mut squares)?;
+        println!("read {} lines", squares.count);
+        println!("{} squares end in 25", squares.ending);
+        println!("last: {}", squares.last);
+    }
+    println!("file gone: {}", !path.exists());
+
+    return(Ok(void));
+}

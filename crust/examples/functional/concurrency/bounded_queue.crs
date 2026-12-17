@@ -1,0 +1,55 @@
+// expect: consumed 20 items, total 210|the queue stayed within 3: true
+// A bounded queue, functional: the waiting is said as a condition, not written as a loop: Condvar::wait_while sleeps
+// while a function of the queue is true (full for the producer, empty for a consumer). The producer is the numbers
+// mapped to Some and two Nones chained on; a consumer is the queue read as an iterator (from_fn) up to the first None,
+// folded into a count and a total.
+// 크기 제한 큐를 함수형으로. 기다림을 루프로 쓰지 않고 조건으로 말한다: Condvar::wait_while 은 큐에 대한 함수가 참인
+// 동안 잔다 (생산자에게는 꽉 참, 소비자에게는 비어 있음). 생산자는 수들을 Some 으로 map 하고 None 둘을 chain 한 것이다.
+// 소비자는 큐를 첫 None 까지 반복자로 읽은 것(from_fn)을 개수와 합으로 fold 한 것이다.
+
+use std::collections::VecDeque;
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread;
+
+const usize LIMIT = 3;
+
+typedef Mutex<(VecDeque<Option<u32>>, usize)> Queue;
+
+void main() {
+    Queue queue = Mutex::new((VecDeque::new(), 0));
+    Condvar changed = Condvar::new();
+    (usize count, u32 total) = thread::scope((&thread::Scope<'_, '_> scope) -> {
+        Vec<thread::ScopedJoinHandle<'_, (usize, u32)>> consumers = (0..2).map((i32 _) -> scope.spawn(() ->
+            std::iter::from_fn(() -> Some(take(&queue, &changed))).map_while((Option<u32> item) -> item)
+            .fold((0, 0), ((usize, u32) sums, u32 number) -> (sums.0 + 1, sums.1 + number)))).collect();
+
+        (1..=20).map(Some).chain(std::iter::repeat_n(None, consumers.len())).for_each((Option<u32> item) -> put(&queue, &changed, item));
+
+        return(consumers.into_iter().filter_map((thread::ScopedJoinHandle<'_, (usize, u32)> c) -> c.join().ok())
+            .fold((0, 0), ((usize, u32) sums, (usize, u32) one) -> (sums.0 + one.0, sums.1 + one.1)));
+    });
+
+    println!("consumed {count} items, total {total}");
+    println!("the queue stayed within {LIMIT}: {}", queue.lock().map_or(false, (MutexGuard<(VecDeque<Option<u32>>, usize)> held) -> held.1 <= LIMIT));
+}
+
+void put(&Queue queue, &Condvar changed, Option<u32> item) {
+    mut MutexGuard<(VecDeque<Option<u32>>, usize)> held = changed
+        .wait_while(queue.lock().unwrap_or_else(PoisonError::into_inner), (&mut (VecDeque<Option<u32>>, usize) q) -> q.0.len() >= LIMIT)
+        .unwrap_or_else(PoisonError::into_inner);
+
+    held.0.push_back(item);
+    held.1 = held.1.max(held.0.len());
+    changed.notify_all();
+}
+
+Option<u32> take(&Queue queue, &Condvar changed) {
+    mut MutexGuard<(VecDeque<Option<u32>>, usize)> held = changed
+        .wait_while(queue.lock().unwrap_or_else(PoisonError::into_inner), (&mut (VecDeque<Option<u32>>, usize) q) -> q.0.is_empty())
+        .unwrap_or_else(PoisonError::into_inner);
+    Option<u32> item = held.0.pop_front().flatten();
+
+    changed.notify_all();
+
+    return(item);
+}

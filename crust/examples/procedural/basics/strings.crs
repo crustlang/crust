@@ -1,0 +1,38 @@
+// expect: "Crüst 한글 ß": 16 bytes, 10 chars|upper: CRÜST 한글 SS|reversed: ß 글한 tsürC|first 3 chars: Crü|한 starts at byte 7|byte 3 is a char boundary: false
+// Strings, procedural: a str is UTF-8 bytes, not an array of chars as in C. ü takes two bytes and 한 three, so the
+// length in bytes and the count of chars differ, and a byte index can fall inside a char. Walking with chars() or
+// char_indices() is always safe; slicing by bytes is only allowed on char boundaries. Upper case may even change the
+// length: ß becomes SS.
+// 문자열을 절차형으로. str 은 UTF-8 바이트이지, C 처럼 char 의 배열이 아니다. ü 는 두 바이트, 한 은 세 바이트를
+// 차지하니, 바이트 길이와 char 개수가 다르고, 바이트 인덱스가 char 한가운데에 떨어질 수 있다. chars() 나
+// char_indices() 로 걷는 것은 늘 안전하다. 바이트로 자르기는 char 경계에서만 된다. 대문자는 길이를 바꾸기도 한다: ß 는
+// SS 가 된다.
+
+void main() {
+    &str text = "Crüst 한글 ß";
+    mut usize chars = 0;
+
+    for(char _ in text.chars()) { chars += 1; }
+    println!("\"{text}\": {} bytes, {chars} chars", text.len());
+    println!("upper: {}", text.to_uppercase());
+
+    mut String reversed = String::new();
+
+    for(char c in text.chars().rev()) { reversed.push(c); }
+    println!("reversed: {reversed}");
+
+    mut usize end = 0;
+    mut usize taken = 0;
+
+    for((usize at, char c) in text.char_indices()) {
+        if(taken == 3) { break; }
+        end = at + c.len_utf8();
+        taken += 1;
+    }
+    println!("first 3 chars: {}", &text[..end]);
+
+    for((usize at, char c) in text.char_indices()) {
+        if(c == '한') { println!("한 starts at byte {at}"); }
+    }
+    println!("byte 3 is a char boundary: {}", text.is_char_boundary(3));
+}

@@ -1,0 +1,71 @@
+// expect: file is 80 bytes, 5 records|record 3: di 64|record 1 changed: bo 72 -> 80|all: ana 90, bo 80, cy 85, di 64, eve 99|file gone: true
+// Random access, procedural: every record is the same 16 bytes (a name padded with zeros to 12 bytes, then a u32
+// score, little-endian), so record n starts at byte n * 16. seek jumps straight there to read one record or to write
+// one in place, without reading or rewriting the rest of the file, as fseek does in C.
+// 마음대로 읽고 쓰기를 절차형으로. 레코드마다 같은 16 바이트이다(0 으로 12 바이트까지 채운 이름, 그 다음 리틀 엔디언
+// u32 점수). 그래서 레코드 n 은 n * 16 바이트에서 시작한다. seek 가 바로 거기로 뛰어 레코드 하나를 읽거나 그 자리에서
+// 쓴다. 파일의 나머지는 읽지도 다시 쓰지도 않는다. C 의 fseek 처럼.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Seek, SeekFrom, Write};
+
+const u64 SIZE = 16;
+const usize NAME = 12;
+
+typedef u8 Record[16];
+
+std::io::Result<void> main() {
+    std::path::PathBuf path = std::env::temp_dir().join(format!("crust_records_procedural_{}.bin", std::process::id()));
+
+    with (mut File file = File::create(&path)?) {
+        for((&str name, u32 score) in [("ana", 90), ("bo", 72), ("cy", 85), ("di", 64), ("eve", 99)]) { file.write_all(&packed(name, score))?; }
+    }
+
+    u64 length = fs::metadata(&path)?.len();
+
+    println!("file is {length} bytes, {} records", length / SIZE);
+    with (mut File file = OpenOptions::new().read(true).write(true).open(&path)?) {
+        (String name, u32 score) = read_at(&mut file, 3)?;
+
+        println!("record 3: {name} {score}");
+
+        (String old_name, u32 old_score) = read_at(&mut file, 1)?;
+
+        file.seek(SeekFrom::Start(SIZE))?;
+        file.write_all(&packed(&old_name, 80))?;
+        println!("record 1 changed: {old_name} {old_score} -> 80");
+
+        mut Vec<String> all = Vec::new();
+
+        for(u64 n in 0..length / SIZE) {
+            (String name, u32 score) = read_at(&mut file, n)?;
+
+            all.push(format!("{name} {score}"));
+        }
+        println!("all: {}", all.join(", "));
+    }
+    fs::remove_file(&path)?;
+    println!("file gone: {}", !path.exists());
+
+    return(Ok(void));
+}
+
+Record packed(&str name, u32 score) {
+    mut Record bytes = {0};
+
+    bytes[..name.len().min(NAME)].copy_from_slice(&name.as_bytes()[..name.len().min(NAME)]);
+    bytes[NAME..].copy_from_slice(&score.to_le_bytes());
+
+    return(bytes);
+}
+
+std::io::Result<(String, u32)> read_at(&mut File file, u64 n) {
+    mut Record bytes = {0};
+
+    file.seek(SeekFrom::Start(n * SIZE))?;
+    file.read_exact(&mut bytes)?;
+
+    usize end = bytes[..NAME].iter().position((&u8 b) -> *b == 0).unwrap_or(NAME);
+
+    return(Ok((String::from_utf8_lossy(&bytes[..end]).into_owned(), u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]))));
+}

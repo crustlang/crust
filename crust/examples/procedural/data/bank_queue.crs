@@ -1,0 +1,45 @@
+// expect: Ann: teller 1, 0-5, waited 0|Bob: teller 2, 1-4, waited 0|Cid: teller 2, 4-8, waited 2|Dee: teller 1, 6-8, waited 0|Eve: teller 1, 8-14, waited 1|Fay: teller 2, 8-9, waited 0|average wait 0.50, longest 2, all done at 14
+// A bank queue, procedural: six customers arrive at known minutes, each needing a known number of minutes, and two
+// tellers serve them in order of arrival. Each customer goes to the teller who can start with them first (the lower
+// number when both can), starts when both are there, and waits the difference. An array holds when each teller is free.
+// 은행 줄을 절차형으로. 손님 여섯이 정해진 분에 오고, 저마다 정해진 분이 걸리며, 창구 둘이 온 차례대로 맡는다. 손님마다
+// 가장 먼저 시작해 줄 수 있는 창구로 가고(둘 다 되면 번호가 낮은 쪽), 둘이 다 있을 때 시작하며, 그 차이만큼 기다린다.
+// 배열 하나가 창구마다 언제 비는지 든다.
+
+struct Customer {
+    &'static str name;
+    u32 arrives;
+    u32 needs;
+}
+
+const Customer CUSTOMERS[6] = [
+    Customer { name = "Ann", arrives = 0, needs = 5 },
+    Customer { name = "Bob", arrives = 1, needs = 3 },
+    Customer { name = "Cid", arrives = 2, needs = 4 },
+    Customer { name = "Dee", arrives = 6, needs = 2 },
+    Customer { name = "Eve", arrives = 7, needs = 6 },
+    Customer { name = "Fay", arrives = 8, needs = 1 },
+];
+
+void main() {
+    mut u32 free_at[2] = [0, 0];
+    mut u32 total_wait = 0;
+    mut u32 longest = 0;
+
+    for(&Customer c in CUSTOMERS.iter()) {
+        mut usize teller = 0;
+
+        for(usize t in 1..free_at.len()) {
+            if(free_at[t].max(c.arrives) < free_at[teller].max(c.arrives)) { teller = t; }
+        }
+
+        u32 start = free_at[teller].max(c.arrives);
+        u32 wait = start - c.arrives;
+
+        free_at[teller] = start + c.needs;
+        total_wait += wait;
+        longest = longest.max(wait);
+        println!("{}: teller {}, {start}-{}, waited {wait}", c.name, teller + 1, start + c.needs);
+    }
+    println!("average wait {:.2}, longest {longest}, all done at {}", total_wait as f64 / CUSTOMERS.len() as f64, free_at[0].max(free_at[1]));
+}

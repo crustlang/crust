@@ -1,0 +1,80 @@
+// expect: 1 km = 1000000 mm|1 mi = 1609344 mm|1 ft = 304.8 mm|1 in = 25.4 mm|5 km = 3.107 mi|10 ft = 3.048 m|26.2 mi = 42.165 km|units: mm m km in ft mi
+// Units, procedural: every length is turned into millimetres first and out of them again, so any unit goes to any
+// other through one table. The list of all units sits next to the enum, and one line checks that it is the
+// whole list: Unit in [ … ]; stops the build if a unit is added to the enum but not to the list.
+// 단위를 절차형으로. 모든 길이는 먼저 밀리미터로 바꾸고 거기서 다시 바꾼다. 그래서 표 하나로 어느 단위든 다른 단위로
+// 간다. 모든 단위의 목록은 enum 옆에 두고, 한 줄이 그 목록이 전부인지 검사한다. Unit in [ … ]; 는 enum 에 단위를
+// 더하고 목록에 안 넣으면 빌드를 멈춘다.
+
+#[derive(Clone, Copy)]
+variant Unit {
+    Mm,
+    M,
+    Km,
+    In,
+    Ft,
+    Mi,
+}
+
+const Unit ALL[6] = [Unit::Mm, Unit::M, Unit::Km, Unit::In, Unit::Ft, Unit::Mi];
+
+void main() {
+    // A unit added to the enum and not to ALL stops the build here.
+    // enum 에 더하고 ALL 에 안 넣은 단위가 있으면 여기서 빌드가 멈춘다.
+    Unit in [Unit::Mm, Unit::M, Unit::Km, Unit::In, Unit::Ft, Unit::Mi];
+
+    for(Unit unit in [Unit::Km, Unit::Mi, Unit::Ft, Unit::In]) {
+        println!("1 {} = {} mm", name(unit), shown(converted(1.0, unit, Unit::Mm)));
+    }
+    println!("5 km = {} mi", shown(converted(5.0, Unit::Km, Unit::Mi)));
+    println!("10 ft = {} m", shown(converted(10.0, Unit::Ft, Unit::M)));
+    println!("26.2 mi = {} km", shown(converted(26.2, Unit::Mi, Unit::Km)));
+
+    mut String names = String::new();
+
+    for(Unit unit in ALL) {
+        names.push(' ');
+        names.push_str(name(unit));
+    }
+    println!("units:{names}");
+}
+
+f64 converted(f64 amount, Unit from, Unit to) {
+    return(amount * millimetres(from) / millimetres(to));
+}
+
+// How many millimetres one of the unit is.
+// 그 단위 하나가 몇 밀리미터인가.
+f64 millimetres(Unit unit) {
+    f64 found = choose(unit) {
+        Unit::Mm => 1.0,
+        Unit::M => 1000.0,
+        Unit::Km => 1000000.0,
+        Unit::In => 25.4,
+        Unit::Ft => 304.8,
+        Unit::Mi => 1609344.0,
+    };
+
+    return(found);
+}
+
+&'static str name(Unit unit) {
+    &'static str found = choose(unit) {
+        Unit::Mm => "mm",
+        Unit::M => "m",
+        Unit::Km => "km",
+        Unit::In => "in",
+        Unit::Ft => "ft",
+        Unit::Mi => "mi",
+    };
+
+    return(found);
+}
+
+// Three places at most, with the zeros at the end left off: 3.048, 304.8, 1000000.
+// 소수 셋째 자리까지, 끝의 0 은 뗀다.
+String shown(f64 value) {
+    String fixed = format!("{value:.3}");
+
+    return(fixed.trim_end_matches('0').trim_end_matches('.').to_string());
+}

@@ -1,0 +1,23 @@
+// expect: 42 = 42|-17 = -17|0x1F = 31|0b1010_1010 = 170|0o755 = 493|1_000_000 = 1000000|0x = error: no digits after the prefix|12a = error: 'a' is not a base 10 digit|0b102 = error: '2' is not a base 2 digit
+// Number literals, functional: each piece of the text is taken off by a function that gives back what it found and
+// the rest: the sign by strip_prefix, the base by a find over a table of prefixes. The digits are a try_fold, so the
+// first digit that does not belong to the base stops it with the error.
+// 수 글자를 함수형으로. 글의 조각마다 함수 하나가 떼어 내고, 찾은 것과 나머지를 돌려준다: 부호는 strip_prefix 로,
+// 진법은 머리 테이블에 대한 find 로. 숫자들은 try_fold 라, 그 진법에 속하지 않는 첫 숫자가 에러와 함께 멈춘다.
+
+const (&str, u32) PREFIXES[3] = [("0x", 16), ("0b", 2), ("0o", 8)];
+
+void main() {
+    ["42", "-17", "0x1F", "0b1010_1010", "0o755", "1_000_000", "0x", "12a", "0b102"].into_iter()
+        .map((&str text) -> format!("{text} = {}", read(text).map_or_else((String why) -> format!("error: {why}"), (i64 v) -> v.to_string())))
+        .for_each((String line) -> println!("{line}"));
+}
+
+Result<i64, String> read(&str text) {
+    (i64 sign, &str unsigned) = text.strip_prefix('-').map_or((1, text), (&str rest) -> (-1, rest));
+    (u32 base, &str digits) = PREFIXES.iter().find_map((&(&str, u32) p) -> unsigned.strip_prefix(p.0).map((&str rest) -> (p.1, rest))).unwrap_or((10, unsigned));
+
+    return((digits.is_empty() => Err(String::from("no digits after the prefix")) else digits.chars().filter((&char c) -> *c != '_')
+        .try_fold(0, (i64 value, char c) -> c.to_digit(base).map((u32 d) -> value * base as i64 + d as i64).ok_or(format!("'{c}' is not a base {base} digit")))
+        .map((i64 value) -> sign * value)));
+}

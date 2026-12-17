@@ -1,0 +1,132 @@
+// expect: (2 + 3) * 4 = 20|10 - 4 - 3 = 3|7 / 0: error at word 3: division by zero|1 add: error at word 2: add needs two values|push 2 dup mul = 4|9 swap: error at word 2: swap needs two values
+// A stack machine, object-oriented: the program is read once into Instructions (a variant: Push(n) or an operation),
+// and a Machine runs them. Each Op knows its name, how many values it needs and what it does with them, so run()
+// itself only checks the stack and calls apply(). A Fault keeps the place and the reason and shows itself.
+// 스택 기계를 객체지향으로. 프로그램은 한 번 Instruction 들로 읽고(variant: Push(n) 이거나 연산), Machine 이 그것을
+// 돌린다. Op 마다 제 이름, 값이 몇 개 필요한지, 그 값으로 무엇을 하는지 아니, run() 자체는 스택을 살피고 apply() 를
+// 부를 뿐이다. Fault 는 자리와 까닭을 들고 스스로를 보인다.
+
+use std::fmt;
+
+enum Op {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Dup,
+    Swap,
+}
+
+impl Op {
+    Option<Op> named(&str word) {
+        return(choose(word) {
+            "add" => Some(Op::Add),
+            "sub" => Some(Op::Sub),
+            "mul" => Some(Op::Mul),
+            "div" => Some(Op::Div),
+            "dup" => Some(Op::Dup),
+            "swap" => Some(Op::Swap),
+            _ => None,
+        });
+    }
+
+    &'static str name(self) {
+        return(choose(self) {
+            Op::Add => "add",
+            Op::Sub => "sub",
+            Op::Mul => "mul",
+            Op::Div => "div",
+            Op::Dup => "dup",
+            Op::Swap => "swap",
+        });
+    }
+
+    usize needs(self) {
+        return((self == Op::Dup => 1 else 2));
+    }
+
+    // The values to push back, given the values taken off (a is below b); an Err for a bad case.
+    // 꺼낸 값들(a 가 b 아래)로 다시 넣을 값들. 잘못된 경우에는 Err.
+    Result<Vec<i64>, &'static str> apply(self, i64 a, i64 b) {
+        return(choose(self) {
+            Op::Add => Ok(Vec::from([a + b])),
+            Op::Sub => Ok(Vec::from([a - b])),
+            Op::Mul => Ok(Vec::from([a * b])),
+            Op::Div if b == 0 => Err("division by zero"),
+            Op::Div => Ok(Vec::from([a / b])),
+            Op::Dup => Ok(Vec::from([b, b])),
+            Op::Swap => Ok(Vec::from([b, a])),
+        });
+    }
+}
+
+variant Instruction {
+    Push(i64),
+    Do(Op),
+}
+
+struct Fault {
+    usize place;
+    String reason;
+}
+
+impl fmt::Display for Fault {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "error at word {}: {}", self.place, self.reason));
+    }
+}
+
+#[derive(Default)]
+struct Machine {
+    Vec<i64> stack;
+}
+
+impl Machine {
+    Result<Vec<Instruction>, Fault> read(&str program) {
+        return(program.split_whitespace().enumerate().map(((usize i, &str word)) -> choose(word.parse::<i64>()) {
+            Ok(i64 n) => Ok(Instruction::Push(n)),
+            Err(_) => Op::named(word).map(Instruction::Do).ok_or(Fault { place = i + 1, reason = format!("unknown word {word}") }),
+        }).collect());
+    }
+
+    Result<i64, Fault> run(&mut self, &[Instruction] program) {
+        for((usize i, &Instruction step) in program.iter().enumerate()) {
+            switch(step) {
+                Instruction::Push(&i64 n) => { self.stack.push(*n); }
+                Instruction::Do(&Op op) => {
+                    if(self.stack.len() < op.needs()) {
+                        return(Err(Fault { place = i + 1, reason = format!("{} needs {}", op.name(), (op.needs() == 1 => "one value" else "two values")) }));
+                    }
+
+                    i64 b = self.stack.pop().unwrap_or(0);
+                    i64 a = (op.needs() == 2 => self.stack.pop().unwrap_or(0) else b);
+
+                    switch(op.apply(a, b)) {
+                        Ok(Vec<i64> values) => { self.stack.extend(values); }
+                        Err(&str why) => { return(Err(Fault { place = i + 1, reason = why.to_string() })); }
+                    }
+                }
+            }
+        }
+
+        return(self.stack.last().copied().ok_or(Fault { place = program.len(), reason = String::from("the stack is empty") }));
+    }
+}
+
+const (&str, &str) PROGRAMS[6] = [
+    ("(2 + 3) * 4", "2 3 add 4 mul"),
+    ("10 - 4 - 3", "10 4 sub 3 sub"),
+    ("7 / 0", "7 0 div"),
+    ("1 add", "1 add"),
+    ("push 2 dup mul", "2 dup mul"),
+    ("9 swap", "9 swap"),
+];
+
+void main() {
+    for((&str label, &str text) in PROGRAMS) {
+        switch(Machine::read(text).and_then((Vec<Instruction> program) -> Machine::default().run(&program))) {
+            Ok(i64 top) => { println!("{label} = {top}"); }
+            Err(Fault f) => { println!("{label}: {f}"); }
+        }
+    }
+}

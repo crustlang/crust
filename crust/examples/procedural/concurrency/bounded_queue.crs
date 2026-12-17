@@ -1,0 +1,89 @@
+// expect: consumed 20 items, total 210|the queue stayed within 3: true
+// A bounded queue, procedural: one producer puts the numbers 1 to 20 into a queue that holds at most three, and two
+// consumers take them out. A Mutex guards the queue and a Condvar lets a thread sleep until the other side has
+// changed it: the producer waits while the queue is full, a consumer while it is empty. A None in the queue tells a
+// consumer to stop. Which consumer gets which number changes from run to run, so only the totals are printed.
+// 크기 제한 큐를 절차형으로. 생산자 하나가 1 부터 20 까지를 셋까지만 드는 큐에 넣고, 소비자 둘이 꺼낸다. Mutex 가 큐를
+// 지키고, Condvar 는 다른 쪽이 큐를 바꿀 때까지 스레드를 재운다: 생산자는 큐가 찼을 때, 소비자는 비었을 때 기다린다. 큐
+// 안의 None 은 소비자에게 멈추라는 뜻이다. 어느 소비자가 어느 수를 받는지는 돌릴 때마다 바뀌니, 합계만 찍는다.
+
+use std::collections::VecDeque;
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
+
+const usize LIMIT = 3;
+const usize CONSUMERS = 2;
+
+struct Shared {
+    Mutex<(VecDeque<Option<u32>>, usize)> queue;
+    Condvar changed;
+}
+
+void main() {
+    Arc<Shared> shared = Arc::new(Shared { queue = Mutex::new((VecDeque::new(), 0)), changed = Condvar::new() });
+    mut Vec<thread::JoinHandle<(usize, u32)>> consumers = Vec::new();
+
+    for(usize _ in 0..CONSUMERS) {
+        Arc<Shared> mine = Arc::clone(&shared);
+
+        consumers.push(thread::spawn(move () -> consume(&mine)));
+    }
+
+    Arc<Shared> theirs = Arc::clone(&shared);
+    thread::JoinHandle<void> producer = thread::spawn(move () -> {
+        for(u32 number in 1..=20) { put(&theirs, Some(number)); }
+        for(usize _ in 0..CONSUMERS) { put(&theirs, None); }
+    });
+
+    mut usize count = 0;
+    mut u32 total = 0;
+
+    if(producer.join().is_err()) { println!("the producer failed"); }
+    for(thread::JoinHandle<(usize, u32)> consumer in consumers) {
+        require (usize taken, u32 sum) = consumer.join() {
+            count += taken;
+            total += sum;
+        }
+    }
+    println!("consumed {count} items, total {total}");
+    require std::sync::MutexGuard<(VecDeque<Option<u32>>, usize)> held = shared.queue.lock().ok() {
+        println!("the queue stayed within {LIMIT}: {}", held.1 <= LIMIT);
+    }
+}
+
+// Waits for room, puts the item in, and wakes the others.
+// 자리가 날 때까지 기다렸다가 넣고, 다른 쪽을 깨운다.
+void put(&Shared shared, Option<u32> item) {
+    require mut std::sync::MutexGuard<(VecDeque<Option<u32>>, usize)> held = shared.queue.lock().ok() else { return; }
+
+    while(held.0.len() >= LIMIT) {
+        require std::sync::MutexGuard<(VecDeque<Option<u32>>, usize)> woken = shared.changed.wait(held).ok() else { return; }
+        held = woken;
+    }
+    held.0.push_back(item);
+    held.1 = held.1.max(held.0.len());
+    shared.changed.notify_all();
+}
+
+// Takes numbers until a None comes; how many it took and their sum.
+// None 이 올 때까지 수를 꺼낸다. 몇 개를 꺼냈는지와 그 합.
+(usize, u32) consume(&Shared shared) {
+    mut (usize, u32) taken = (0, 0);
+
+    loop {
+        require mut std::sync::MutexGuard<(VecDeque<Option<u32>>, usize)> held = shared.queue.lock().ok() else { break; }
+
+        while(held.0.is_empty()) {
+            require std::sync::MutexGuard<(VecDeque<Option<u32>>, usize)> woken = shared.changed.wait(held).ok() else { return(taken); }
+            held = woken;
+        }
+
+        Option<u32> item = held.0.pop_front().flatten();
+
+        shared.changed.notify_all();
+        require u32 number = item else { break; }
+        taken = (taken.0 + 1, taken.1 + number);
+    }
+
+    return(taken);
+}

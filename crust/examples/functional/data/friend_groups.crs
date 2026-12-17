@@ -1,0 +1,54 @@
+// expect: Cid and Ann already know each other|2 groups|Ann, Bob, Cid|Dee, Eve, Fay, Gus, Hal|Bob and Cid: same group|Ann and Hal: apart
+// Friend groups, functional: the groups are a list of sets of names. A friendship is folded in: when both names sit
+// in one set already it adds a line to the log; otherwise the two sets are merged into one and the others are kept.
+// The log and the groups come out of the same fold; the questions are lookups of the set that holds a name.
+// 친구 무리를 함수형으로. 무리들은 이름 집합의 목록이다. 친구 관계를 fold 로 넣는다: 두 이름이 이미 한 집합에 있으면
+// 기록에 한 줄을 더하고, 아니면 두 집합을 하나로 합치고 나머지는 그대로 둔다. 기록과 무리들은 같은 fold 에서 나온다.
+// 물음들은 이름을 든 집합 찾기다.
+
+use std::collections::BTreeSet;
+
+typedef Vec<BTreeSet<&'static str>> Groups;
+
+const &str NAMES[8] = ["Ann", "Bob", "Cid", "Dee", "Eve", "Fay", "Gus", "Hal"];
+const (&str, &str) FRIENDS[7] = [("Ann", "Bob"), ("Bob", "Cid"), ("Dee", "Eve"), ("Fay", "Gus"), ("Gus", "Hal"), ("Cid", "Ann"), ("Eve", "Fay")];
+
+void main() {
+    Groups alone = NAMES.iter().map((&&str name) -> BTreeSet::from([*name])).collect();
+    (Groups groups, Vec<String> log) = FRIENDS.iter().fold((alone, Vec::new()), befriend);
+    Vec<String> report = log.into_iter()
+        .chain(std::iter::once(format!("{} groups", groups.len())))
+        .chain(groups.iter().map((&BTreeSet<&str> group) -> group.iter().copied().collect::<Vec<&str>>().join(", ")))
+        .chain([("Bob", "Cid"), ("Ann", "Hal")].iter().map((&(&str, &str) pair) ->
+            format!("{} and {}: {}", pair.0, pair.1, (group_of(&groups, pair.0) == group_of(&groups, pair.1) => "same group" else "apart"))))
+        .collect();
+
+    report.iter().for_each((&String line) -> println!("{line}"));
+}
+
+(Groups, Vec<String>) befriend((Groups, Vec<String>) state, &(&'static str, &'static str) pair) {
+    (Groups groups, Vec<String> log) = state;
+    (Option<usize> a, Option<usize> b) = (group_of(&groups, pair.0), group_of(&groups, pair.1));
+
+    return(choose(a == b) {
+        true => (groups, log.into_iter().chain(std::iter::once(format!("{} and {} already know each other", pair.0, pair.1))).collect()),
+        false => (merged(groups, a, b), log),
+    });
+}
+
+Option<usize> group_of(&Groups groups, &str name) {
+    return(groups.iter().position((&BTreeSet<&str> group) -> group.contains(name)));
+}
+
+// The two groups made one, in the place of the first; the others as they were.
+// 두 무리를 하나로, 앞 무리의 자리에. 나머지는 그대로.
+Groups merged(Groups groups, Option<usize> a, Option<usize> b) {
+    usize first = a.min(b).unwrap_or(0);
+    usize second = a.max(b).unwrap_or(0);
+    BTreeSet<&str> joined = groups[first].union(&groups[second]).copied().collect();
+
+    return(groups.iter().enumerate()
+        .filter((&(usize at, &BTreeSet<&str> _)) -> at != second)
+        .map(((usize at, &BTreeSet<&str> group)) -> (at == first => joined.clone() else group.clone()))
+        .collect());
+}

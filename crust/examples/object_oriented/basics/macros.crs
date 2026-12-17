@@ -57,7 +57,7 @@ impl Drawing {
 
 void main() {
     Drawing drawing = Drawing {
-        shapes = vec![Box::new(Circle { r = 2.0 }), Box::new(Square { side = 3.0 }), Box::new(Hexagon { side = 1.0 })],
+        shapes = Vec::from([Box::new(Circle { r = 2.0 }) as Box<dyn Shape>, Box::new(Square { side = 3.0 }), Box::new(Hexagon { side = 1.0 })]),
     };
 
     drawing.report();

@@ -1,0 +1,39 @@
+// expect: ana: Seoul, postcode 04524|bo: no address|cy: no such user|di: no city in the address|eve: bad postcode "4-52"
+// Missing values, functional: the question is one chain. ok_or turns each Option into a Result with its reason, and
+// and_then runs the next step only on success, so the first missing piece rides out to the end untouched. map_or_else
+// at the end folds both outcomes into one line of text.
+// 없는 값을 함수형으로. 물음은 사슬 하나다. ok_or 가 Option 마다 제 까닭과 함께 Result 로 바꾸고, and_then 은 성공일
+// 때만 다음 걸음을 돌린다. 그래서 처음 빠진 조각은 건드려지지 않은 채 끝까지 간다. 끝의 map_or_else 가 두 결과를 글 한
+// 줄로 접는다.
+
+struct Address {
+    Option<&'static str> city;
+    &'static str postcode;
+}
+
+struct User {
+    &'static str name;
+    Option<Address> address;
+}
+
+void main() {
+    User users[4] = [
+        User { name = "ana", address = Some(Address { city = Some("Seoul"), postcode = "04524" }) },
+        User { name = "bo", address = None },
+        User { name = "di", address = Some(Address { city = None, postcode = "48058" }) },
+        User { name = "eve", address = Some(Address { city = Some("Busan"), postcode = "4-52" }) },
+    ];
+
+    ["ana", "bo", "cy", "di", "eve"].into_iter()
+        .map((&str name) -> format!("{name}: {}", where_lives(&users, name).map_or_else((String why) -> why, (String place) -> place)))
+        .for_each((String line) -> println!("{line}"));
+}
+
+Result<String, String> where_lives(&[User] users, &str name) {
+    return(users.iter().find((&&User u) -> u.name == name).ok_or(String::from("no such user"))
+        .and_then((&User u) -> u.address.as_ref().ok_or(String::from("no address")))
+        .and_then((&Address a) -> a.city.map((&str city) -> (city, a)).ok_or(String::from("no city in the address")))
+        .and_then(((&str city, &Address a)) -> a.postcode.parse::<u32>()
+            .map((u32 _) -> format!("{city}, postcode {}", a.postcode))
+            .map_err((std::num::ParseIntError _) -> format!("bad postcode \"{}\"", a.postcode))));
+}

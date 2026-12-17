@@ -1,0 +1,84 @@
+// expect: consumed 20 items, total 210|the queue stayed within 3: true
+// A bounded queue, object-oriented: a generic BoundedQueue<T> hides its Mutex and Condvar behind two methods. push()
+// sleeps while the queue is full and pop() while it is empty; each wakes the other side when it is done. The queue
+// also remembers the most it ever held. Scoped threads share it through &self: one producer, two Consumer objects.
+// 크기 제한 큐를 객체지향으로. 제네릭 BoundedQueue<T> 가 Mutex 와 Condvar 를 두 메서드 뒤에 숨긴다. push() 는 큐가 찼을
+// 때, pop() 은 비었을 때 잔다. 둘 다 일을 마치면 다른 쪽을 깨운다. 큐는 가장 많이 들었던 수도 기억한다. scoped
+// 스레드들이 &self 로 함께 쓴다: 생산자 하나, Consumer 객체 둘.
+
+use std::collections::VecDeque;
+use std::sync::{Condvar, Mutex};
+use std::thread;
+
+struct BoundedQueue<T> {
+    Mutex<(VecDeque<T>, usize)> items;
+    Condvar changed;
+    usize limit;
+}
+
+impl<T> BoundedQueue<T> {
+    BoundedQueue<T> new(usize limit) {
+        return(BoundedQueue { items = Mutex::new((VecDeque::new(), 0)), changed = Condvar::new(), limit });
+    }
+
+    void push(&self, T item) {
+        mut std::sync::MutexGuard<(VecDeque<T>, usize)> held = self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        while(held.0.len() >= self.limit) { held = self.changed.wait(held).unwrap_or_else(std::sync::PoisonError::into_inner); }
+        held.0.push_back(item);
+        held.1 = held.1.max(held.0.len());
+        self.changed.notify_all();
+    }
+
+    T pop(&self) {
+        mut std::sync::MutexGuard<(VecDeque<T>, usize)> held = self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        while(held.0.is_empty()) { held = self.changed.wait(held).unwrap_or_else(std::sync::PoisonError::into_inner); }
+
+        require T item = held.0.pop_front() else { unreachable!("the queue was just seen not empty"); }
+        self.changed.notify_all();
+
+        return(item);
+    }
+
+    bool stayed_within_limit(&self) {
+        return(self.items.lock().map_or(false, (std::sync::MutexGuard<(VecDeque<T>, usize)> held) -> held.1 <= self.limit));
+    }
+}
+
+// Takes numbers off the queue until it meets a None, keeping a count and a total.
+// None 을 만날 때까지 큐에서 수를 꺼내며, 개수와 합을 센다.
+#[derive(Default)]
+struct Consumer {
+    usize count;
+    u32 total;
+}
+
+impl Consumer {
+    Consumer run(self, &BoundedQueue<Option<u32>> queue) {
+        mut Consumer done = self;
+
+        while(Some(u32 number) = queue.pop()) {
+            done.count += 1;
+            done.total += number;
+        }
+
+        return(done);
+    }
+}
+
+void main() {
+    BoundedQueue<Option<u32>> queue = BoundedQueue::new(3);
+    Vec<Consumer> finished = thread::scope((&thread::Scope<'_, '_> scope) -> {
+        Vec<thread::ScopedJoinHandle<'_, Consumer>> consumers = (0..2).map((i32 _) -> scope.spawn(() -> Consumer::default().run(&queue))).collect();
+
+        for(u32 number in 1..=20) { queue.push(Some(number)); }
+        for(usize _ in 0..consumers.len()) { queue.push(None); }
+
+        return(consumers.into_iter().filter_map((thread::ScopedJoinHandle<'_, Consumer> consumer) -> consumer.join().ok()).collect());
+    });
+
+    println!("consumed {} items, total {}", finished.iter().map((&Consumer c) -> c.count).sum::<usize>(),
+        finished.iter().map((&Consumer c) -> c.total).sum::<u32>());
+    println!("the queue stayed within {}: {}", queue.limit, queue.stayed_within_limit());
+}

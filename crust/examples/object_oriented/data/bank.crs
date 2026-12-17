@@ -1,0 +1,92 @@
+// expect: ann -> bob 30: ok|bob -> cid 500: refused, bob has 80, needs 500|ann -> zed 10: refused, no account zed|cid -> cid 5: refused, same account|cid -> ann 0: refused, nothing to move|balances: ann 70, bob 80, cid 25|total 175 (was 175)
+// A small bank, object-oriented: a Bank owns its accounts and is the only one that can change them, through
+// transfer(). The reasons a transfer is refused are a type of their own (Refused) that knows how to tell itself
+// (Display), so the caller prints a refusal without knowing what kinds there are. The checks come first; a
+// refused transfer leaves the bank as it was.
+// 작은 은행을 객체지향으로. Bank 가 계좌를 들고, transfer() 로만 바꿀 수 있다. 이체가 거절되는 까닭은 제
+// 타입(Refused)이고, 스스로를 말할 줄 안다(Display). 그래서 부르는 쪽은 어떤 종류가 있는지 몰라도 거절을 찍는다. 검사가
+// 먼저이고, 거절된 이체는 은행을 그대로 둔다.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+variant Refused {
+    NoAccount(String),
+    SameAccount,
+    Nothing,
+    Short { String who; u64 has; u64 needs; },
+}
+
+impl fmt::Display for Refused {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        fmt::Result done = choose(self) {
+            Refused::NoAccount(auto name) => write!(f, "no account {name}"),
+            Refused::SameAccount => write!(f, "same account"),
+            Refused::Nothing => write!(f, "nothing to move"),
+            Refused::Short { auto who, auto has, auto needs } => write!(f, "{who} has {has}, needs {needs}"),
+        };
+
+        return(done);
+    }
+}
+
+struct Bank {
+    BTreeMap<String, u64> accounts;
+}
+
+impl Bank {
+    Bank open(&[(&str, u64)] opening) {
+        return(Bank { accounts = opening.iter().map((&(&str, u64) entry) -> (entry.0.to_string(), entry.1)).collect() });
+    }
+
+    u64 balance(&self, &str name) {
+        return(self.accounts.get(name).copied().unwrap_or(0));
+    }
+
+    u64 total(&self) {
+        return(self.accounts.values().sum());
+    }
+
+    // Moves amount, or says why not. Nothing changes unless every check passes.
+    // amount 를 옮기거나, 왜 안 되는지 말한다. 검사를 다 통과해야만 바뀐다.
+    Result<void, Refused> transfer(&mut self, &str from, &str to, u64 amount) {
+        self.check(from, to, amount)?;
+        require &mut u64 source = self.accounts.get_mut(from) { *source -= amount; }
+        require &mut u64 target = self.accounts.get_mut(to) { *target += amount; }
+
+        return(Ok(void));
+    }
+
+    Result<void, Refused> check(&self, &str from, &str to, u64 amount) {
+        if(amount == 0) { return(Err(Refused::Nothing)); }
+        if(from == to) { return(Err(Refused::SameAccount)); }
+        for(&str name in [from, to]) {
+            if(!self.accounts.contains_key(name)) { return(Err(Refused::NoAccount(name.to_string()))); }
+        }
+        if(self.balance(from) < amount) {
+            return(Err(Refused::Short { who = from.to_string(), has = self.balance(from), needs = amount }));
+        }
+
+        return(Ok(void));
+    }
+
+    String balances(&self) {
+        Vec<String> shown = self.accounts.iter().map(((&String name, &u64 balance)) -> format!("{name} {balance}")).collect();
+
+        return(shown.join(", "));
+    }
+}
+
+void main() {
+    mut Bank bank = Bank::open(&[("ann", 100), ("bob", 50), ("cid", 25)]);
+    u64 before = bank.total();
+
+    for((&str from, &str to, u64 amount) in [("ann", "bob", 30), ("bob", "cid", 500), ("ann", "zed", 10), ("cid", "cid", 5), ("cid", "ann", 0)]) {
+        switch(bank.transfer(from, to, amount)) {
+            Ok(_) => { println!("{from} -> {to} {amount}: ok"); }
+            Err(Refused why) => { println!("{from} -> {to} {amount}: refused, {why}"); }
+        }
+    }
+    println!("balances: {}", bank.balances());
+    println!("total {} (was {before})", bank.total());
+}

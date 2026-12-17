@@ -1,0 +1,42 @@
+// expect: 4 parts, 26 words, 13 different|the: 7|cat: 3|a: 2
+// Map and reduce, procedural: the text comes in four parts. Each part gets a thread that counts its words into a
+// HashMap of its own, so the threads share nothing while they work (the map step). Then main joins them one by one
+// and adds each small count into the total (the reduce step), and sorts the total by count, then by word.
+// 맵과 리듀스를 절차형으로. 글은 네 조각으로 온다. 조각마다 스레드가 붙어 제 HashMap 에 단어를 센다. 그래서 일하는 동안
+// 스레드끼리 나누는 것이 없다(맵 단계). 그 다음 main 이 하나씩 join 해 작은 셈마다 전체에 더하고(리듀스 단계), 전체를
+// 수로, 그 다음 단어로 정렬한다.
+
+use std::collections::HashMap;
+use std::thread;
+
+const &str PARTS[4] = ["the cat sat on the mat", "the dog sat on the log", "a cat and a dog met", "the end of the story of the cat"];
+
+void main() {
+    mut Vec<thread::JoinHandle<HashMap<&'static str, usize>>> workers = Vec::new();
+
+    for(&'static str part in PARTS) {
+        workers.push(thread::spawn(move () -> {
+            mut HashMap<&'static str, usize> counts = HashMap::new();
+
+            for(&'static str word in part.split_whitespace()) { *counts.entry(word).or_insert(0) += 1; }
+
+            return(counts);
+        }));
+    }
+
+    mut HashMap<&str, usize> total = HashMap::new();
+
+    for(thread::JoinHandle<HashMap<&'static str, usize>> worker in workers) {
+        require HashMap<&str, usize> counts = worker.join() {
+            for((&str word, usize count) in counts) { *total.entry(word).or_insert(0) += count; }
+        }
+    }
+
+    mut Vec<(&str, usize)> sorted = total.into_iter().collect();
+    mut usize words = 0;
+
+    for(&(&str, usize) pair in sorted.iter()) { words += pair.1; }
+    sorted.sort_by((&(&str, usize) a, &(&str, usize) b) -> b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    println!("{} parts, {words} words, {} different", PARTS.len(), sorted.len());
+    for(&(&str, usize) pair in sorted.iter().take(3)) { println!("{}: {}", pair.0, pair.1); }
+}

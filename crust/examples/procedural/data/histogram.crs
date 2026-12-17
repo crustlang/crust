@@ -1,0 +1,31 @@
+// expect:  0- 9 | 0|10-19 | ** 1|20-29 | 0|30-39 | **** 2|40-49 | ****** 3|50-59 | ************ 6|60-69 | **************** 8|70-79 | ********** 5|80-89 | ****** 3|90-99 | **** 2|30 scores, mean 62.6, most in 60-69
+// A histogram, procedural: the scores are counted into ten bins of ten (a score of 100 goes into the last one), and
+// each bin is drawn as a bar two stars per score. One pass over the scores fills the bins and the sum; a second
+// pass over the bins draws them and finds the fullest one.
+// 히스토그램을 절차형으로. 점수를 열 칸짜리 구간 열 개에 센다(100 점은 마지막 구간에 든다). 구간마다 점수 하나에 별
+// 둘인 막대로 그린다. 점수를 한 번 지나며 구간과 합을 채우고, 구간을 다시 한 번 지나며 그리고 가장 찬 구간을 찾는다.
+
+const u32 SCORES[30] = [
+    55, 62, 71, 48, 90, 67, 59, 83, 34, 66, 52, 77, 61, 45, 88, 73, 58, 64, 39, 96,
+    50, 69, 75, 42, 81, 57, 63, 70, 18, 65,
+];
+
+void main() {
+    mut usize bins[10] = {0};
+    mut u32 sum = 0;
+
+    for(u32 score in SCORES) {
+        bins[(score as usize / 10).min(9)] += 1;
+        sum += score;
+    }
+
+    mut usize fullest = 0;
+
+    for(usize bin in 0..10) {
+        String bar = "*".repeat(bins[bin] * 2);
+
+        println!("{:>2}-{:>2} | {}{}", bin * 10, bin * 10 + 9, (bar.is_empty() => String::new() else bar + " "), bins[bin]);
+        if(bins[bin] > bins[fullest]) { fullest = bin; }
+    }
+    println!("{} scores, mean {:.1}, most in {}-{}", SCORES.len(), sum as f64 / SCORES.len() as f64, fullest * 10, fullest * 10 + 9);
+}

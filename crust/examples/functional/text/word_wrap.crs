@@ -1,0 +1,38 @@
+// expect: [The quick brown fox]|[jumps over the lazy]|[dog   and  the  cat]|[sleeps in the sun.]
+// Word wrap, functional: the lines are a fold over the words: a word joins the last line if it fits, or starts a
+// new one. Justifying a line is a map over its words with their place: each word but the last takes its share of
+// the spaces after it. The last line is joined with single spaces. No mut: every line and list is made new.
+// 줄 맞춤을 함수형으로. 줄들은 단어에 대한 fold 다. 단어는 들어가면 마지막 줄에 붙고, 아니면 새 줄을 시작한다. 양끝
+// 맞춤은 단어와 자리에 대한 map 이다. 마지막 단어를 뺀 단어마다 제 몫의 빈칸을 뒤에 붙인다. 마지막 줄은 빈칸 하나씩으로
+// 잇는다. mut 이 없다. 줄도 목록도 매번 새로 만든다.
+
+const &str TEXT = "The quick brown fox jumps over the lazy dog and the cat sleeps in the sun.";
+const usize WIDTH = 19;
+
+void main() {
+    Vec<Vec<&str>> lines = TEXT.split_whitespace().fold(Vec::new(), laid);
+
+    lines.iter().enumerate().for_each(((usize at, &Vec<&str> words)) ->
+        println!("[{}]", (at + 1 == lines.len() => words.join(" ") else justified(words))));
+}
+
+// The lines with one more word: on the last line if it fits, else on a new one.
+// 단어 하나를 더한 줄들. 들어가면 마지막 줄에, 아니면 새 줄에.
+Vec<Vec<&'t str>> laid<'t>(Vec<Vec<&'t str>> lines, &'t str word) {
+    bool fits = lines.last().is_some_and((&Vec<&str> line) -> line.join(" ").len() + 1 + word.len() <= WIDTH);
+    usize keep = (fits => lines.len() - 1 else lines.len());
+    Vec<&str> last = (fits => lines[keep].iter().copied().chain(std::iter::once(word)).collect() else Vec::from([word]));
+
+    return(lines[..keep].iter().cloned().chain(std::iter::once(last)).collect());
+}
+
+// Each word but the last followed by its share of the spaces; the first gaps get what does not share evenly.
+// 마지막을 뺀 단어마다 제 몫의 빈칸을 붙인다. 고르게 안 나뉘는 것은 앞의 틈들이 가진다.
+String justified(&Vec<&str> words) {
+    usize gaps = words.len().saturating_sub(1).max(1);
+    usize spaces = WIDTH - words.iter().map((&&str word) -> word.len()).sum::<usize>();
+
+    return(words.iter().enumerate().map(((usize at, &&str word)) ->
+        (at + 1 < words.len() => format!("{word}{}", " ".repeat(spaces / gaps + ((at < spaces % gaps) => 1 else 0))) else word.to_string()))
+        .collect());
+}

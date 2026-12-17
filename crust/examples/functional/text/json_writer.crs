@@ -1,0 +1,65 @@
+// expect: {"name":"crust","version":1,"tags":["c","rust"],"stable":false,"note":"says \"hi\"\n","owner":null}|{|  "name": "crust",|  "version": 1,|  "tags": [|    "c",|    "rust"|  ],|  "stable": false,|  "note": "says \"hi\"\n",|  "owner": null|}
+// A JSON writer, functional: writing is a function from a value to a String, and nothing is pushed into a shared
+// buffer. A list or object maps its items to their texts and joins them; the indent comes from a small function of
+// the depth. Escaping maps each char to its text and collects. One width of 0 makes the whole thing one line.
+// JSON 쓰기를 함수형으로. 쓰기는 값에서 String 으로 가는 함수이고, 함께 쓰는 버퍼에 밀어 넣는 것은 없다. 목록이나
+// 객체는 항목들을 제 글로 map 하고 잇는다. 들여쓰기는 깊이에 대한 작은 함수에서 나온다. 이스케이프는 char 마다 제 글로
+// map 하고 collect 한다. 폭 0 하나가 전체를 한 줄로 만든다.
+
+variant Json {
+    Null,
+    Bool(bool),
+    Number(i64),
+    Text(&'static str),
+    List(Vec<Json>),
+    Object(Vec<(&'static str, Json)>),
+}
+
+void main() {
+    Json project = Json::Object(Vec::from([
+        ("name", Json::Text("crust")),
+        ("version", Json::Number(1)),
+        ("tags", Json::List(Vec::from([Json::Text("c"), Json::Text("rust")]))),
+        ("stable", Json::Bool(false)),
+        ("note", Json::Text("says \"hi\"\n")),
+        ("owner", Json::Null),
+    ]));
+
+    [0, 2].into_iter().for_each((usize width) -> println!("{}", written(&project, width, 0)));
+}
+
+String written(&Json value, usize width, usize depth) {
+    return(choose(value) {
+        Json::Null => String::from("null"),
+        Json::Bool(&bool b) => b.to_string(),
+        Json::Number(&i64 n) => n.to_string(),
+        Json::Text(&&str text) => quoted(text),
+        Json::List(&Vec<Json> items) => grouped('[', ']', items.iter().map((&Json item) -> written(item, width, depth + 1)).collect(), width, depth),
+        Json::Object(&Vec<(&str, Json)> fields) => grouped('{', '}', fields.iter()
+            .map((&(&str, Json) field) -> format!("{}{}{}", quoted(field.0), (width > 0 => ": " else ":"), written(&field.1, width, depth + 1)))
+            .collect(), width, depth),
+    });
+}
+
+// The parts between open and close, one per line when indenting.
+// open 과 close 사이의 부분들. 들여쓸 때는 줄마다 하나.
+String grouped(char open, char close, Vec<String> parts, usize width, usize depth) {
+    String inner = parts.iter().map((&String part) -> format!("{}{part}", line_start(width, depth + 1))).collect::<Vec<String>>().join(",");
+
+    return(format!("{open}{inner}{}{close}", (parts.is_empty() => String::new() else line_start(width, depth))));
+}
+
+String line_start(usize width, usize depth) {
+    return((width == 0 => String::new() else format!("\n{}", " ".repeat(width * depth))));
+}
+
+String quoted(&str text) {
+    return(format!("\"{}\"", text.chars().map((char c) -> choose(c) {
+        '"' => String::from("\\\""),
+        '\\' => String::from("\\\\"),
+        '\n' => String::from("\\n"),
+        '\t' => String::from("\\t"),
+        _ if (c as u32) < 0x20 => format!("\\u{:04x}", c as u32),
+        _ => c.to_string(),
+    }).collect::<String>()));
+}

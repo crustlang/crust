@@ -1,0 +1,70 @@
+// expect: car -> car, card, care, careful, cart|care -> care, careful|do -> dog, door|x -> (none)|words 8, nodes 16
+// A trie, procedural: a tree where each step down is one letter, so words that start alike share their first nodes.
+// The nodes sit in one Vec and point at each other by index (no boxes, no references), the way it is often done in
+// C. Completing a prefix walks down its letters, then gathers every word below in letter order.
+// 트라이를 절차형으로. 한 걸음 내려갈 때마다 글자 하나인 트리다. 그래서 앞이 같은 단어들은 첫 노드들을 함께 쓴다.
+// 노드는 Vec 하나에 두고 인덱스로 서로를 가리킨다(상자도 참조도 없다). C 에서 흔히 하는 방식이다. 앞글자 완성은 그
+// 글자들을 따라 내려간 뒤, 그 아래의 모든 단어를 글자 순서로 모은다.
+
+use std::collections::BTreeMap;
+
+struct Node {
+    BTreeMap<char, usize> next;
+    bool ends;
+}
+
+void main() {
+    mut Vec<Node> nodes = Vec::from([Node { next = BTreeMap::new(), ends = false }]);
+
+    for(&str word in ["car", "card", "care", "careful", "cart", "dog", "door", "cat"]) { insert(&mut nodes, word); }
+    for(&str prefix in ["car", "care", "do", "x"]) {
+        Vec<String> found = complete(&nodes, prefix);
+
+        println!("{prefix} -> {}", (found.is_empty() => String::from("(none)") else found.join(", ")));
+    }
+
+    mut usize words = 0;
+
+    for(&Node node in nodes.iter()) { if(node.ends) { words += 1; } }
+    println!("words {words}, nodes {}", nodes.len());
+}
+
+void insert(&mut Vec<Node> nodes, &str word) {
+    mut usize at = 0;
+
+    for(char letter in word.chars()) {
+        require usize next = nodes[at].next.get(&letter).copied() {
+            at = next;
+            continue;
+        }
+        nodes.push(Node { next = BTreeMap::new(), ends = false });
+
+        usize made = nodes.len() - 1;
+        nodes[at].next.insert(letter, made);
+        at = made;
+    }
+    nodes[at].ends = true;
+}
+
+// Every word that starts with prefix, in letter order.
+// prefix 로 시작하는 모든 단어. 글자 순서로.
+Vec<String> complete(&Vec<Node> nodes, &str prefix) {
+    mut usize at = 0;
+
+    for(char letter in prefix.chars()) {
+        require usize next = nodes[at].next.get(&letter).copied() else { return(Vec::new()); }
+        at = next;
+    }
+
+    mut Vec<String> found = Vec::new();
+    mut Vec<(usize, String)> todo = Vec::from([(at, prefix.to_string())]);
+
+    while(Some((usize node, String word)) = todo.pop()) {
+        if(nodes[node].ends) { found.push(word.clone()); }
+        for((&char letter, &usize next) in nodes[node].next.iter().rev()) {
+            todo.push((*next, format!("{word}{letter}")));
+        }
+    }
+
+    return(found);
+}

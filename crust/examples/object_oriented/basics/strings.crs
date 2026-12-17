@@ -1,0 +1,60 @@
+// expect: "Crüst 한글 ß": 16 bytes, 10 chars|upper: CRÜST 한글 SS|reversed: ß 글한 tsürC|first 3 chars: Crü|한 starts at byte 7|byte 3 is a char boundary: false
+// Strings, object-oriented: a Text wraps a String and offers methods that think in chars, never in bytes, so a caller
+// cannot cut a char in half by mistake: chars(), first(n), reversed(), find_char(). The byte view is still there
+// (bytes(), is_boundary()) but it has its own names, so the two counts are never mixed up.
+// 문자열을 객체지향으로. Text 는 String 을 감싸고 바이트가 아니라 char 로 생각하는 메서드를 내놓으니, 부르는 쪽이
+// 실수로 char 를 반으로 자를 수 없다: chars(), first(n), reversed(), find_char(). 바이트로 보는 쪽도 남아
+// 있지만(bytes(), is_boundary()) 제 이름을 가지니, 두 셈이 섞이지 않는다.
+
+struct Text {
+    String inner;
+}
+
+impl Text {
+    Text from(&str s) {
+        return(Text { inner = s.to_string() });
+    }
+
+    usize bytes(&self) {
+        return(self.inner.len());
+    }
+
+    usize chars(&self) {
+        return(self.inner.chars().count());
+    }
+
+    // The first n chars, cut on a char boundary.
+    // 처음 char n 개. char 경계에서 자른다.
+    &str first(&self, usize n) {
+        usize end = self.inner.char_indices().nth(n).map_or(self.inner.len(), ((usize at, char _)) -> at);
+
+        return(&self.inner[..end]);
+    }
+
+    String reversed(&self) {
+        return(self.inner.chars().rev().collect());
+    }
+
+    Option<usize> find_char(&self, char wanted) {
+        return(self.inner.find(wanted));
+    }
+
+    bool is_boundary(&self, usize byte) {
+        return(self.inner.is_char_boundary(byte));
+    }
+
+    Text upper(&self) {
+        return(Text { inner = self.inner.to_uppercase() });
+    }
+}
+
+void main() {
+    Text text = Text::from("Crüst 한글 ß");
+
+    println!("\"{}\": {} bytes, {} chars", text.inner, text.bytes(), text.chars());
+    println!("upper: {}", text.upper().inner);
+    println!("reversed: {}", text.reversed());
+    println!("first 3 chars: {}", text.first(3));
+    require usize at = text.find_char('한') { println!("한 starts at byte {at}"); }
+    println!("byte 3 is a char boundary: {}", text.is_boundary(3));
+}

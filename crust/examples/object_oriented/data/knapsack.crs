@@ -1,0 +1,96 @@
+// expect: capacity 50: best value 220 with tent, stove (weight 50)|greedy by value per weight: 205 with lamp, tent, rope
+// The knapsack problem, object-oriented: two strategies sit behind one trait, Packer, and both answer with a Packing
+// for the same items and capacity: Exact fills the table of best values and reads it back, Greedy takes the best value
+// per weight first. A Packing knows its value and weight and shows itself, so the two answers print the same way.
+// 배낭 문제를 객체지향으로. 두 전략이 트레이트 Packer 하나 뒤에 있고, 둘 다 같은 물건과 용량에 Packing 으로 답한다:
+// Exact 는 가장 좋은 값의 테이블을 채우고 거꾸로 읽으며, Greedy 는 무게당 값이 가장 좋은 것부터 넣는다. Packing 은 제
+// 값과 무게를 알고 스스로를 보이니, 두 답이 같은 모양으로 찍힌다.
+
+use std::fmt;
+
+#[derive(Clone)]
+struct Item {
+    &'static str name;
+    usize weight;
+    u32 value;
+}
+
+struct Packing {
+    Vec<Item> items;
+}
+
+impl Packing {
+    u32 value(&self) {
+        return(self.items.iter().map((&Item i) -> i.value).sum());
+    }
+
+    usize weight(&self) {
+        return(self.items.iter().map((&Item i) -> i.weight).sum());
+    }
+}
+
+impl fmt::Display for Packing {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "{} with {}", self.value(), self.items.iter().map((&Item i) -> i.name).collect::<Vec<&str>>().join(", ")));
+    }
+}
+
+trait Packer {
+    Packing pack(&self, &[Item] items, usize capacity);
+}
+
+struct Exact;
+
+impl Packer for Exact {
+    Packing pack(&self, &[Item] items, usize capacity) {
+        mut Vec<Vec<u32>> best = Vec::init(Vec::init(0, capacity + 1), items.len() + 1);
+
+        for((usize i, &Item item) in items.iter().enumerate()) {
+            for(usize c in 0..=capacity) {
+                best[i + 1][c] = best[i][c];
+                if(item.weight <= c) { best[i + 1][c] = best[i + 1][c].max(best[i][c - item.weight] + item.value); }
+            }
+        }
+
+        mut Vec<Item> taken = Vec::new();
+        mut usize room = capacity;
+
+        for(usize i in (0..items.len()).rev()) {
+            if(best[i + 1][room] != best[i][room]) {
+                taken.insert(0, items[i].clone());
+                room -= items[i].weight;
+            }
+        }
+
+        return(Packing { items = taken });
+    }
+}
+
+struct Greedy;
+
+impl Packer for Greedy {
+    Packing pack(&self, &[Item] items, usize capacity) {
+        mut Vec<Item> sorted = items.to_vec();
+        mut Vec<Item> taken = Vec::new();
+        mut usize left = capacity;
+
+        sorted.sort_by((&Item a, &Item b) -> (b.value * a.weight as u32).cmp(&(a.value * b.weight as u32)));
+        for(Item item in sorted) {
+            if(item.weight <= left) {
+                left -= item.weight;
+                taken.push(item);
+            }
+        }
+
+        return(Packing { items = taken });
+    }
+}
+
+void main() {
+    Vec<Item> items = [("lamp", 10, 60), ("tent", 20, 100), ("stove", 30, 120), ("rope", 15, 45)].iter()
+        .map((&(&'static str, usize, u32) i) -> Item { name = i.0, weight = i.1, value = i.2 }).collect();
+    Packing exact = Exact.pack(&items, 50);
+
+    println!("capacity 50: best value {exact} (weight {})", exact.weight());
+    println!("greedy by value per weight: {}", Greedy.pack(&items, 50));
+}

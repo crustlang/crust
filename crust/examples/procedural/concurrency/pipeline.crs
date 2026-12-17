@@ -1,0 +1,52 @@
+// expect: odd squares: 1 9 25 49 81|sum 165|count 5
+// A pipeline, procedural: three threads joined by two channels. The first sends the numbers 1 to 10, the second
+// keeps the odd ones and squares them, the third adds them up. Each thread ends when the channel it reads from is
+// closed (its sender is dropped when the thread before it ends), so main only has to join the last one.
+// 파이프라인을 절차형으로. 스레드 셋을 채널 둘로 잇는다. 첫째는 1 부터 10 까지 보내고, 둘째는 홀수만 골라 제곱하고,
+// 셋째는 더한다. 스레드마다 읽는 채널이 닫히면 끝난다(앞 스레드가 끝나면 보내는 쪽이 사라진다). 그래서 main 은 마지막
+// 스레드만 기다리면 된다.
+
+use std::sync::mpsc;
+use std::thread;
+
+void main() {
+    (mpsc::Sender<u64> numbers_out, mpsc::Receiver<u64> numbers_in) = mpsc::channel();
+    (mpsc::Sender<u64> squares_out, mpsc::Receiver<u64> squares_in) = mpsc::channel();
+
+    thread::spawn(move () -> {
+        for(u64 number in 1..=10) {
+            if(numbers_out.send(number).is_err()) { break; }
+        }
+    });
+    thread::spawn(move () -> {
+        for(u64 number in numbers_in) {
+            if(number % 2 == 1 && squares_out.send(number * number).is_err()) { break; }
+        }
+    });
+
+    thread::JoinHandle<(Vec<u64>, u64)> last = thread::spawn(move () -> {
+        mut Vec<u64> seen = Vec::new();
+        mut u64 sum = 0;
+
+        for(u64 square in squares_in) {
+            seen.push(square);
+            sum += square;
+        }
+
+        return((seen, sum));
+    });
+
+    require (Vec<u64> seen, u64 sum) = last.join() else {
+        println!("the last stage panicked");
+        return;
+    }
+
+    mut String shown = String::new();
+
+    for(&u64 square in seen.iter()) {
+        shown.push_str(&format!(" {square}"));
+    }
+    println!("odd squares:{shown}");
+    println!("sum {sum}");
+    println!("count {}", seen.len());
+}

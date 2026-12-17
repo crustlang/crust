@@ -1,0 +1,45 @@
+// expect: line 1, 3 fields: name / city / quote|line 2, 3 fields: Kim, Ara / Seoul / She said "hi"|line 3, 3 fields: Lee / Busan / (empty)|line 4: a quote is never closed
+// CSV fields, functional: reading a line is a fold over its chars. The value carried along is a Scan: the fields so
+// far, the field being read and the state (plain, inside quotes, just after a quote inside). step() makes the next
+// Scan from the last one and a char; at the end the Scan becomes the fields, or an error if it is still inside quotes.
+// CSV 필드를 함수형으로. 줄 읽기는 그 char 들에 대한 fold 다. 함께 넘기는 값은 Scan 이다: 지금까지의 필드들, 읽는 중인
+// 필드, 상태(보통, 따옴표 안, 따옴표 안에서 따옴표 바로 뒤). step() 은 앞 Scan 과 char 하나로 다음 Scan 을 만든다.
+// 끝에서 Scan 은 필드들이 되거나, 아직 따옴표 안이면 에러가 된다.
+
+enum State {
+    Plain,
+    Quoted,
+    QuoteSeen,
+}
+
+struct Scan {
+    Vec<String> fields;
+    String field;
+    State state;
+}
+
+void main() {
+    "name,city,quote\n\"Kim, Ara\",Seoul,\"She said \"\"hi\"\"\"\nLee,\"Busan\",\n\"open,never closed\n".lines().enumerate()
+        .map(((usize i, &str line)) -> fields(line).map_or_else((&str why) -> format!("line {}: {why}", i + 1), (Vec<String> found) ->
+            format!("line {}, {} fields: {}", i + 1, found.len(), found.iter().map((&String f) -> (f.is_empty() => "(empty)" else f.as_str())).collect::<Vec<&str>>().join(" / "))))
+        .for_each((String line) -> println!("{line}"));
+}
+
+Result<Vec<String>, &'static str> fields(&str line) {
+    Scan last = line.chars().fold(Scan { fields = Vec::new(), field = String::new(), state = State::Plain }, step);
+
+    return((last.state == State::Quoted => Err("a quote is never closed") else Ok(last.fields.into_iter().chain(std::iter::once(last.field)).collect())));
+}
+
+// The next scan: the char is added to the field, ends it, or only changes the state.
+// 다음 scan: char 가 필드에 더해지거나, 필드를 끝내거나, 상태만 바꾼다.
+Scan step(Scan scan, char c) {
+    return(choose((scan.state, c)) {
+        (State::Quoted, '"') => Scan { state = State::QuoteSeen, ...scan },
+        (State::Quoted, _) => Scan { field = scan.field + &c.to_string(), ...scan },
+        (State::QuoteSeen, '"') => Scan { field = scan.field + "\"", state = State::Quoted, ...scan },
+        (_, '"') => Scan { state = State::Quoted, ...scan },
+        (_, ',') => Scan { fields = scan.fields.into_iter().chain(std::iter::once(scan.field)).collect(), field = String::new(), state = State::Plain },
+        (_, _) => Scan { field = scan.field + &c.to_string(), state = State::Plain, ...scan },
+    });
+}

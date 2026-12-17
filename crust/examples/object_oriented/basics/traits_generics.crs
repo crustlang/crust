@@ -72,12 +72,12 @@ impl<Measure T> Shelf<T> {
 }
 
 void main() {
-    Shelf<Box<dyn Shape>> shapes = Shelf::new(vec![
+    Shelf<Box<dyn Shape>> shapes = Shelf::new(Vec::from([
         Box::new(Circle { r = 1.0 }) as Box<dyn Shape>,
         Box::new(Square { side = 2.0 }),
         Box::new(Rect { w = 2.0, h = 3.0 }),
-    ]);
-    Shelf<i32> numbers = Shelf::new(vec![5, 3, 9, 1]);
+    ]));
+    Shelf<i32> numbers = Shelf::new(Vec::from([5, 3, 9, 1]));
 
     for(&Box<dyn Shape> shape in shapes.items.iter()) {
         println!("{}: {:.2}", shape.name(), shape.area());

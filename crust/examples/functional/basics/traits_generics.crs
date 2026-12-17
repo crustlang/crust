@@ -34,7 +34,7 @@ impl Measure for i32 {
 }
 
 void main() {
-    Vec<Shape> shapes = vec![Shape::Circle(1.0), Shape::Square(2.0), Shape::Rect(2.0, 3.0)];
+    Vec<Shape> shapes = Vec::from([Shape::Circle(1.0), Shape::Square(2.0), Shape::Rect(2.0, 3.0)]);
 
     shapes.iter().for_each((&Shape shape) -> println!("{}: {:.2}", name(shape), shape.measure()));
     println!("largest: {}", name(largest(&shapes)));

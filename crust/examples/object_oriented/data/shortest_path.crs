@@ -1,0 +1,87 @@
+// expect: to B: 7 via A-B|to C: 9 via A-C|to D: 20 via A-C-D|to E: 20 via A-C-F-E|to F: 11 via A-C-F
+// Shortest paths, object-oriented: a Map holds the towns and their roads both ways, added one road at a time. Asked
+// for the routes from a town, it runs Dijkstra with a BinaryHeap that always hands out the nearest open town, and
+// gives back a Routes object. Routes knows each distance and the way there, and shows itself with Display.
+// 최단 경로를 객체지향으로. Map 은 마을들과 양방향 길을 들고, 길은 하나씩 더한다. 한 마을에서의 경로를 물으면, 늘 가장
+// 가까운 열린 마을을 내주는 BinaryHeap 으로 다익스트라를 돌리고 Routes 객체를 돌려준다. Routes 는 거리마다와 거기로
+// 가는 길을 알고, Display 로 스스로를 보인다.
+
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap};
+use std::fmt;
+
+#[derive(Default)]
+struct Map {
+    BTreeMap<char, Vec<(char, u32)>> roads;
+}
+
+impl Map {
+    Map road(self, char from, char to, u32 length) {
+        mut Map map = self;
+
+        map.roads.entry(from).or_default().push((to, length));
+        map.roads.entry(to).or_default().push((from, length));
+
+        return(map);
+    }
+
+    Routes routes_from(&self, char start) {
+        mut Routes routes = Routes { start, best = BTreeMap::from([(start, (0, start))]) };
+        mut BinaryHeap<Reverse<(u32, char)>> open = BinaryHeap::from([Reverse((0, start))]);
+
+        while(Some(Reverse((u32 distance, char town))) = open.pop()) {
+            if(distance > routes.distance(town)) { continue; }
+            for(&(char next, u32 length) in self.roads.get(&town).into_iter().flatten()) {
+                if(distance + length < routes.distance(next)) {
+                    routes.best.insert(next, (distance + length, town));
+                    open.push(Reverse((distance + length, next)));
+                }
+            }
+        }
+
+        return(routes);
+    }
+}
+
+// For each town reached: the best distance and the town just before it.
+// 닿은 마을마다: 가장 좋은 거리와 바로 앞 마을.
+struct Routes {
+    char start;
+    BTreeMap<char, (u32, char)> best;
+}
+
+impl Routes {
+    u32 distance(&self, char town) {
+        return(self.best.get(&town).map_or(u32::MAX, (&(u32, char) entry) -> entry.0));
+    }
+
+    String way_to(&self, char town) {
+        mut Vec<String> names = Vec::from([town.to_string()]);
+        mut char at = town;
+
+        while(at != self.start) {
+            at = self.best[&at].1;
+            names.insert(0, at.to_string());
+        }
+
+        return(names.join("-"));
+    }
+}
+
+impl fmt::Display for Routes {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        for((&char town, &(u32 distance, char _)) in self.best.iter().filter((&(&char, &(u32, char)) entry) -> *entry.0 != self.start)) {
+            writeln!(f, "to {town}: {distance} via {}", self.way_to(*town))?;
+        }
+
+        return(Ok(void));
+    }
+}
+
+void main() {
+    Map map = Map::default()
+        .road('A', 'B', 7).road('A', 'C', 9).road('A', 'F', 14).road('B', 'C', 10).road('B', 'D', 15)
+        .road('C', 'D', 11).road('C', 'F', 2).road('D', 'E', 6).road('E', 'F', 9);
+
+    print!("{}", map.routes_from('A'));
+}

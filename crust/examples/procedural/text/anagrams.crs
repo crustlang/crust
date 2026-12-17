@@ -1,0 +1,45 @@
+// expect: aelst: least, slate, stale, steal, tales|eilnst: listen, silent, tinsel|alone: herd, word|groups 2, alone 2
+// Anagrams, procedural: two words are anagrams when they have the same letters in some order, so sorting the
+// letters of a word gives a key that all its anagrams share. A map from key to words gathers them; the groups are
+// printed by key, their words sorted, and the words that found no partner are counted as alone.
+// 애너그램을 절차형으로. 두 단어의 글자가 순서만 다르면 애너그램이다. 그래서 단어의 글자를 정렬하면 그 애너그램들이
+// 모두 같은 열쇠를 갖는다. 열쇠에서 단어들로 가는 맵이 그것들을 모은다. 묶음은 열쇠 순서로, 단어는 정렬해서 찍고, 짝이
+// 없는 단어는 혼자로 센다.
+
+use std::collections::BTreeMap;
+
+const &str WORDS[10] = ["listen", "slate", "silent", "herd", "least", "tinsel", "stale", "tales", "steal", "word"];
+
+void main() {
+    mut BTreeMap<String, Vec<&str>> groups = BTreeMap::new();
+
+    for(&str word in WORDS) {
+        groups.entry(key(word)).or_default().push(word);
+    }
+
+    mut usize together = 0;
+    mut Vec<&str> alone = Vec::new();
+
+    for((&String letters, &mut Vec<&str> words) in groups.iter_mut()) {
+        if(words.len() < 2) {
+            alone.extend(words.iter().copied());
+            continue;
+        }
+        words.sort();
+        println!("{letters}: {}", words.join(", "));
+        together += 1;
+    }
+    alone.sort();
+    println!("alone: {}", alone.join(", "));
+    println!("groups {together}, alone {}", alone.len());
+}
+
+// The letters of the word, sorted: listen and silent both give eilnst.
+// 단어의 글자를 정렬한 것. listen 도 silent 도 eilnst 가 된다.
+String key(&str word) {
+    mut Vec<char> letters = word.chars().collect();
+
+    letters.sort();
+
+    return(letters.iter().collect());
+}

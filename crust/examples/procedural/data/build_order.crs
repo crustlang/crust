@@ -1,0 +1,73 @@
+// expect: order: core, util, db, net, app|with a loop: cannot order cache, store (they wait on each other)
+// A build order, procedural (a topological sort): each module lists the modules it needs. A module is ready when all
+// it needs are built; the ready ones are built in name order, which may make others ready. If modules are left
+// that never get ready, they wait on each other in a loop, and they are named.
+// 빌드 순서를 절차형으로(위상 정렬). 모듈마다 필요한 모듈을 적는다. 필요한 것이 다 빌드되면 그 모듈은 준비된 것이다.
+// 준비된 것은 이름 순서로 빌드하고, 그러면 다른 것이 준비될 수 있다. 끝내 준비되지 않는 모듈이 남으면 서로를 기다리는
+// 고리에 걸린 것이고, 그 이름을 댄다.
+
+use std::collections::BTreeMap;
+
+void main() {
+    report("order", &[("app", &["net", "db"]), ("net", &["util"]), ("db", &["util", "core"]), ("util", &["core"]), ("core", &[])]);
+    report("with a loop", &[("cache", &["store"]), ("store", &["cache"]), ("main", &["cache"])]);
+}
+
+void report(&str title, &[(&str, &[&str])] modules) {
+    switch(ordered(modules)) {
+        Ok(Vec<&str> order) => { println!("{title}: {}", order.join(", ")); }
+        Err(Vec<&str> stuck) => {
+            Vec<&str> looped = stuck.iter().copied().filter((&&str name) -> in_loop(modules, name, &stuck)).collect();
+
+            println!("{title}: cannot order {} (they wait on each other)", looped.join(", "));
+        }
+    }
+}
+
+// The modules in an order where each comes after all it needs, or the ones that can never be built.
+// 저마다 필요한 것 뒤에 오는 순서의 모듈들, 또는 끝내 빌드될 수 없는 것들.
+Result<Vec<&'m str>, Vec<&'m str>> ordered<'m>(&[(&'m str, &[&'m str])] modules) {
+    mut BTreeMap<&'m str, usize> waiting = BTreeMap::new();
+
+    for(&(&'m str, &[&'m str]) module in modules.iter()) { waiting.insert(module.0, module.1.len()); }
+
+    mut Vec<&'m str> order = Vec::new();
+
+    loop {
+        require &'m str ready = waiting.iter().find_map(((&&str name, &usize count)) -> (*count == 0 => Some(*name) else None)) else {
+            break;
+        }
+        waiting.remove(ready);
+        order.push(ready);
+        for(&(&str, &[&str]) module in modules.iter()) {
+            if(module.1.contains(&ready)) {
+                require &mut usize count = waiting.get_mut(module.0) { *count -= 1; }
+            }
+        }
+    }
+
+    return((waiting.is_empty() => Ok(order) else Err(waiting.keys().copied().collect())));
+}
+
+// A stuck module is in the loop itself if it needs another stuck module that is in the loop; main only waits on it.
+// 막힌 모듈 중 고리에 든 것은 막힌 다른 모듈을 필요로 하는 것이다. main 은 기다리기만 한다.
+bool in_loop(&[(&str, &[&str])] modules, &str name, &[&str] stuck) {
+    mut Vec<&str> seen = Vec::new();
+    mut Vec<&str> todo = Vec::from([name]);
+
+    while(Some(&str at) = todo.pop()) {
+        for(&(&str, &[&str]) module in modules.iter()) {
+            if(module.0 == at) {
+                for(&str need in module.1.iter().copied()) {
+                    if(need == name) { return(true); }
+                    if(stuck.contains(&need) && !seen.contains(&need)) {
+                        seen.push(need);
+                        todo.push(need);
+                    }
+                }
+            }
+        }
+    }
+
+    return(false);
+}

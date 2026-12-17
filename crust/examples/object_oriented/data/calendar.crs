@@ -1,0 +1,94 @@
+// expect: December 2026|Su Mo Tu We Th Fr Sa|       1  2  3  4  5| 6  7  8  9 10 11 12|13 14 15 16 17 18 19|20 21 22 23 24 25 26|27 28 29 30 31|2026-12-25 is a Friday|February 2028 has 29 days, February 2100 has 28
+// A month calendar, object-oriented: a Date knows its weekday (Zeller's congruence), and a Month knows whether its
+// year is a leap year, how many days it has and which weekday it starts on. A Month shows itself as the grid with
+// Display; a Weekday is an enum that shows its own name, so no table of names is passed around.
+// 달력을 객체지향으로. Date 는 제 요일을 알고(젤러의 공식), Month 는 제 해가 윤년인지, 며칠인지, 무슨 요일에 시작하는지
+// 안다. Month 는 Display 로 격자로서 스스로를 보인다. Weekday 는 제 이름을 보이는 enum 이라, 이름 테이블을 넘겨 다닐
+// 일이 없다.
+
+use std::fmt;
+
+#[derive(Debug)]
+enum Weekday {
+    Sunday,
+    Monday,
+    Tuesday,
+    Wednesday,
+    Thursday,
+    Friday,
+    Saturday,
+}
+
+impl Weekday {
+    Weekday from_number(usize n) {
+        Weekday all[7] = [Weekday::Sunday, Weekday::Monday, Weekday::Tuesday, Weekday::Wednesday, Weekday::Thursday, Weekday::Friday, Weekday::Saturday];
+
+        return(all[n % 7]);
+    }
+}
+
+struct Date {
+    i32 year;
+    usize month;
+    usize day;
+}
+
+impl Date {
+    // 0 for Sunday up to 6 for Saturday.
+    // 일요일 0 부터 토요일 6 까지.
+    usize weekday_number(&self) {
+        (i32 y, i32 m) = (self.month < 3 => (self.year - 1, self.month as i32 + 12) else (self.year, self.month as i32));
+        i32 h = (self.day as i32 + 13 * (m + 1) / 5 + y % 100 + y % 100 / 4 + y / 100 / 4 + 5 * (y / 100)) % 7;
+
+        return(((h + 6) % 7) as usize);
+    }
+
+    Weekday weekday(&self) {
+        return(Weekday::from_number(self.weekday_number()));
+    }
+}
+
+struct Month {
+    i32 year;
+    usize number;
+}
+
+impl Month {
+    const &'static str NAMES[12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+    bool leap(&self) {
+        return(self.year % 4 == 0 && (self.year % 100 != 0 || self.year % 400 == 0));
+    }
+
+    usize days(&self) {
+        usize lengths[12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+        return((self.number == 2 && self.leap() => 29 else lengths[self.number - 1]));
+    }
+
+    usize starts_on(&self) {
+        return((Date { year = self.year, month = self.number, day = 1 }).weekday_number());
+    }
+}
+
+impl fmt::Display for Month {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        writeln!(f, "{} {}", Month::NAMES[self.number - 1], self.year)?;
+        write!(f, "Su Mo Tu We Th Fr Sa")?;
+
+        usize first = self.starts_on();
+
+        for(usize place in 0..first + self.days()) {
+            if(place % 7 == 0) { writeln!(f)?; } else { write!(f, " ")?; }
+            if(place < first) { write!(f, "  ")?; } else { write!(f, "{:2}", place - first + 1)?; }
+        }
+
+        return(Ok(void));
+    }
+}
+
+void main() {
+    println!("{}", Month { year = 2026, number = 12 });
+    println!("2026-12-25 is a {:?}", (Date { year = 2026, month = 12, day = 25 }).weekday());
+    println!("February 2028 has {} days, February 2100 has {}", (Month { year = 2028, number = 2 }).days(), (Month { year = 2100, number = 2 }).days());
+}

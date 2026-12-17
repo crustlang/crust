@@ -1,0 +1,30 @@
+// expect: 0000: 48 65 6c 6c 6f 2c 20 43  Hello, C|0008: 52 75 73 74 21 0a 00 01  Rust!...|0010: ff 65 6e 64              .end|20 bytes, 4 not printable
+// A hex dump, functional: the bytes are cut into chunks of eight, and each chunk with its number is mapped to its
+// line by two small functions, one for the hex half and one for the text half. The last line is a count made by a
+// filter. Nothing is built up step by step; every line is a function of its chunk.
+// 헥스 덤프를 함수형으로. 바이트를 여덟 개씩 조각으로 자르고, 조각마다 번호와 함께 두 작은 함수로 제 줄에 map 한다.
+// 하나는 16 진수 쪽, 하나는 글자 쪽이다. 마지막 줄은 filter 로 센 수다. 한 걸음씩 쌓아 가는 것은 없다. 줄마다 제 조각의
+// 함수다.
+
+const usize WIDTH = 8;
+
+void main() {
+    &[u8] data = b"Hello, CRust!\n\x00\x01\xffend";
+
+    data.chunks(WIDTH).enumerate()
+        .map(((usize number, &[u8] chunk)) -> format!("{:04x}: {:<23}  {}", number * WIDTH, hex(chunk), text(chunk)))
+        .chain(std::iter::once(format!("{} bytes, {} not printable", data.len(), data.iter().filter((&&u8 b) -> !printable(**b)).count())))
+        .for_each((String line) -> println!("{line}"));
+}
+
+bool printable(u8 byte) {
+    return(byte.is_ascii_graphic() || byte == b' ');
+}
+
+String hex(&[u8] chunk) {
+    return(chunk.iter().map((&u8 b) -> format!("{b:02x}")).collect::<Vec<String>>().join(" "));
+}
+
+String text(&[u8] chunk) {
+    return(chunk.iter().map((&u8 b) -> (printable(*b) => *b as char else '.')).collect());
+}

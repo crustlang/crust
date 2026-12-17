@@ -1,0 +1,32 @@
+// expect: plain:  Meet me at the old bridge at seven, bring the maps.|secret: Wood wo kd dro yvn lbsnqo kd cofox, lbsxq dro wkzc.|guessed shift 10|back:   Meet me at the old bridge at seven, bring the maps.
+// A Caesar cipher, functional: shifting a text is a map over its letters, and breaking it is max_by_key over the
+// 26 possible shifts, the key being how many common English letters the unshifted text holds. No loop and no mut:
+// the search for the key is a single expression.
+// 카이사르 암호를 함수형으로. 글 밀기는 글자들에 대한 map 이고, 깨기는 가능한 26 개의 밀기에 대한 max_by_key 다. 열쇠는
+// 되돌린 글에 흔한 영어 글자가 몇 개 있는가이다. 루프도 mut 도 없다. 열쇠 찾기가 식 하나다.
+
+const &str PLAIN = "Meet me at the old bridge at seven, bring the maps.";
+
+void main() {
+    String secret = shifted(PLAIN, 10);
+    u8 guess = (0..26).max_by_key((&u8 by) -> score(&shifted(&secret, (26 - *by) % 26))).unwrap_or(0);
+
+    println!("plain:  {PLAIN}");
+    println!("secret: {secret}");
+    println!("guessed shift {guess}");
+    println!("back:   {}", shifted(&secret, (26 - guess) % 26));
+}
+
+String shifted(&str text, u8 by) {
+    return(text.chars().map((char letter) -> moved(letter, by)).collect());
+}
+
+char moved(char letter, u8 by) {
+    u8 base = (letter.is_ascii_lowercase() => b'a' else b'A');
+
+    return((letter.is_ascii_alphabetic() => ((letter as u8 - base + by) % 26 + base) as char else letter));
+}
+
+usize score(&str text) {
+    return(text.chars().filter((&char letter) -> "etaoin".contains(letter.to_ascii_lowercase())).count());
+}

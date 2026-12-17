@@ -1,0 +1,45 @@
+// expect: a = {1, 3, 5, 64, 100}|b = {3, 4, 5, 100}|a | b = {1, 3, 4, 5, 64, 100}|a & b = {3, 5, 100}|a - b = {1, 64}|3 in a: true, 4 in a: false|a uses 2 words, 5 bits set
+// A bit set, functional: a set is a plain array of words, made by folding the numbers in. Every set operation is one
+// function, word_wise(), that builds a new array from two old ones with a function on words, so union, intersection
+// and difference are just the three functions | & and & !. Listing the members is a filter over the numbers.
+// 비트 집합을 함수형으로. 집합은 단어들의 그냥 배열이고, 수들을 fold 로 넣어 만든다. 집합 연산마다 함수 하나
+// word_wise() 이고, 단어에 대한 함수로 옛 배열 둘에서 새 배열을 짓는다. 그래서 합집합, 교집합, 차집합은 그냥 세
+// 함수 | & 그리고 & ! 다. 원소 나열은 수들에 대한 filter 다.
+
+const usize WORDS = 2;
+
+typedef u64 Bits[WORDS];
+
+const Bits EMPTY = {0};
+
+void main() {
+    Bits a = made(&[1, 3, 5, 64, 100]);
+    Bits b = made(&[3, 4, 5, 100]);
+
+    [("a", a), ("b", b), ("a | b", word_wise(a, b, (u64 x, u64 y) -> x | y)), ("a & b", word_wise(a, b, (u64 x, u64 y) -> x & y)),
+        ("a - b", word_wise(a, b, (u64 x, u64 y) -> x & !y))]
+        .iter()
+        .for_each((&(&str, Bits) s) -> println!("{} = {}", s.0, shown(&s.1)));
+    println!("3 in a: {}, 4 in a: {}", has(&a, 3), has(&a, 4));
+    println!("a uses {WORDS} words, {} bits set", a.iter().map((&u64 w) -> w.count_ones()).sum::<u32>());
+}
+
+Bits made(&[usize] numbers) {
+    return(numbers.iter().fold(EMPTY, (Bits set, &usize n) -> word_wise(set, single(*n), (u64 x, u64 y) -> x | y)));
+}
+
+Bits single(usize n) {
+    return(std::array::from_fn((usize w) -> (w == n / 64 => 1 << (n % 64) else 0)));
+}
+
+Bits word_wise(Bits a, Bits b, u64 fn(u64, u64) op) {
+    return(std::array::from_fn((usize w) -> op(a[w], b[w])));
+}
+
+bool has(&Bits set, usize n) {
+    return((set[n / 64] & (1 << (n % 64))) != 0);
+}
+
+String shown(&Bits set) {
+    return(format!("{{{}}}", (0..WORDS * 64).filter((&usize n) -> has(set, *n)).map((usize n) -> n.to_string()).collect::<Vec<String>>().join(", ")));
+}

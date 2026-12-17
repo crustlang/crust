@@ -1,0 +1,40 @@
+// expect: 0: zero|7: seven|13: thirteen|42: forty-two|100: one hundred|115: one hundred fifteen|1234: one thousand two hundred thirty-four|90017: ninety thousand seventeen|1000000: one million|2026001: two million twenty-six thousand one
+// Numbers in words, functional: the groups of three digits are the scales zipped with the number divided down by a
+// thousand each time (successors), the empty groups filtered out, said, and put in order from the largest. Saying a
+// group is a choice between shapes: under twenty, a round ten, a ten and a unit, or hundreds and what is left.
+// 숫자를 단어로, 함수형으로. 세 자리 묶음들은 크기 단어와, 숫자를 매번 천으로 나눈 값들(successors)을 zip 한 것이다. 빈
+// 묶음은 걸러 내고, 말하고, 큰 것부터 차례로 놓는다. 묶음 말하기는 모양에 따른 고르기다: 스물보다 작은 것, 딱 떨어지는
+// 십, 십과 일, 또는 백과 나머지.
+
+const &str SMALL[20] = [
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+    "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
+];
+
+const &str TENS[10] = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+const &str SCALES[3] = ["", "thousand", "million"];
+
+void main() {
+    [0, 7, 13, 42, 100, 115, 1234, 90017, 1000000, 2026001].into_iter().for_each((u32 number) -> println!("{number}: {}", words(number)));
+}
+
+String words(u32 number) {
+    Vec<String> groups = SCALES.iter().zip(std::iter::successors(Some(number), (&u32 left) -> Some(left / 1000)))
+        .filter((&(&&str _, u32 left)) -> left % 1000 > 0)
+        .map(((&&str scale, u32 left)) -> (scale.is_empty() => said(left % 1000) else format!("{} {scale}", said(left % 1000))))
+        .collect();
+
+    return((number == 0 => String::from("zero") else groups.into_iter().rev().collect::<Vec<String>>().join(" ")));
+}
+
+// 1 to 999 in words.
+// 1 부터 999 까지를 단어로.
+String said(u32 number) {
+    return(choose(number) {
+        0..=19 => SMALL[number as usize].to_string(),
+        20..=99 if number % 10 == 0 => TENS[(number / 10) as usize].to_string(),
+        20..=99 => format!("{}-{}", TENS[(number / 10) as usize], SMALL[(number % 10) as usize]),
+        _ if number % 100 == 0 => format!("{} hundred", SMALL[(number / 100) as usize]),
+        _ => format!("{} hundred {}", SMALL[(number / 100) as usize], said(number % 100)),
+    });
+}

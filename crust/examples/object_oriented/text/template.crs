@@ -1,0 +1,107 @@
+// expect: Dear Ann, your order #1042 ships on Friday.|Total: 3 items, 27.50|unknown name {coupon}|{ at 4 is never closed|use { and } for braces: {name}
+// A template, object-oriented: a Template is parsed once into pieces (plain text and names to fill), and can then be
+// rendered many times against a Values table. Parsing finds the unclosed brace; rendering finds the unknown name.
+// The two kinds of trouble are one error type, TemplateError, that tells itself.
+// 틀 채우기를 객체지향으로. Template 은 한 번 읽어 조각들(그냥 글과 채울 이름)로 만들고, 그 뒤 Values 표로 여러 번 그릴
+// 수 있다. 읽을 때 닫히지 않은 괄호를, 그릴 때 모르는 이름을 찾는다. 두 가지 문제는 스스로를 말하는 에러 타입 하나,
+// TemplateError 다.
+
+use std::collections::HashMap;
+use std::fmt;
+
+variant Piece {
+    Text(String),
+    Name(String),
+}
+
+variant TemplateError {
+    Unclosed(usize),
+    Unknown(String),
+}
+
+impl fmt::Display for TemplateError {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        fmt::Result done = choose(self) {
+            TemplateError::Unclosed(auto place) => write!(f, "{{ at {place} is never closed"),
+            TemplateError::Unknown(auto name) => write!(f, "unknown name {{{name}}}"),
+        };
+
+        return(done);
+    }
+}
+
+struct Template {
+    Vec<Piece> pieces;
+}
+
+impl Template {
+    Result<Template, TemplateError> parse(&str text) {
+        Vec<char> letters = text.chars().collect();
+        mut Vec<Piece> pieces = Vec::new();
+        mut String plain = String::new();
+        mut usize at = 0;
+
+        while(at < letters.len()) {
+            char letter = letters[at];
+            bool doubled = at + 1 < letters.len() && letters[at + 1] == letter;
+
+            if((letter == '{' || letter == '}') && doubled) {
+                plain.push(letter);
+                at += 2;
+            } else if(letter == '{') {
+                require usize length = letters[at + 1..].iter().position((&char c) -> *c == '}') else {
+                    return(Err(TemplateError::Unclosed(at + 1)));
+                }
+                pieces.push(Piece::Text(std::mem::take(&mut plain)));
+                pieces.push(Piece::Name(letters[at + 1..at + 1 + length].iter().collect()));
+                at += length + 2;
+            } else {
+                plain.push(letter);
+                at += 1;
+            }
+        }
+        pieces.push(Piece::Text(plain));
+
+        return(Ok(Template { pieces }));
+    }
+
+    Result<String, TemplateError> render(&self, &Values values) {
+        mut String found = String::new();
+
+        for(&Piece piece in self.pieces.iter()) {
+            switch(piece) {
+                Piece::Text(&String text) => { found.push_str(text); }
+                Piece::Name(&String name) => { found.push_str(values.get(name)?); }
+            }
+        }
+
+        return(Ok(found));
+    }
+}
+
+struct Values {
+    HashMap<&'static str, &'static str> table;
+}
+
+impl Values {
+    Result<&str, TemplateError> get(&self, &str name) {
+        return(self.table.get(name).copied().ok_or(TemplateError::Unknown(name.to_string())));
+    }
+}
+
+void main() {
+    Values values = Values { table = HashMap::from([("name", "Ann"), ("order", "1042"), ("day", "Friday"), ("count", "3"), ("total", "27.50")]) };
+
+    for(&str text in [
+        "Dear {name}, your order #{order} ships on {day}.",
+        "Total: {count} items, {total}",
+        "Use {coupon} now",
+        "Hi {name",
+        "use {{ and }} for braces: {{name}}",
+    ]) {
+        switch(Template::parse(text).and_then((Template template) -> template.render(&values))) {
+            Ok(String done) => { println!("{done}"); }
+            Err(TemplateError why) => { println!("{why}"); }
+        }
+    }
+}

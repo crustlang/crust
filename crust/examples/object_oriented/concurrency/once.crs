@@ -1,0 +1,63 @@
+// expect: 8 threads asked, the settings were made 1 time|every thread saw: name=crust, limit=42
+// Once, object-oriented: Settings::get() is the one door to the settings. Behind it a static LazyLock makes them the
+// first time anyone asks and hands out the same &'static Settings after that, so callers never see the lock or the
+// making. Settings shows itself with Display; a Maker counts its own runs.
+// 한 번만을 객체지향으로. Settings::get() 이 설정으로 가는 유일한 문이다. 그 뒤에서 static LazyLock 이 누가 처음 물을
+// 때 설정을 만들고, 그 뒤로는 같은 &'static Settings 를 내준다. 그래서 부르는 쪽은 잠금도 만들기도 보지 않는다.
+// Settings 는 Display 로 스스로를 보이고, Maker 는 제 실행 횟수를 센다.
+
+use std::fmt;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::LazyLock;
+use std::thread;
+use std::time::Duration;
+
+struct Maker {
+    AtomicUsize runs;
+}
+
+impl Maker {
+    Settings make(&self) {
+        self.runs.fetch_add(1, Ordering::SeqCst);
+        thread::sleep(Duration::from_millis(20));
+
+        return(Settings { name = String::from("crust"), limit = 42 });
+    }
+
+    usize runs(&self) {
+        return(self.runs.load(Ordering::SeqCst));
+    }
+}
+
+static Maker MAKER = Maker { runs = AtomicUsize::new(0) };
+static LazyLock<Settings> SETTINGS = LazyLock::new(() -> MAKER.make());
+
+struct Settings {
+    String name;
+    u32 limit;
+}
+
+impl Settings {
+    &'static Settings get() {
+        return(&SETTINGS);
+    }
+}
+
+impl fmt::Display for Settings {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "name={}, limit={}", self.name, self.limit));
+    }
+}
+
+void main() {
+    Vec<String> seen = thread::scope((&thread::Scope<'_, '_> scope) -> {
+        Vec<thread::ScopedJoinHandle<'_, String>> askers = (0..8).map((i32 _) -> scope.spawn(() -> Settings::get().to_string())).collect();
+
+        return(askers.into_iter().filter_map((thread::ScopedJoinHandle<'_, String> a) -> a.join().ok()).collect());
+    });
+    mut Vec<String> different = seen.clone();
+
+    different.dedup();
+    println!("{} threads asked, the settings were made {} time", seen.len(), MAKER.runs());
+    println!("every thread saw: {}", different.join(" / "));
+}

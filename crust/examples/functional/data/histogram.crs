@@ -1,0 +1,27 @@
+// expect:  0- 9 | 0|10-19 | ** 1|20-29 | 0|30-39 | **** 2|40-49 | ****** 3|50-59 | ************ 6|60-69 | **************** 8|70-79 | ********** 5|80-89 | ****** 3|90-99 | **** 2|30 scores, mean 62.6, most in 60-69
+// A histogram, functional: each bin's count is the number of scores that fall in it, so the bins are a map over the
+// ten bin numbers, each counting with a filter. The mean is a sum over a length, the fullest bin is max_by_key (the
+// first of equals wins, through rev), and each line of the drawing is made from a bin number and its count.
+// 히스토그램을 함수형으로. 구간의 개수는 그 구간에 드는 점수의 수다. 그래서 구간들은 구간 번호 열 개에 대한 map 이고,
+// 저마다 filter 로 센다. 평균은 합을 길이로 나눈 것, 가장 찬 구간은 max_by_key(같으면 앞의 것이 이기게 rev 를 거친다),
+// 그림의 줄마다 구간 번호와 그 개수로 만든다.
+
+const u32 SCORES[30] = [
+    55, 62, 71, 48, 90, 67, 59, 83, 34, 66, 52, 77, 61, 45, 88, 73, 58, 64, 39, 96,
+    50, 69, 75, 42, 81, 57, 63, 70, 18, 65,
+];
+
+void main() {
+    Vec<usize> bins = (0..10).map((u32 bin) -> SCORES.iter().filter((&&u32 score) -> (**score / 10).min(9) == bin).count()).collect();
+    usize fullest = (0..bins.len()).rev().max_by_key((&usize bin) -> bins[*bin]).unwrap_or(0);
+    f64 mean = SCORES.iter().sum::<u32>() as f64 / SCORES.len() as f64;
+
+    bins.iter().enumerate().for_each(((usize bin, &usize count)) -> println!("{}", line(bin, *count)));
+    println!("{} scores, mean {mean:.1}, most in {}-{}", SCORES.len(), fullest * 10, fullest * 10 + 9);
+}
+
+String line(usize bin, usize count) {
+    String bar = "*".repeat(count * 2);
+
+    return(format!("{:>2}-{:>2} | {}{count}", bin * 10, bin * 10 + 9, (bar.is_empty() => String::new() else bar + " ")));
+}

@@ -1,0 +1,29 @@
+// expect: 1 2 Fizz 4 Buzz Fizz 7 8 Fizz Buzz 11 Fizz 13 14 FizzBuzz|with 7 as Bazz: 21 FizzBazz, 35 BuzzBazz, 105 FizzBuzzBazz
+// FizzBuzz, functional: the classic is one choose over the pair of remainders, so each case reads as its shape:
+// (0, 0), (0, _), (_, 0), anything else. The general one is a function of a rule list: filter the rules that divide
+// the number, join their words, and fall back to the number when nothing is left.
+// FizzBuzz 를 함수형으로. 고전은 나머지 쌍에 대한 choose 하나라, 경우마다 제 모양으로 읽힌다: (0, 0), (0, _), (_, 0),
+// 그 밖의 것. 일반형은 규칙 목록의 함수다: 수를 나누는 규칙을 filter 하고, 그 단어들을 잇고, 남은 것이 없으면 수로
+// 돌아간다.
+
+const (u32, &str) RULES[3] = [(3, "Fizz"), (5, "Buzz"), (7, "Bazz")];
+
+void main() {
+    println!("{}", (1..=15).map(classic).collect::<Vec<String>>().join(" "));
+    println!("with 7 as Bazz: {}", [21, 35, 105].into_iter().map((u32 n) -> format!("{n} {}", said(n, &RULES))).collect::<Vec<String>>().join(", "));
+}
+
+String classic(u32 n) {
+    return(choose((n % 3, n % 5)) {
+        (0, 0) => String::from("FizzBuzz"),
+        (0, _) => String::from("Fizz"),
+        (_, 0) => String::from("Buzz"),
+        _ => n.to_string(),
+    });
+}
+
+String said(u32 n, &[(u32, &str)] rules) {
+    String words = rules.iter().filter((&&(u32, &str) r) -> n % r.0 == 0).map((&(u32, &str) r) -> r.1).collect();
+
+    return((words.is_empty() => n.to_string() else words));
+}

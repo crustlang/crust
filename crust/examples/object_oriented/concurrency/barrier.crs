@@ -1,0 +1,65 @@
+// expect: stage 1: 4 workers met|stage 2: 4 workers met|worker 0 read part 1: 46|worker 1 read part 2: 86|worker 2 read part 3: 126|worker 3 read part 0: 6
+// A barrier, object-oriented: a Crew owns the shared table and the Barrier, and its workers borrow the Crew in scoped
+// threads. A worker runs fill(), then meet(), then read(); meet() hides the barrier and the leader's line. The table
+// is a row of atomics, so filling and reading need no lock: the barrier alone keeps the stages apart.
+// 장벽을 객체지향으로. Crew 가 함께 쓰는 테이블과 Barrier 를 들고, 일꾼들은 scoped 스레드에서 Crew 를 빌린다. 일꾼은
+// fill(), meet(), read() 를 차례로 한다. meet() 이 장벽과 leader 의 한 줄을 숨긴다. 테이블은 atomic 의 줄이라 채우기와
+// 읽기에 잠금이 필요 없다: 단계를 떼어 놓는 것은 장벽 하나다.
+
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Barrier;
+use std::thread;
+
+struct Crew {
+    usize workers;
+    usize part;
+    Vec<AtomicU32> table;
+    Barrier barrier;
+}
+
+impl Crew {
+    Crew new(usize workers, usize part) {
+        return(Crew { workers, part, table = (0..workers * part).map((usize _) -> AtomicU32::new(0)).collect(), barrier = Barrier::new(workers) });
+    }
+
+    void fill(&self, usize worker) {
+        for(usize i in 0..self.part) { self.table[worker * self.part + i].store((worker * 10 + i) as u32, Ordering::Relaxed); }
+    }
+
+    void meet(&self, usize stage) {
+        if(self.barrier.wait().is_leader()) { println!("stage {stage}: {} workers met", self.workers); }
+    }
+
+    usize next(&self, usize worker) {
+        return((worker + 1) % self.workers);
+    }
+
+    u32 read(&self, usize worker) {
+        usize next = self.next(worker);
+
+        return((0..self.part).map((usize i) -> self.table[next * self.part + i].load(Ordering::Relaxed)).sum());
+    }
+
+    u32 work(&self, usize worker) {
+        self.fill(worker);
+        self.meet(1);
+
+        u32 sum = self.read(worker);
+
+        self.meet(2);
+
+        return(sum);
+    }
+}
+
+void main() {
+    Crew crew = Crew::new(4, 4);
+    &Crew shared = &crew;
+    Vec<u32> sums = thread::scope((&thread::Scope<'_, '_> scope) -> {
+        Vec<thread::ScopedJoinHandle<'_, u32>> handles = (0..crew.workers).map((usize worker) -> scope.spawn(move () -> shared.work(worker))).collect();
+
+        return(handles.into_iter().map((thread::ScopedJoinHandle<'_, u32> h) -> h.join().unwrap_or(0)).collect());
+    });
+
+    for((usize worker, &u32 sum) in sums.iter().enumerate()) { println!("worker {worker} read part {}: {sum}", crew.next(worker)); }
+}

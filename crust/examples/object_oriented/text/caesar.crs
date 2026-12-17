@@ -1,0 +1,70 @@
+// expect: plain:  Meet me at the old bridge at seven, bring the maps.|secret: Wood wo kd dro yvn lbsnqo kd cofox, lbsxq dro wkzc.|guessed shift 10|back:   Meet me at the old bridge at seven, bring the maps.
+// A Caesar cipher, object-oriented: a Cipher is a key (a shift); it can lock and unlock a text, and it moves one
+// letter at a time. A Breaker holds what it knows about English (the common letters) and can score a text and find
+// the Cipher that most likely made a secret. The key never leaves the Cipher except through its own methods.
+// 카이사르 암호를 객체지향으로. Cipher 는 열쇠(밀 칸 수)다. 글을 잠그고 풀 수 있고, 한 번에 글자 하나를 민다.
+// Breaker 는 영어에 대해 아는 것(흔한 글자)을 들고, 글에 점수를 매기며, 비밀 글을 만들었을 법한 Cipher 를 찾는다.
+// 열쇠는 제 메서드를 통해서만 Cipher 밖으로 나간다.
+
+#[derive(Clone, Copy)]
+struct Cipher {
+    u8 shift;
+}
+
+impl Cipher {
+    String lock(self, &str text) {
+        return(text.chars().map((char letter) -> self.moved(letter, self.shift)).collect());
+    }
+
+    String unlock(self, &str text) {
+        return(text.chars().map((char letter) -> self.moved(letter, 26 - self.shift)).collect());
+    }
+
+    char moved(self, char letter, u8 by) {
+        if(!letter.is_ascii_alphabetic()) { return(letter); }
+
+        u8 base = (letter.is_ascii_lowercase() => b'a' else b'A');
+
+        return(((letter as u8 - base + by) % 26 + base) as char);
+    }
+}
+
+struct Breaker {
+    &'static str common;
+}
+
+impl Breaker {
+    usize score(&self, &str text) {
+        return(text.chars().filter((&char letter) -> self.common.contains(letter.to_ascii_lowercase())).count());
+    }
+
+    // The cipher whose unlocked text scores best.
+    // 푼 글이 가장 높은 점수를 받는 cipher.
+    Cipher guess(&self, &str secret) {
+        mut Cipher best = Cipher { shift = 0 };
+        mut usize best_score = 0;
+
+        for(u8 shift in 0..26) {
+            Cipher tried = Cipher { shift };
+            usize score = self.score(&tried.unlock(secret));
+
+            if(score > best_score) {
+                best = tried;
+                best_score = score;
+            }
+        }
+
+        return(best);
+    }
+}
+
+void main() {
+    &str plain = "Meet me at the old bridge at seven, bring the maps.";
+    String secret = Cipher { shift = 10 }.lock(plain);
+    Cipher found = Breaker { common = "etaoin" }.guess(&secret);
+
+    println!("plain:  {plain}");
+    println!("secret: {secret}");
+    println!("guessed shift {}", found.shift);
+    println!("back:   {}", found.unlock(&secret));
+}

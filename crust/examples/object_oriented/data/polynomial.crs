@@ -1,0 +1,84 @@
+// expect: p = 3x^2 + 2x - 1|q = x - 4|p + q = 3x^2 + 3x - 5|p * q = 3x^3 - 10x^2 - 9x + 4|p(2) = 15|p' = 6x + 2
+// Polynomials, object-oriented: a Poly is a type of its own, so it can join in the language's operators: Add and Mul
+// make p + q and p * q work on references, Display writes it the way it is written on paper, and the methods at() and
+// derivative() answer the rest. Poly::new trims zero coefficients off the top, so every Poly is kept in one form.
+// 다항식을 객체지향으로. Poly 는 제 타입이라 언어의 연산자에 낄 수 있다: Add 와 Mul 이 참조에 대해 p + q 와 p * q 를
+// 되게 하고, Display 가 종이에 쓰는 대로 쓰며, 메서드 at() 과 derivative() 가 나머지에 답한다. Poly::new 는 맨 위의 0
+// 계수를 잘라 내니, 모든 Poly 가 한 형태로 남는다.
+
+use std::fmt;
+use std::ops::{Add, Mul};
+
+struct Poly {
+    Vec<i64> terms;
+}
+
+impl Poly {
+    Poly new(Vec<i64> terms) {
+        mut Vec<i64> trimmed = terms;
+
+        while(trimmed.last() == Some(&0)) { trimmed.pop(); }
+
+        return(Poly { terms = trimmed });
+    }
+
+    i64 at(&self, i64 x) {
+        return(self.terms.iter().rev().fold(0, (i64 value, &i64 c) -> value * x + c));
+    }
+
+    Poly derivative(&self) {
+        return(Poly::new(self.terms.iter().enumerate().skip(1).map(((usize power, &i64 c)) -> c * power as i64).collect()));
+    }
+}
+
+impl Add for &Poly {
+    typedef Poly Output;
+
+    Poly add(self, &Poly other) {
+        usize size = self.terms.len().max(other.terms.len());
+
+        return(Poly::new((0..size).map((usize i) -> self.terms.get(i).unwrap_or(&0) + other.terms.get(i).unwrap_or(&0)).collect()));
+    }
+}
+
+impl Mul for &Poly {
+    typedef Poly Output;
+
+    Poly mul(self, &Poly other) {
+        mut Vec<i64> product = Vec::init(0, self.terms.len() + other.terms.len());
+
+        for((usize i, &i64 a) in self.terms.iter().enumerate()) {
+            for((usize j, &i64 b) in other.terms.iter().enumerate()) { product[i + j] += a * b; }
+        }
+
+        return(Poly::new(product));
+    }
+}
+
+impl fmt::Display for Poly {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        if(self.terms.is_empty()) { return(write!(f, "0")); }
+        for((usize power, i64 c) in self.terms.iter().copied().enumerate().rev().filter((&(usize, i64) t) -> t.1 != 0)) {
+            bool first = power + 1 == self.terms.len();
+
+            write!(f, "{}", (first => (c < 0 => "-" else "") else (c < 0 => " - " else " + ")))?;
+            if(c.abs() != 1 || power == 0) { write!(f, "{}", c.abs())?; }
+            if(power >= 1) { write!(f, "x")?; }
+            if(power >= 2) { write!(f, "^{power}")?; }
+        }
+
+        return(Ok(void));
+    }
+}
+
+void main() {
+    Poly p = Poly::new(Vec::from([-1, 2, 3]));
+    Poly q = Poly::new(Vec::from([-4, 1]));
+
+    println!("p = {p}");
+    println!("q = {q}");
+    println!("p + q = {}", &p + &q);
+    println!("p * q = {}", &p * &q);
+    println!("p(2) = {}", p.at(2));
+    println!("p' = {}", p.derivative());
+}

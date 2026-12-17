@@ -1,0 +1,67 @@
+// expect: crsut -> crust (2)|strcut -> struct (2)|rusty -> rust (1)|xyz -> no suggestion|kitten/sitting: 3
+// Spelling suggestions, object-oriented: a Speller owns its list of known words and how far a suggestion may be. It
+// answers suggest() with an Option<Suggestion>, and a Suggestion shows itself. The distance is worked out with two
+// rows, the one before and the one being filled, since each row only needs the row above it.
+// 맞춤법 제안을 객체지향으로. Speller 는 알려진 단어 목록과 제안이 얼마나 멀어도 되는지를 든다. suggest() 에
+// Option<Suggestion> 으로 답하고, Suggestion 은 스스로를 보인다. 거리는 두 줄(앞 줄과 채우는 줄)로 구한다. 줄마다 바로
+// 위 줄만 있으면 되니까.
+
+use std::fmt;
+
+struct Suggestion {
+    &'static str word;
+    usize steps;
+}
+
+impl fmt::Display for Suggestion {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "{} ({})", self.word, self.steps));
+    }
+}
+
+struct Speller {
+    Vec<&'static str> known;
+    usize furthest;
+}
+
+impl Speller {
+    Option<Suggestion> suggest(&self, &str typo) {
+        mut Option<Suggestion> best = None;
+
+        for(&&'static str word in self.known.iter()) {
+            usize steps = Speller::distance(typo, word);
+
+            if(steps <= self.furthest && best.as_ref().is_none_or((&Suggestion b) -> steps < b.steps)) { best = Some(Suggestion { word, steps }); }
+        }
+
+        return(best);
+    }
+
+    usize distance(&str a, &str b) {
+        Vec<char> y = b.chars().collect();
+        mut Vec<usize> above = (0..=y.len()).collect();
+
+        for((usize i, char c) in a.chars().enumerate()) {
+            mut Vec<usize> row = Vec::from([i + 1]);
+
+            for(usize j in 1..=y.len()) {
+                row.push((above[j] + 1).min(row[j - 1] + 1).min(above[j - 1] + (c == y[j - 1] => 0 else 1)));
+            }
+            above = row;
+        }
+
+        return(above[y.len()]);
+    }
+}
+
+void main() {
+    Speller speller = Speller { known = Vec::from(["crust", "rust", "trust", "crest", "crush", "cursor", "struct"]), furthest = 2 };
+
+    for(&str typo in ["crsut", "strcut", "rusty", "xyz"]) {
+        switch(speller.suggest(typo)) {
+            Some(Suggestion s) => { println!("{typo} -> {s}"); }
+            None => { println!("{typo} -> no suggestion"); }
+        }
+    }
+    println!("kitten/sitting: {}", Speller::distance("kitten", "sitting"));
+}

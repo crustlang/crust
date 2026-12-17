@@ -1,0 +1,58 @@
+// expect: Robert: R163|Rupert: R163|Rubin: R150|Ashcraft: A261|Tymczak: T522|Pfister: P236|Lee: L000|Li: L000|same sound: Robert, Rupert; Lee, Li
+// Soundex, functional: the code is a pipeline over the letters after the first. scan carries the last digit seen
+// (h and w keep it, so repeats across them still count once) and hands out the new digits; filter drops the zeros and
+// the repeats; take(3) and a chain of zeros make it four long. Grouping is chunk_by over the names sorted by code.
+// 사운덱스를 함수형으로. 코드는 첫 글자 뒤의 글자들에 대한 파이프라인이다. scan 이 마지막으로 본 숫자를 넘기고(h 와
+// w 는 그것을 지키니, 그 너머의 되풀이도 한 번으로 친다) 새 숫자들을 내준다. filter 가 0 과 되풀이를 빼고, take(3) 과 0
+// 들의 chain 이 넷의 길이로 만든다. 묶기는 코드로 정렬한 이름들에 대한 chunk_by 다.
+
+const &str NAMES[8] = ["Robert", "Rupert", "Rubin", "Ashcraft", "Tymczak", "Pfister", "Lee", "Li"];
+
+void main() {
+    NAMES.iter().for_each((&&str name) -> println!("{name}: {}", soundex(name)));
+
+    Vec<(String, usize, &str)> sorted = NAMES.iter().enumerate()
+        .map(((usize i, &&str name)) -> (soundex(name), i, *name))
+        .collect::<std::collections::BTreeSet<(String, usize, &str)>>()
+        .into_iter()
+        .collect();
+    Vec<(usize, String)> groups = sorted.chunk_by((&(String, usize, &str) a, &(String, usize, &str) b) -> a.0 == b.0)
+        .filter((&&[(String, usize, &str)] g) -> g.len() > 1)
+        .map((&[(String, usize, &str)] g) -> (g[0].1, g.iter().map((&(String, usize, &str) n) -> n.2).collect::<Vec<&str>>().join(", ")))
+        .collect::<std::collections::BTreeSet<(usize, String)>>()
+        .into_iter()
+        .collect();
+
+    println!("same sound: {}", groups.iter().map((&(usize, String) g) -> g.1.as_str()).collect::<Vec<&str>>().join("; "));
+}
+
+u8 digit(char c) {
+    return(choose(c.to_ascii_lowercase()) {
+        'b' | 'f' | 'p' | 'v' => 1,
+        'c' | 'g' | 'j' | 'k' | 'q' | 's' | 'x' | 'z' => 2,
+        'd' | 't' => 3,
+        'l' => 4,
+        'm' | 'n' => 5,
+        'r' => 6,
+        _ => 0,
+    });
+}
+
+String soundex(&str name) {
+    require char first = name.chars().next() else { return(String::from("0000")); }
+
+    return(std::iter::once(first.to_ascii_uppercase())
+        .chain(name.chars().skip(1)
+            .scan(digit(first), (&mut u8 last, char c) -> {
+                u8 d = digit(c);
+                bool new = d != 0 && d != *last;
+
+                if(c.to_ascii_lowercase() in ['h', 'w'] == false) { *last = d; }
+                return(Some((new => d else 0)));
+            })
+            .filter((&u8 d) -> *d != 0)
+            .map((u8 d) -> (b'0' + d) as char)
+            .chain(std::iter::repeat('0'))
+            .take(3))
+        .collect());
+}

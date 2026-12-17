@@ -1,0 +1,49 @@
+// expect: generation 0:|.#....|..#...|###...|......|......|......|generation 4:|......|..#...|...#..|.###..|......|......|the glider moved one cell down and right: yes
+// Life, functional: a world is the set of its living cells, nothing more. The next world is made from the cells
+// that could be alive next (the living ones and their neighbours), keeping those the rule lets live. Four steps
+// are a fold, and the glider check is one comparison of sets: the start moved by (1, 1) equals the end.
+// 생명 게임을 함수형으로. 세계는 산 칸들의 집합일 뿐이다. 다음 세계는 다음에 살 수 있는 칸들(산 칸과 그 이웃)에서
+// 규칙이 살려 두는 칸만 골라 만든다. 네 걸음은 fold 이고, 글라이더 확인은 집합 하나의 비교다: (1, 1) 옮긴 처음 세계가
+// 끝 세계와 같다.
+
+use std::collections::BTreeSet;
+
+typedef (isize, isize) Cell;
+typedef BTreeSet<Cell> World;
+
+const isize SIZE = 6;
+
+void main() {
+    World start = [(0, 1), (1, 2), (2, 0), (2, 1), (2, 2)].into_iter().collect();
+    World end = (0..4).fold(start.clone(), (World world, i32 _) -> step(&world));
+    World moved = start.iter().map((&Cell cell) -> (cell.0 + 1, cell.1 + 1)).collect();
+
+    show(0, &start);
+    show(4, &end);
+    println!("the glider moved one cell down and right: {}", (moved == end => "yes" else "no"));
+}
+
+// The cells that live on: those of the living and their neighbours that the rule keeps, inside the grid.
+// 살아남는 칸들: 산 칸과 그 이웃 가운데 규칙이 남기는 칸, 격자 안에서.
+World step(&World world) {
+    return(world.iter().flat_map((&Cell cell) -> around(*cell).chain(std::iter::once(*cell)))
+        .filter((&Cell cell) -> cell.0 >= 0 && cell.1 >= 0 && cell.0 < SIZE && cell.1 < SIZE)
+        .filter((&Cell cell) -> lives(world.contains(cell), around(*cell).filter((&Cell next) -> world.contains(next)).count()))
+        .collect());
+}
+
+impl Iterator<Item = Cell> around(Cell cell) {
+    return((-1..=1).flat_map(move (isize down) -> (-1..=1).map(move (isize right) -> (down, right)))
+        .filter((&(isize, isize) offset) -> offset.0 != 0 || offset.1 != 0)
+        .map(move ((isize down, isize right)) -> (cell.0 + down, cell.1 + right)));
+}
+
+bool lives(bool alive, usize neighbours) {
+    return((alive => neighbours == 2 || neighbours == 3 else neighbours == 3));
+}
+
+void show(usize generation, &World world) {
+    println!("generation {generation}:");
+    (0..SIZE).for_each((isize row) ->
+        println!("{}", (0..SIZE).map((isize column) -> (world.contains(&(row, column)) => '#' else '.')).collect::<String>()));
+}

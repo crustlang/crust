@@ -1,0 +1,70 @@
+// expect: after 20 ms: no answer yet|after up to 2 s: the answer is 42|after that: the worker is gone
+// Timeouts, object-oriented: a Pending<T> is a job started on its own thread that will answer once. check(limit)
+// waits at most that long and answers with a Status: Ready with the value, Waiting, or Gone. The Status shows itself,
+// so the caller only says how long it is willing to wait. finish() joins the thread.
+// 시간 한도를 객체지향으로. Pending<T> 는 제 스레드에서 시작해 한 번 답할 일이다. check(limit) 은 기껏해야 그만큼
+// 기다리고 Status 로 답한다: 값과 함께 Ready, Waiting, 또는 Gone. Status 는 스스로를 보이니, 부르는 쪽은 얼마나
+// 기다릴지만 말한다. finish() 는 스레드를 join 한다.
+
+use std::fmt;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::thread;
+use std::time::Duration;
+
+variant Status<T> {
+    Ready(T),
+    Waiting,
+    Gone,
+}
+
+impl<fmt::Display T> fmt::Display for Status<T> {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(choose(self) {
+            Status::Ready(&T value) => write!(f, "the answer is {value}"),
+            Status::Waiting => write!(f, "no answer yet"),
+            Status::Gone => write!(f, "the worker is gone"),
+        });
+    }
+}
+
+struct Pending<T> {
+    Receiver<T> answer;
+    Option<thread::JoinHandle<void>> worker;
+}
+
+impl<Send + 'static T> Pending<T> {
+    Pending<T> start<Send + 'static + FnOnce() -> T F>(F job) {
+        (mpsc::Sender<T> sender, Receiver<T> answer) = mpsc::channel();
+        thread::JoinHandle<void> worker = thread::spawn(move () -> {
+            if(sender.send(job()).is_err()) { eprintln!("nobody was listening"); }
+        });
+
+        return(Pending { answer, worker = Some(worker) });
+    }
+
+    Status<T> check(&self, Duration limit) {
+        return(choose(self.answer.recv_timeout(limit)) {
+            Ok(T value) => Status::Ready(value),
+            Err(RecvTimeoutError::Timeout) => Status::Waiting,
+            Err(RecvTimeoutError::Disconnected) => Status::Gone,
+        });
+    }
+
+    void finish(&mut self) {
+        require thread::JoinHandle<void> worker = self.worker.take() {
+            if(worker.join().is_err()) { eprintln!("the worker failed"); }
+        }
+    }
+}
+
+void main() {
+    mut Pending<u32> pending = Pending::start(() -> {
+        thread::sleep(Duration::from_millis(200));
+        return(42);
+    });
+
+    println!("after 20 ms: {}", pending.check(Duration::from_millis(20)));
+    println!("after up to 2 s: {}", pending.check(Duration::from_secs(2)));
+    pending.finish();
+    println!("after that: {}", pending.check(Duration::from_millis(20)));
+}

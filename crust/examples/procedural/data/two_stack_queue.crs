@@ -1,0 +1,40 @@
+// expect: dequeued: 1 2 3 4, then none|items moved between the stacks: 4, one move per item
+// A queue from two stacks, procedural: new items go on the inbox stack; items leave from the outbox stack. When the
+// outbox is empty and someone wants an item, the whole inbox is moved over, which turns its order round, so the
+// oldest comes out first. Each item is moved at most once, so the work per item stays small however the calls mix.
+// 스택 둘로 큐를 절차형으로. 새 항목은 들어오는 스택에 쌓고, 나가는 스택에서 나간다. 나가는 스택이 비었는데 누가 항목을
+// 원하면, 들어오는 스택 전체를 옮긴다. 그러면 차례가 뒤집혀 가장 오래된 것이 먼저 나온다. 항목마다 많아야 한 번
+// 옮겨지니, 호출이 어떻게 섞여도 항목당 일은 작게 남는다.
+
+struct Queue {
+    Vec<i32> inbox;
+    Vec<i32> outbox;
+    usize moved;
+}
+
+void main() {
+    mut Queue q = Queue { inbox = Vec::new(), outbox = Vec::new(), moved = 0 };
+    mut Vec<String> out = Vec::new();
+
+    for(i32 n in [1, 2, 3]) { enqueue(&mut q, n); }
+    require i32 first = dequeue(&mut q) { out.push(first.to_string()); }
+    enqueue(&mut q, 4);
+    while(Some(i32 n) = dequeue(&mut q)) { out.push(n.to_string()); }
+    println!("dequeued: {}, then {}", out.join(" "), (dequeue(&mut q).is_none() => "none" else "more"));
+    println!("items moved between the stacks: {}, one move per item", q.moved);
+}
+
+void enqueue(&mut Queue q, i32 value) {
+    q.inbox.push(value);
+}
+
+Option<i32> dequeue(&mut Queue q) {
+    if(q.outbox.is_empty()) {
+        while(Some(i32 n) = q.inbox.pop()) {
+            q.outbox.push(n);
+            q.moved += 1;
+        }
+    }
+
+    return(q.outbox.pop());
+}

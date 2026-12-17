@@ -1,0 +1,92 @@
+// expect: add 5 to 10: 15|count: 1 2 3|square then add 1: 26|twice square: 81|applied 3 times: 2 -> 256|kept in a list: 11 20 100
+// Closures, object-oriented: the same ideas as objects, the way they were done before closures. A Step trait has one
+// method, apply; Adder keeps its n as a field, Counter keeps its count and changes it (&mut self), Then holds two
+// steps and runs one after the other. A list of steps is a Vec of boxed trait objects. A closure is in fact an
+// object like these, made for you by the compiler.
+// 클로저를 객체지향으로. 같은 생각을 객체로, 클로저가 있기 전에 하던 방식대로. Step 트레이트는 메서드 apply 하나다.
+// Adder 는 n 을 필드로 들고, Counter 는 제 개수를 들고 바꾸며(&mut self), Then 은 두 걸음을 들고 차례로 돌린다. 걸음의
+// 목록은 상자에 담은 트레이트 객체의 Vec 이다. 클로저도 사실 이런 객체이고, 컴파일러가 대신 만들어 줄 뿐이다.
+
+trait Step {
+    i32 apply(&self, i32 x);
+}
+
+struct Adder {
+    i32 n;
+}
+
+impl Step for Adder {
+    i32 apply(&self, i32 x) {
+        return(x + self.n);
+    }
+}
+
+struct Square;
+
+impl Step for Square {
+    i32 apply(&self, i32 x) {
+        return(x * x);
+    }
+}
+
+struct Double;
+
+impl Step for Double {
+    i32 apply(&self, i32 x) {
+        return(x * 2);
+    }
+}
+
+// first, then second.
+// first 다음 second.
+struct Then<Step A, Step B> {
+    A first;
+    B second;
+}
+
+impl<Step A, Step B> Step for Then<A, B> {
+    i32 apply(&self, i32 x) {
+        return(self.second.apply(self.first.apply(x)));
+    }
+}
+
+#[derive(Default)]
+struct Counter {
+    i32 count;
+}
+
+impl Counter {
+    i32 next(&mut self) {
+        self.count += 1;
+
+        return(self.count);
+    }
+}
+
+i32 apply_times(&dyn Step step, usize times, i32 start) {
+    mut i32 value = start;
+
+    for(usize _ in 0..times) { value = step.apply(value); }
+
+    return(value);
+}
+
+void main() {
+    println!("add 5 to 10: {}", Adder { n = 5 }.apply(10));
+
+    mut Counter counter = Counter::default();
+    i32 a = counter.next();
+    i32 b = counter.next();
+    i32 c = counter.next();
+    println!("count: {a} {b} {c}");
+
+    println!("square then add 1: {}", Then { first = Square, second = Adder { n = 1 } }.apply(5));
+    println!("twice square: {}", Then { first = Square, second = Square }.apply(3));
+    println!("applied 3 times: 2 -> {}", apply_times(&Square, 3, 2));
+
+    Vec<Box<dyn Step>> steps = Vec::from([Box::new(Adder { n = 1 }) as Box<dyn Step>, Box::new(Double), Box::new(Square)]);
+    mut String kept = String::new();
+
+    for(&Box<dyn Step> step in steps.iter()) { kept.push_str(&format!(" {}", step.apply(10))); }
+    println!("kept in a list:{kept}");
+}

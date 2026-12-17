@@ -1,0 +1,67 @@
+// expect: *.crs: main.crs crust.crs|ma?n.*: main.crs|*u*t*: crust.crs|*.py: (none)
+// Wildcards, object-oriented: a Glob is compiled once from its text into a list of Pieces (a literal char, any one
+// char, any run), and then asked about as many names as needed. matches() fills one row of a table per piece, so it
+// never backtracks; filter() hands back the names of a list that match, in their order.
+// 와일드카드를 객체지향으로. Glob 은 글에서 한 번 Piece 의 목록으로 컴파일하고(글자 그대로의 char, 아무 char 하나, 아무
+// 줄), 그 다음 필요한 만큼 이름을 묻는다. matches() 는 piece 마다 테이블의 줄 하나를 채우니 되돌아가는 일이 없다.
+// filter() 는 목록에서 맞는 이름들을 차례대로 돌려준다.
+
+variant Piece {
+    Char(char),
+    AnyOne,
+    AnyRun,
+}
+
+struct Glob {
+    String text;
+    Vec<Piece> pieces;
+}
+
+impl Glob {
+    Glob compile(&str text) {
+        Vec<Piece> pieces = text.chars().map((char c) -> choose(c) {
+            '?' => Piece::AnyOne,
+            '*' => Piece::AnyRun,
+            _ => Piece::Char(c),
+        }).collect();
+
+        return(Glob { text = text.to_string(), pieces });
+    }
+
+    // can[j]: the pieces so far match the first j chars of the name.
+    // can[j]: 지금까지의 piece 들이 이름의 처음 j 개 char 에 맞는다.
+    bool matches(&self, &str name) {
+        Vec<char> chars = name.chars().collect();
+        mut Vec<bool> can = (0..=chars.len()).map((usize j) -> j == 0).collect();
+
+        for(&Piece piece in self.pieces.iter()) {
+            mut Vec<bool> next = Vec::init(false, chars.len() + 1);
+
+            for(usize j in 0..=chars.len()) {
+                next[j] = choose(piece) {
+                    Piece::AnyRun => can[j] || (j > 0 && next[j - 1]),
+                    Piece::AnyOne => j > 0 && can[j - 1],
+                    Piece::Char(&char c) => j > 0 && can[j - 1] && chars[j - 1] == *c,
+                };
+            }
+            can = next;
+        }
+
+        return(can[chars.len()]);
+    }
+
+    Vec<&'n str> filter<'n>(&self, &[&'n str] names) {
+        return(names.iter().copied().filter((&&str name) -> self.matches(name)).collect());
+    }
+}
+
+void main() {
+    &str names[4] = ["main.crs", "lib.rs", "notes.txt", "crust.crs"];
+
+    for(&str text in ["*.crs", "ma?n.*", "*u*t*", "*.py"]) {
+        Glob glob = Glob::compile(text);
+        Vec<&str> found = glob.filter(&names);
+
+        println!("{}: {}", glob.text, (found.is_empty() => String::from("(none)") else found.join(" ")));
+    }
+}

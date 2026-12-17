@@ -1,0 +1,72 @@
+// expect: 4 threads made 1000 transfers|balances: 14 186 14 186|total before 400, after 400
+// Lock order, procedural: four accounts, each behind its own Mutex, and four threads moving money between them. A
+// transfer must hold both accounts at once. If one thread took A then B while another took B then A, each could wait
+// for the other forever (a deadlock). The rule that prevents it: always lock the account with the lower number first.
+// 잠금 순서를 절차형으로. 계좌 넷이 저마다 Mutex 뒤에 있고, 스레드 넷이 그 사이로 돈을 옮긴다. 이체는 두 계좌를
+// 한꺼번에 잡아야 한다. 한 스레드가 A 다음 B 를, 다른 스레드가 B 다음 A 를 잡으면 서로를 끝없이 기다릴 수 있다(교착).
+// 그것을 막는 규칙: 늘 번호가 낮은 계좌를 먼저 잠근다.
+
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+const usize ACCOUNTS = 4;
+const usize THREADS = 4;
+const usize ROUNDS = 250;
+
+void main() {
+    Arc<Vec<Mutex<i64>>> accounts = Arc::new((0..ACCOUNTS).map((usize _) -> Mutex::new(100)).collect());
+    mut Vec<thread::JoinHandle<usize>> threads = Vec::new();
+
+    for(usize t in 0..THREADS) {
+        Arc<Vec<Mutex<i64>>> mine = Arc::clone(&accounts);
+
+        threads.push(thread::spawn(move () -> {
+            mut usize made = 0;
+
+            for(usize i in 0..ROUNDS) {
+                usize from = (i + 2 * t) % ACCOUNTS;
+                usize to = (from + 1 + i / 4 % 3) % ACCOUNTS;
+
+                if(transfer(&mine, from, to, (i % 3 + 1) as i64)) { made += 1; }
+            }
+
+            return(made);
+        }));
+    }
+
+    mut usize made = 0;
+
+    for(thread::JoinHandle<usize> handle in threads) { made += handle.join().unwrap_or(0); }
+    println!("{THREADS} threads made {made} transfers");
+
+    mut String shown = String::new();
+    mut i64 total = 0;
+
+    for(&Mutex<i64> account in accounts.iter()) {
+        i64 balance = *account.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        shown.push_str(&format!(" {balance}"));
+        total += balance;
+    }
+    println!("balances:{shown}");
+    println!("total before {}, after {total}", 100 * ACCOUNTS);
+}
+
+// Locks the lower-numbered account first, whichever way the money goes.
+// 돈이 어느 쪽으로 가든, 번호가 낮은 계좌를 먼저 잠근다.
+bool transfer(&[Mutex<i64>] accounts, usize from, usize to, i64 amount) {
+    if(from == to) { return(false); }
+
+    mut std::sync::MutexGuard<i64> first = accounts[from.min(to)].lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    mut std::sync::MutexGuard<i64> second = accounts[from.max(to)].lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+
+    if(from < to) {
+        *first -= amount;
+        *second += amount;
+    } else {
+        *second -= amount;
+        *first += amount;
+    }
+
+    return(true);
+}

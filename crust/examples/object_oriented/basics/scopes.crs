@@ -1,0 +1,84 @@
+// expect: inside: first, second|second let go|first let go|after the block|counter 1, locked again: 2|wrote 2 lines, read back 2|file gone: true
+// Scopes, object-oriented: objects keep their own scopes so callers never hold a lock or a file for too long. A
+// Counter's bump() takes its lock in a with block and lets go before it returns; a Notes object writes through a file
+// that lives only inside write(), and removes its file in Drop. A Noisy object says when it is let go.
+// 스코프를 객체지향으로. 객체가 제 스코프를 지켜서, 부르는 쪽은 잠금이나 파일을 너무 오래 쥐지 않는다. Counter 의
+// bump() 는 with 블록에서 잠금을 잡고 돌아가기 전에 놓는다. Notes 객체는 write() 안에서만 사는 파일로 쓰고, Drop 에서
+// 제 파일을 지운다. Noisy 객체는 언제 놓이는지 말한다.
+
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+struct Noisy {
+    &'static str name;
+}
+
+impl Drop for Noisy {
+    void drop(&mut self) {
+        println!("{} let go", self.name);
+    }
+}
+
+struct Counter {
+    Mutex<u32> value;
+}
+
+impl Counter {
+    // The lock is held only inside the with block.
+    // 잠금은 with 블록 안에서만 쥔다.
+    u32 bump(&self) {
+        with (mut MutexGuard<u32> held = self.value.lock().unwrap_or_else(PoisonError::into_inner)) {
+            *held += 1;
+
+            return(*held);
+        }
+    }
+}
+
+struct Notes {
+    PathBuf path;
+}
+
+impl Notes {
+    std::io::Result<void> write(&self, &[&str] lines) {
+        with (mut File file = File::create(&self.path)?) {
+            for(&str line in lines) { writeln!(file, "{line}")?; }
+        }
+
+        return(Ok(void));
+    }
+
+    std::io::Result<usize> count(&self) {
+        return(Ok(fs::read_to_string(&self.path)?.lines().count()));
+    }
+}
+
+impl Drop for Notes {
+    void drop(&mut self) {
+        if(fs::remove_file(&self.path).is_err()) { eprintln!("could not remove {}", self.path.display()); }
+    }
+}
+
+std::io::Result<void> main() {
+    with (Noisy a = Noisy { name = "first" }, Noisy b = Noisy { name = "second" }) {
+        println!("inside: {}, {}", a.name, b.name);
+    }
+    println!("after the block");
+
+    Counter counter = Counter { value = Mutex::new(0) };
+
+    print!("counter {}", counter.bump());
+    println!(", locked again: {}", counter.bump());
+
+    PathBuf path = std::env::temp_dir().join(format!("crust_scopes_object_{}.txt", std::process::id()));
+
+    with (Notes notes = Notes { path = path.clone() }) {
+        notes.write(&["one", "two"])?;
+        println!("wrote 2 lines, read back {}", notes.count()?);
+    }
+    println!("file gone: {}", !path.exists());
+
+    return(Ok(void));
+}

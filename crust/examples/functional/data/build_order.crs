@@ -1,0 +1,49 @@
+// expect: order: core, util, db, net, app|with a loop: cannot order cache, store (they wait on each other)
+// A build order, functional: recursion on what is left. The first module (by name) whose needs are all done is
+// built, and the rest is ordered after it the same way. When something is left and nothing is ready, the modules
+// that can reach themselves through what is left are the loop. Every list is made new; nothing is counted down.
+// 빌드 순서를 함수형으로. 남은 것에 대한 재귀다. 필요한 것이 다 끝난 첫 모듈(이름 순)을 빌드하고, 나머지를 그 뒤에 같은
+// 방식으로 줄 세운다. 무언가 남았는데 준비된 것이 없으면, 남은 것들을 거쳐 자기에게 닿는 모듈들이 고리다. 목록은 매번
+// 새로 만든다. 거꾸로 세는 것은 없다.
+
+typedef (&'static str, &'static [&'static str]) Module;
+
+const Module BUILD[5] = [("app", &["net", "db"]), ("net", &["util"]), ("db", &["util", "core"]), ("util", &["core"]), ("core", &[])];
+const Module LOOPED[3] = [("cache", &["store"]), ("store", &["cache"]), ("main", &["cache"])];
+
+void main() {
+    [("order", &BUILD[..]), ("with a loop", &LOOPED[..])].into_iter().for_each(((&str title, &[Module] modules)) ->
+        println!("{title}: {}", choose(ordered(modules, &[])) {
+            Ok(Vec<&str> order) => order.join(", "),
+            Err(Vec<&str> stuck) => format!("cannot order {} (they wait on each other)", stuck.join(", ")),
+        }));
+}
+
+// The order of what is left after done, or the modules caught in a loop.
+// done 뒤에 남은 것의 순서, 또는 고리에 걸린 모듈들.
+Result<Vec<&'static str>, Vec<&'static str>> ordered(&[Module] modules, &[&'static str] done) {
+    Vec<&str> left = names(modules).into_iter().filter((&&str name) -> !done.contains(name)).collect();
+    Option<&str> ready = left.iter().copied().find((&&str name) -> needs(modules, name).iter().all((&&str need) -> done.contains(need)));
+
+    return((left.is_empty() => Ok(Vec::new()) else choose(ready) {
+        Some(&str next) => ordered(modules, &[done, &[next]].concat()).map((Vec<&str> rest) -> [Vec::from([next]), rest].concat()),
+        None => Err(left.iter().copied().filter((&&str name) -> reaches(modules, &left, name, name, &[])).collect()),
+    }));
+}
+
+// Can from reach target through the modules left, not going through seen twice?
+// from 에서 남은 모듈들을 거쳐 target 에 닿는가(seen 을 두 번 지나지 않고)?
+bool reaches(&[Module] modules, &[&str] left, &str from, &str target, &[&str] seen) {
+    return(needs(modules, from).iter().any((&&str next) -> *next == target ||
+        (left.contains(next) && !seen.contains(next) && reaches(modules, left, next, target, &[seen, &[*next]].concat()))));
+}
+
+// The names in name order.
+// 이름 순서의 이름들.
+Vec<&'static str> names(&[Module] modules) {
+    return(modules.iter().map((&Module module) -> module.0).collect::<std::collections::BTreeSet<&str>>().into_iter().collect());
+}
+
+&'static [&'static str] needs(&[Module] modules, &str name) {
+    return(modules.iter().find((&&Module module) -> module.0 == name).map_or(&[], (&Module module) -> module.1));
+}

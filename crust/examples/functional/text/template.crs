@@ -1,0 +1,39 @@
+// expect: Dear Ann, your order #1042 ships on Friday.|Total: 3 items, 27.50|unknown name {coupon}|{ at 4 is never closed|use { and } for braces: {name}
+// A template, functional: filling is recursion on the rest of the text. The front of the text decides the step: a
+// doubled brace gives one brace, a { gives the value of the name up to the next }, anything else gives itself; then
+// the rest is filled the same way and joined on. A failure anywhere comes back up as the Err of the whole.
+// 틀 채우기를 함수형으로. 채우기는 남은 글에 대한 재귀다. 글의 앞부분이 걸음을 정한다: 겹친 괄호는 괄호 하나, { 는 다음
+// } 까지의 이름의 값, 그 밖은 자기 자신. 그 다음 나머지를 같은 방식으로 채워 이어 붙인다. 어디서든 실패하면 전체의
+// Err 로 올라온다.
+
+const (&str, &str) VALUES[5] = [("name", "Ann"), ("order", "1042"), ("day", "Friday"), ("count", "3"), ("total", "27.50")];
+
+void main() {
+    [
+        "Dear {name}, your order #{order} ships on {day}.",
+        "Total: {count} items, {total}",
+        "Use {coupon} now",
+        "Hi {name",
+        "use {{ and }} for braces: {{name}}",
+    ].into_iter().for_each((&str text) -> println!("{}", filled(text, 1).unwrap_or_else((String why) -> why)));
+}
+
+// The text filled from here on; place is where it stands in the whole text, for the message about an unclosed {.
+// 여기서부터 채운 글. place 는 전체 글에서의 자리이고, 닫히지 않은 { 에 대한 메시지에 쓴다.
+Result<String, String> filled(&str text, usize place) {
+    Result<String, String> found = choose(text.chars().next()) {
+        None => Ok(String::new()),
+        Some(char letter) if (letter == '{' || letter == '}') && text[1..].starts_with(letter) =>
+            filled(&text[2..], place + 2).map((String rest) -> format!("{letter}{rest}")),
+        Some('{') => text[1..].find('}').ok_or(format!("{{ at {place} is never closed")).and_then((usize length) ->
+            value(&text[1..1 + length]).and_then((&str found) ->
+                filled(&text[length + 2..], place + length + 2).map((String rest) -> format!("{found}{rest}")))),
+        Some(char letter) => filled(&text[letter.len_utf8()..], place + 1).map((String rest) -> format!("{letter}{rest}")),
+    };
+
+    return(found);
+}
+
+Result<&'static str, String> value(&str name) {
+    return(VALUES.iter().find((&&(&str, &str) pair) -> pair.0 == name).map((&(&str, &str) pair) -> pair.1).ok_or(format!("unknown name {{{name}}}")));
+}

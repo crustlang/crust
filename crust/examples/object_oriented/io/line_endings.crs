@@ -1,0 +1,62 @@
+// expect: 30 bytes in, BOM: yes|line ends: 3 CRLF, 1 LF, 1 line with none|lines: first / second / third / (empty) / last|written back with LF only: 25 bytes
+// Line endings, object-oriented: a TextFile is read from raw bytes once (from_bytes) and keeps what it learned: whether
+// there was a byte order mark, how each line ended (an Ending enum per line) and the lines themselves. It can write
+// itself back in one clean form (to_unix) and report on what it found.
+// 줄 끝을 객체지향으로. TextFile 은 날 바이트에서 한 번 읽고(from_bytes) 알게 된 것을 지닌다: 바이트 순서 표시가
+// 있었는지, 줄마다 어떻게 끝났는지(줄마다 Ending enum), 그리고 줄들 자체. 깨끗한 형태 하나로 스스로를 다시 쓸 수
+// 있고(to_unix), 찾은 것을 알린다.
+
+#[derive(Debug)]
+enum Ending {
+    CrLf,
+    Lf,
+    None,
+}
+
+struct TextFile {
+    bool bom;
+    Vec<(String, Ending)> lines;
+}
+
+impl TextFile {
+    TextFile from_bytes(&[u8] bytes) {
+        bool bom = bytes.starts_with(&[0xEF, 0xBB, 0xBF]);
+        mut &[u8] rest = (bom => &bytes[3..] else bytes);
+        mut Vec<(String, Ending)> lines = Vec::new();
+
+        while(!rest.is_empty()) {
+            switch(rest.iter().position((&u8 b) -> *b == b'\n')) {
+                Some(usize at) => {
+                    bool cr = at > 0 && rest[at - 1] == b'\r';
+
+                    lines.push((String::from_utf8_lossy(&rest[..(cr => at - 1 else at)]).into_owned(), (cr => Ending::CrLf else Ending::Lf)));
+                    rest = &rest[at + 1..];
+                }
+                None => {
+                    lines.push((String::from_utf8_lossy(rest).into_owned(), Ending::None));
+                    rest = &[];
+                }
+            }
+        }
+
+        return(TextFile { bom, lines });
+    }
+
+    usize count(&self, Ending kind) {
+        return(self.lines.iter().filter((&&(String, Ending) l) -> l.1 == kind).count());
+    }
+
+    Vec<u8> to_unix(&self) {
+        return(self.lines.iter().flat_map((&(String, Ending) l) -> l.0.bytes().chain(std::iter::once(b'\n'))).collect());
+    }
+}
+
+void main() {
+    &[u8] input = b"\xEF\xBB\xBFfirst\r\nsecond\nthird\r\n\r\nlast";
+    TextFile file = TextFile::from_bytes(input);
+
+    println!("{} bytes in, BOM: {}", input.len(), (file.bom => "yes" else "no"));
+    println!("line ends: {} CRLF, {} LF, {} line with none", file.count(Ending::CrLf), file.count(Ending::Lf), file.count(Ending::None));
+    println!("lines: {}", file.lines.iter().map((&(String, Ending) l) -> (l.0.is_empty() => "(empty)" else l.0.as_str())).collect::<Vec<&str>>().join(" / "));
+    println!("written back with LF only: {} bytes", file.to_unix().len());
+}

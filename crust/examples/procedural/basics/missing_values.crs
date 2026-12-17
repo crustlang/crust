@@ -1,0 +1,50 @@
+// expect: ana: Seoul, postcode 04524|bo: no address|cy: no such user|di: no city in the address|eve: bad postcode "4-52"
+// Missing values, procedural: a user may not exist, may have no address, the address may lack a city, and the
+// postcode may not be a number. There is no null: each maybe is an Option (or a Result for the parse), and require
+// takes the value out or runs its else block, which leaves the function with the reason. One step per line, top down.
+// 없는 값을 절차형으로. 사용자는 없을 수 있고, 주소가 없을 수 있고, 주소에 도시가 빠졌을 수 있고, 우편번호가 수가 아닐
+// 수 있다. null 은 없다: "있을지도"는 모두 Option 이고(해석은 Result), require 가 값을 꺼내거나 else 블록을 돌려 까닭과
+// 함께 함수를 떠난다. 한 줄에 한 걸음, 위에서 아래로.
+
+struct Address {
+    Option<&'static str> city;
+    &'static str postcode;
+}
+
+struct User {
+    &'static str name;
+    Option<Address> address;
+}
+
+const User USERS[4] = [
+    User { name = "ana", address = Some(Address { city = Some("Seoul"), postcode = "04524" }) },
+    User { name = "bo", address = None },
+    User { name = "di", address = Some(Address { city = None, postcode = "48058" }) },
+    User { name = "eve", address = Some(Address { city = Some("Busan"), postcode = "4-52" }) },
+];
+
+void main() {
+    for(&str name in ["ana", "bo", "cy", "di", "eve"]) {
+        switch(where_lives(name)) {
+            Ok(String place) => { println!("{name}: {place}"); }
+            Err(String why) => { println!("{name}: {why}"); }
+        }
+    }
+}
+
+Result<String, String> where_lives(&str name) {
+    require &User user = find_user(name) else { return(Err(String::from("no such user"))); }
+    require &Address address = user.address.as_ref() else { return(Err(String::from("no address"))); }
+    require &str city = address.city else { return(Err(String::from("no city in the address"))); }
+    require u32 _ = address.postcode.parse::<u32>().ok() else { return(Err(format!("bad postcode \"{}\"", address.postcode))); }
+
+    return(Ok(format!("{city}, postcode {}", address.postcode)));
+}
+
+Option<&'static User> find_user(&str name) {
+    for(&User user in USERS.iter()) {
+        if(user.name == name) { return(Some(user)); }
+    }
+
+    return(None);
+}

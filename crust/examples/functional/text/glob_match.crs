@@ -1,0 +1,29 @@
+// expect: *.crs: main.crs crust.crs|ma?n.*: main.crs|*u*t*: crust.crs|*.py: (none)
+// Wildcards, functional: matching is said as recursion on the two slices, one rule per shape. Both empty is a match;
+// a * matches when it takes nothing or when it takes one char and still matches; a ? or the same char takes one from
+// each side; anything else fails. Each rule is one arm of a choose over slice patterns.
+// 와일드카드를 함수형으로. 맞추기는 두 조각에 대한 재귀로 말하고, 모양마다 규칙 하나다. 둘 다 비면 맞는다. * 는
+// 아무것도 안 가져가도 맞거나, char 하나를 가져가고도 맞으면 맞는다. ? 나 같은 char 는 양쪽에서 하나씩 가져간다.
+// 나머지는 실패다. 규칙마다 슬라이스 패턴에 대한 choose 의 arm 하나다.
+
+const &str NAMES[4] = ["main.crs", "lib.rs", "notes.txt", "crust.crs"];
+
+void main() {
+    ["*.crs", "ma?n.*", "*u*t*", "*.py"].into_iter()
+        .map((&str pattern) -> (pattern, NAMES.iter().copied().filter((&&str name) -> matches(&chars(pattern), &chars(name))).collect::<Vec<&str>>()))
+        .for_each(((&str pattern, Vec<&str> found)) -> println!("{pattern}: {}", (found.is_empty() => String::from("(none)") else found.join(" "))));
+}
+
+Vec<char> chars(&str text) {
+    return(text.chars().collect());
+}
+
+bool matches(&[char] pattern, &[char] name) {
+    return(choose((pattern, name)) {
+        ([], []) => true,
+        (['*', auto rest @ ..], _) => matches(rest, name) || (!name.is_empty() && matches(pattern, &name[1..])),
+        (['?', auto rest @ ..], [_, auto tail @ ..]) => matches(rest, tail),
+        ([auto p, auto rest @ ..], [auto n, auto tail @ ..]) if p == n => matches(rest, tail),
+        _ => false,
+    });
+}

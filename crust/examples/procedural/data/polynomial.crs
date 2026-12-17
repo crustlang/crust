@@ -1,0 +1,76 @@
+// expect: p = 3x^2 + 2x - 1|q = x - 4|p + q = 3x^2 + 3x - 5|p * q = 3x^3 - 10x^2 - 9x + 4|p(2) = 15|p' = 6x + 2
+// Polynomials, procedural: a polynomial is a list of coefficients from the constant up, so 3x^2 + 2x - 1 is
+// [-1, 2, 3]. Adding adds place by place; multiplying adds every product a[i] * b[j] into place i + j; the value at x
+// is Horner's rule, from the top down; the derivative moves each term one place down times its power.
+// 다항식을 절차형으로. 다항식은 상수항부터 올라가는 계수의 목록이다. 그래서 3x^2 + 2x - 1 은 [-1, 2, 3] 이다. 더하기는
+// 자리끼리 더한다. 곱하기는 모든 곱 a[i] * b[j] 를 i + j 자리에 더한다. x 에서의 값은 위에서 아래로 가는 호너의
+// 방법이다. 미분은 항마다 제 차수를 곱해 한 자리 아래로 옮긴다.
+
+void main() {
+    Vec<i64> p = Vec::from([-1, 2, 3]);
+    Vec<i64> q = Vec::from([-4, 1]);
+
+    println!("p = {}", show(&p));
+    println!("q = {}", show(&q));
+    println!("p + q = {}", show(&add(&p, &q)));
+    println!("p * q = {}", show(&multiply(&p, &q)));
+    println!("p(2) = {}", value_at(&p, 2));
+    println!("p' = {}", show(&derivative(&p)));
+}
+
+Vec<i64> add(&[i64] a, &[i64] b) {
+    mut Vec<i64> sum = Vec::init(0, a.len().max(b.len()));
+
+    for(usize i in 0..a.len()) { sum[i] += a[i]; }
+    for(usize i in 0..b.len()) { sum[i] += b[i]; }
+
+    return(sum);
+}
+
+Vec<i64> multiply(&[i64] a, &[i64] b) {
+    mut Vec<i64> product = Vec::init(0, a.len() + b.len() - 1);
+
+    for(usize i in 0..a.len()) {
+        for(usize j in 0..b.len()) { product[i + j] += a[i] * b[j]; }
+    }
+
+    return(product);
+}
+
+i64 value_at(&[i64] p, i64 x) {
+    mut i64 value = 0;
+
+    for(usize i in (0..p.len()).rev()) { value = value * x + p[i]; }
+
+    return(value);
+}
+
+Vec<i64> derivative(&[i64] p) {
+    mut Vec<i64> d = Vec::new();
+
+    for(usize i in 1..p.len()) { d.push(p[i] * i as i64); }
+
+    return(d);
+}
+
+// Highest power first; zero terms left out; a 1 in front of x left out.
+// 높은 차수부터. 0 인 항은 빼고, x 앞의 1 도 뺀다.
+String show(&[i64] p) {
+    mut String out = String::new();
+
+    for(usize power in (0..p.len()).rev()) {
+        i64 c = p[power];
+
+        if(c == 0) { continue; }
+        if(out.is_empty()) {
+            if(c < 0) { out.push('-'); }
+        } else {
+            out.push_str((c < 0 => " - " else " + "));
+        }
+        if(c.abs() != 1 || power == 0) { out.push_str(&c.abs().to_string()); }
+        if(power >= 1) { out.push('x'); }
+        if(power >= 2) { out.push_str(&format!("^{power}")); }
+    }
+
+    return((out.is_empty() => String::from("0") else out));
+}

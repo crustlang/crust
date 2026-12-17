@@ -1,0 +1,92 @@
+// expect: Robert: R163|Rupert: R163|Rubin: R150|Ashcraft: A261|Tymczak: T522|Pfister: P236|Lee: L000|Li: L000|same sound: Robert, Rupert; Lee, Li
+// Soundex, object-oriented: a SoundCode is a value type made from a name (From<&str>), compared with ==, used as a
+// map key (Hash, Eq) and shown with Display. A Register keeps each name with its code and answers which names share
+// a sound, in the order the codes were first met.
+// 사운덱스를 객체지향으로. SoundCode 는 이름에서 만드는 값 타입이고(From<&str>), == 로 견주며, 맵의 키로 쓰고(Hash,
+// Eq), Display 로 보인다. Register 는 이름을 제 코드 아래에 철해 두고, 어떤 이름들이 소리를 함께 쓰는지 답한다.
+
+use std::fmt;
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct SoundCode {
+    char code[4];
+}
+
+impl SoundCode {
+    u8 digit(char c) {
+        return(choose(c.to_ascii_lowercase()) {
+            'b' | 'f' | 'p' | 'v' => 1,
+            'c' | 'g' | 'j' | 'k' | 'q' | 's' | 'x' | 'z' => 2,
+            'd' | 't' => 3,
+            'l' => 4,
+            'm' | 'n' => 5,
+            'r' => 6,
+            _ => 0,
+        });
+    }
+}
+
+impl From<&str> for SoundCode {
+    SoundCode from(&str name) {
+        mut char code[4] = {'0'};
+        mut usize filled = 1;
+        mut std::str::Chars<'_> letters = name.chars();
+        require char first = letters.next() else { return(SoundCode { code }); }
+        mut u8 last = SoundCode::digit(first);
+
+        code[0] = first.to_ascii_uppercase();
+        for(char c in letters) {
+            u8 d = SoundCode::digit(c);
+
+            if(d != 0 && d != last && filled < 4) {
+                code[filled] = (b'0' + d) as char;
+                filled += 1;
+            }
+            if(c.to_ascii_lowercase() in ['h', 'w'] == false) { last = d; }
+        }
+
+        return(SoundCode { code });
+    }
+}
+
+impl fmt::Display for SoundCode {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "{}", self.code.iter().collect::<String>()));
+    }
+}
+
+#[derive(Default)]
+struct Register {
+    Vec<(SoundCode, &'static str)> entries;
+}
+
+impl Register {
+    void file(&mut self, &'static str name) {
+        self.entries.push((SoundCode::from(name), name));
+    }
+
+    // Groups of more than one name with the same code, in the order the codes were first met.
+    // 같은 코드를 가진 둘 이상의 이름 묶음. 코드를 처음 만난 차례대로.
+    Vec<Vec<&'static str>> same_sound(&self) {
+        mut Vec<(SoundCode, Vec<&'static str>)> groups = Vec::new();
+
+        for(&(SoundCode, &'static str) entry in self.entries.iter()) {
+            switch(groups.iter_mut().find((&&mut (SoundCode, Vec<&'static str>) g) -> g.0 == entry.0)) {
+                Some(&mut (SoundCode, Vec<&'static str>) group) => { group.1.push(entry.1); }
+                None => { groups.push((entry.0.clone(), Vec::from([entry.1]))); }
+            }
+        }
+
+        return(groups.into_iter().map(((SoundCode _, Vec<&'static str> names)) -> names).filter((&Vec<&str> names) -> names.len() > 1).collect());
+    }
+}
+
+void main() {
+    mut Register register = Register::default();
+
+    for(&'static str name in ["Robert", "Rupert", "Rubin", "Ashcraft", "Tymczak", "Pfister", "Lee", "Li"]) {
+        register.file(name);
+        println!("{name}: {}", SoundCode::from(name));
+    }
+    println!("same sound: {}", register.same_sound().iter().map((&Vec<&str> g) -> g.join(", ")).collect::<Vec<String>>().join("; "));
+}

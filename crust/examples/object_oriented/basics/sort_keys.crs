@@ -1,0 +1,77 @@
+// expect: A Joon 92|A Sora 92|A Ara 75|B Hyun 95|B Dae 88|B Mina 88|top of each class: A Joon, B Hyun
+// Sorting by several keys, object-oriented: the order lives in the type. Student implements Ord (class up, score
+// down, name up), so a plain sort() and a BTreeMap both use it without being told. A Roll keeps the students sorted
+// as they join, shows itself line by line, and answers who leads each class.
+// 여러 키로 정렬을 객체지향으로. 차례는 타입 안에 산다. Student 가 Ord 를 구현하니(반 오름, 점수 내림, 이름 오름), 그냥
+// sort() 도 BTreeMap 도 말해 주지 않아도 그것을 쓴다. Roll 은 학생이 들어올 때 정렬된 채로 두고, 줄마다 스스로를
+// 보이며, 반마다 누가 앞서는지 답한다.
+
+use std::cmp::{Ordering, Reverse};
+use std::collections::BTreeMap;
+use std::fmt;
+
+#[derive(PartialEq, Eq)]
+struct Student {
+    &'static str name;
+    char class;
+    u32 score;
+}
+
+impl Ord for Student {
+    Ordering cmp(&self, &Student other) {
+        return((self.class, Reverse(self.score), self.name).cmp(&(other.class, Reverse(other.score), other.name)));
+    }
+}
+
+impl PartialOrd for Student {
+    Option<Ordering> partial_cmp(&self, &Student other) {
+        return(Some(self.cmp(other)));
+    }
+}
+
+impl fmt::Display for Student {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "{} {} {}", self.class, self.name, self.score));
+    }
+}
+
+#[derive(Default)]
+struct Roll {
+    Vec<Student> students;
+}
+
+impl Roll {
+    void join(&mut self, Student student) {
+        usize at = self.students.partition_point((&Student s) -> *s < student);
+
+        self.students.insert(at, student);
+    }
+
+    // The first student of each class, since the roll is in order.
+    // 반마다 첫 학생. 명단이 차례대로이니까.
+    BTreeMap<char, &'static str> leaders(&self) {
+        mut BTreeMap<char, &'static str> leaders = BTreeMap::new();
+
+        for(&Student s in self.students.iter()) { leaders.entry(s.class).or_insert(s.name); }
+
+        return(leaders);
+    }
+}
+
+impl fmt::Display for Roll {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        for(&Student s in self.students.iter()) { writeln!(f, "{s}")?; }
+
+        return(Ok(void));
+    }
+}
+
+void main() {
+    mut Roll roll = Roll::default();
+
+    for((&str name, char class, u32 score) in [("Mina", 'B', 88), ("Joon", 'A', 92), ("Sora", 'A', 92), ("Hyun", 'B', 95), ("Ara", 'A', 75), ("Dae", 'B', 88)]) {
+        roll.join(Student { name, class, score });
+    }
+    print!("{roll}");
+    println!("top of each class: {}", roll.leaders().iter().map(((&char c, &&str n)) -> format!("{c} {n}")).collect::<Vec<String>>().join(", "));
+}

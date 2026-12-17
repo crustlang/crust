@@ -1,0 +1,34 @@
+// expect: <h1>Title</h1>|<p>Some <em>soft</em> and <strong>bold</strong> text, 1 &lt; 2.</p>|<ul>|<li>one</li>|<li>two</li>|</ul>|<p>End.</p>
+// Markdown to HTML, functional: chunk_by cuts the lines into runs, where a run is a block of list items next to each
+// other or a single other line, so a list needs no flag: it is simply a run of items. Each run maps to its HTML and
+// empty lines map to nothing; inline marks are a fold over the (mark, tag) pairs, ** before *.
+// 마크다운을 HTML 로 함수형으로. chunk_by 가 줄들을 무리로 자른다. 무리는 붙어 있는 목록 항목들의 덩어리이거나 다른 줄
+// 하나다. 그래서 목록에 깃발이 필요 없다: 그냥 항목들의 무리다. 무리마다 제 HTML 로 map 하고 빈 줄은 아무것도 아닌
+// 것으로 map 한다. 줄 안의 표시는 (표시, 태그) 쌍에 대한 fold 이고, ** 가 * 보다 먼저다.
+
+const &str TEXT = "# Title\nSome *soft* and **bold** text, 1 < 2.\n- one\n- two\n\nEnd.";
+
+void main() {
+    Vec<&str> lines = TEXT.lines().collect();
+
+    lines.chunk_by((&&str a, &&str b) -> a.starts_with("- ") && b.starts_with("- "))
+        .filter_map((&[&str] run) -> html(run))
+        .for_each((String block) -> println!("{block}"));
+}
+
+Option<String> html(&[&str] run) {
+    return(choose(run) {
+        [auto line] if line.is_empty() => None,
+        [auto line] if line.starts_with("# ") => Some(format!("<h1>{}</h1>", inline(&line[2..]))),
+        [auto line] if !line.starts_with("- ") => Some(format!("<p>{}</p>", inline(line))),
+        _ => Some(format!("<ul>\n{}\n</ul>", run.iter().map((&&str item) -> format!("<li>{}</li>", inline(&item[2..]))).collect::<Vec<String>>().join("\n"))),
+    });
+}
+
+String inline(&str text) {
+    String escaped = text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+
+    return([("**", "strong"), ("*", "em")].into_iter().fold(escaped, (String done, (&str mark, &str tag)) -> done.split(mark).enumerate()
+        .map(((usize i, &str piece)) -> (i == 0 => piece.to_string() else format!("{}{piece}", (i % 2 == 1 => format!("<{tag}>") else format!("</{tag}>")))))
+        .collect()));
+}

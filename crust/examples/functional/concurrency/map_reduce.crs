@@ -1,0 +1,47 @@
+// expect: 4 parts, 26 words, 13 different|the: 7|cat: 3|a: 2
+// Map and reduce, functional: the names say it. The parts are mapped to scoped threads that each fold their words
+// into a BTreeMap, and the joined maps are reduced into one by a fold that merges two maps. Ranking is a BTreeSet
+// ordered by the larger count first (Reverse) and the word second.
+// 맵과 리듀스를 함수형으로. 이름이 말하는 그대로다. 조각들을 scoped 스레드로 map 하고, 스레드마다 제 단어를
+// BTreeMap 으로 fold 한다. join 한 맵들은 두 맵을 합치는 fold 로 하나로 줄인다(reduce). 순위 매기기는 큰 수를
+// 앞에(Reverse), 단어를 뒤에 두는 순서의 BTreeSet 이다.
+
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
+use std::thread;
+
+typedef BTreeMap<&'static str, usize> Counts;
+
+const &str PARTS[4] = ["the cat sat on the mat", "the dog sat on the log", "a cat and a dog met", "the end of the story of the cat"];
+
+void main() {
+    Counts total = thread::scope((&thread::Scope<'_, '_> scope) ->
+        PARTS.iter().map((&&'static str part) -> scope.spawn(move () -> counted(part)))
+        .collect::<Vec<thread::ScopedJoinHandle<'_, Counts>>>()
+        .into_iter()
+        .filter_map((thread::ScopedJoinHandle<'_, Counts> w) -> w.join().ok())
+        .fold(Counts::new(), merged));
+    Vec<(&str, usize)> ranked = sorted_by_count(&total);
+
+    println!("{} parts, {} words, {} different", PARTS.len(), total.values().sum::<usize>(), total.len());
+    ranked.iter().take(3).for_each((&(&str, usize) pair) -> println!("{}: {}", pair.0, pair.1));
+}
+
+Counts counted(&'static str text) {
+    return(text.split_whitespace().map((&'static str word) -> Counts::from([(word, 1)])).fold(Counts::new(), merged));
+}
+
+// Both maps in one; counts of the same word are added.
+// 두 맵을 하나로. 같은 단어의 수는 더한다.
+Counts merged(Counts a, Counts b) {
+    return(a.keys().chain(b.keys()).copied().collect::<BTreeSet<&str>>().into_iter()
+        .map((&'static str word) -> (word, a.get(word).unwrap_or(&0) + b.get(word).unwrap_or(&0)))
+        .collect());
+}
+
+// Larger counts first, then words in order: a set ordered by (Reverse(count), word).
+// 큰 수가 먼저, 그 다음 단어 순서: (Reverse(수), 단어)로 정렬되는 집합.
+Vec<(&str, usize)> sorted_by_count(&Counts counts) {
+    return(counts.iter().map(((&&str w, &usize c)) -> (Reverse(*c), *w)).collect::<BTreeSet<(Reverse<usize>, &str)>>()
+        .into_iter().map(((Reverse<usize> c, &str w)) -> (w, c.0)).collect());
+}

@@ -1,0 +1,64 @@
+// expect: 3723s = 1h 02m 03s|59s = 59s|90061s = 1d 01h 01m 01s|0s = 0s|1h30m = 5400s|2d = 172800s|1h 5m = 3900s|3x: unknown unit 'x'|h: a number is missing before 'h'|45: a unit is missing after 45
+// Durations, procedural: one table of units (day, hour, minute, second) serves both ways. Writing divides the seconds
+// by each unit from the largest, leaves out the leading zeros and pads the rest to two digits. Reading walks the text
+// once: digits gather into a number, a unit letter multiplies it and adds it in, and anything else is an error.
+// 기간을 절차형으로. 단위 테이블 하나(일, 시, 분, 초)가 양쪽으로 쓰인다. 쓰기는 초를 큰 단위부터 나누고, 앞의 0 들은
+// 빼며, 나머지는 두 자리로 채운다. 읽기는 글을 한 번 걷는다: 숫자는 모여 수가 되고, 단위 글자가 그것을 곱해 더하며, 그
+// 밖의 것은 에러다.
+
+const (char, u64) UNITS[4] = [('d', 86400), ('h', 3600), ('m', 60), ('s', 1)];
+
+void main() {
+    for(u64 seconds in [3723, 59, 90061, 0]) { println!("{seconds}s = {}", written(seconds)); }
+    for(&str text in ["1h30m", "2d", "1h 5m", "3x", "h", "45"]) {
+        switch(read(text)) {
+            Ok(u64 seconds) => { println!("{text} = {seconds}s"); }
+            Err(String why) => { println!("{text}: {why}"); }
+        }
+    }
+}
+
+String written(u64 seconds) {
+    mut String out = String::new();
+    mut u64 left = seconds;
+
+    for(&(char unit, u64 size) in UNITS.iter()) {
+        u64 count = left / size;
+
+        left %= size;
+        if(out.is_empty() && count == 0 && unit != 's') { continue; }
+        if(!out.is_empty()) {
+            out.push_str(&format!(" {count:02}{unit}"));
+        } else {
+            out.push_str(&format!("{count}{unit}"));
+        }
+    }
+
+    return(out);
+}
+
+Result<u64, String> read(&str text) {
+    mut u64 total = 0;
+    mut String number = String::new();
+
+    for(char c in text.chars()) {
+        if(c == ' ') { continue; }
+        if(c.is_ascii_digit()) {
+            number.push(c);
+            continue;
+        }
+
+        mut u64 size = 0;
+
+        for(&(char unit, u64 s) in UNITS.iter()) {
+            if(unit == c) { size = s; }
+        }
+        if(size == 0) { return(Err(format!("unknown unit '{c}'"))); }
+        if(number.is_empty()) { return(Err(format!("a number is missing before '{c}'"))); }
+        total += number.parse::<u64>().unwrap_or(0) * size;
+        number.clear();
+    }
+    if(!number.is_empty()) { return(Err(format!("a unit is missing after {number}"))); }
+
+    return(Ok(total));
+}

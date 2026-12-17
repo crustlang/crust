@@ -1,0 +1,108 @@
+// expect: Cid and Ann already know each other|2 groups|Ann, Bob, Cid|Dee, Eve, Fay, Gus, Hal|Bob and Cid: same group|Ann and Hal: apart
+// Friend groups, object-oriented: a DisjointSets object keeps the parents and the size of each group. head() walks
+// up and shortens the path on the way (each person it passes is pointed at its grandparent), join() hangs the smaller
+// group under the larger and says whether anything changed. A People object puts names on it.
+// 친구 무리를 객체지향으로. DisjointSets 객체가 부모들과 무리마다의 크기를 든다. head() 는 위로 올라가며 길을
+// 줄인다(지나는 사람마다 조부모를 가리키게 한다). join() 은 작은 무리를 큰 무리 밑에 달고, 바뀐 것이 있는지 말한다.
+// People 객체가 거기에 이름을 붙인다.
+
+struct DisjointSets {
+    Vec<usize> parent;
+    Vec<usize> size;
+}
+
+impl DisjointSets {
+    DisjointSets new(usize count) {
+        return(DisjointSets { parent = (0..count).collect(), size = Vec::init(1, count) });
+    }
+
+    usize head(&mut self, usize person) {
+        mut usize at = person;
+
+        while(self.parent[at] != at) {
+            self.parent[at] = self.parent[self.parent[at]];
+            at = self.parent[at];
+        }
+
+        return(at);
+    }
+
+    // False when the two were already in one group.
+    // 둘이 이미 한 무리였으면 false.
+    bool join(&mut self, usize a, usize b) {
+        (usize first, usize second) = (self.head(a), self.head(b));
+
+        if(first == second) { return(false); }
+
+        (usize big, usize small) = (self.size[first] >= self.size[second] => (first, second) else (second, first));
+
+        self.parent[small] = big;
+        self.size[big] += self.size[small];
+
+        return(true);
+    }
+}
+
+struct People {
+    Vec<&'static str> names;
+    DisjointSets sets;
+}
+
+impl People {
+    People named(&[&'static str] names) {
+        return(People { names = names.to_vec(), sets = DisjointSets::new(names.len()) });
+    }
+
+    usize at(&self, &str name) {
+        return(self.names.iter().position((&&str n) -> *n == name).unwrap_or(0));
+    }
+
+    void befriend(&mut self, &str a, &str b) {
+        (usize i, usize j) = (self.at(a), self.at(b));
+
+        if(!self.sets.join(i, j)) { println!("{a} and {b} already know each other"); }
+    }
+
+    // The groups, each in name order, the groups in order of their first member.
+    // 무리들. 무리마다 이름 순서이고, 무리끼리는 첫 사람 순서다.
+    Vec<Vec<&'static str>> groups(&mut self) {
+        mut Vec<Vec<&'static str>> groups = Vec::new();
+        mut Vec<usize> heads = Vec::new();
+
+        for(usize person in 0..self.names.len()) {
+            usize head = self.sets.head(person);
+
+            switch(heads.iter().position((&usize h) -> *h == head)) {
+                Some(usize at) => { groups[at].push(self.names[person]); }
+                None => {
+                    heads.push(head);
+                    groups.push(Vec::from([self.names[person]]));
+                }
+            }
+        }
+
+        return(groups);
+    }
+
+    bool together(&mut self, &str a, &str b) {
+        (usize i, usize j) = (self.at(a), self.at(b));
+
+        return(self.sets.head(i) == self.sets.head(j));
+    }
+}
+
+void main() {
+    mut People people = People::named(&["Ann", "Bob", "Cid", "Dee", "Eve", "Fay", "Gus", "Hal"]);
+
+    for((&str a, &str b) in [("Ann", "Bob"), ("Bob", "Cid"), ("Dee", "Eve"), ("Fay", "Gus"), ("Gus", "Hal"), ("Cid", "Ann"), ("Eve", "Fay")]) {
+        people.befriend(a, b);
+    }
+
+    Vec<Vec<&str>> groups = people.groups();
+
+    println!("{} groups", groups.len());
+    for(&Vec<&str> group in groups.iter()) { println!("{}", group.join(", ")); }
+    for((&str a, &str b) in [("Bob", "Cid"), ("Ann", "Hal")]) {
+        println!("{a} and {b}: {}", (people.together(a, b) => "same group" else "apart"));
+    }
+}

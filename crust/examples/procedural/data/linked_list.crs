@@ -1,0 +1,79 @@
+// expect: pushed 1 2 3 4: [4, 3, 2, 1]|popped 4|reversed: [1, 2, 3]|length 3, sum 6|after clearing: []
+// A linked list, procedural, close to the C way: each node holds a value and a box with the next node, or nothing.
+// The list itself is just the first link. Pushing puts a new node in front; popping takes the front node off.
+// Reversing walks the list once, turning each link round with take() so no node is ever copied.
+// 연결 리스트를 절차형으로, C 방식에 가깝게. 노드마다 값과, 다음 노드를 담은 상자(또는 없음)를 든다. 리스트 자체는 첫
+// 고리일 뿐이다. 넣기는 새 노드를 앞에 두고, 빼기는 앞 노드를 떼어 낸다. 뒤집기는 리스트를 한 번 지나며 take() 로
+// 고리마다 방향을 돌린다. 그래서 노드를 복사하는 일이 없다.
+
+struct Node {
+    i32 value;
+    Option<Box<Node>> next;
+}
+
+typedef Option<Box<Node>> Link;
+
+void main() {
+    mut Link list = None;
+
+    for(i32 value in 1..=4) { list = push(list, value); }
+    println!("pushed 1 2 3 4: {}", shown(&list));
+
+    (Link rest, Option<i32> first) = pop(list);
+    list = rest;
+    require i32 value = first { println!("popped {value}"); }
+
+    list = reversed(list);
+    println!("reversed: {}", shown(&list));
+
+    mut usize length = 0;
+    mut i32 sum = 0;
+    mut &Link at = &list;
+
+    while(Some(&Box<Node> node) = at.as_ref()) {
+        length += 1;
+        sum += node.value;
+        at = &node.next;
+    }
+    println!("length {length}, sum {sum}");
+
+    while(list.is_some()) { list = pop(list).0; }
+    println!("after clearing: {}", shown(&list));
+}
+
+Link push(Link list, i32 value) {
+    return(Some(Box::new(Node { value, next = list })));
+}
+
+// The list without its first node, and that node's value.
+// 첫 노드를 뗀 리스트와 그 노드의 값.
+(Link, Option<i32>) pop(Link list) {
+    require Box<Node> node = list else { return((None, None)); }
+
+    return((node.next, Some(node.value)));
+}
+
+Link reversed(Link list) {
+    mut Link done = None;
+    mut Link left = list;
+
+    while(Some(mut Box<Node> node) = left) {
+        left = node.next.take();
+        node.next = done;
+        done = Some(node);
+    }
+
+    return(done);
+}
+
+String shown(&Link list) {
+    mut Vec<String> values = Vec::new();
+    mut &Link at = list;
+
+    while(Some(&Box<Node> node) = at.as_ref()) {
+        values.push(node.value.to_string());
+        at = &node.next;
+    }
+
+    return(format!("[{}]", values.join(", ")));
+}

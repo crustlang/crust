@@ -1,0 +1,40 @@
+// expect: SOS -> ... --- ...|back: SOS|hello crust -> .... . .-.. .-.. --- / -.-. .-. ..- ... -|back: HELLO CRUST|... --- ..--- -> SO?
+// Morse code, functional: encoding and decoding are the same shape turned around: split into words, split each word
+// into pieces, map each piece through the table, join the pieces, join the words. Each is one chain; the table is a
+// const array, read by place one way and searched with position() the other way.
+// 모스 부호를 함수형으로. 인코딩과 디코딩은 같은 모양을 뒤집은 것이다: 단어로 나누고, 단어마다 조각으로 나누고,
+// 조각마다 테이블을 거쳐 map 하고, 조각을 잇고, 단어를 잇는다. 저마다 사슬 하나다. 테이블은 const 배열이고, 한쪽으로는
+// 자리로 읽고 다른 쪽으로는 position() 으로 찾는다.
+
+const &str CODES[26] = [
+    ".-", "-...", "-.-.", "-..", ".", "..-.", "--.", "....", "..", ".---", "-.-", ".-..", "--",
+    "-.", "---", ".--.", "--.-", ".-.", "...", "-", "..-", "...-", ".--", "-..-", "-.--", "--..",
+];
+
+void main() {
+    ["SOS", "hello crust"].into_iter()
+        .flat_map((&str text) -> {
+            String code = encode(text);
+
+            return([format!("{text} -> {code}"), format!("back: {}", decode(&code))]);
+        })
+        .chain(std::iter::once(format!("... --- ..--- -> {}", decode("... --- ..---"))))
+        .for_each((String line) -> println!("{line}"));
+}
+
+String encode(&str text) {
+    return(text.split_whitespace()
+        .map((&str word) -> word.to_ascii_uppercase().chars().filter(char::is_ascii_uppercase).map((char c) -> CODES[(c as u8 - b'A') as usize])
+            .collect::<Vec<&str>>().join(" "))
+        .collect::<Vec<String>>()
+        .join(" / "));
+}
+
+String decode(&str code) {
+    return(code.split(" / ")
+        .map((&str word) -> word.split_whitespace()
+            .map((&str piece) -> CODES.iter().position((&&str c) -> *c == piece).map_or('?', (usize at) -> (b'A' + at as u8) as char))
+            .collect::<String>())
+        .collect::<Vec<String>>()
+        .join(" "));
+}

@@ -1,0 +1,98 @@
+// expect: a =|1 2 3|4 5 6|a transposed =|1 4|2 5|3 6|a times its transpose =|14 32|32 77|rotate (0, 1) by 90 = (-1, 0)|rotated four times is the identity: yes
+// Matrices, object-oriented: Matrix keeps its numbers in one flat Vec with its row and column counts, and gives a
+// cell by at(row, column), so nobody outside knows how it is laid out. Multiplying is the * operator (Mul), so
+// a product reads as a * b; Display prints the rows; PartialEq compares two matrices whole.
+// 행렬을 객체지향으로. Matrix 는 숫자를 납작한 Vec 하나에 줄 수, 열 수와 함께 담고, 칸은 at(row, column) 으로 준다.
+// 그래서 바깥은 어떻게 놓였는지 모른다. 곱하기는 * 연산자(Mul)라 곱이 a * b 로 읽힌다. Display 는 줄들을 찍고,
+// PartialEq 는 두 행렬을 통째로 견준다.
+
+use std::fmt;
+use std::ops::Mul;
+
+#[derive(Clone, PartialEq)]
+struct Matrix {
+    usize rows;
+    usize columns;
+    Vec<i64> cells;
+}
+
+impl Matrix {
+    Matrix new(&[&[i64]] rows) {
+        return(Matrix { rows = rows.len(), columns = rows[0].len(), cells = rows.concat() });
+    }
+
+    Matrix identity(usize size) {
+        mut Matrix found = Matrix { rows = size, columns = size, cells = Vec::init(0, size * size) };
+
+        for(usize at in 0..size) { found.cells[at * size + at] = 1; }
+
+        return(found);
+    }
+
+    i64 at(&self, usize row, usize column) {
+        return(self.cells[row * self.columns + column]);
+    }
+
+    Matrix transposed(&self) {
+        mut Vec<i64> cells = Vec::new();
+
+        for(usize column in 0..self.columns) {
+            for(usize row in 0..self.rows) { cells.push(self.at(row, column)); }
+        }
+
+        return(Matrix { rows = self.columns, columns = self.rows, cells });
+    }
+}
+
+impl Mul for &Matrix {
+    typedef Matrix Output;
+
+    // Each cell: a row of self times a column of other, added up.
+    // 칸마다: self 의 줄과 other 의 열을 곱해 더한다.
+    Matrix mul(self, &Matrix other) {
+        mut Vec<i64> cells = Vec::new();
+
+        for(usize row in 0..self.rows) {
+            for(usize column in 0..other.columns) {
+                mut i64 sum = 0;
+
+                for(usize k in 0..self.columns) { sum += self.at(row, k) * other.at(k, column); }
+                cells.push(sum);
+            }
+        }
+
+        return(Matrix { rows = self.rows, columns = other.columns, cells });
+    }
+}
+
+impl fmt::Display for Matrix {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        for(usize row in 0..self.rows) {
+            mut Vec<String> line = Vec::new();
+
+            for(usize column in 0..self.columns) { line.push(self.at(row, column).to_string()); }
+            writeln!(f, "{}", line.join(" "))?;
+        }
+
+        return(Ok(void));
+    }
+}
+
+void main() {
+    Matrix a = Matrix::new(&[&[1, 2, 3], &[4, 5, 6]]);
+    Matrix turned = a.transposed();
+
+    print!("a =\n{a}");
+    print!("a transposed =\n{turned}");
+    print!("a times its transpose =\n{}", &a * &turned);
+
+    Matrix quarter = Matrix::new(&[&[0, -1], &[1, 0]]);
+    Matrix moved = &quarter * &Matrix::new(&[&[0], &[1]]);
+
+    println!("rotate (0, 1) by 90 = ({}, {})", moved.at(0, 0), moved.at(1, 0));
+
+    mut Matrix power = Matrix::identity(2);
+
+    for(usize _ in 0..4) { power = &power * &quarter; }
+    println!("rotated four times is the identity: {}", (power == Matrix::identity(2) => "yes" else "no"));
+}

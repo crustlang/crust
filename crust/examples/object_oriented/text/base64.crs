@@ -1,0 +1,98 @@
+// expect: Man -> TWFu -> Man|Ma -> TWE= -> Ma|M -> TQ== -> M|hello, crust -> aGVsbG8sIGNydXN0 -> hello, crust|TW#u: '#' is not base64
+// Base64, object-oriented: an Alphabet owns the 64 letters and the reverse table, built once, so looking a letter up
+// is an index, not a search. Encoder and Decoder each borrow the Alphabet; the Decoder answers Result with a
+// NotBase64 error that shows itself. Another alphabet (the URL-safe one, say) would need only another Alphabet.
+// Base64 를 객체지향으로. Alphabet 이 64 글자와 거꾸로 찾는 테이블을 들고, 한 번만 만든다. 그래서 글자 찾기는 검색이
+// 아니라 인덱스다. Encoder 와 Decoder 는 Alphabet 을 빌린다. Decoder 는 스스로를 보이는 NotBase64 에러와 함께 Result 로
+// 답한다. 다른 알파벳(이를테면 URL 용)에는 Alphabet 하나만 더 있으면 된다.
+
+use std::fmt;
+
+struct Alphabet {
+    &'static [u8] letters;
+    Option<u8> values[128];
+}
+
+impl Alphabet {
+    Alphabet standard() {
+        &[u8] letters = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        mut Alphabet alphabet = Alphabet { letters, values = {None} };
+
+        for((usize value, &u8 letter) in letters.iter().enumerate()) { alphabet.values[*letter as usize] = Some(value as u8); }
+
+        return(alphabet);
+    }
+
+    Option<u8> value(&self, char letter) {
+        return((letter.is_ascii() => self.values[letter as usize] else None));
+    }
+}
+
+struct NotBase64 {
+    char letter;
+}
+
+impl fmt::Display for NotBase64 {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "'{}' is not base64", self.letter));
+    }
+}
+
+struct Encoder<'a> {
+    &'a Alphabet alphabet;
+}
+
+impl Encoder<'_> {
+    String encode(&self, &[u8] bytes) {
+        mut String out = String::new();
+
+        for(&[u8] chunk in bytes.chunks(3)) {
+            u32 group = chunk.iter().enumerate().fold(0, (u32 g, (usize i, &u8 b)) -> g | (*b as u32) << (16 - 8 * i));
+
+            for(usize i in 0..4) {
+                out.push((i <= chunk.len() => self.alphabet.letters[((group >> (18 - 6 * i)) & 63) as usize] as char else '='));
+            }
+        }
+
+        return(out);
+    }
+}
+
+struct Decoder<'a> {
+    &'a Alphabet alphabet;
+}
+
+impl Decoder<'_> {
+    Result<Vec<u8>, NotBase64> decode(&self, &str text) {
+        mut Vec<u8> out = Vec::new();
+        Vec<char> letters = text.trim_end_matches('=').chars().collect();
+
+        for(&[char] chunk in letters.chunks(4)) {
+            mut u32 group = 0;
+
+            for((usize i, &char letter) in chunk.iter().enumerate()) {
+                require u8 value = self.alphabet.value(*letter) else { return(Err(NotBase64 { letter = *letter })); }
+                group |= (value as u32) << (18 - 6 * i);
+            }
+            out.extend_from_slice(&group.to_be_bytes()[1..chunk.len()]);
+        }
+
+        return(Ok(out));
+    }
+}
+
+void main() {
+    Alphabet alphabet = Alphabet::standard();
+    Encoder encoder = Encoder { alphabet = &alphabet };
+    Decoder decoder = Decoder { alphabet = &alphabet };
+
+    for(&str text in ["Man", "Ma", "M", "hello, crust"]) {
+        String encoded = encoder.encode(text.as_bytes());
+
+        switch(decoder.decode(&encoded)) {
+            Ok(Vec<u8> bytes) => { println!("{text} -> {encoded} -> {}", String::from_utf8_lossy(&bytes)); }
+            Err(NotBase64 error) => { println!("{encoded}: {error}"); }
+        }
+    }
+    require NotBase64 error = decoder.decode("TW#u").err() { println!("TW#u: {error}"); }
+}

@@ -1,0 +1,98 @@
+// expect: generation 0:|.#....|..#...|###...|......|......|......|generation 4:|......|..#...|...#..|.###..|......|......|the glider moved one cell down and right: yes
+// Life, object-oriented: a World owns its cells and its generation number. It can count the living neighbours of a
+// cell, take one step (which makes the next World, so no cell sees a neighbour that already changed), and draw
+// itself (Display). A second method, shifted(), answers whether another world is this one moved by an offset.
+// 생명 게임을 객체지향으로. World 는 제 칸들과 세대 번호를 든다. 칸의 산 이웃을 세고, 한 걸음 나아가고(다음 World 를
+// 만드니, 이미 바뀐 이웃을 보는 칸이 없다), 스스로를 그린다(Display). shifted() 는 다른 세계가 이 세계를 몇 칸 옮긴
+// 것인지 답한다.
+
+use std::fmt;
+
+#[derive(Clone)]
+struct World {
+    usize size;
+    usize generation;
+    Vec<bool> cells;
+}
+
+impl World {
+    World new(usize size, &[(usize, usize)] alive) {
+        mut World world = World { size, generation = 0, cells = Vec::init(false, size * size) };
+
+        for(&(usize, usize) cell in alive.iter()) { world.cells[cell.0 * size + cell.1] = true; }
+
+        return(world);
+    }
+
+    // Alive at row, column; anything outside the world is dead.
+    // row, column 에 산 칸이 있나. 세계 밖은 죽은 것이다.
+    bool alive(&self, isize row, isize column) {
+        bool inside = row >= 0 && column >= 0 && row < self.size as isize && column < self.size as isize;
+
+        return(inside && self.cells[row as usize * self.size + column as usize]);
+    }
+
+    usize neighbours(&self, usize row, usize column) {
+        mut usize count = 0;
+
+        for(isize down in -1..=1) {
+            for(isize right in -1..=1) {
+                if((down != 0 || right != 0) && self.alive(row as isize + down, column as isize + right)) { count += 1; }
+            }
+        }
+
+        return(count);
+    }
+
+    World step(&self) {
+        mut World next = World { size = self.size, generation = self.generation + 1, cells = Vec::init(false, self.cells.len()) };
+
+        for(usize row in 0..self.size) {
+            for(usize column in 0..self.size) {
+                usize around = self.neighbours(row, column);
+                bool now = self.cells[row * self.size + column];
+
+                next.cells[row * self.size + column] = (now => around == 2 || around == 3 else around == 3);
+            }
+        }
+
+        return(next);
+    }
+
+    // Is other this world moved down by down and right by right (cells moved off the edge left out)?
+    // other 가 이 세계를 down 만큼 아래로, right 만큼 오른쪽으로 옮긴 것인가(가장자리 밖으로 나간 칸은 뺀다)?
+    bool shifted(&self, &World other, usize down, usize right) {
+        mut bool same = true;
+
+        for(usize row in 0..self.size - down) {
+            for(usize column in 0..self.size - right) {
+                if(self.cells[row * self.size + column] != other.cells[(row + down) * self.size + column + right]) {
+                    same = false;
+                }
+            }
+        }
+
+        return(same);
+    }
+}
+
+impl fmt::Display for World {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        writeln!(f, "generation {}:", self.generation)?;
+        for(&[bool] row in self.cells.chunks(self.size)) {
+            writeln!(f, "{}", row.iter().map((&bool alive) -> (*alive => '#' else '.')).collect::<String>())?;
+        }
+
+        return(Ok(void));
+    }
+}
+
+void main() {
+    World start = World::new(6, &[(0, 1), (1, 2), (2, 0), (2, 1), (2, 2)]);
+    mut World world = start.clone();
+
+    print!("{world}");
+    for(usize _ in 0..4) { world = world.step(); }
+    print!("{world}");
+    println!("the glider moved one cell down and right: {}", (start.shifted(&world, 1, 1) => "yes" else "no"));
+}

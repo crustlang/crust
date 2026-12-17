@@ -1,0 +1,23 @@
+// expect: a...bc..def.g|....indent|name....x|widths: 13 10 9
+// Tabs to spaces, functional: expanding is a fold over the chars that carries the text written so far; the column is
+// simply its length, so nothing else has to be kept. A tab becomes the spaces up to the next stop, any other char
+// itself. The report maps the lines to their dotted form and to their widths.
+// 탭을 빈칸으로 함수형으로. 펼치기는 지금까지 쓴 글을 넘기는 char 들에 대한 fold 다. 칸은 그냥 그 길이니, 따로 지닐
+// 것이 없다. 탭은 다음 자리까지의 빈칸이 되고, 다른 char 는 그 자신이다. 보고는 줄들을 점 찍은 모양과 너비로 map 한다.
+
+const usize STOP = 4;
+
+void main() {
+    Vec<String> lines = ["a\tbc\tdef\tg", "\tindent", "name\tx"].into_iter().map(expanded).collect();
+
+    lines.iter().for_each((&String l) -> println!("{}", l.replace(' ', ".")));
+    println!("widths: {}", lines.iter().map((&String l) -> l.chars().count().to_string()).collect::<Vec<String>>().join(" "));
+}
+
+String expanded(&str line) {
+    return(line.chars().fold(String::new(), (String done, char c) -> {
+        usize column = done.chars().count();
+
+        return((c == '\t' => done + &" ".repeat(STOP - column % STOP) else done + &c.to_string()));
+    }));
+}

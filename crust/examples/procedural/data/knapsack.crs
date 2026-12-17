@@ -1,0 +1,65 @@
+// expect: capacity 50: best value 220 with tent, stove (weight 50)|greedy by value per weight: 205 with lamp, tent, rope
+// The knapsack problem, procedural: pick items whose weights fit in the bag and whose values add up to the most. A
+// table best[i][c] holds the best value using the first i items with room c; each cell either leaves item i out or
+// takes it and adds its value to the best for the room left. Reading the table back from the end finds the items.
+// Taking the best value per weight first looks clever but misses the answer.
+// 배낭 문제를 절차형으로. 무게가 가방에 들어가면서 값의 합이 가장 큰 물건들을 고른다. 테이블 best[i][c] 는 처음 i 개
+// 물건으로 자리 c 에서의 가장 좋은 값을 든다. 칸마다 물건 i 를 빼거나, 넣고 남은 자리의 가장 좋은 값에 그 값을 더한다.
+// 테이블을 끝에서부터 거꾸로 읽으면 물건들이 나온다. 무게당 값이 가장 좋은 것부터 넣기는 그럴듯해 보이지만 답을 놓친다.
+
+struct Item {
+    &'static str name;
+    usize weight;
+    u32 value;
+}
+
+const Item ITEMS[4] = [
+    Item { name = "lamp", weight = 10, value = 60 },
+    Item { name = "tent", weight = 20, value = 100 },
+    Item { name = "stove", weight = 30, value = 120 },
+    Item { name = "rope", weight = 15, value = 45 },
+];
+
+const usize CAPACITY = 50;
+
+void main() {
+    usize n = ITEMS.len();
+    mut Vec<Vec<u32>> best = Vec::init(Vec::init(0, CAPACITY + 1), n + 1);
+
+    for(usize i in 1..=n) {
+        for(usize c in 0..=CAPACITY) {
+            best[i][c] = best[i - 1][c];
+            if(ITEMS[i - 1].weight <= c) { best[i][c] = best[i][c].max(best[i - 1][c - ITEMS[i - 1].weight] + ITEMS[i - 1].value); }
+        }
+    }
+
+    mut Vec<&str> taken = Vec::new();
+    mut usize room = CAPACITY;
+    mut usize weight = 0;
+
+    for(usize i in (1..=n).rev()) {
+        if(best[i][room] != best[i - 1][room]) {
+            taken.insert(0, ITEMS[i - 1].name);
+            room -= ITEMS[i - 1].weight;
+            weight += ITEMS[i - 1].weight;
+        }
+    }
+    println!("capacity {CAPACITY}: best value {} with {} (weight {weight})", best[n][CAPACITY], taken.join(", "));
+
+    mut Vec<usize> order = (0..n).collect();
+
+    order.sort_by((&usize a, &usize b) -> (ITEMS[*b].value * ITEMS[*a].weight as u32).cmp(&(ITEMS[*a].value * ITEMS[*b].weight as u32)));
+
+    mut usize left = CAPACITY;
+    mut u32 greedy = 0;
+    mut Vec<&str> picked = Vec::new();
+
+    for(usize i in order) {
+        if(ITEMS[i].weight <= left) {
+            left -= ITEMS[i].weight;
+            greedy += ITEMS[i].value;
+            picked.push(ITEMS[i].name);
+        }
+    }
+    println!("greedy by value per weight: {greedy} with {}", picked.join(", "));
+}

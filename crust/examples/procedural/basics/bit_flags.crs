@@ -1,0 +1,52 @@
+// expect: owner rw- = 0o6|group r-- = 0o4|after chmod g+w: rw-|after chmod o=rx: r-x|0o754 = rwxr-xr--|can group write? no|can owner run? yes
+// Bit flags, procedural, the way C does it: read, write and run are the bits 4, 2 and 1 of a number, and the
+// owner, group and others take three bits each. Setting a flag is |, clearing it is & with the bits turned
+// over by ! (C writes ~ there), asking is & and a test against zero. Shifting by 6, 3 or 0 picks whose bits.
+// 비트 플래그를 절차형으로, C 가 하는 방식대로. 읽기, 쓰기, 실행은 수의 4, 2, 1 비트이고, 주인, 그룹, 나머지가 세
+// 비트씩 가진다. 플래그 켜기는 |, 끄기는 ! 로 뒤집은 비트와 &(C 는 그 자리에 ~ 를 쓴다), 묻기는 & 하고 0 과 견주기다.
+// 6, 3, 0 만큼 밀면 누구의 세 비트인지 고른다.
+
+const u16 READ = 4;
+const u16 WRITE = 2;
+const u16 RUN = 1;
+
+const u32 OWNER = 6;
+const u32 GROUP = 3;
+const u32 OTHERS = 0;
+
+void main() {
+    mut u16 mode = 0o640;
+
+    println!("owner {} = 0o{:o}", letters(bits(mode, OWNER)), bits(mode, OWNER));
+    println!("group {} = 0o{:o}", letters(bits(mode, GROUP)), bits(mode, GROUP));
+
+    mode |= WRITE << GROUP;
+    println!("after chmod g+w: {}", letters(bits(mode, GROUP)));
+
+    mode &= !(0o7 << OTHERS);
+    mode |= (READ | RUN) << OTHERS;
+    println!("after chmod o=rx: {}", letters(bits(mode, OTHERS)));
+
+    u16 mode2 = 0o754;
+    println!("0o{:o} = {}{}{}", mode2, letters(bits(mode2, OWNER)), letters(bits(mode2, GROUP)), letters(bits(mode2, OTHERS)));
+    println!("can group write? {}", (bits(mode2, GROUP) & WRITE != 0 => "yes" else "no"));
+    println!("can owner run? {}", (bits(mode2, OWNER) & RUN != 0 => "yes" else "no"));
+}
+
+// The three bits of one of owner, group or others.
+// 주인, 그룹, 나머지 중 하나의 세 비트.
+u16 bits(u16 mode, u32 whose) {
+    return((mode >> whose) & 0o7);
+}
+
+// rwx for the three bits, - where a bit is off.
+// 세 비트를 rwx 로. 꺼진 비트는 -.
+String letters(u16 three) {
+    mut String found = String::new();
+
+    for((u16 bit, char letter) in [(READ, 'r'), (WRITE, 'w'), (RUN, 'x')]) {
+        found.push((three & bit != 0 => letter else '-'));
+    }
+
+    return(found);
+}

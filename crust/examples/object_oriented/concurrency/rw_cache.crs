@@ -1,0 +1,69 @@
+// expect: round 1: readers saw version 1 x4|writer: version 2, limit 20|round 2: readers saw version 2 x4|writer: version 3, limit 30|round 3: readers saw version 3 x4|reads 12, writes 2
+// Shared settings, object-oriented: a Store wraps the RwLock and its counters, and threads only see its methods:
+// version() reads under a read lock, update() changes the settings under the write lock and gives back the new
+// values. The counters are atomics, so the Store is shared through &self alone; scoped threads borrow it.
+// 함께 쓰는 설정을 객체지향으로. Store 가 RwLock 과 그 세기를 감싸고, 스레드는 메서드만 본다. version() 은 읽기 잠금
+// 아래에서 읽고, update() 는 쓰기 잠금 아래에서 설정을 바꾸고 새 값을 돌려준다. 세기는 atomic 이라 Store 는 &self
+// 만으로 함께 쓴다. scoped 스레드가 그것을 빌린다.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::RwLock;
+use std::thread;
+
+struct Settings {
+    u32 version;
+    u32 limit;
+}
+
+struct Store {
+    RwLock<Settings> settings;
+    AtomicUsize reads;
+    AtomicUsize writes;
+}
+
+impl Store {
+    Store new() {
+        return(Store { settings = RwLock::new(Settings { version = 1, limit = 10 }), reads = AtomicUsize::new(0), writes = AtomicUsize::new(0) });
+    }
+
+    u32 version(&self) {
+        self.reads.fetch_add(1, Ordering::Relaxed);
+
+        return(self.settings.read().map_or(0, (std::sync::RwLockReadGuard<Settings> seen) -> seen.version));
+    }
+
+    // One more version and ten more to the limit; the new (version, limit).
+    // 버전 하나, 한도 열을 더한다. 새 (버전, 한도).
+    (u32, u32) update(&self) {
+        self.writes.fetch_add(1, Ordering::Relaxed);
+        require mut std::sync::RwLockWriteGuard<Settings> settings = self.settings.write().ok() else { return((0, 0)); }
+        settings.version += 1;
+        settings.limit += 10;
+
+        return((settings.version, settings.limit));
+    }
+}
+
+void main() {
+    Store store = Store::new();
+
+    for(u32 round in 1..=3) {
+        Vec<u32> seen = thread::scope((&thread::Scope<'_, '_> scope) -> {
+            Vec<thread::ScopedJoinHandle<'_, u32>> readers = (0..4).map((i32 _) -> scope.spawn(() -> store.version())).collect();
+
+            return(readers.into_iter().map((thread::ScopedJoinHandle<'_, u32> reader) -> reader.join().unwrap_or(0)).collect());
+        });
+
+        if(seen.iter().all((&u32 version) -> *version == seen[0])) {
+            println!("round {round}: readers saw version {} x{}", seen[0], seen.len());
+        } else {
+            println!("round {round}: readers saw different versions");
+        }
+        if(round < 3) {
+            (u32 version, u32 limit) = store.update();
+
+            println!("writer: version {version}, limit {limit}");
+        }
+    }
+    println!("reads {}, writes {}", store.reads.load(Ordering::Relaxed), store.writes.load(Ordering::Relaxed));
+}

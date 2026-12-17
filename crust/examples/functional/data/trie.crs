@@ -1,0 +1,58 @@
+// expect: car -> car, card, care, careful, cart|care -> care, careful|do -> dog, door|x -> (none)|words 8, nodes 16
+// A trie, functional: a trie is a value, and adding a word gives back a new trie: the root is copied with the child
+// for the first letter replaced by that child with the rest of the word added. The tries are built by a fold over
+// the words. Completing and counting are recursion over the children; nothing is changed in place.
+// 트라이를 함수형으로. 트라이는 값이고, 단어를 더하면 새 트라이가 나온다: 뿌리를 복사하되, 첫 글자의 자식을 나머지
+// 단어를 더한 그 자식으로 바꾼다. 트라이는 단어들에 대한 fold 로 짓는다. 완성과 세기는 자식들에 대한 재귀다. 그
+// 자리에서 바꾸는 것은 없다.
+
+use std::collections::BTreeMap;
+
+#[derive(Clone, Default)]
+struct Trie {
+    BTreeMap<char, Trie> children;
+    bool ends;
+}
+
+void main() {
+    Trie trie = ["car", "card", "care", "careful", "cart", "dog", "door", "cat"].into_iter().fold(Trie::default(), added);
+
+    ["car", "care", "do", "x"].into_iter().for_each((&str prefix) ->
+        println!("{prefix} -> {}", completed(&trie, prefix).map_or(String::from("(none)"), (Vec<String> found) -> found.join(", "))));
+    println!("words {}, nodes {}", counted(&trie, (&Trie node) -> node.ends), counted(&trie, (&Trie _) -> true));
+}
+
+// A new trie with the word in it.
+// 그 단어가 든 새 트라이.
+Trie added(Trie trie, &str word) {
+    return(choose(word.chars().next()) {
+        None => Trie { ends = true, ...trie },
+        Some(char letter) => Trie {
+            children = trie.children.clone().into_iter()
+                .filter((&(char key, Trie _)) -> key != letter)
+                .chain(std::iter::once((letter, added(trie.children.get(&letter).cloned().unwrap_or_default(), &word[letter.len_utf8()..]))))
+                .collect(),
+            ...trie
+        },
+    });
+}
+
+// The words under the prefix, or None when there are none.
+// 앞글자 아래의 단어들. 없으면 None.
+Option<Vec<String>> completed(&Trie trie, &str prefix) {
+    return(prefix.chars().try_fold(trie, (&Trie node, char letter) -> node.children.get(&letter))
+        .map((&Trie node) -> words(node, prefix.to_string()))
+        .filter((&Vec<String> found) -> !found.is_empty()));
+}
+
+Vec<String> words(&Trie node, String word) {
+    return((node.ends => Vec::from([word.clone()]) else Vec::new()).into_iter()
+        .chain(node.children.iter().flat_map(((&char letter, &Trie child)) -> words(child, format!("{word}{letter}"))))
+        .collect());
+}
+
+// How many nodes in the trie pass the test.
+// 트라이에서 test 를 통과하는 노드 수.
+usize counted<Copy + Fn(&Trie) -> bool F>(&Trie node, F test) {
+    return(((test(node) => 1 else 0)) + node.children.values().map((&Trie child) -> counted(child, test)).sum::<usize>());
+}

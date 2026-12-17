@@ -1,0 +1,22 @@
+// expect: "Crüst 한글 ß": 16 bytes, 10 chars|upper: CRÜST 한글 SS|reversed: ß 글한 tsürC|first 3 chars: Crü|한 starts at byte 7|byte 3 is a char boundary: false
+// Strings, functional: every answer is an iterator over the chars, never an index into the bytes: count() for the
+// length in chars, rev() and collect() to turn it round, take(3) and collect() for the start, char_indices() and
+// find() for where a char sits. Each line of the report is a (label, answer) pair.
+// 문자열을 함수형으로. 답마다 char 들에 대한 반복자이지, 바이트로의 인덱스가 아니다: char 길이는 count(), 뒤집기는
+// rev() 와 collect(), 앞부분은 take(3) 과 collect(), char 가 어디 있는지는 char_indices() 와 find(). 보고의 줄마다
+// (라벨, 답) 쌍이다.
+
+void main() {
+    &str text = "Crüst 한글 ß";
+
+    println!("\"{text}\": {} bytes, {} chars", text.len(), text.chars().count());
+    [
+        ("upper", text.to_uppercase()),
+        ("reversed", text.chars().rev().collect()),
+        ("first 3 chars", text.chars().take(3).collect()),
+    ]
+        .iter()
+        .for_each((&(&str, String) line) -> println!("{}: {}", line.0, line.1));
+    text.char_indices().find((&(usize, char) c) -> c.1 == '한').into_iter().for_each(((usize at, char _)) -> println!("한 starts at byte {at}"));
+    println!("byte 3 is a char boundary: {}", text.is_char_boundary(3));
+}

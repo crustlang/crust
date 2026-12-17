@@ -1,0 +1,93 @@
+// expect: in order: 20 30 35 40 50 60 70 80|height 4, smallest 20, largest 80|has 35: yes|has 65: no
+// A binary search tree, procedural: every value smaller than a node lives in its left branch, every larger one in
+// its right. The nodes sit in one Vec and name their children by index (NONE for no child), as a C program would
+// use an array instead of pointers. Inserting and looking up walk down from the root; the in-order walk uses a stack.
+// 이진 탐색 트리를 절차형으로. 노드보다 작은 값은 모두 왼쪽 가지에, 큰 값은 오른쪽에 산다. 노드는 Vec 하나에 있고
+// 자식을 인덱스로 부른다(자식이 없으면 NONE). C 프로그램이 포인터 대신 배열을 쓰듯이. 넣기와 찾기는 뿌리에서 아래로
+// 걷고, 차례대로 돌기는 스택을 쓴다.
+
+const usize NONE = usize::MAX;
+
+struct Node {
+    i32 value;
+    usize left;
+    usize right;
+}
+
+void main() {
+    mut Vec<Node> nodes = Vec::new();
+
+    for(i32 value in [50, 30, 70, 20, 40, 60, 80, 35]) { insert(&mut nodes, value); }
+
+    mut String order = String::new();
+    mut Vec<usize> stack = Vec::new();
+    mut usize at = (nodes.is_empty() => NONE else 0);
+
+    while(at != NONE || !stack.is_empty()) {
+        while(at != NONE) {
+            stack.push(at);
+            at = nodes[at].left;
+        }
+        require usize top = stack.pop() else { break; }
+        order.push_str(&format!(" {}", nodes[top].value));
+        at = nodes[top].right;
+    }
+    println!("in order:{order}");
+    println!("height {}, smallest {}, largest {}", height(&nodes, 0), end_value(&nodes, true), end_value(&nodes, false));
+    for(i32 wanted in [35, 65]) { println!("has {wanted}: {}", (contains(&nodes, wanted) => "yes" else "no")); }
+}
+
+void insert(&mut Vec<Node> nodes, i32 value) {
+    nodes.push(Node { value, left = NONE, right = NONE });
+
+    usize made = nodes.len() - 1;
+    mut usize at = 0;
+
+    if(made == 0) { return; }
+    loop {
+        bool go_left = value < nodes[at].value;
+        usize next = (go_left => nodes[at].left else nodes[at].right);
+
+        if(next != NONE) {
+            at = next;
+            continue;
+        }
+        if(go_left) {
+            nodes[at].left = made;
+        } else {
+            nodes[at].right = made;
+        }
+        break;
+    }
+}
+
+bool contains(&[Node] nodes, i32 wanted) {
+    mut usize at = (nodes.is_empty() => NONE else 0);
+
+    while(at != NONE && nodes[at].value != wanted) { at = (wanted < nodes[at].value => nodes[at].left else nodes[at].right); }
+
+    return(at != NONE);
+}
+
+// The number of nodes on the longest way down from at.
+// at 에서 아래로 가는 가장 긴 길의 노드 수.
+usize height(&[Node] nodes, usize at) {
+    if(at == NONE) { return(0); }
+
+    return(1 + height(nodes, nodes[at].left).max(height(nodes, nodes[at].right)));
+}
+
+// The leftmost value when leftmost, otherwise the rightmost.
+// leftmost 면 가장 왼쪽 값, 아니면 가장 오른쪽 값.
+i32 end_value(&[Node] nodes, bool leftmost) {
+    mut usize at = 0;
+
+    loop {
+        usize next = (leftmost => nodes[at].left else nodes[at].right);
+
+        if(next == NONE) { break; }
+        at = next;
+    }
+
+    return(nodes[at].value);
+}

@@ -1,0 +1,58 @@
+// expect: round 1: readers saw version 1 x4|writer: version 2, limit 20|round 2: readers saw version 2 x4|writer: version 3, limit 30|round 3: readers saw version 3 x4|reads 12, writes 2
+// Shared settings, functional: each round is a function of the round number and the lock: four scoped readers are
+// mapped to the versions they see, and the writer's change is a function from the old settings to the new ones,
+// applied under the write lock. The rounds are mapped to their lines, and the counts are sums over the rounds.
+// 함께 쓰는 설정을 함수형으로. 라운드마다 라운드 번호와 잠금에 대한 함수다. scoped 읽는 스레드 넷을 저마다 본 버전으로
+// map 하고, 쓰는 쪽의 변경은 옛 설정에서 새 설정으로 가는 함수이며, 쓰기 잠금 아래에서 적용한다. 라운드들은 제 줄들로
+// map 하고, 세기는 라운드들에 대한 합이다.
+
+use std::sync::RwLock;
+use std::thread;
+
+#[derive(Clone, Copy)]
+struct Settings {
+    u32 version;
+    u32 limit;
+}
+
+void main() {
+    RwLock<Settings> lock = RwLock::new(Settings { version = 1, limit = 10 });
+    Vec<(Vec<String>, usize, usize)> rounds = (1..=3).map((u32 round) -> played(&lock, round)).collect();
+
+    rounds.iter().flat_map((&(Vec<String>, usize, usize) played) -> played.0.iter()).for_each((&String line) -> println!("{line}"));
+    println!("reads {}, writes {}", rounds.iter().map((&(Vec<String>, usize, usize) played) -> played.1).sum::<usize>(),
+        rounds.iter().map((&(Vec<String>, usize, usize) played) -> played.2).sum::<usize>());
+}
+
+// One round: its lines, how many reads and how many writes it made.
+// 라운드 하나: 제 줄들, 읽기와 쓰기를 몇 번 했는지.
+(Vec<String>, usize, usize) played(&RwLock<Settings> lock, u32 round) {
+    Vec<u32> seen = thread::scope((&thread::Scope<'_, '_> scope) ->
+        (0..4).map((i32 _) -> scope.spawn(() -> lock.read().map_or(0, (std::sync::RwLockReadGuard<Settings> s) -> s.version)))
+        .collect::<Vec<thread::ScopedJoinHandle<'_, u32>>>()
+        .into_iter()
+        .map((thread::ScopedJoinHandle<'_, u32> reader) -> reader.join().unwrap_or(0))
+        .collect());
+    String read_line = (seen.iter().all((&u32 version) -> *version == seen[0]) =>
+        format!("round {round}: readers saw version {} x{}", seen[0], seen.len()) else format!("round {round}: readers saw different versions"));
+    Option<Settings> written = (round < 3 => lock.write().ok().map((std::sync::RwLockWriteGuard<Settings> guard) -> replaced(guard, next)) else None);
+    Vec<String> lines = std::iter::once(read_line)
+        .chain(written.map((Settings now) -> format!("writer: version {}, limit {}", now.version, now.limit)))
+        .collect();
+
+    return((lines, seen.len(), (written.is_some() => 1 else 0)));
+}
+
+Settings next(Settings old) {
+    return(Settings { version = old.version + 1, limit = old.limit + 10 });
+}
+
+// The settings under the guard swapped for change of them; the new ones handed back.
+// 가드 아래의 설정을 change 한 것으로 바꾼다. 새 설정을 돌려준다.
+Settings replaced(std::sync::RwLockWriteGuard<Settings> guard, Settings fn(Settings) change) {
+    mut std::sync::RwLockWriteGuard<Settings> held = guard;
+
+    *held = change(*held);
+
+    return(*held);
+}

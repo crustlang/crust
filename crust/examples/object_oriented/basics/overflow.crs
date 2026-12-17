@@ -1,0 +1,84 @@
+// expect: checked: 230, then 230 + 30 does not fit|wrapping: 230 4 34|saturating: 230 255 255
+// Overflow, object-oriented: each way of handling a u8 that goes past 255 is a type behind one trait, Meter. A meter
+// adds a step and answers Ok with its new value, or Err with the words for why it stopped. The program holds the
+// three meters as Box<dyn Meter> and runs them all through the same loop; adding a fourth way is one more type.
+// 넘침을 객체지향으로. 255 를 넘는 u8 을 다루는 방법마다 트레이트 Meter 뒤의 타입이다. 미터는 한 걸음을 더하고, 새 값과
+// 함께 Ok 로, 또는 멈춘 까닭을 담은 말과 함께 Err 로 답한다. 프로그램은 세 미터를 Box<dyn Meter> 로 들고, 모두 같은
+// 루프로 돌린다. 넷째 방법을 더하려면 타입 하나면 된다.
+
+trait Meter {
+    &'static str name(&self);
+    Result<u8, String> add(&mut self, u8 step);
+}
+
+struct Checked {
+    u8 value;
+}
+
+struct Wrapping {
+    u8 value;
+}
+
+struct Saturating {
+    u8 value;
+}
+
+impl Meter for Checked {
+    &'static str name(&self) {
+        return("checked");
+    }
+
+    Result<u8, String> add(&mut self, u8 step) {
+        require u8 next = self.value.checked_add(step) else { return(Err(format!("{} + {step} does not fit", self.value))); }
+        self.value = next;
+
+        return(Ok(next));
+    }
+}
+
+impl Meter for Wrapping {
+    &'static str name(&self) {
+        return("wrapping");
+    }
+
+    Result<u8, String> add(&mut self, u8 step) {
+        self.value = self.value.wrapping_add(step);
+
+        return(Ok(self.value));
+    }
+}
+
+impl Meter for Saturating {
+    &'static str name(&self) {
+        return("saturating");
+    }
+
+    Result<u8, String> add(&mut self, u8 step) {
+        self.value = self.value.saturating_add(step);
+
+        return(Ok(self.value));
+    }
+}
+
+void main() {
+    Vec<Box<dyn Meter>> meters = Vec::from([
+        Box::new(Checked { value = 200 }) as Box<dyn Meter>,
+        Box::new(Wrapping { value = 200 }),
+        Box::new(Saturating { value = 200 }),
+    ]);
+
+    for(mut Box<dyn Meter> meter in meters) {
+        mut String line = format!("{}:", meter.name());
+
+        for(usize _ in 0..3) {
+            switch(meter.add(30)) {
+                Ok(u8 value) => { line.push_str(&format!(" {value}")); }
+                Err(String why) => {
+                    line.push_str(&format!(", then {why}"));
+                    break;
+                }
+            }
+        }
+        println!("{line}");
+    }
+}

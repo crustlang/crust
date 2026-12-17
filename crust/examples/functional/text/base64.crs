@@ -1,0 +1,40 @@
+// expect: Man -> TWFu -> Man|Ma -> TWE= -> Ma|M -> TQ== -> M|hello, crust -> aGVsbG8sIGNydXN0 -> hello, crust|TW#u: '#' is not base64
+// Base64, functional: encoding maps each chunk of three bytes to four letters: the chunk is folded into a 24-bit
+// number and the four six-bit pieces are mapped to letters, '=' past the end. Decoding maps each letter to its value
+// and collects into a Result, so the first bad letter stops it; then each chunk of four values folds back to bytes.
+// Base64 를 함수형으로. 인코딩은 세 바이트 조각마다 네 글자로 map 한다: 조각을 24 비트 수로 fold 하고, 여섯 비트 조각
+// 넷을 글자로 map 한다. 끝을 넘으면 '=' 다. 디코딩은 글자마다 제 값으로 map 하고 Result 로 collect 한다. 그래서 첫 나쁜
+// 글자에서 멈춘다. 그 다음 값 넷짜리 조각마다 바이트로 다시 fold 한다.
+
+const &[u8] LETTERS = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+void main() {
+    ["Man", "Ma", "M", "hello, crust"].into_iter()
+        .map((&str text) -> (text, encode(text.as_bytes())))
+        .map(((&str text, String encoded)) -> decode(&encoded).map_or_else((char bad) -> format!("{encoded}: '{bad}' is not base64"),
+            (Vec<u8> bytes) -> format!("{text} -> {encoded} -> {}", String::from_utf8_lossy(&bytes))))
+        .chain(decode("TW#u").err().map((char bad) -> format!("TW#u: '{bad}' is not base64")))
+        .for_each((String line) -> println!("{line}"));
+}
+
+String encode(&[u8] bytes) {
+    return(bytes.chunks(3).flat_map((&[u8] chunk) -> {
+        u32 group = chunk.iter().enumerate().fold(0, (u32 g, (usize i, &u8 b)) -> g | (*b as u32) << (16 - 8 * i));
+
+        return((0..4).map(move (usize i) -> (i <= chunk.len() => LETTERS[((group >> (18 - 6 * i)) & 63) as usize] as char else '=')));
+    }).collect());
+}
+
+// The bytes back, or the first letter that is not base64.
+// 되찾은 바이트들, 또는 base64 가 아닌 첫 글자.
+Result<Vec<u8>, char> decode(&str text) {
+    Result<Vec<u32>, char> values = text.trim_end_matches('=').chars()
+        .map((char letter) -> LETTERS.iter().position((&u8 l) -> *l as char == letter).map((usize at) -> at as u32).ok_or(letter))
+        .collect();
+
+    return(values.map((Vec<u32> values) -> values.chunks(4).flat_map((&[u32] chunk) -> {
+        u32 group = chunk.iter().enumerate().fold(0, (u32 g, (usize i, &u32 v)) -> g | *v << (18 - 6 * i));
+
+        return(group.to_be_bytes()[1..chunk.len()].to_vec());
+    }).collect()));
+}

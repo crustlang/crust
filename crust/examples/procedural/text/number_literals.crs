@@ -1,0 +1,40 @@
+// expect: 42 = 42|-17 = -17|0x1F = 31|0b1010_1010 = 170|0o755 = 493|1_000_000 = 1000000|0x = error: no digits after the prefix|12a = error: 'a' is not a base 10 digit|0b102 = error: '2' is not a base 2 digit
+// Number literals, procedural: the text is read the way a compiler's lexer reads a number. An optional minus sign, an
+// optional prefix (0x, 0b, 0o) that picks the base, then digits in that base, with _ allowed between them as a
+// separator. Each digit is multiplied in by hand, value = value * base + digit, so every mistake can be named.
+// 수 글자를 절차형으로. 글을 컴파일러의 렉서가 수를 읽듯이 읽는다. 있어도 되는 빼기 부호, 진법을 고르는 있어도 되는
+// 머리(0x, 0b, 0o), 그 다음 그 진법의 숫자들이고, 그 사이에 구분자로 _ 를 써도 된다. 숫자마다 손으로 곱해
+// 넣으니(value = value * base + digit), 실수마다 이름을 붙일 수 있다.
+
+void main() {
+    for(&str text in ["42", "-17", "0x1F", "0b1010_1010", "0o755", "1_000_000", "0x", "12a", "0b102"]) {
+        switch(read(text)) {
+            Ok(i64 value) => { println!("{text} = {value}"); }
+            Err(String why) => { println!("{text} = error: {why}"); }
+        }
+    }
+}
+
+Result<i64, String> read(&str text) {
+    bool negative = text.starts_with('-');
+    mut &str rest = (negative => &text[1..] else text);
+    mut u32 base = 10;
+
+    for((&str prefix, u32 b) in [("0x", 16), ("0b", 2), ("0o", 8)]) {
+        if(rest.starts_with(prefix)) {
+            base = b;
+            rest = &rest[2..];
+        }
+    }
+    if(rest.is_empty()) { return(Err(String::from("no digits after the prefix"))); }
+
+    mut i64 value = 0;
+
+    for(char c in rest.chars()) {
+        if(c == '_') { continue; }
+        require u32 digit = c.to_digit(base) else { return(Err(format!("'{c}' is not a base {base} digit"))); }
+        value = value * base as i64 + digit as i64;
+    }
+
+    return(Ok((negative => -value else value)));
+}

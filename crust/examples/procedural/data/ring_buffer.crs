@@ -1,0 +1,37 @@
+// expect: 21: [21] average 21.00|22: [21 22] average 21.50|24: [21 22 24] average 22.33|23: [21 22 24 23] average 22.50|25: [22 24 23 25] average 23.50|27: [24 23 25 27] average 24.75|26: [23 25 27 26] average 25.25|28: [25 27 26 28] average 26.50|oldest kept: 25, newest: 28
+// A ring buffer, procedural: the last four temperatures are kept in a fixed array of four, with the place of the
+// oldest and a count. A new reading goes in after the newest; when the array is full it writes over the oldest, and
+// the oldest moves on by one. The places wrap round with %, so nothing is ever shifted or allocated.
+// 링 버퍼를 절차형으로. 마지막 온도 넷을 크기 넷의 고정 배열에, 가장 오래된 것의 자리와 개수와 함께 든다. 새 값은 가장
+// 새 것 뒤에 들어간다. 배열이 차면 가장 오래된 것을 덮어쓰고, 가장 오래된 자리는 하나 나아간다. 자리는 % 로 돌아가니,
+// 옮기거나 새로 잡는 일이 없다.
+
+const usize SIZE = 4;
+
+void main() {
+    mut i32 kept[SIZE] = {0};
+    mut usize oldest = 0;
+    mut usize count = 0;
+
+    for(i32 reading in [21, 22, 24, 23, 25, 27, 26, 28]) {
+        kept[(oldest + count) % SIZE] = reading;
+        if(count < SIZE) {
+            count += 1;
+        } else {
+            oldest = (oldest + 1) % SIZE;
+        }
+
+        mut String shown = String::new();
+        mut i32 sum = 0;
+
+        for(usize i in 0..count) {
+            i32 value = kept[(oldest + i) % SIZE];
+
+            if(i > 0) { shown.push(' '); }
+            shown.push_str(&value.to_string());
+            sum += value;
+        }
+        println!("{reading}: [{shown}] average {:.2}", sum as f64 / count as f64);
+    }
+    println!("oldest kept: {}, newest: {}", kept[oldest], kept[(oldest + count - 1) % SIZE]);
+}

@@ -1,0 +1,50 @@
+// expect: "A man, a plan, a canal: Panama!" is a palindrome|"Never odd or even." is a palindrome|"Hello, world" is not|longest in "bananas": anana|longest in "forgeeksskeegfor": geeksskeeg|longest in "abc": a
+// Palindromes, procedural: a sentence is a palindrome when its letters, without spaces, marks and case, read the same
+// both ways; two indexes walk in from the ends and compare. The longest palindrome inside a word is found by growing
+// out from every centre (a letter, or the gap between two letters) while both sides match, keeping the longest.
+// 회문을 절차형으로. 빈칸, 부호, 대소문자를 뺀 글자가 앞뒤로 같으면 회문이다. 두 인덱스가 양 끝에서 안으로 걸어오며
+// 견준다. 단어 안의 가장 긴 회문은 모든 가운데(글자 하나, 또는 두 글자 사이)에서 양쪽이 같은 동안 넓혀 가며 찾고, 가장
+// 긴 것을 남긴다.
+
+void main() {
+    for(&str sentence in ["A man, a plan, a canal: Panama!", "Never odd or even.", "Hello, world"]) {
+        println!("\"{sentence}\" is {}", (is_palindrome(sentence) => "a palindrome" else "not"));
+    }
+    for(&str word in ["bananas", "forgeeksskeegfor", "abc"]) {
+        println!("longest in \"{word}\": {}", longest(word));
+    }
+}
+
+bool is_palindrome(&str sentence) {
+    Vec<char> letters = sentence.chars().filter((&char c) -> c.is_alphanumeric()).map((char c) -> c.to_ascii_lowercase()).collect();
+    mut usize left = 0;
+    mut usize right = letters.len();
+
+    while(left + 1 < right) {
+        if(letters[left] != letters[right - 1]) { return(false); }
+        left += 1;
+        right -= 1;
+    }
+
+    return(true);
+}
+
+// Grown out from each centre; centre 2k is the letter k, centre 2k + 1 the gap after it.
+// 가운데마다 넓혀 간다. 가운데 2k 는 글자 k, 2k + 1 은 그 뒤의 틈이다.
+String longest(&str word) {
+    Vec<char> letters = word.chars().collect();
+    mut (usize, usize) best = (0, 0);
+
+    for(usize centre in 0..letters.len() * 2) {
+        mut isize left = (centre / 2) as isize;
+        mut usize right = centre / 2 + centre % 2;
+
+        while(left >= 0 && right < letters.len() && letters[left as usize] == letters[right]) {
+            if(right + 1 - left as usize > best.1 - best.0) { best = (left as usize, right + 1); }
+            left -= 1;
+            right += 1;
+        }
+    }
+
+    return(letters[best.0..best.1].iter().collect());
+}

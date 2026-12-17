@@ -1,0 +1,51 @@
+// expect: 1 2 Fizz 4 Buzz Fizz 7 8 Fizz Buzz 11 Fizz 13 14 FizzBuzz|with 7 as Bazz: 21 FizzBazz, 35 BuzzBazz, 105 FizzBuzzBazz
+// FizzBuzz, object-oriented: a Rule knows its divisor and its word and says whether it speaks for a number; a Game
+// holds its rules, built step by step with with_rule(), and says a number or a whole range. The classic game and the
+// one with Bazz are the same type with different rules, made the same way.
+// FizzBuzz 를 객체지향으로. Rule 은 제 약수와 단어를 알고 어떤 수에 대해 말하는지 답한다. Game 은 with_rule() 로 한
+// 걸음씩 지은 규칙들을 들고, 수 하나나 범위 전체를 말한다. 고전 놀이와 Bazz 가 있는 놀이는 규칙만 다른 같은 타입이고,
+// 같은 방식으로 만든다.
+
+struct Rule {
+    u32 divisor;
+    &'static str word;
+}
+
+impl Rule {
+    Option<&'static str> speaks_for(&self, u32 n) {
+        return((n % self.divisor == 0 => Some(self.word) else None));
+    }
+}
+
+#[derive(Default)]
+struct Game {
+    Vec<Rule> rules;
+}
+
+impl Game {
+    Game with_rule(self, u32 divisor, &'static str word) {
+        mut Game game = self;
+
+        game.rules.push(Rule { divisor, word });
+
+        return(game);
+    }
+
+    String say(&self, u32 n) {
+        String words = self.rules.iter().filter_map((&Rule r) -> r.speaks_for(n)).collect();
+
+        return((words.is_empty() => n.to_string() else words));
+    }
+
+    String play(&self, std::ops::RangeInclusive<u32> numbers) {
+        return(numbers.map((u32 n) -> self.say(n)).collect::<Vec<String>>().join(" "));
+    }
+}
+
+void main() {
+    Game classic = Game::default().with_rule(3, "Fizz").with_rule(5, "Buzz");
+    Game bigger = Game::default().with_rule(3, "Fizz").with_rule(5, "Buzz").with_rule(7, "Bazz");
+
+    println!("{}", classic.play(1..=15));
+    println!("with 7 as Bazz: {}", [21, 35, 105].iter().map((&u32 n) -> format!("{n} {}", bigger.say(*n))).collect::<Vec<String>>().join(", "));
+}

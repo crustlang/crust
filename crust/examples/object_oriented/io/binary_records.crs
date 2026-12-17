@@ -1,0 +1,124 @@
+// expect: packed 3 records into 49 bytes|bytes 0..14: 01 00 00 00 03 61 6e 6e 2c 01 00 00 00 00|checksum 0x4f|read back: #1 ann 3.00|read back: #2 bob 12.50|read back: #300 cid 0.99|one byte changed: checksum does not match
+// Binary records, object-oriented: a Writer and a Reader each wrap a buffer and know how to put or take one kind of
+// field (u32, u64, a short string). A Record writes itself to a Writer and reads itself from a Reader, so the layout
+// of a record lives in one type. A Reader that runs out of bytes answers None, and ? passes that on.
+// 이진 레코드를 객체지향으로. Writer 와 Reader 가 저마다 버퍼를 감싸고, 필드 한 종류씩(u32, u64, 짧은 문자열) 넣고
+// 꺼내는 법을 안다. Record 는 스스로를 Writer 에 쓰고 Reader 에서 읽는다. 그래서 레코드의 배치는 한 타입에만 있다.
+// 바이트가 모자란 Reader 는 None 을 답하고, ? 가 그것을 넘긴다.
+
+#[derive(Default)]
+struct Writer {
+    Vec<u8> bytes;
+}
+
+impl Writer {
+    void u32(&mut self, u32 value) { self.bytes.extend_from_slice(&value.to_le_bytes()); }
+
+    void u64(&mut self, u64 value) { self.bytes.extend_from_slice(&value.to_le_bytes()); }
+
+    void text(&mut self, &str value) {
+        self.bytes.push(value.len() as u8);
+        self.bytes.extend_from_slice(value.as_bytes());
+    }
+
+    // The bytes with their checksum (the bytes added up in a u8) at the end.
+    // 끝에 체크섬(바이트를 u8 로 더한 것)을 붙인 바이트들.
+    Vec<u8> finish(mut self) {
+        u8 sum = checksum(&self.bytes);
+
+        self.bytes.push(sum);
+
+        return(self.bytes);
+    }
+}
+
+struct Reader<'b> {
+    &'b [u8] bytes;
+    usize at;
+}
+
+impl<'b> Reader<'b> {
+    // A reader for the bytes before the checksum, or None when the checksum is wrong.
+    // 체크섬 앞의 바이트를 읽는 Reader. 체크섬이 틀리면 None.
+    Option<Reader<'b>> checked(&'b [u8] buffer) {
+        require (&u8 last, &[u8] body) = buffer.split_last() else { return(None); }
+
+        return((checksum(body) == *last => Some(Reader { bytes = body, at = 0 }) else None));
+    }
+
+    Option<&'b [u8]> take(&mut self, usize count) {
+        &'b [u8] taken = self.bytes.get(self.at..self.at + count)?;
+
+        self.at += count;
+
+        return(Some(taken));
+    }
+
+    Option<u32> u32(&mut self) { return(Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))); }
+
+    Option<u64> u64(&mut self) { return(Some(u64::from_le_bytes(self.take(8)?.try_into().ok()?))); }
+
+    Option<String> text(&mut self) {
+        usize length = self.take(1)?[0] as usize;
+
+        return(Some(String::from_utf8_lossy(self.take(length)?).to_string()));
+    }
+
+    bool done(&self) { return(self.at >= self.bytes.len()); }
+}
+
+u8 checksum(&[u8] bytes) {
+    return(bytes.iter().fold(0, (u8 sum, &u8 byte) -> sum.wrapping_add(*byte)));
+}
+
+struct Record {
+    u32 id;
+    String name;
+    u64 cents;
+}
+
+impl Record {
+    void write(&self, &mut Writer out) {
+        out.u32(self.id);
+        out.text(&self.name);
+        out.u64(self.cents);
+    }
+
+    Option<Record> read(&mut Reader input) {
+        return(Some(Record { id = input.u32()?, name = input.text()?, cents = input.u64()? }));
+    }
+}
+
+Option<Vec<Record>> read_all(&[u8] buffer) {
+    mut Reader input = Reader::checked(buffer)?;
+    mut Vec<Record> found = Vec::new();
+
+    while(!input.done()) { found.push(Record::read(&mut input)?); }
+
+    return(Some(found));
+}
+
+void main() {
+    Vec<Record> records = Vec::from([
+        Record { id = 1, name = String::from("ann"), cents = 300 },
+        Record { id = 2, name = String::from("bob"), cents = 1250 },
+        Record { id = 300, name = String::from("cid"), cents = 99 },
+    ]);
+    mut Writer out = Writer::default();
+
+    for(&Record record in records.iter()) { record.write(&mut out); }
+
+    Vec<u8> buffer = out.finish();
+    Vec<String> start = buffer[..14].iter().map((&u8 byte) -> format!("{byte:02x}")).collect();
+
+    println!("packed {} records into {} bytes", records.len(), buffer.len());
+    println!("bytes 0..14: {}", start.join(" "));
+    println!("checksum 0x{:02x}", buffer[buffer.len() - 1]);
+    for(&Record record in read_all(&buffer).unwrap_or_default().iter()) {
+        println!("read back: #{} {} {}.{:02}", record.id, record.name, record.cents / 100, record.cents % 100);
+    }
+
+    mut Vec<u8> broken = buffer.clone();
+    broken[5] = b'A';
+    println!("one byte changed: {}", (read_all(&broken).is_none() => "checksum does not match" else "read anyway"));
+}

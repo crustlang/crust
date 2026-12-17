@@ -1,0 +1,33 @@
+// expect: first save: version=1|while writing, the old file still says: version=1|after rename: version=2|no temp file left: true
+// Saving safely, procedural: writing straight over a file leaves it half written if the program stops in the middle.
+// The safe way writes the whole new text to a temp file beside it, flushes it to the disk (sync_all), and then renames
+// the temp file over the old one. A rename on the same disk is one step, so a reader sees the old file or the new one,
+// never half of each.
+// 안전한 저장을 절차형으로. 파일 위에 바로 쓰면 프로그램이 도중에 멈출 때 반만 쓰인 채 남는다. 안전한 방법은 새 글
+// 전체를 곁의 임시 파일에 쓰고, 디스크로 내보낸 다음(sync_all), 임시 파일을 옛 파일 위로 rename 한다. 같은 디스크에서
+// rename 은 한 걸음이라, 읽는 쪽은 옛 파일이나 새 파일을 보지, 둘의 반쪽씩은 결코 보지 않는다.
+
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::PathBuf;
+
+std::io::Result<void> main() {
+    PathBuf dir = std::env::temp_dir().join(format!("crust_save_procedural_{}", std::process::id()));
+    PathBuf path = dir.join("settings.txt");
+    PathBuf temp = dir.join("settings.txt.tmp");
+
+    fs::create_dir_all(&dir)?;
+    fs::write(&path, "version=1\n")?;
+    println!("first save: {}", fs::read_to_string(&path)?.trim());
+    with (mut File file = File::create(&temp)?) {
+        file.write_all(b"version=2\n")?;
+        file.sync_all()?;
+        println!("while writing, the old file still says: {}", fs::read_to_string(&path)?.trim());
+    }
+    fs::rename(&temp, &path)?;
+    println!("after rename: {}", fs::read_to_string(&path)?.trim());
+    println!("no temp file left: {}", !temp.exists());
+    fs::remove_dir_all(&dir)?;
+
+    return(Ok(void));
+}

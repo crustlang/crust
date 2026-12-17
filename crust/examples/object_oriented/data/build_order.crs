@@ -1,0 +1,82 @@
+// expect: order: core, util, db, net, app|with a loop: cannot order cache, store (they wait on each other)
+// A build order, object-oriented: a Graph is made by adding modules with what they need (needs). It answers order(),
+// which gives back the order or a Cycle, a type of its own that knows which modules are caught in it and tells itself
+// (Display). The ready set, the counts of what each still waits on, and the walk over the loop all stay inside.
+// 빌드 순서를 객체지향으로. Graph 는 모듈과 그것이 필요로 하는 것을 더해 가며 만든다(needs). order() 에 답해서, 순서를
+// 돌려주거나 Cycle 을 돌려준다. Cycle 은 자기 안에 걸린 모듈을 알고 스스로를 말하는(Display) 제 타입이다. 준비된 모음,
+// 저마다 아직 기다리는 수, 고리를 도는 일은 모두 안에 머문다.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+
+struct Cycle {
+    Vec<&'static str> modules;
+}
+
+impl fmt::Display for Cycle {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "cannot order {} (they wait on each other)", self.modules.join(", ")));
+    }
+}
+
+#[derive(Default)]
+struct Graph {
+    BTreeMap<&'static str, Vec<&'static str>> needs;
+}
+
+impl Graph {
+    Graph needs(mut self, &'static str module, &[&'static str] wanted) {
+        self.needs.insert(module, wanted.to_vec());
+
+        return(self);
+    }
+
+    Result<Vec<&'static str>, Cycle> order(&self) {
+        mut BTreeMap<&'static str, usize> waiting = self.needs.iter().map(((&&str module, &Vec<&str> wanted)) -> (*module, wanted.len())).collect();
+        mut Vec<&'static str> done = Vec::new();
+
+        while(Some(&str ready) = waiting.iter().find_map(((&&str module, &usize count)) -> (*count == 0 => Some(*module) else None))) {
+            waiting.remove(ready);
+            done.push(ready);
+            for((&&str module, &Vec<&str> wanted) in self.needs.iter()) {
+                if(wanted.contains(&ready)) {
+                    require &mut usize count = waiting.get_mut(module) { *count -= 1; }
+                }
+            }
+        }
+        if(waiting.is_empty()) { return(Ok(done)); }
+
+        BTreeSet<&str> stuck = waiting.keys().copied().collect();
+
+        return(Err(Cycle { modules = stuck.iter().copied().filter((&&str module) -> self.reaches(module, module, &stuck)).collect() }));
+    }
+
+    // Can from reach target through stuck modules? A module that reaches itself is in the loop.
+    // from 에서 막힌 모듈들을 거쳐 target 에 닿는가? 자기에게 닿는 모듈은 고리에 들었다.
+    bool reaches(&self, &str from, &str target, &BTreeSet<&str> stuck) {
+        mut Vec<&str> todo = Vec::from([from]);
+        mut BTreeSet<&str> seen = BTreeSet::new();
+
+        while(Some(&str at) = todo.pop()) {
+            for(&str next in self.needs.get(at).into_iter().flatten().copied()) {
+                if(next == target) { return(true); }
+                if(stuck.contains(next) && seen.insert(next)) { todo.push(next); }
+            }
+        }
+
+        return(false);
+    }
+}
+
+void main() {
+    Graph build = Graph::default().needs("app", &["net", "db"]).needs("net", &["util"]).needs("db", &["util", "core"])
+        .needs("util", &["core"]).needs("core", &[]);
+    Graph looped = Graph::default().needs("cache", &["store"]).needs("store", &["cache"]).needs("main", &["cache"]);
+
+    for((&str title, &Graph graph) in [("order", &build), ("with a loop", &looped)]) {
+        switch(graph.order()) {
+            Ok(Vec<&str> order) => { println!("{title}: {}", order.join(", ")); }
+            Err(Cycle cycle) => { println!("{title}: {cycle}"); }
+        }
+    }
+}

@@ -1,0 +1,41 @@
+// expect: first save: version=1|while writing, the old file still says: version=1|after rename: version=2|no temp file left: true
+// Saving safely, functional: the safe save is one chain of Results: create the temp file, write, flush, look, rename.
+// Each and_then runs only if the step before it worked, so a failure anywhere stops the chain before the rename and the
+// old file is never touched. The whole example in main is one such chain too.
+// 안전한 저장을 함수형으로. 안전한 저장은 Result 사슬 하나다: 임시 파일 만들기, 쓰기, 내보내기, 들여다보기, rename.
+// and_then 마다 앞 걸음이 됐을 때만 도니, 어디서든 실패하면 rename 전에 사슬이 멈추고 옛 파일은 결코 건드려지지 않는다.
+// main 의 예제 전체도 그런 사슬 하나다.
+
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+std::io::Result<void> main() {
+    PathBuf dir = std::env::temp_dir().join(format!("crust_save_functional_{}", std::process::id()));
+    PathBuf path = dir.join("settings.txt");
+
+    fs::create_dir_all(&dir)
+        .and_then((void _) -> saved(&path, "version=1\n", (&Path _) -> Ok(void)))
+        .and_then((void _) -> said("first save", &path))
+        .and_then((void _) -> saved(&path, "version=2\n", (&Path old) -> said("while writing, the old file still says", old)))
+        .and_then((void _) -> said("after rename", &path))
+        .map((void _) -> println!("no temp file left: {}", !path.with_extension("tmp").exists()))
+        .and_then((void _) -> fs::remove_dir_all(&dir))?;
+
+    return(Ok(void));
+}
+
+std::io::Result<void> said(&str label, &Path path) {
+    return(fs::read_to_string(path).map((String text) -> println!("{label}: {}", text.trim())));
+}
+
+// Temp file, write, flush, then look(old file), then rename over it.
+// 임시 파일, 쓰기, 내보내기, 그 다음 look(옛 파일), 그 다음 그 위로 rename.
+std::io::Result<void> saved(&Path path, &str text, impl FnOnce(&Path) -> std::io::Result<void> look) {
+    PathBuf temp = path.with_extension("tmp");
+
+    return(File::create(&temp)
+        .and_then((mut File f) -> f.write_all(text.as_bytes()).and_then((void _) -> f.sync_all()))
+        .and_then((void _) -> look(path))
+        .and_then((void _) -> fs::rename(&temp, path)));
+}

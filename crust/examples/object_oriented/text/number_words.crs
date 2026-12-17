@@ -1,0 +1,72 @@
+// expect: 0: zero|7: seven|13: thirteen|42: forty-two|100: one hundred|115: one hundred fifteen|1234: one thousand two hundred thirty-four|90017: ninety thousand seventeen|1000000: one million|2026001: two million twenty-six thousand one
+// Numbers in words, object-oriented: an English speller holds the word tables and knows the two rules: how to say a
+// group under a thousand, and how to put the groups together with their scale words. A Number type shows itself in
+// words through Display, so a number can be printed with {} and the speller stays out of sight.
+// 숫자를 단어로, 객체지향으로. English 가 단어 테이블을 들고 두 규칙을 안다: 천보다 작은 묶음을 말하는 법, 그리고
+// 묶음들을 크기 단어와 함께 잇는 법. Number 타입은 Display 로 스스로를 단어로 보인다. 그래서 숫자를 {} 로 찍으면 되고,
+// English 는 보이지 않는다.
+
+use std::fmt;
+
+struct English {
+    &'static str small[20];
+    &'static str tens[10];
+    &'static str scales[3];
+}
+
+const English ENGLISH = English {
+    small = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"],
+    tens = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"],
+    scales = ["", "thousand", "million"],
+};
+
+impl English {
+    String say(&self, u32 number) {
+        if(number == 0) { return(self.small[0].to_string()); }
+
+        mut Vec<String> parts = Vec::new();
+        mut u32 left = number;
+
+        for(&str scale in self.scales.iter()) {
+            u32 group = left % 1000;
+
+            if(group > 0) { parts.insert(0, (scale.is_empty() => self.group(group) else format!("{} {scale}", self.group(group)))); }
+            left /= 1000;
+        }
+
+        return(parts.join(" "));
+    }
+
+    // 1 to 999.
+    String group(&self, u32 number) {
+        mut Vec<String> parts = Vec::new();
+        u32 rest = number % 100;
+
+        if(number >= 100) { parts.push(format!("{} hundred", self.small[(number / 100) as usize])); }
+        if(rest > 0 && rest < 20) { parts.push(self.small[rest as usize].to_string()); }
+        if(rest >= 20) {
+            &str tens = self.tens[(rest / 10) as usize];
+
+            parts.push((rest % 10 == 0 => tens.to_string() else format!("{tens}-{}", self.small[(rest % 10) as usize])));
+        }
+
+        return(parts.join(" "));
+    }
+}
+
+struct Number {
+    u32 value;
+}
+
+impl fmt::Display for Number {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "{}", ENGLISH.say(self.value)));
+    }
+}
+
+void main() {
+    for(u32 value in [0, 7, 13, 42, 100, 115, 1234, 90017, 1000000, 2026001]) {
+        println!("{value}: {}", Number { value });
+    }
+}

@@ -1,0 +1,71 @@
+// expect: 1 . . .|. . 3 .|. 4 . .|. . . 2|solved:|1 3 2 4|4 2 3 1|2 4 1 3|3 1 4 2|check: fine|with a 3 in the top left: row 1 has 3 twice
+// A small sudoku, functional: a grid is a plain value (an array, copied when changed), so solving never has to undo
+// anything. solved() finds the first empty cell and asks find_map for the first value that fits and leads to a
+// solved grid; no empty cell means the grid is done. The check maps every region to its cells and looks for a repeat.
+// 작은 스도쿠를 함수형으로. 격자는 그냥 값이라(배열이고, 바뀔 때 복사된다), 풀 때 되돌릴 것이 없다. solved() 는 첫
+// 빈칸을 찾아, 맞으면서 풀린 격자로 이어지는 첫 값을 find_map 에게 묻는다. 빈칸이 없으면 격자는 다 된 것이다. 검사는
+// region 마다 제 칸들로 map 하고 되풀이된 수를 찾는다.
+
+typedef u8 Grid[4][4];
+
+const &str KINDS[3] = ["row", "column", "box"];
+
+void main() {
+    Grid puzzle = [[1, 0, 0, 0], [0, 0, 3, 0], [0, 4, 0, 0], [0, 0, 0, 2]];
+
+    println!("{}", shown(&puzzle));
+    solved(puzzle).into_iter().for_each((Grid done) -> {
+        Grid changed = with_cell(done, 0, 0, 3);
+
+        println!("solved:\n{}", shown(&done));
+        println!("check: {}", problem(&done).unwrap_or(String::from("fine")));
+        println!("with a 3 in the top left: {}", problem(&changed).unwrap_or(String::from("fine")));
+    });
+}
+
+String shown(&Grid grid) {
+    return((0..4).map((usize r) -> grid[r].iter().map((&u8 v) -> (*v == 0 => String::from(".") else v.to_string())).collect::<Vec<String>>().join(" "))
+        .collect::<Vec<String>>().join("\n"));
+}
+
+// The cells of region number n of a kind (0 row, 1 column, 2 box).
+// 종류(0 줄, 1 칸, 2 상자)의 n 번 region 의 칸들.
+(usize, usize) cell(usize kind, usize n, usize i) {
+    return(choose(kind) {
+        0 => (n, i),
+        1 => (i, n),
+        _ => (n / 2 * 2 + i / 2, n % 2 * 2 + i % 2),
+    });
+}
+
+Grid with_cell(Grid grid, usize row, usize col, u8 value) {
+    mut Grid copy = grid;
+
+    copy[row][col] = value;
+
+    return(copy);
+}
+
+bool fits(&Grid grid, usize row, usize col, u8 value) {
+    return([(0, row), (1, col), (2, row / 2 * 2 + col / 2)].iter()
+        .all((&(usize, usize) region) -> (0..4).map((usize i) -> cell(region.0, region.1, i)).all(((usize r, usize c)) -> grid[r][c] != value)));
+}
+
+Option<Grid> solved(Grid grid) {
+    Option<(usize, usize)> empty = (0..16).map((usize i) -> (i / 4, i % 4)).find((&(usize r, usize c)) -> grid[r][c] == 0);
+
+    return(choose(empty) {
+        None => Some(grid),
+        Some((usize r, usize c)) => (1..=4).filter((&u8 v) -> fits(&grid, r, c, *v)).find_map((u8 v) -> solved(with_cell(grid, r, c, v))),
+    });
+}
+
+// The first region with a number in it twice, said in words.
+// 수가 두 번 든 첫 region 을 말로.
+Option<String> problem(&Grid grid) {
+    return((0..3).flat_map((usize kind) -> (0..4).map(move (usize n) -> (kind, n))).find_map(((usize kind, usize n)) -> {
+        Vec<u8> values = (0..4).map((usize i) -> cell(kind, n, i)).map(((usize r, usize c)) -> grid[r][c]).collect();
+
+        return((0..4).find((&usize i) -> values[..*i].contains(&values[*i])).map((usize i) -> format!("{} {} has {} twice", KINDS[kind], n + 1, values[i])));
+    }));
+}

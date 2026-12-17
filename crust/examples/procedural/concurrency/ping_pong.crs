@@ -1,0 +1,39 @@
+// expect: ping 1|pong 1|ping 2|pong 2|ping 3|pong 3|done after 6 turns
+// Ping pong, procedural: two threads take turns, and the output never mixes up, because each one prints only while it
+// holds the ball. The ball is a number sent over a channel: one channel goes to the pong thread and one comes back.
+// Each thread waits on recv() until the ball comes, prints, and sends it on. Closing a channel ends the game.
+// 핑퐁을 절차형으로. 두 스레드가 차례를 번갈아 하고, 출력은 결코 섞이지 않는다. 저마다 공을 쥐고 있을 때만 찍으니까.
+// 공은 채널로 보내는 수다: 채널 하나는 pong 스레드로 가고 하나는 돌아온다. 스레드마다 공이 올 때까지 recv() 에서
+// 기다렸다가, 찍고, 넘긴다. 채널을 닫으면 놀이가 끝난다.
+
+use std::sync::mpsc;
+use std::thread;
+
+const u32 ROUNDS = 3;
+
+void main() {
+    (mpsc::Sender<u32> to_pong, mpsc::Receiver<u32> pong_gets) = mpsc::channel();
+    (mpsc::Sender<u32> to_ping, mpsc::Receiver<u32> ping_gets) = mpsc::channel();
+    thread::JoinHandle<u32> pong = thread::spawn(move () -> {
+        mut u32 turns = 0;
+
+        for(u32 ball in pong_gets) {
+            println!("pong {ball}");
+            turns += 1;
+            if(to_ping.send(ball).is_err()) { break; }
+        }
+
+        return(turns);
+    });
+    mut u32 turns = 0;
+
+    for(u32 round in 1..=ROUNDS) {
+        println!("ping {round}");
+        turns += 1;
+        if(to_pong.send(round).is_err()) { break; }
+        if(ping_gets.recv().is_err()) { break; }
+    }
+    drop(to_pong);
+    turns += pong.join().unwrap_or(0);
+    println!("done after {turns} turns");
+}

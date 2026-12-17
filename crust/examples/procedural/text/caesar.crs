@@ -1,0 +1,54 @@
+// expect: plain:  Meet me at the old bridge at seven, bring the maps.|secret: Wood wo kd dro yvn lbsnqo kd cofox, lbsxq dro wkzc.|guessed shift 10|back:   Meet me at the old bridge at seven, bring the maps.
+// A Caesar cipher, procedural: every letter is moved the same number of places along the alphabet (wrapping round
+// after z), case kept, everything else left alone. To break it without the key, every shift is tried and scored by
+// how much the text looks like English: the letters e, t, a, o, i, n are common, so the shift that makes the most
+// of them is guessed.
+// 카이사르 암호를 절차형으로. 모든 글자를 알파벳에서 같은 수만큼 민다(z 다음은 a 로 돈다). 대소문자는 그대로, 나머지는
+// 건드리지 않는다. 열쇠 없이 풀 때는 모든 밀기를 해 보고 영어처럼 보이는 정도로 점수를 매긴다. e, t, a, o, i, n 이
+// 흔하니, 그 글자들을 가장 많이 만드는 밀기를 짐작한다.
+
+const &str PLAIN = "Meet me at the old bridge at seven, bring the maps.";
+
+void main() {
+    String secret = shifted(PLAIN, 10);
+    u8 guess = guessed(&secret);
+
+    println!("plain:  {PLAIN}");
+    println!("secret: {secret}");
+    println!("guessed shift {guess}");
+    println!("back:   {}", shifted(&secret, 26 - guess));
+}
+
+String shifted(&str text, u8 by) {
+    mut String found = String::new();
+
+    for(char letter in text.chars()) {
+        if(letter.is_ascii_alphabetic()) {
+            u8 base = (letter.is_ascii_lowercase() => b'a' else b'A');
+
+            found.push(((letter as u8 - base + by) % 26 + base) as char);
+        } else {
+            found.push(letter);
+        }
+    }
+
+    return(found);
+}
+
+// The shift that, taken back, gives the most common English letters.
+// 되돌렸을 때 흔한 영어 글자를 가장 많이 내는 밀기.
+u8 guessed(&str secret) {
+    mut u8 best = 0;
+    mut usize best_score = 0;
+
+    for(u8 by in 0..26) {
+        usize score = shifted(secret, (26 - by) % 26).chars().filter((&char letter) -> "etaoin".contains(letter.to_ascii_lowercase())).count();
+
+        if(score > best_score) {
+            best = by;
+            best_score = score;
+        }
+    }
+
+    return(best);
+}

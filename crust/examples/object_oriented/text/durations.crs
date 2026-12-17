@@ -1,0 +1,118 @@
+// expect: 3723s = 1h 02m 03s|59s = 59s|90061s = 1d 01h 01m 01s|0s = 0s|1h30m = 5400s|2d = 172800s|1h 5m = 3900s|3x: unknown unit 'x'|h: a number is missing before 'h'|45: a unit is missing after 45
+// Durations, object-oriented: a Span wraps the standard std::time::Duration and adds the two text forms: Display
+// writes "1h 02m 03s", and FromStr reads "1h30m" into a Span or a SpanError that shows itself. The units are an enum
+// with its own size and letter, so the table lives in one place, Unit::ALL.
+// 기간을 객체지향으로. Span 은 표준 std::time::Duration 을 감싸고 글 형태 둘을 더한다: Display 는 "1h 02m 03s" 를 쓰고,
+// FromStr 은 "1h30m" 을 Span 으로, 또는 스스로를 보이는 SpanError 로 읽는다. 단위는 제 크기와 글자를 가진 enum 이라,
+// 테이블은 Unit::ALL 한 곳에 산다.
+
+use std::fmt;
+use std::str::FromStr;
+use std::time::Duration;
+
+enum Unit {
+    Day,
+    Hour,
+    Minute,
+    Second,
+}
+
+impl Unit {
+    const Unit ALL[4] = [Unit::Day, Unit::Hour, Unit::Minute, Unit::Second];
+
+    u64 seconds(self) {
+        return(choose(self) {
+            Unit::Day => 86400,
+            Unit::Hour => 3600,
+            Unit::Minute => 60,
+            Unit::Second => 1,
+        });
+    }
+
+    char letter(self) {
+        return(choose(self) {
+            Unit::Day => 'd',
+            Unit::Hour => 'h',
+            Unit::Minute => 'm',
+            Unit::Second => 's',
+        });
+    }
+
+    Option<Unit> from_letter(char c) {
+        return(Unit::ALL.iter().copied().find((&Unit u) -> u.letter() == c));
+    }
+}
+
+variant SpanError {
+    UnknownUnit(char),
+    NoNumber(char),
+    NoUnit(String),
+}
+
+impl fmt::Display for SpanError {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(choose(self) {
+            SpanError::UnknownUnit(&char c) => write!(f, "unknown unit '{c}'"),
+            SpanError::NoNumber(&char c) => write!(f, "a number is missing before '{c}'"),
+            SpanError::NoUnit(&String n) => write!(f, "a unit is missing after {n}"),
+        });
+    }
+}
+
+struct Span {
+    Duration length;
+}
+
+impl fmt::Display for Span {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        mut u64 left = self.length.as_secs();
+        mut bool started = false;
+
+        for(Unit unit in Unit::ALL) {
+            u64 count = left / unit.seconds();
+
+            left %= unit.seconds();
+            if(started) {
+                write!(f, " {count:02}{}", unit.letter())?;
+            } else if(count > 0 || unit == Unit::Second) {
+                write!(f, "{count}{}", unit.letter())?;
+                started = true;
+            }
+        }
+
+        return(Ok(void));
+    }
+}
+
+impl FromStr for Span {
+    typedef SpanError Err;
+
+    Result<Span, SpanError> from_str(&str text) {
+        mut u64 total = 0;
+        mut String number = String::new();
+
+        for(char c in text.chars().filter((&char c) -> *c != ' ')) {
+            if(c.is_ascii_digit()) {
+                number.push(c);
+                continue;
+            }
+            require Unit unit = Unit::from_letter(c) else { return(Err(SpanError::UnknownUnit(c))); }
+            if(number.is_empty()) { return(Err(SpanError::NoNumber(c))); }
+            total += number.parse::<u64>().unwrap_or(0) * unit.seconds();
+            number.clear();
+        }
+        if(!number.is_empty()) { return(Err(SpanError::NoUnit(number))); }
+
+        return(Ok(Span { length = Duration::from_secs(total) }));
+    }
+}
+
+void main() {
+    for(u64 seconds in [3723, 59, 90061, 0]) { println!("{seconds}s = {}", Span { length = Duration::from_secs(seconds) }); }
+    for(&str text in ["1h30m", "2d", "1h 5m", "3x", "h", "45"]) {
+        switch(text.parse::<Span>()) {
+            Ok(Span span) => { println!("{text} = {}s", span.length.as_secs()); }
+            Err(SpanError e) => { println!("{text}: {e}"); }
+        }
+    }
+}

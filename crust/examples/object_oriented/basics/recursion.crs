@@ -1,0 +1,97 @@
+// expect: hanoi 3: 7 moves: AC AB CB AC BA BC AC|hanoi 10: 1023 moves|permutations of abc: abc acb bac bca cab cba|subsets of xyz: {} {z} {y} {yz} {x} {xz} {xy} {xyz}
+// Recursion, object-oriented: the Hanoi puzzle is real objects. Three Pegs hold actual disks, and a Puzzle moves
+// them with a recursive method that refuses a bigger disk on a smaller one, so the run proves itself: at the end
+// every disk is on C. A Letters value hands out its permutations and subsets through recursive methods of its own.
+// 재귀를 객체지향으로. 하노이 퍼즐이 진짜 객체다. Peg 셋이 실제 원판을 들고, Puzzle 이 재귀 메서드로 옮긴다. 메서드는
+// 작은 원판 위에 큰 원판을 두지 않으니, 돌린 결과가 스스로를 증명한다: 끝에 모든 원판이 C 에 있다. Letters 값은 제 재귀
+// 메서드로 순열과 부분집합을 내준다.
+
+struct Peg {
+    char name;
+    Vec<u32> disks;
+}
+
+struct Puzzle {
+    Peg pegs[3];
+    Vec<String> moves;
+}
+
+impl Puzzle {
+    Puzzle with_disks(u32 count) {
+        return(Puzzle {
+            pegs = [Peg { name = 'A', disks = (1..=count).rev().collect() }, Peg { name = 'B', disks = Vec::new() }, Peg { name = 'C', disks = Vec::new() }],
+            moves = Vec::new(),
+        });
+    }
+
+    // Moves the top n disks from peg `from` to peg `to`; the third peg is the one left over.
+    // 맨 위 원판 n 개를 from 기둥에서 to 기둥으로 옮긴다. 셋째 기둥은 남는 것이다.
+    void shift(&mut self, u32 n, usize from, usize to) {
+        if(n == 0) { return; }
+
+        usize via = 3 - from - to;
+
+        self.shift(n - 1, from, via);
+        require u32 disk = self.pegs[from].disks.pop() {
+            if(self.pegs[to].disks.last().is_some_and((&u32 top) -> *top < disk)) { panic!("a bigger disk on a smaller one"); }
+            self.pegs[to].disks.push(disk);
+            self.moves.push(format!("{}{}", self.pegs[from].name, self.pegs[to].name));
+        }
+        self.shift(n - 1, via, to);
+    }
+
+    bool done(&self, u32 count) {
+        return(self.pegs[2].disks.len() == count as usize);
+    }
+}
+
+struct Letters {
+    String text;
+}
+
+impl Letters {
+    Vec<String> permutations(&self) {
+        if(self.text.is_empty()) { return(Vec::from([String::new()])); }
+
+        mut Vec<String> all = Vec::new();
+
+        for((usize i, char c) in self.text.char_indices()) {
+            Letters rest = Letters { text = format!("{}{}", &self.text[..i], &self.text[i + c.len_utf8()..]) };
+
+            for(String tail in rest.permutations()) { all.push(format!("{c}{tail}")); }
+        }
+
+        return(all);
+    }
+
+    Vec<String> subsets(&self) {
+        if(self.text.is_empty()) { return(Vec::from([String::new()])); }
+
+        Vec<String> tail = (Letters { text = self.text[1..].to_string() }).subsets();
+        mut Vec<String> all = tail.clone();
+
+        for(&String s in tail.iter()) { all.push(format!("{}{s}", &self.text[..1])); }
+
+        return(all);
+    }
+}
+
+void main() {
+    for(u32 count in [3, 10]) {
+        mut Puzzle puzzle = Puzzle::with_disks(count);
+
+        puzzle.shift(count, 0, 2);
+        if(!puzzle.done(count)) { println!("hanoi {count}: not done"); }
+        if(count == 3) {
+            println!("hanoi 3: {} moves: {}", puzzle.moves.len(), puzzle.moves.join(" "));
+        } else {
+            println!("hanoi {count}: {} moves", puzzle.moves.len());
+        }
+    }
+
+    Letters abc = Letters { text = String::from("abc") };
+    Letters xyz = Letters { text = String::from("xyz") };
+
+    println!("permutations of abc: {}", abc.permutations().join(" "));
+    println!("subsets of xyz: {}", xyz.subsets().iter().map((&String s) -> format!("{{{s}}}")).collect::<Vec<String>>().join(" "));
+}

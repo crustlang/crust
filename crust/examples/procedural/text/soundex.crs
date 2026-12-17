@@ -1,0 +1,66 @@
+// expect: Robert: R163|Rupert: R163|Rubin: R150|Ashcraft: A261|Tymczak: T522|Pfister: P236|Lee: L000|Li: L000|same sound: Robert, Rupert; Lee, Li
+// Soundex, procedural: names that sound alike get the same four-character code, as old census records were searched.
+// The first letter stays; the other consonants become digits by sound group (b f p v are 1, c g j k q s x z are 2,
+// and so on); two of the same digit in a row count once, also across an h or w; vowels are dropped but separate
+// repeats; the code is cut or padded with zeros to four.
+// 사운덱스를 절차형으로. 소리가 비슷한 이름은 같은 네 글자 코드를 받는다. 옛 인구 조사 기록을 그렇게 찾았다. 첫 글자는
+// 남고, 나머지 자음은 소리 무리에 따라 숫자가 된다(b f p v 는 1, c g j k q s x z 는 2, 이런 식). 같은 숫자가 잇달아
+// 나오면 한 번으로 친다. h 나 w 를 사이에 둬도 그렇다. 모음은 빠지지만 되풀이를 갈라 놓는다. 코드는 네 글자로 자르거나
+// 0 으로 채운다.
+
+const &str NAMES[8] = ["Robert", "Rupert", "Rubin", "Ashcraft", "Tymczak", "Pfister", "Lee", "Li"];
+
+void main() {
+    mut Vec<(String, &str)> coded = Vec::new();
+
+    for(&str name in NAMES) {
+        String code = soundex(name);
+
+        println!("{name}: {code}");
+        coded.push((code, name));
+    }
+
+    mut Vec<String> groups = Vec::new();
+
+    for(usize i in 0..coded.len()) {
+        mut Vec<&str> same = Vec::new();
+        bool seen_before = coded[..i].iter().any((&(String, &str) c) -> c.0 == coded[i].0);
+
+        if(seen_before) { continue; }
+        for(&(String, &str) c in coded.iter()) {
+            if(c.0 == coded[i].0) { same.push(c.1); }
+        }
+        if(same.len() > 1) { groups.push(same.join(", ")); }
+    }
+    println!("same sound: {}", groups.join("; "));
+}
+
+// The digit for a letter's sound group, 0 for a vowel or h, w, y.
+// 글자의 소리 무리 숫자. 모음이나 h, w, y 는 0.
+u8 digit(char c) {
+    return(choose(c.to_ascii_lowercase()) {
+        'b' | 'f' | 'p' | 'v' => 1,
+        'c' | 'g' | 'j' | 'k' | 'q' | 's' | 'x' | 'z' => 2,
+        'd' | 't' => 3,
+        'l' => 4,
+        'm' | 'n' => 5,
+        'r' => 6,
+        _ => 0,
+    });
+}
+
+String soundex(&str name) {
+    Vec<char> letters = name.chars().collect();
+    mut String code = letters[0].to_ascii_uppercase().to_string();
+    mut u8 last = digit(letters[0]);
+
+    for(char c in letters[1..].iter().copied()) {
+        u8 d = digit(c);
+
+        if(d != 0 && d != last && code.len() < 4) { code.push((b'0' + d) as char); }
+        if(c.to_ascii_lowercase() != 'h' && c.to_ascii_lowercase() != 'w') { last = d; }
+    }
+    while(code.len() < 4) { code.push('0'); }
+
+    return(code);
+}

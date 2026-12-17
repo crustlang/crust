@@ -1,0 +1,60 @@
+// expect: (2 + 3) * 4 = 20|10 - 4 - 3 = 3|7 / 0: error at word 3: division by zero|1 add: error at word 2: add needs two values|push 2 dup mul = 4|9 swap: error at word 2: swap needs two values
+// A stack machine, functional: running a program is a try_fold over its words with the stack as the value carried
+// along. Each word maps the old stack to a new one, or to an Err that stops the fold. A word that works on the top
+// values is a choose over the word and the stack's tail, written as a slice pattern, so a short stack is a pattern
+// that does not match.
+// 스택 기계를 함수형으로. 프로그램 돌리기는 스택을 함께 넘기는 값으로 한, 단어들에 대한 try_fold 다. 단어마다 옛 스택을
+// 새 스택으로, 또는 fold 를 멈추는 Err 로 map 한다. 맨 위 값들로 일하는 단어는 단어와 스택 꼬리에 대한 choose 이고
+// 슬라이스 패턴으로 쓴다. 그래서 짧은 스택은 맞지 않는 패턴이다.
+
+const (&str, &str) PROGRAMS[6] = [
+    ("(2 + 3) * 4", "2 3 add 4 mul"),
+    ("10 - 4 - 3", "10 4 sub 3 sub"),
+    ("7 / 0", "7 0 div"),
+    ("1 add", "1 add"),
+    ("push 2 dup mul", "2 dup mul"),
+    ("9 swap", "9 swap"),
+];
+
+void main() {
+    PROGRAMS.iter()
+        .map((&(&str, &str) p) -> run(p.1).map_or_else((String why) -> format!("{}: error {why}", p.0), (i64 top) -> format!("{} = {top}", p.0)))
+        .for_each((String line) -> println!("{line}"));
+}
+
+Result<i64, String> run(&str program) {
+    Vec<i64> stack = program.split_whitespace().enumerate().try_fold(Vec::new(), stepped)?;
+
+    return(stack.last().copied().ok_or(String::from("at the end: the stack is empty")));
+}
+
+// The stack after one word, or why the word could not run.
+// 단어 하나 뒤의 스택, 또는 그 단어가 돌 수 없었던 까닭.
+Result<Vec<i64>, String> stepped(Vec<i64> stack, (usize, &str) word) {
+    (usize at, &str w) = word;
+
+    require i64 n = w.parse::<i64>().ok() { return(Ok(pushed(&stack, &[n]))); }
+
+    return(choose((w, stack.as_slice())) {
+        ("dup", [.., auto b]) => Ok(pushed(&stack[..stack.len() - 1], &[*b, *b])),
+        ("div", [.., _, 0]) => Err(format!("at word {}: division by zero", at + 1)),
+        ("add" | "sub" | "mul" | "div" | "swap", [.., auto a, auto b]) => Ok(pushed(&stack[..stack.len() - 2], &worked(w, *a, *b))),
+        ("dup", _) => Err(format!("at word {}: dup needs one value", at + 1)),
+        ("add" | "sub" | "mul" | "div" | "swap", _) => Err(format!("at word {}: {w} needs two values", at + 1)),
+        _ => Err(format!("at word {}: unknown word {w}", at + 1)),
+    });
+}
+
+Vec<i64> worked(&str w, i64 a, i64 b) {
+    return(choose(w) {
+        "add" => Vec::from([a + b]),
+        "sub" => Vec::from([a - b]),
+        "mul" => Vec::from([a * b]),
+        "div" => Vec::from([a / b]),
+        _ => Vec::from([b, a]),
+    });
+}
+
+Vec<i64> pushed(&[i64] base, &[i64] values) {
+    return(base.iter().chain(values.iter()).copied().collect());
+}

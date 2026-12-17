@@ -1,0 +1,48 @@
+// expect: part 1: 1..=250000 -> 5208364583375000|part 2: 250001..=500000 -> 36458427083375000|part 3: 500001..=750000 -> 98958489583375000|part 4: 750001..=1000000 -> 192708552083375000|sum of squares 333333833333500000|formula agrees: yes
+// A sum split over threads, procedural: the squares from 1 to a million are added in four parts at once. Each
+// thread gets its own range and hands back its part through join(); main waits for them in order and adds the
+// parts up. The formula n(n+1)(2n+1)/6 checks the answer. The parts are u128 so nothing overflows.
+// 스레드에 나눈 합을 절차형으로. 1 부터 백만까지의 제곱을 네 조각으로 나눠 한꺼번에 더한다. 스레드마다 제 범위를 받고,
+// join() 으로 제 몫을 돌려준다. main 은 차례로 기다려 몫들을 더한다. n(n+1)(2n+1)/6 공식으로 답을 확인한다. 넘치지 않게
+// 몫은 u128 이다.
+
+use std::thread;
+
+const u128 LAST = 1000000;
+const u128 PARTS = 4;
+
+void main() {
+    mut Vec<(u128, u128, thread::JoinHandle<u128>)> workers = Vec::new();
+    u128 size = LAST / PARTS;
+
+    for(u128 part in 0..PARTS) {
+        u128 first = part * size + 1;
+        u128 last = (part + 1) * size;
+
+        workers.push((first, last, thread::spawn(move () -> squares(first, last))));
+    }
+
+    mut u128 total = 0;
+
+    for((usize at, (u128 first, u128 last, thread::JoinHandle<u128> worker)) in workers.into_iter().enumerate()) {
+        require u128 sum = worker.join() else {
+            println!("part {} panicked", at + 1);
+            return;
+        }
+        println!("part {}: {first}..={last} -> {sum}", at + 1);
+        total += sum;
+    }
+
+    u128 formula = LAST * (LAST + 1) * (2 * LAST + 1) / 6;
+
+    println!("sum of squares {total}");
+    println!("formula agrees: {}", (total == formula => "yes" else "no"));
+}
+
+u128 squares(u128 first, u128 last) {
+    mut u128 sum = 0;
+
+    for(u128 number in first..=last) { sum += number * number; }
+
+    return(sum);
+}

@@ -1,0 +1,62 @@
+// expect: [The quick brown fox]|[jumps over the lazy]|[dog   and  the  cat]|[sleeps in the sun.]
+// Word wrap, procedural: the words are laid into lines no wider than 19 letters, greedily (a word goes on the line
+// if it fits). Every line but the last is then justified: the spaces left over are shared out between the words,
+// the first gaps taking one more when they do not share evenly. The last line keeps single spaces.
+// 줄 맞춤을 절차형으로. 단어를 19 글자를 넘지 않는 줄에 욕심껏 담는다(들어가면 그 줄에 넣는다). 마지막 줄을 뺀 나머지는
+// 양끝을 맞춘다. 남는 빈칸을 단어 사이에 나누고, 고르게 안 나뉘면 앞의 틈이 하나씩 더 가진다. 마지막 줄은 빈칸 하나씩
+// 둔다.
+
+const &str TEXT = "The quick brown fox jumps over the lazy dog and the cat sleeps in the sun.";
+const usize WIDTH = 19;
+
+void main() {
+    Vec<Vec<&str>> lines = wrapped(TEXT, WIDTH);
+
+    for((usize at, &Vec<&str> words) in lines.iter().enumerate()) {
+        bool last = at + 1 == lines.len();
+
+        println!("[{}]", (last => words.join(" ") else justified(words, WIDTH)));
+    }
+}
+
+Vec<Vec<&str>> wrapped(&str text, usize width) {
+    mut Vec<Vec<&str>> lines = Vec::new();
+    mut Vec<&str> line = Vec::new();
+    mut usize length = 0;
+
+    for(&str word in text.split_whitespace()) {
+        usize wanted = (line.is_empty() => word.len() else length + 1 + word.len());
+
+        if(wanted > width && !line.is_empty()) {
+            lines.push(line);
+            line = Vec::new();
+            length = 0;
+        }
+        length = (line.is_empty() => word.len() else length + 1 + word.len());
+        line.push(word);
+    }
+    if(!line.is_empty()) { lines.push(line); }
+
+    return(lines);
+}
+
+// The words spread over the whole width; the first gaps get the spaces that do not share evenly.
+// 단어를 폭 전체에 펼친다. 고르게 안 나뉘는 빈칸은 앞의 틈들이 가진다.
+String justified(&Vec<&str> words, usize width) {
+    if(words.len() == 1) { return(words[0].to_string()); }
+
+    usize letters = words.iter().map((&&str word) -> word.len()).sum::<usize>();
+    usize gaps = words.len() - 1;
+    usize spaces = width - letters;
+    mut String found = String::new();
+
+    for((usize at, &&str word) in words.iter().enumerate()) {
+        found.push_str(word);
+        if(at < gaps) {
+            usize here = spaces / gaps + ((at < spaces % gaps) => 1 else 0);
+            for(usize _ in 0..here) { found.push(' '); }
+        }
+    }
+
+    return(found);
+}

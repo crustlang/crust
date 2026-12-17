@@ -1,0 +1,43 @@
+// expect: 8 threads asked, the settings were made 1 time|every thread saw: name=crust, limit=42
+// Once, functional: the OnceLock is not global here; it is a value made in main and lent to the threads, and the
+// maker is a plain function handed to get_or_init. The askers are mapped out of a range into scoped threads, and what
+// they saw is collected into a BTreeSet, so equal answers fold into one.
+// 한 번만을 함수형으로. 여기서 OnceLock 은 전역이 아니다: main 에서 만든 값이고 스레드들에게 빌려준다. 만드는 함수는
+// get_or_init 에 건네는 그냥 함수다. 묻는 스레드들은 범위에서 scoped 스레드로 map 하고, 그들이 본 것은 BTreeSet 으로
+// collect 하니 같은 답은 하나로 접힌다.
+
+use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::OnceLock;
+use std::thread;
+use std::time::Duration;
+
+const usize ASKERS = 8;
+
+void main() {
+    OnceLock<(String, u32)> settings = OnceLock::new();
+    AtomicUsize made = AtomicUsize::new(0);
+    (&OnceLock<(String, u32)>, &AtomicUsize) shared = (&settings, &made);
+    BTreeSet<String> seen = thread::scope((&thread::Scope<'_, '_> scope) ->
+        (0..ASKERS).map((usize _) -> scope.spawn(move () -> shown(shared.0.get_or_init(() -> slow_settings(shared.1)))))
+        .collect::<Vec<thread::ScopedJoinHandle<'_, String>>>()
+        .into_iter()
+        .filter_map((thread::ScopedJoinHandle<'_, String> a) -> a.join().ok())
+        .collect());
+
+    println!("{ASKERS} threads asked, the settings were made {} time", made.load(Ordering::SeqCst));
+    println!("every thread saw: {}", seen.into_iter().collect::<Vec<String>>().join(" / "));
+}
+
+// Counts itself and sleeps a little, as if it read a file.
+// 저를 세고 조금 잔다. 파일을 읽는 것처럼.
+(String, u32) slow_settings(&AtomicUsize made) {
+    made.fetch_add(1, Ordering::SeqCst);
+    thread::sleep(Duration::from_millis(20));
+
+    return((String::from("crust"), 42));
+}
+
+String shown(&(String, u32) settings) {
+    return(format!("name={}, limit={}", settings.0, settings.1));
+}

@@ -1,0 +1,39 @@
+// expect: aaabccdddd -> 3a1b2c4d -> aaabccdddd|WWWWWWWWWWWWBWWW -> 12W1B3W -> WWWWWWWWWWWWBWWW|x -> 1x -> x|(empty) -> (empty) -> (empty)|3a2 -> broken at the end
+// Run-length coding, functional: no mut. Packing is recursion on the text: take the run at the front (the letter
+// and how far it goes), write it, and pack the rest. Unpacking is recursion too: the digits at the front make the
+// count, the letter after them is repeated that many times, and the rest is unpacked the same way. A text that
+// ends in digits has no letter after them, and gives None.
+// 런 길이 부호화를 함수형으로. mut 이 없다. 압축은 글에 대한 재귀다. 앞의 이어진 글자(글자와 그 길이)를 쓰고, 나머지를
+// 압축한다. 풀기도 재귀다. 앞의 숫자들이 횟수가 되고, 그 뒤의 글자를 그만큼 되풀이하고, 나머지를 같은 방식으로 푼다.
+// 숫자로 끝나는 글은 그 뒤에 글자가 없으니 None 을 낸다.
+
+void main() {
+    ["aaabccdddd", "WWWWWWWWWWWWBWWW", "x", ""].into_iter().for_each((&str text) ->
+        println!("{} -> {} -> {}", shown(text), shown(&pack(text)),
+            unpack(&pack(text)).map_or(String::from("broken"), (String back) -> shown(&back).to_string())));
+    println!("3a2 -> {}", unpack("3a2").unwrap_or(String::from("broken at the end")));
+}
+
+String pack(&str text) {
+    return(text.chars().next().map_or(String::new(), (char letter) -> packed_run(text, letter)));
+}
+
+// The run of this letter at the front of the text, then the rest packed.
+// 글 앞에 이어진 이 글자, 그리고 압축한 나머지.
+String packed_run(&str text, char letter) {
+    usize length = text.len() - text.trim_start_matches(letter).len();
+
+    return(format!("{}{letter}{}", length / letter.len_utf8(), pack(&text[length..])));
+}
+
+Option<String> unpack(&str packed) {
+    usize digits = packed.len() - packed.trim_start_matches((char c) -> c.is_ascii_digit()).len();
+
+    return((packed.is_empty() => Some(String::new()) else packed[digits..].chars().next().and_then((char letter) ->
+        unpack(&packed[digits + letter.len_utf8()..]).map((String rest) ->
+            letter.to_string().repeat(packed[..digits].parse::<usize>().unwrap_or(0)) + &rest))));
+}
+
+&str shown(&str text) {
+    return((text.is_empty() => "(empty)" else text));
+}

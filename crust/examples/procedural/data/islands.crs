@@ -1,0 +1,55 @@
+// expect: AA..B|A...B|..C..|.....|DD.EE|5 islands, sizes 3 2 1 2 2, largest 3
+// Islands, procedural: a map of land (#) and water (.) is read row by row. The first land cell not yet named starts a
+// new island; a stack of cells to visit spreads the island's letter to every land cell joined to it up, down, left or
+// right (a flood fill). The map is drawn again with a letter per island, and the sizes are counted on the way.
+// 섬을 절차형으로. 땅(#)과 물(.)의 지도를 줄마다 읽는다. 아직 이름 없는 첫 땅 칸이 새 섬을 시작한다. 갈 칸들의 스택이
+// 섬의 글자를 위, 아래, 왼쪽, 오른쪽으로 이어진 모든 땅 칸에 퍼뜨린다(채우기). 지도는 섬마다 글자 하나로 다시 그리고,
+// 크기는 가는 길에 센다.
+
+const &str MAP[5] = ["##..#", "#...#", "..#..", ".....", "##.##"];
+
+void main() {
+    usize rows = MAP.len();
+    usize cols = MAP[0].len();
+    mut Vec<Vec<char>> grid = Vec::new();
+
+    for(&str row in MAP) { grid.push(row.chars().collect()); }
+
+    mut Vec<usize> sizes = Vec::new();
+
+    for(usize r in 0..rows) {
+        for(usize c in 0..cols) {
+            if(grid[r][c] != '#') { continue; }
+
+            char letter = (b'A' + sizes.len() as u8) as char;
+            mut usize size = 0;
+            mut Vec<(usize, usize)> todo = Vec::from([(r, c)]);
+
+            grid[r][c] = letter;
+            while(Some((usize y, usize x)) = todo.pop()) {
+                size += 1;
+                for((isize dy, isize dx) in [(1, 0), (-1, 0), (0, 1), (0, -1)]) {
+                    isize ny = y as isize + dy;
+                    isize nx = x as isize + dx;
+
+                    if(ny < 0 || nx < 0 || ny >= rows as isize || nx >= cols as isize) { continue; }
+                    if(grid[ny as usize][nx as usize] == '#') {
+                        grid[ny as usize][nx as usize] = letter;
+                        todo.push((ny as usize, nx as usize));
+                    }
+                }
+            }
+            sizes.push(size);
+        }
+    }
+    for(&Vec<char> row in grid.iter()) { println!("{}", row.iter().collect::<String>()); }
+
+    mut String shown = String::new();
+    mut usize largest = 0;
+
+    for(usize s in sizes.iter().copied()) {
+        shown.push_str(&format!(" {s}"));
+        largest = largest.max(s);
+    }
+    println!("{} islands, sizes{shown}, largest {largest}", sizes.len());
+}

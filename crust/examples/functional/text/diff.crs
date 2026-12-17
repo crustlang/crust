@@ -1,0 +1,58 @@
+// expect:   apple|- banana|+ blueberry|  cherry|  date|+ elderberry|  fig|1 removed, 2 added
+// A line diff, functional: the table of what the lists still share is built from the bottom row up, each row a
+// function of the row under it (a fold over the old lines, a scan from the right over the new ones). The edits are a
+// recursion over the two remaining slices that reads the table to choose a step; counting them is a filter.
+// 줄 비교를 함수형으로. 두 목록이 아직 함께 가진 것의 테이블을 맨 아래 줄부터 위로 짓는다. 줄마다 그 아래 줄의
+// 함수다(옛 줄들에 대한 fold, 새 줄들에 대해 오른쪽부터 하는 scan). 고침들은 남은 두 조각에 대한 재귀이고, 걸음을 고를
+// 때 테이블을 읽는다. 세기는 filter 다.
+
+typedef Vec<Vec<usize>> Table;
+
+void main() {
+    &str old[5] = ["apple", "banana", "cherry", "date", "fig"];
+    &str new[6] = ["apple", "blueberry", "cherry", "date", "elderberry", "fig"];
+    Vec<String> lines = edits(&old, &new, &table(&old, &new));
+
+    lines.iter().for_each((&String line) -> println!("{line}"));
+    println!("{} removed, {} added", marked(&lines, '-'), marked(&lines, '+'));
+}
+
+// table[i][j]: how many lines old[i..] and new[j..] still have in common.
+// table[i][j]: old[i..] 와 new[j..] 가 아직 함께 가진 줄 수.
+Table table(&[&str] old, &[&str] new) {
+    Table rows = old.iter().rev().fold(Vec::from([Vec::init(0, new.len() + 1)]), (Table built, &&str line) -> {
+        &Vec<usize> below = &built[0];
+        Vec<usize> row = new.iter().enumerate().rev().scan(0, (&mut usize right, (usize j, &&str other)) -> {
+            *right = (*line == *other => below[j + 1] + 1 else below[j].max(*right));
+            return(Some(*right));
+        }).collect::<Vec<usize>>().into_iter().rev().chain(std::iter::once(0)).collect();
+
+        return(std::iter::once(row).chain(built.iter().cloned()).collect());
+    });
+
+    return(rows);
+}
+
+Vec<String> edits(&[&str] old, &[&str] new, &[Vec<usize>] common) {
+    bool same = !old.is_empty() && !new.is_empty() && old[0] == new[0];
+    bool remove = !same && !old.is_empty() && (new.is_empty() || common[1][0] >= common[0][1]);
+
+    return(choose((same, remove)) {
+        (true, _) => prepend(format!("  {}", old[0]), edits(&old[1..], &new[1..], &without_first_column(&common[1..]))),
+        (false, true) => prepend(format!("- {}", old[0]), edits(&old[1..], new, &common[1..])),
+        (false, false) if !new.is_empty() => prepend(format!("+ {}", new[0]), edits(old, &new[1..], &without_first_column(common))),
+        _ => Vec::new(),
+    });
+}
+
+Table without_first_column(&[Vec<usize>] rows) {
+    return(rows.iter().map((&Vec<usize> row) -> row[1..].to_vec()).collect());
+}
+
+Vec<String> prepend(String first, Vec<String> rest) {
+    return(std::iter::once(first).chain(rest).collect());
+}
+
+usize marked(&[String] lines, char mark) {
+    return(lines.iter().filter((&&String line) -> line.starts_with(mark)).count());
+}

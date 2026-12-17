@@ -1,0 +1,40 @@
+// expect: hanoi 3: 7 moves: AC AB CB AC BA BC AC|hanoi 10: 1023 moves|permutations of abc: abc acb bac bca cab cba|subsets of xyz: {} {z} {y} {yz} {x} {xz} {xy} {xyz}
+// Recursion, functional: every answer is a value built from the answers to smaller cases, with no list handed down
+// to be filled. The moves of Hanoi are the moves for n - 1, one move, and the moves for n - 1 again, chained. The
+// permutations flat_map each letter over the permutations of the rest; the subsets chain the tail's with themselves.
+// 재귀를 함수형으로. 답마다 더 작은 경우의 답들로 지은 값이고, 채우라고 내려보내는 목록이 없다. 하노이의 옮김은 n -
+// 1 의 옮김, 옮김 하나, 다시 n - 1 의 옮김을 chain 한 것이다. 순열은 글자마다 나머지의 순열들에 flat_map 하고,
+// 부분집합은 꼬리의 것들에 머리를 더한 것들을 chain 한다.
+
+void main() {
+    Vec<String> three = hanoi(3, 'A', 'B', 'C');
+
+    println!("hanoi 3: {} moves: {}", three.len(), three.join(" "));
+    println!("hanoi 10: {} moves", hanoi(10, 'A', 'B', 'C').len());
+    println!("permutations of abc: {}", permutations("abc").join(" "));
+    println!("subsets of xyz: {}", subsets("xyz").iter().map((&String s) -> format!("{{{s}}}")).collect::<Vec<String>>().join(" "));
+}
+
+Vec<String> hanoi(u32 n, char from, char via, char to) {
+    return((n == 0 => Vec::new() else hanoi(n - 1, from, to, via).into_iter()
+        .chain(std::iter::once(format!("{from}{to}")))
+        .chain(hanoi(n - 1, via, from, to))
+        .collect()));
+}
+
+Vec<String> permutations(&str letters) {
+    return((letters.is_empty() => Vec::from([String::new()]) else letters.char_indices()
+        .flat_map(((usize i, char c)) -> permutations(&format!("{}{}", &letters[..i], &letters[i + c.len_utf8()..])).into_iter().map(move (String tail) -> format!("{c}{tail}")))
+        .collect()));
+}
+
+Vec<String> subsets(&str items) {
+    return(choose(items.is_empty()) {
+        true => Vec::from([String::new()]),
+        false => {
+            Vec<String> tail = subsets(&items[1..]);
+
+            yield(tail.iter().cloned().chain(tail.iter().map((&String s) -> format!("{}{s}", &items[..1]))).collect());
+        }
+    });
+}

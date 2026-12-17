@@ -1,0 +1,125 @@
+// expect: coffee 3 x 4.50 = 13.50|bagel 5 x 2.99 = 14.95|beans 1 x 32.99 = 32.99|subtotal 61.44|tax 10% 6.14|total 67.58|split 3 ways: 22.53 22.53 22.52
+// The same bill, object-oriented: Money is a type of its own that keeps its cents inside (an i128, never a float)
+// and knows how to add, multiply, take a percent, split itself and show itself. The Order holds its lines and
+// answers for its subtotal, tax and total. main only asks; it never sees a raw number of cents.
+// 같은 계산서를 객체지향으로. Money 는 센트를 안에 담은 타입이다(i128, 실수가 아니다). 더하기, 곱하기, 퍼센트, 나누기,
+// 보여 주기를 스스로 한다. Order 는 줄들을 들고 소계, 세금, 합계를 답한다. main 은 묻기만 하고, 센트 숫자는 보지
+// 않는다.
+
+use std::fmt;
+use std::ops::{Add, Mul};
+
+#[derive(Clone, Copy)]
+struct Money {
+    i128 cents;
+}
+
+impl Money {
+    Money of(i128 cents) {
+        return(Money { cents });
+    }
+
+    // rate percent of it, rounded half up to the cent.
+    // 이 금액의 rate 퍼센트. 센트에서 반올림한다.
+    Money percent(self, i128 rate) {
+        return(Money::of((self.cents * rate + 50) / 100));
+    }
+
+    // Parts that differ by one cent at most; the first parts take the cents left over.
+    // 1센트 넘게 차이 나지 않는 몫들. 남는 센트는 앞의 몫들이 가져간다.
+    Vec<Money> split(self, i128 parts) {
+        i128 each = self.cents / parts;
+        i128 left = self.cents % parts;
+        mut Vec<Money> found = Vec::new();
+
+        for(i128 at in 0..parts) {
+            found.push(Money::of((at < left) => each + 1 else each));
+        }
+
+        return(found);
+    }
+}
+
+impl Add for Money {
+    typedef Money Output;
+
+    Money add(self, Money other) {
+        return(Money::of(self.cents + other.cents));
+    }
+}
+
+impl Mul<i128> for Money {
+    typedef Money Output;
+
+    Money mul(self, i128 count) {
+        return(Money::of(self.cents * count));
+    }
+}
+
+impl fmt::Display for Money {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "{}.{:02}", self.cents / 100, self.cents % 100));
+    }
+}
+
+struct Line {
+    &'static str name;
+    Money price;
+    i128 count;
+}
+
+impl Line {
+    Money cost(&self) {
+        return(self.price * self.count);
+    }
+}
+
+struct Order {
+    Vec<Line> lines;
+    i128 tax_rate;
+}
+
+impl Order {
+    Money subtotal(&self) {
+        mut Money sum = Money::of(0);
+
+        for(&Line line in self.lines.iter()) {
+            sum = sum + line.cost();
+        }
+
+        return(sum);
+    }
+
+    Money tax(&self) {
+        return(self.subtotal().percent(self.tax_rate));
+    }
+
+    Money total(&self) {
+        return(self.subtotal() + self.tax());
+    }
+}
+
+void main() {
+    Order order = Order {
+        lines = Vec::from([
+            Line { name = "coffee", price = Money::of(450), count = 3 },
+            Line { name = "bagel", price = Money::of(299), count = 5 },
+            Line { name = "beans", price = Money::of(3299), count = 1 },
+        ]),
+        tax_rate = 10,
+    };
+
+    for(&Line line in order.lines.iter()) {
+        println!("{} {} x {} = {}", line.name, line.count, line.price, line.cost());
+    }
+    println!("subtotal {}", order.subtotal());
+    println!("tax {}% {}", order.tax_rate, order.tax());
+    println!("total {}", order.total());
+
+    mut String parts = String::new();
+
+    for(Money part in order.total().split(3)) {
+        parts.push_str(&format!(" {part}"));
+    }
+    println!("split 3 ways:{parts}");
+}

@@ -1,0 +1,86 @@
+// expect: f(a[i], {b}) -> balanced|(]) -> at 2: ] does not close (|(() -> at 1: ( is never closed|{[()()]} -> balanced|x) -> at 2: ) has nothing to close
+// Brackets, object-oriented: a generic Stack<T> that knows nothing about brackets, and a Checker that uses one. The
+// Checker turns each kind of mistake into a Mistake value that tells itself (Display), so check() answers with a
+// Result: Ok when the text is balanced, or the first Mistake.
+// 괄호를 객체지향으로. 괄호에 대해 아무것도 모르는 제네릭 Stack<T> 과, 그것을 쓰는 Checker 다. Checker 는 실수의
+// 종류마다 스스로를 말하는 Mistake 값을 만든다(Display). 그래서 check() 는 Result 로 답한다: 균형이 맞으면 Ok, 아니면
+// 첫 Mistake.
+
+use std::fmt;
+
+struct Stack<T> {
+    Vec<T> items;
+}
+
+impl<T> Stack<T> {
+    Stack<T> new() {
+        return(Stack { items = Vec::new() });
+    }
+
+    void push(&mut self, T item) {
+        self.items.push(item);
+    }
+
+    Option<T> pop(&mut self) {
+        return(self.items.pop());
+    }
+}
+
+variant Mistake {
+    Wrong { usize place; char found; char open; },
+    Extra { usize place; char found; },
+    Unclosed { usize place; char open; },
+}
+
+impl fmt::Display for Mistake {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        fmt::Result done = choose(self) {
+            Mistake::Wrong { auto place, auto found, auto open } => write!(f, "at {place}: {found} does not close {open}"),
+            Mistake::Extra { auto place, auto found } => write!(f, "at {place}: {found} has nothing to close"),
+            Mistake::Unclosed { auto place, auto open } => write!(f, "at {place}: {open} is never closed"),
+        };
+
+        return(done);
+    }
+}
+
+struct Checker;
+
+impl Checker {
+    Result<void, Mistake> check(&self, &str text) {
+        mut Stack<(usize, char)> open = Stack::new();
+
+        for((usize at, char letter) in text.chars().enumerate()) {
+            usize place = at + 1;
+
+            if(letter in ['(', '[', '{']) {
+                open.push((place, letter));
+            } else if(letter in [')', ']', '}']) {
+                require (usize _, char last) = open.pop() else { return(Err(Mistake::Extra { place, found = letter })); }
+                if(self.partner(last) != letter) { return(Err(Mistake::Wrong { place, found = letter, open = last })); }
+            }
+        }
+        require (usize place, char last) = open.pop() { return(Err(Mistake::Unclosed { place, open = last })); }
+
+        return(Ok(void));
+    }
+
+    char partner(&self, char opening) {
+        char found = choose(opening) {
+            '(' => ')',
+            '[' => ']',
+            _ => '}',
+        };
+
+        return(found);
+    }
+}
+
+void main() {
+    for(&str text in ["f(a[i], {b})", "(])", "(()", "{[()()]}", "x)"]) {
+        switch(Checker.check(text)) {
+            Ok(_) => { println!("{text} -> balanced"); }
+            Err(Mistake mistake) => { println!("{text} -> {mistake}"); }
+        }
+    }
+}

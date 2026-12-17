@@ -1,0 +1,49 @@
+// expect: 6 jobs, at most 2 at once|jobs done: 6|most running at the same time: 2
+// A semaphore, functional: the semaphore is a bounded channel holding the permits as values. sync_channel(2) is
+// filled with two tokens; a job takes a token with recv() (sleeping while the channel is empty) and puts it back with
+// send(). The jobs are mapped out of a range into scoped threads, and each hands back how many were running when it
+// started; the most is a max over those.
+// 세마포어를 함수형으로. 세마포어는 허가를 값으로 드는 크기 제한 채널이다. sync_channel(2) 를 표 둘로 채운다. 일은
+// recv() 로 표를 가져가고(채널이 빈 동안 잔다) send() 로 돌려놓는다. 일들은 범위에서 scoped 스레드로 map 하고, 저마다
+// 시작할 때 몇이 돌고 있었는지 돌려준다. 가장 많은 수는 그것들에 대한 max 다.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::sync::Mutex;
+use std::thread;
+use std::time::Duration;
+
+const usize JOBS = 6;
+const usize PERMITS = 2;
+
+void main() {
+    (SyncSender<void> give, Receiver<void> take) = mpsc::sync_channel(PERMITS);
+
+    (0..PERMITS).for_each((usize _) -> give.send(void).unwrap_or(void));
+
+    Mutex<Receiver<void>> tokens = Mutex::new(take);
+    AtomicUsize running = AtomicUsize::new(0);
+    Vec<usize> seen = thread::scope((&thread::Scope<'_, '_> scope) ->
+        (0..JOBS).map((usize _) -> scope.spawn(() -> job(&tokens, &give, &running)))
+        .collect::<Vec<thread::ScopedJoinHandle<'_, usize>>>()
+        .into_iter()
+        .filter_map((thread::ScopedJoinHandle<'_, usize> h) -> h.join().ok())
+        .collect());
+
+    println!("{JOBS} jobs, at most {PERMITS} at once");
+    println!("jobs done: {}", seen.len());
+    println!("most running at the same time: {}", seen.iter().max().copied().unwrap_or(0));
+}
+
+// Takes a token, works, puts the token back; answers how many were running once it started.
+// 표를 가져가 일하고 표를 돌려놓는다. 시작했을 때 몇이 돌고 있었는지 답한다.
+usize job(&Mutex<Receiver<void>> tokens, &SyncSender<void> give, &AtomicUsize running) {
+    bool got = tokens.lock().map_or(false, (std::sync::MutexGuard<Receiver<void>> t) -> t.recv().is_ok());
+    usize now = running.fetch_add(1, Ordering::SeqCst) + 1;
+
+    thread::sleep(Duration::from_millis(30));
+    running.fetch_sub(1, Ordering::SeqCst);
+    if(got && give.send(void).is_err()) { eprintln!("the token could not go back"); }
+
+    return(now);
+}

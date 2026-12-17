@@ -1,0 +1,30 @@
+// expect: action rust in|book the c|c book the|crust by example|example crust by|rust in action|6 lines from 3 titles
+// A KWIC index, functional: one pipeline. Each title flat_maps to its turns (the words from a start place, then the
+// ones before it), the turns that start with a small word are filtered out, and collecting into a BTreeSet sorts
+// them. Every step is a function of the step before; nothing is stored between them.
+// KWIC 색인을 함수형으로. 파이프라인 하나다. 제목마다 제 돌림들로 flat_map 하고(시작 자리부터의 단어들, 그 다음 그 앞의
+// 것들), 작은 단어로 시작하는 돌림은 filter 로 빼며, BTreeSet 으로 collect 하면 정렬된다. 걸음마다 앞 걸음의 함수이고,
+// 그 사이에 담아 두는 것이 없다.
+
+use std::collections::BTreeSet;
+
+const &str TITLES[3] = ["the c book", "rust in action", "crust by example"];
+const &str SMALL[3] = ["the", "in", "by"];
+
+void main() {
+    BTreeSet<String> index = TITLES.iter()
+        .flat_map((&&str title) -> turns(title))
+        .filter((&String line) -> line.split(' ').next().is_some_and((&str first) -> first in SMALL == false))
+        .collect();
+
+    index.iter().for_each((&String line) -> println!("{line}"));
+    println!("{} lines from {} titles", index.len(), TITLES.len());
+}
+
+// Every turn of the title: the words from each start place round to the one before it.
+// 제목의 모든 돌림: 시작 자리마다 그 앞 단어까지 돌아가는 단어들.
+Vec<String> turns(&str title) {
+    Vec<&str> words = title.split(' ').collect();
+
+    return((0..words.len()).map((usize start) -> words[start..].iter().chain(words[..start].iter()).copied().collect::<Vec<&str>>().join(" ")).collect());
+}

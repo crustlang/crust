@@ -1,0 +1,56 @@
+// expect: [database] host = db.local|[database] port = 5432|[server] port = 8080|[server] workers = 4|line 2: setting outside a section|line 10: no '=' in "verbose"|server.port + 1 = 8081|missing: cache.size
+// An INI file, procedural: a line in brackets opens a section, a line with = is a setting in the section that is
+// open, a line starting with ; or # is a comment, and an empty line is nothing. A broken line is reported with its
+// number and skipped. The settings land in a map keyed by "section.name", so a lookup is one get.
+// INI 파일을 절차형으로. 대괄호 줄은 구역을 열고, = 가 있는 줄은 열린 구역의 설정이며, ; 나 # 로 시작하면 주석, 빈 줄은
+// 아무것도 아니다. 깨진 줄은 줄 번호와 함께 알리고 건너뛴다. 설정은 "구역.이름" 열쇠의 맵에 들어가서, 찾기는 get
+// 하나다.
+
+use std::collections::BTreeMap;
+
+const &str TEXT = "; settings for the shop
+timeout = 5
+[database]
+host = db.local
+port = 5432
+
+# the web side
+[server]
+port = 8080
+verbose
+workers = 4";
+
+void main() {
+    mut BTreeMap<String, String> settings = BTreeMap::new();
+    mut Vec<String> problems = Vec::new();
+    mut Option<String> section = None;
+
+    for((usize index, &str raw) in TEXT.lines().enumerate()) {
+        &str line = raw.trim();
+        usize number = index + 1;
+
+        if(line.is_empty() || line.starts_with(';') || line.starts_with('#')) { continue; }
+        if(line.starts_with('[') && line.ends_with(']')) {
+            section = Some(line[1..line.len() - 1].to_string());
+            continue;
+        }
+        require (&str name, &str value) = line.split_once('=') else {
+            problems.push(format!("line {number}: no '=' in \"{line}\""));
+            continue;
+        }
+        require &String open = section.as_ref() else {
+            problems.push(format!("line {number}: setting outside a section"));
+            continue;
+        }
+        settings.insert(format!("{open}.{}", name.trim()), value.trim().to_string());
+    }
+    for((&String key, &String value) in settings.iter()) {
+        require (&str part, &str name) = key.split_once('.') { println!("[{part}] {name} = {value}"); }
+    }
+    for(&String problem in problems.iter()) { println!("{problem}"); }
+
+    require u32 port = settings.get("server.port").and_then((&String text) -> text.parse::<u32>().ok()) {
+        println!("server.port + 1 = {}", port + 1);
+    }
+    if(!settings.contains_key("cache.size")) { println!("missing: cache.size"); }
+}

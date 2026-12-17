@@ -1,0 +1,72 @@
+// expect: ann -> bob 30: ok|bob -> cid 500: refused, bob has 80, needs 500|ann -> zed 10: refused, no account zed|cid -> cid 5: refused, same account|cid -> ann 0: refused, nothing to move|balances: ann 70, bob 80, cid 25|total 175 (was 175)
+// A small bank, procedural: accounts are a map from name to balance in whole units, and a transfer either moves
+// the money or gives back the reason it did not (a Result with an error enum). Every check happens before any
+// balance is touched, so a refused transfer changes nothing; the total stays the same at the end.
+// 작은 은행을 절차형으로. 계좌는 이름에서 잔액으로 가는 맵이고, 이체는 돈을 옮기거나 옮기지 못한 까닭을 돌려준다(에러
+// enum 을 담은 Result). 모든 검사는 잔액을 건드리기 전에 한다. 그래서 거절된 이체는 아무것도 바꾸지 않고, 끝에서 합계가
+// 그대로다.
+
+use std::collections::BTreeMap;
+
+variant Refused {
+    NoAccount(String),
+    SameAccount,
+    Nothing,
+    Short { String who; u64 has; u64 needs; },
+}
+
+void main() {
+    mut BTreeMap<String, u64> accounts = BTreeMap::from([
+        (String::from("ann"), 100),
+        (String::from("bob"), 50),
+        (String::from("cid"), 25),
+    ]);
+    u64 before = total(&accounts);
+
+    for((&str from, &str to, u64 amount) in [("ann", "bob", 30), ("bob", "cid", 500), ("ann", "zed", 10), ("cid", "cid", 5), ("cid", "ann", 0)]) {
+        switch(transfer(&mut accounts, from, to, amount)) {
+            Ok(_) => { println!("{from} -> {to} {amount}: ok"); }
+            Err(Refused why) => { println!("{from} -> {to} {amount}: refused, {}", told(&why)); }
+        }
+    }
+
+    mut Vec<String> shown = Vec::new();
+
+    for((&String name, &u64 balance) in accounts.iter()) { shown.push(format!("{name} {balance}")); }
+    println!("balances: {}", shown.join(", "));
+    println!("total {} (was {before})", total(&accounts));
+}
+
+// Moves amount from one account to another, or says why not. Nothing changes unless every check passes.
+// from 에서 to 로 amount 를 옮기거나, 왜 안 되는지 말한다. 검사를 다 통과해야만 바뀐다.
+Result<void, Refused> transfer(&mut BTreeMap<String, u64> accounts, &str from, &str to, u64 amount) {
+    if(amount == 0) { return(Err(Refused::Nothing)); }
+    if(from == to) { return(Err(Refused::SameAccount)); }
+    require u64 has = accounts.get(from).copied() else { return(Err(Refused::NoAccount(from.to_string()))); }
+    if(!accounts.contains_key(to)) { return(Err(Refused::NoAccount(to.to_string()))); }
+    if(has < amount) { return(Err(Refused::Short { who = from.to_string(), has, needs = amount })); }
+
+    require &mut u64 source = accounts.get_mut(from) { *source -= amount; }
+    require &mut u64 target = accounts.get_mut(to) { *target += amount; }
+
+    return(Ok(void));
+}
+
+String told(&Refused why) {
+    String found = choose(why) {
+        Refused::NoAccount(auto name) => format!("no account {name}"),
+        Refused::SameAccount => String::from("same account"),
+        Refused::Nothing => String::from("nothing to move"),
+        Refused::Short { auto who, auto has, auto needs } => format!("{who} has {has}, needs {needs}"),
+    };
+
+    return(found);
+}
+
+u64 total(&BTreeMap<String, u64> accounts) {
+    mut u64 sum = 0;
+
+    for(&u64 balance in accounts.values()) { sum += *balance; }
+
+    return(sum);
+}

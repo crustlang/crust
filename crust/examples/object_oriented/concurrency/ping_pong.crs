@@ -1,0 +1,55 @@
+// expect: ping 1|pong 1|ping 2|pong 2|ping 3|pong 3|done after 6 turns
+// Ping pong, object-oriented: a Table holds whose turn it is behind a Mutex and a Condvar. A Player knows its name
+// and its place; play() waits until the table says it is its turn, prints, and passes the turn on, round after round.
+// Both players share the Table through &self in scoped threads, and the Table counts the turns.
+// 핑퐁을 객체지향으로. Table 이 누구 차례인지를 Mutex 와 Condvar 뒤에 든다. Player 는 제 이름과 자리를 안다. play() 는
+// 테이블이 제 차례라고 할 때까지 기다렸다가, 찍고, 차례를 넘기기를 라운드마다 한다. 두 선수는 scoped 스레드에서
+// &self 로 Table 을 함께 쓰고, Table 이 차례 수를 센다.
+
+use std::sync::{Condvar, Mutex, PoisonError};
+use std::thread;
+
+struct Table {
+    Mutex<(usize, u32)> turn;
+    Condvar changed;
+    usize players;
+}
+
+impl Table {
+    // Waits for the player's turn, runs the move, then hands the turn to the next player.
+    // 선수의 차례를 기다렸다가, 수를 두고, 차례를 다음 선수에게 넘긴다.
+    void take_turn(&self, usize place, impl FnOnce() move_now) {
+        mut std::sync::MutexGuard<(usize, u32)> state = self.changed
+            .wait_while(self.turn.lock().unwrap_or_else(PoisonError::into_inner), (&mut (usize, u32) s) -> s.0 != place)
+            .unwrap_or_else(PoisonError::into_inner);
+
+        move_now();
+        *state = ((place + 1) % self.players, state.1 + 1);
+        self.changed.notify_all();
+    }
+
+    u32 turns(&self) {
+        return(self.turn.lock().unwrap_or_else(PoisonError::into_inner).1);
+    }
+}
+
+struct Player {
+    &'static str name;
+    usize place;
+}
+
+impl Player {
+    void play(&self, &Table table, u32 rounds) {
+        for(u32 round in 1..=rounds) { table.take_turn(self.place, () -> println!("{} {round}", self.name)); }
+    }
+}
+
+void main() {
+    Table table = Table { turn = Mutex::new((0, 0)), changed = Condvar::new(), players = 2 };
+    Player players[2] = [Player { name = "ping", place = 0 }, Player { name = "pong", place = 1 }];
+
+    thread::scope((&thread::Scope<'_, '_> scope) -> {
+        for(&Player player in players.iter()) { scope.spawn(() -> player.play(&table, 3)); }
+    });
+    println!("done after {} turns", table.turns());
+}

@@ -1,0 +1,66 @@
+// expect: longest word: Borrowed|first sentence: CRust keeps Rust's rules.|3 sentences, the shortest: It changes the look.|the text is still whole: 87 bytes
+// Lifetimes, object-oriented: a Text<'t> holds a borrowed &'t str, not a String of its own, so it costs nothing to
+// make and it cannot outlive the text it reads. Its methods hand back &'t str slices of that text, and Sentences<'t>
+// is an iterator that holds its place in the same text. Every 't says "borrowed from the text".
+// 수명을 객체지향으로. Text<'t> 는 제 String 이 아니라 빌린 &'t str 을 든다. 그래서 만드는 데 비용이 없고, 읽는 글보다
+// 오래 살 수 없다. 메서드들은 그 글의 &'t str 조각을 돌려주고, Sentences<'t> 는 같은 글 안에서 제 자리를 드는 반복자다.
+// 't 마다 "글에서 빌렸다"는 뜻이다.
+
+struct Text<'t> {
+    &'t str body;
+}
+
+impl<'t> Text<'t> {
+    // The longest word, without the dot after it; the first one among equals.
+    // 가장 긴 단어. 뒤의 점은 뺀다. 같으면 처음 것.
+    &'t str longest_word(&self) {
+        mut &'t str best = "";
+
+        for(&'t str word in self.body.split_whitespace()) {
+            &'t str bare = word.trim_end_matches('.');
+
+            if(bare.len() > best.len()) { best = bare; }
+        }
+
+        return(best);
+    }
+
+    Sentences<'t> sentences(&self) {
+        return(Sentences { rest = self.body });
+    }
+}
+
+// Hands out one sentence (with its dot) at a time, from where it stopped.
+// 멈춘 자리에서부터 문장(과 그 점)을 하나씩 내준다.
+struct Sentences<'t> {
+    &'t str rest;
+}
+
+impl<'t> Iterator for Sentences<'t> {
+    typedef &'t str Item;
+
+    Option<&'t str> next(&mut self) {
+        require usize dot = self.rest.find('.') else { return(None); }
+        &'t str sentence = self.rest[..=dot].trim();
+
+        self.rest = &self.rest[dot + 1..];
+
+        return(Some(sentence));
+    }
+}
+
+void main() {
+    String owned = String::from("CRust keeps Rust's rules. It changes the look. Borrowed words never outlive their text.");
+    Text text = Text { body = &owned };
+    mut usize count = 0;
+    mut &str shortest = "";
+
+    for(&str sentence in text.sentences()) {
+        if(count == 0 || sentence.len() < shortest.len()) { shortest = sentence; }
+        count += 1;
+    }
+    println!("longest word: {}", text.longest_word());
+    println!("first sentence: {}", text.sentences().next().unwrap_or(""));
+    println!("{count} sentences, the shortest: {shortest}");
+    println!("the text is still whole: {} bytes", owned.len());
+}

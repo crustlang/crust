@@ -1,0 +1,66 @@
+// expect: 2026-12-17 to 2027-03-01: 74 days|100 days after 2026-12-17: 2027-03-27|2028-02-28 + 1 day: 2028-02-29|2100-02-28 + 1 day: 2100-03-01|days in 2028: 366
+// Date arithmetic, functional: a date is a small Copy struct (year, month, day), and two pure functions map it to its
+// day number and back. Everything else is built from them: between() is a subtraction of day numbers, plus() an
+// addition, and shown() a format. The questions are a list of (label, answer) pairs mapped to lines.
+// 날짜 셈을 함수형으로. 날짜는 작은 Copy 구조체(해, 달, 날)이고, 순수 함수 둘이 그것을 날 번호로 바꿨다가 되돌린다.
+// 나머지는 모두 그 둘로 짓는다: between() 은 날 번호의 빼기, plus() 는 더하기, shown() 은 형식이다. 물음들은 (라벨, 답)
+// 쌍의 목록을 줄로 map 한 것이다.
+
+#[derive(Clone, Copy)]
+struct Date {
+    i64 year;
+    i64 month;
+    i64 day;
+}
+
+Date date(i64 year, i64 month, i64 day) {
+    return(Date { year, month, day });
+}
+
+void main() {
+    Date today = date(2026, 12, 17);
+
+    [
+        (String::from("2026-12-17 to 2027-03-01"), format!("{} days", between(today, date(2027, 3, 1)))),
+        (String::from("100 days after 2026-12-17"), shown(plus(today, 100))),
+        (String::from("2028-02-28 + 1 day"), shown(plus(date(2028, 2, 28), 1))),
+        (String::from("2100-02-28 + 1 day"), shown(plus(date(2100, 2, 28), 1))),
+        (String::from("days in 2028"), between(date(2028, 1, 1), date(2029, 1, 1)).to_string()),
+    ]
+        .iter()
+        .for_each((&(String, String) q) -> println!("{}: {}", q.0, q.1));
+}
+
+// Days since 1970-01-01, counting years from March so the leap day comes last.
+// 1970-01-01 부터의 날 수. 해를 3 월부터 세니 윤일이 맨 끝에 온다.
+i64 day_number(Date given) {
+    i64 m = given.month;
+    i64 y = (m <= 2 => given.year - 1 else given.year);
+    i64 era = y.div_euclid(400);
+    i64 year_of_era = y - era * 400;
+
+    return(era * 146097 + year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + (153 * (m + (m > 2 => -3 else 9)) + 2) / 5 + given.day - 1 - 719468);
+}
+
+Date from_day_number(i64 n) {
+    i64 era = (n + 719468).div_euclid(146097);
+    i64 day_of_era = n + 719468 - era * 146097;
+    i64 year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146096) / 365;
+    i64 day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    i64 mp = (5 * day_of_year + 2) / 153;
+    i64 month = (mp < 10 => mp + 3 else mp - 9);
+
+    return(date(year_of_era + era * 400 + (month <= 2 => 1 else 0), month, day_of_year - (153 * mp + 2) / 5 + 1));
+}
+
+i64 between(Date from, Date to) {
+    return(day_number(to) - day_number(from));
+}
+
+Date plus(Date from, i64 days) {
+    return(from_day_number(day_number(from) + days));
+}
+
+String shown(Date d) {
+    return(format!("{:04}-{:02}-{:02}", d.year, d.month, d.day));
+}

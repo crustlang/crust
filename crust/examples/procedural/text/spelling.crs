@@ -1,0 +1,51 @@
+// expect: crsut -> crust (2)|strcut -> struct (2)|rusty -> rust (1)|xyz -> no suggestion|kitten/sitting: 3
+// Spelling suggestions, procedural: the edit distance between two words is the fewest single-letter changes (put
+// in, take out, swap one for another) that turn one into the other. A table holds the distance between every start
+// of one word and every start of the other; each cell is the cheapest of its three neighbours plus one step. The
+// suggestion is the nearest known word, if it is at most two steps away.
+// 맞춤법 제안을 절차형으로. 두 단어 사이의 편집 거리는 한쪽을 다른 쪽으로 바꾸는 가장 적은 한 글자 바꿈(넣기, 빼기,
+// 하나를 다른 것으로)의 수다. 테이블은 한 단어의 모든 앞부분과 다른 단어의 모든 앞부분 사이의 거리를 든다. 칸마다 세
+// 이웃 가운데 가장 싼 것에 한 걸음을 더한 것이다. 제안은 알려진 단어 가운데 가장 가까운 것이다. 두 걸음 안일 때만.
+
+const &str KNOWN[7] = ["crust", "rust", "trust", "crest", "crush", "cursor", "struct"];
+const usize FURTHEST = 2;
+
+void main() {
+    for(&str typo in ["crsut", "strcut", "rusty", "xyz"]) {
+        mut usize best = 0;
+        mut usize steps = distance(typo, KNOWN[0]);
+
+        for(usize i in 1..KNOWN.len()) {
+            usize these = distance(typo, KNOWN[i]);
+
+            if(these < steps) {
+                best = i;
+                steps = these;
+            }
+        }
+        if(steps <= FURTHEST) {
+            println!("{typo} -> {} ({steps})", KNOWN[best]);
+        } else {
+            println!("{typo} -> no suggestion");
+        }
+    }
+    println!("kitten/sitting: {}", distance("kitten", "sitting"));
+}
+
+usize distance(&str a, &str b) {
+    Vec<char> x = a.chars().collect();
+    Vec<char> y = b.chars().collect();
+    mut Vec<Vec<usize>> d = Vec::init(Vec::init(0, y.len() + 1), x.len() + 1);
+
+    for(usize i in 0..=x.len()) { d[i][0] = i; }
+    for(usize j in 0..=y.len()) { d[0][j] = j; }
+    for(usize i in 1..=x.len()) {
+        for(usize j in 1..=y.len()) {
+            usize swap = d[i - 1][j - 1] + (x[i - 1] == y[j - 1] => 0 else 1);
+
+            d[i][j] = (d[i - 1][j] + 1).min(d[i][j - 1] + 1).min(swap);
+        }
+    }
+
+    return(d[x.len()][y.len()]);
+}

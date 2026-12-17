@@ -1,0 +1,72 @@
+// expect: 5 philosophers, 3 meals each|meals eaten: 15|every fork back on the table: true
+// Dining philosophers, object-oriented: a Table owns the forks and is the only one that hands them out, through
+// pick_up(seat), which always takes the lower-numbered fork first and gives back a Pair that holds both. Dropping the
+// Pair puts the forks back. A Philosopher only says when to eat; the deadlock rule lives in one method.
+// 식사하는 철학자를 객체지향으로. Table 이 포크들을 들고 그것을 나눠 주는 유일한 쪽이다. pick_up(seat) 은 늘 번호가
+// 낮은 포크를 먼저 집고, 둘을 다 든 Pair 를 돌려준다. Pair 를 버리면 포크가 돌아간다. Philosopher 는 언제 먹을지만
+// 말한다. 교착을 막는 규칙은 메서드 하나에 산다.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::thread;
+
+// Both forks of one seat, held until the Pair is dropped (only held, never read, hence the _ names).
+// 한 자리의 두 포크. Pair 를 버릴 때까지 쥔다(쥐기만 하고 읽지 않으니 _ 이름이다).
+struct Pair<'t> {
+    MutexGuard<'t, void> _first;
+    MutexGuard<'t, void> _second;
+}
+
+struct Table {
+    Vec<Mutex<void>> forks;
+    AtomicUsize meals;
+}
+
+impl Table {
+    Table with_seats(usize seats) {
+        return(Table { forks = (0..seats).map((usize _) -> Mutex::new(void)).collect(), meals = AtomicUsize::new(0) });
+    }
+
+    Pair<'_> pick_up(&self, usize seat) {
+        (usize a, usize b) = (seat, (seat + 1) % self.forks.len());
+
+        return(Pair {
+            _first = self.forks[a.min(b)].lock().unwrap_or_else(PoisonError::into_inner),
+            _second = self.forks[a.max(b)].lock().unwrap_or_else(PoisonError::into_inner),
+        });
+    }
+
+    void served(&self, &Pair _) {
+        self.meals.fetch_add(1, Ordering::Relaxed);
+    }
+
+    bool all_forks_free(&self) {
+        return(self.forks.iter().all((&Mutex<void> f) -> f.try_lock().is_ok()));
+    }
+}
+
+struct Philosopher {
+    usize seat;
+}
+
+impl Philosopher {
+    void dine(&self, &Table table, usize meals) {
+        for(usize _ in 0..meals) {
+            Pair forks = table.pick_up(self.seat);
+
+            table.served(&forks);
+        }
+    }
+}
+
+void main() {
+    Table table = Table::with_seats(5);
+    Vec<Philosopher> guests = (0..5).map((usize seat) -> Philosopher { seat }).collect();
+
+    thread::scope((&thread::Scope<'_, '_> scope) -> {
+        for(&Philosopher p in guests.iter()) { scope.spawn(() -> p.dine(&table, 3)); }
+    });
+    println!("{} philosophers, 3 meals each", guests.len());
+    println!("meals eaten: {}", table.meals.load(Ordering::Relaxed));
+    println!("every fork back on the table: {}", table.all_forks_free());
+}

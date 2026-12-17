@@ -1,0 +1,55 @@
+// expect: line 1, 3 fields: name / city / quote|line 2, 3 fields: Kim, Ara / Seoul / She said "hi"|line 3, 3 fields: Lee / Busan / (empty)|line 4: a quote is never closed
+// CSV fields, procedural: a field in quotes may hold commas, and "" inside quotes stands for one quote, so a line
+// cannot just be split on commas. One loop walks the chars with a flag for "inside quotes": a comma outside quotes
+// ends a field, a quote opens or closes the quotes, and two quotes in a row inside them put in one quote.
+// CSV 필드를 절차형으로. 따옴표 안의 필드는 쉼표를 품을 수 있고, 따옴표 안의 "" 는 따옴표 하나를 뜻한다. 그래서 줄을
+// 그냥 쉼표로 자를 수 없다. 루프 하나가 "따옴표 안" 깃발과 함께 char 를 걷는다: 따옴표 밖의 쉼표는 필드를 끝내고,
+// 따옴표는 따옴표를 열거나 닫으며, 따옴표 안에서 잇단 따옴표 둘은 따옴표 하나를 넣는다.
+
+const &str TEXT = "name,city,quote\n\"Kim, Ara\",Seoul,\"She said \"\"hi\"\"\"\nLee,\"Busan\",\n\"open,never closed\n";
+
+void main() {
+    mut usize number = 0;
+
+    for(&str line in TEXT.lines()) {
+        number += 1;
+        switch(fields(line)) {
+            Ok(Vec<String> found) => {
+                mut Vec<String> shown = Vec::new();
+
+                for(&String field in found.iter()) { shown.push((field.is_empty() => String::from("(empty)") else field.clone())); }
+                println!("line {number}, {} fields: {}", found.len(), shown.join(" / "));
+            }
+            Err(&str why) => { println!("line {number}: {why}"); }
+        }
+    }
+}
+
+Result<Vec<String>, &'static str> fields(&str line) {
+    mut Vec<String> found = Vec::new();
+    mut String field = String::new();
+    mut bool quoted = false;
+    Vec<char> chars = line.chars().collect();
+    mut usize i = 0;
+
+    while(i < chars.len()) {
+        char c = chars[i];
+
+        if(quoted && c == '"' && i + 1 < chars.len() && chars[i + 1] == '"') {
+            field.push('"');
+            i += 1;
+        } else if(c == '"') {
+            quoted = !quoted;
+        } else if(c == ',' && !quoted) {
+            found.push(field);
+            field = String::new();
+        } else {
+            field.push(c);
+        }
+        i += 1;
+    }
+    if(quoted) { return(Err("a quote is never closed")); }
+    found.push(field);
+
+    return(Ok(found));
+}

@@ -1,0 +1,85 @@
+// expect: packed 3 records into 49 bytes|bytes 0..14: 01 00 00 00 03 61 6e 6e 2c 01 00 00 00 00|checksum 0x4f|read back: #1 ann 3.00|read back: #2 bob 12.50|read back: #300 cid 0.99|one byte changed: checksum does not match
+// Binary records, procedural, the C way without casting: a record is written field by field into a byte buffer,
+// numbers little-endian (to_le_bytes), the name as a length byte and its bytes. Reading walks the buffer with an
+// offset and builds each field back (from_le_bytes). A checksum, the bytes added up in a u8, is kept at the end
+// and checked before reading.
+// 이진 레코드를 절차형으로, 캐스팅 없는 C 방식. 레코드를 바이트 버퍼에 필드별로 쓴다. 숫자는 리틀엔디언(to_le_bytes),
+// 이름은 길이 바이트와 그 바이트들. 읽기는 위치를 들고 버퍼를 따라가며 필드마다 되살린다(from_le_bytes). 바이트를 u8 로
+// 더한 체크섬을 끝에 두고, 읽기 전에 확인한다.
+
+struct Record {
+    u32 id;
+    String name;
+    u64 cents;
+}
+
+void main() {
+    Vec<Record> records = Vec::from([
+        Record { id = 1, name = String::from("ann"), cents = 300 },
+        Record { id = 2, name = String::from("bob"), cents = 1250 },
+        Record { id = 300, name = String::from("cid"), cents = 99 },
+    ]);
+    mut Vec<u8> buffer = Vec::new();
+
+    for(&Record record in records.iter()) {
+        buffer.extend_from_slice(&record.id.to_le_bytes());
+        buffer.push(record.name.len() as u8);
+        buffer.extend_from_slice(record.name.as_bytes());
+        buffer.extend_from_slice(&record.cents.to_le_bytes());
+    }
+    buffer.push(checksum(&buffer));
+
+    mut String start = String::new();
+
+    for(u8 byte in buffer[..14].iter().copied()) { start.push_str(&format!(" {byte:02x}")); }
+    println!("packed {} records into {} bytes", records.len(), buffer.len());
+    println!("bytes 0..14:{start}");
+    println!("checksum 0x{:02x}", buffer[buffer.len() - 1]);
+    switch(read(&buffer)) {
+        Some(Vec<Record> back) => {
+            for(&Record record in back.iter()) {
+                println!("read back: #{} {} {}.{:02}", record.id, record.name, record.cents / 100, record.cents % 100);
+            }
+        }
+        None => { println!("could not read"); }
+    }
+
+    mut Vec<u8> broken = buffer.clone();
+    broken[5] = b'A';
+    println!("one byte changed: {}", (read(&broken).is_none() => "checksum does not match" else "read anyway"));
+}
+
+u8 checksum(&[u8] bytes) {
+    mut u8 sum = 0;
+
+    for(u8 byte in bytes.iter().copied()) { sum = sum.wrapping_add(byte); }
+
+    return(sum);
+}
+
+// The records in the buffer, or None when the checksum is wrong or the buffer ends early.
+// 버퍼 속의 레코드들. 체크섬이 틀리거나 버퍼가 일찍 끝나면 None.
+Option<Vec<Record>> read(&[u8] buffer) {
+    require (&u8 last, &[u8] body) = buffer.split_last() else { return(None); }
+    if(checksum(body) != *last) { return(None); }
+
+    mut Vec<Record> found = Vec::new();
+    mut usize at = 0;
+
+    while(at < body.len()) {
+        require &[u8] id = body.get(at..at + 4) else { return(None); }
+        require &u8 length = body.get(at + 4) else { return(None); }
+        usize name_end = at + 5 + *length as usize;
+        require &[u8] name = body.get(at + 5..name_end) else { return(None); }
+        require &[u8] cents = body.get(name_end..name_end + 8) else { return(None); }
+
+        found.push(Record {
+            id = u32::from_le_bytes(id.try_into().ok()?),
+            name = String::from_utf8_lossy(name).to_string(),
+            cents = u64::from_le_bytes(cents.try_into().ok()?),
+        });
+        at = name_end + 8;
+    }
+
+    return(Some(found));
+}

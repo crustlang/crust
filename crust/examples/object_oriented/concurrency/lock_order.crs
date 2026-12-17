@@ -1,0 +1,79 @@
+// expect: 4 threads made 1000 transfers|balances: 14 186 14 186|total before 400, after 400
+// Lock order, object-oriented: a Bank owns the accounts and is the only one that locks them, so the lock-order rule
+// lives in one method and no caller can break it. transfer() takes &self, which lets scoped threads share one Bank;
+// a Teller is one thread's list of transfers. The Bank also reports its balances and their total.
+// 잠금 순서를 객체지향으로. Bank 가 계좌들을 들고 그것을 잠그는 유일한 쪽이다. 그래서 잠금 순서 규칙은 메서드 하나에
+// 살고, 부르는 쪽은 그것을 깰 수 없다. transfer() 는 &self 를 받으니 scoped 스레드들이 Bank 하나를 함께 쓸 수 있다.
+// Teller 는 스레드 하나의 이체 목록이다. Bank 는 잔액들과 그 합도 알린다.
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::thread;
+
+struct Bank {
+    Vec<Mutex<i64>> accounts;
+}
+
+impl Bank {
+    Bank open(usize count, i64 each) {
+        return(Bank { accounts = (0..count).map((usize _) -> Mutex::new(each)).collect() });
+    }
+
+    MutexGuard<'_, i64> hold(&self, usize number) {
+        return(self.accounts[number].lock().unwrap_or_else(PoisonError::into_inner));
+    }
+
+    // The lower-numbered account is always locked first.
+    // 번호가 낮은 계좌를 늘 먼저 잠근다.
+    bool transfer(&self, usize from, usize to, i64 amount) {
+        if(from == to) { return(false); }
+
+        (usize low, usize high) = (from.min(to), from.max(to));
+        mut MutexGuard<i64> first = self.hold(low);
+        mut MutexGuard<i64> second = self.hold(high);
+        i64 sign = (from == low => 1 else -1);
+
+        *first -= sign * amount;
+        *second += sign * amount;
+
+        return(true);
+    }
+
+    Vec<i64> balances(&self) {
+        return((0..self.accounts.len()).map((usize n) -> *self.hold(n)).collect());
+    }
+}
+
+struct Teller {
+    usize number;
+}
+
+impl Teller {
+    usize work(&self, &Bank bank, usize rounds) {
+        mut usize made = 0;
+
+        for(usize i in 0..rounds) {
+            usize from = (i + 2 * self.number) % bank.accounts.len();
+            usize to = (from + 1 + i / 4 % 3) % bank.accounts.len();
+
+            if(bank.transfer(from, to, (i % 3 + 1) as i64)) { made += 1; }
+        }
+
+        return(made);
+    }
+}
+
+void main() {
+    Bank bank = Bank::open(4, 100);
+    i64 before = bank.balances().iter().sum();
+    Vec<Teller> tellers = (0..4).map((usize number) -> Teller { number }).collect();
+    usize made = thread::scope((&thread::Scope<'_, '_> scope) -> {
+        Vec<thread::ScopedJoinHandle<'_, usize>> handles = tellers.iter().map((&Teller t) -> scope.spawn(() -> t.work(&bank, 250))).collect();
+
+        return(handles.into_iter().map((thread::ScopedJoinHandle<'_, usize> h) -> h.join().unwrap_or(0)).sum());
+    });
+    Vec<i64> after = bank.balances();
+
+    println!("{} threads made {made} transfers", tellers.len());
+    println!("balances: {}", after.iter().map((&i64 b) -> b.to_string()).collect::<Vec<String>>().join(" "));
+    println!("total before {before}, after {}", after.iter().sum::<i64>());
+}

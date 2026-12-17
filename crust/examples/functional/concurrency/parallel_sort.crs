@@ -1,0 +1,47 @@
+// expect: 20 numbers in 4 parts of 5|sorted: 2 5 9 11 14 18 23 27 31 36 40 44 49 53 58 61 67 72 76 85|in order: true, same numbers: true
+// Parallel sort, functional: merge sort where the two halves are sorted at the same time. sorted() splits a slice in
+// two, sorts one half on a scoped thread while it sorts the other itself, and merges the results; at depth 0 (two
+// levels down, four parts in all) it sorts by merging in one number at a time. The merge is a recursion on the
+// fronts of the two lists.
+// 병렬 정렬을 함수형으로. 두 반쪽을 한꺼번에 정렬하는 병합 정렬이다. sorted() 는 슬라이스를 둘로 나눠, 한 반쪽은 scoped
+// 스레드에서 정렬하는 동안 다른 반쪽은 스스로 정렬하고, 결과들을 합친다. 깊이 0 에서는(두 단계 아래, 모두 네 조각) 수를
+// 하나씩 합쳐 넣으며 정렬한다. 합치기는 두 목록의 앞에 대한 재귀다.
+
+use std::thread;
+
+void main() {
+    Vec<u32> numbers = Vec::from([53, 9, 76, 31, 2, 67, 44, 18, 85, 23, 61, 5, 40, 72, 14, 36, 58, 27, 49, 11]);
+    Vec<u32> result = sorted(&numbers, 2);
+    Vec<u32> plain = numbers.iter().copied().collect::<std::collections::BinaryHeap<u32>>().into_sorted_vec();
+
+    println!("{} numbers in 4 parts of {}", numbers.len(), numbers.len() / 4);
+    println!("sorted: {}", result.iter().map((&u32 n) -> n.to_string()).collect::<Vec<String>>().join(" "));
+    println!("in order: {}, same numbers: {}", result.windows(2).all((&[u32] w) -> w[0] <= w[1]), result == plain);
+}
+
+// Sorted, with the halves done side by side while depth lasts.
+// 정렬된 것. depth 가 남는 동안 반쪽들을 나란히 한다.
+Vec<u32> sorted(&[u32] items, u32 depth) {
+    return(choose(depth) {
+        0 => items.iter().fold(Vec::new(), (Vec<u32> done, &u32 x) -> merged(&done, &[*x])),
+        _ => {
+            (&[u32] left, &[u32] right) = items.split_at(items.len() / 2);
+
+            yield(thread::scope((&thread::Scope<'_, '_> scope) -> {
+                thread::ScopedJoinHandle<'_, Vec<u32>> other = scope.spawn(() -> sorted(left, depth - 1));
+                Vec<u32> mine = sorted(right, depth - 1);
+
+                return(merged(&other.join().unwrap_or_default(), &mine));
+            }));
+        }
+    });
+}
+
+Vec<u32> merged(&[u32] a, &[u32] b) {
+    return(choose((a, b)) {
+        ([], _) => b.to_vec(),
+        (_, []) => a.to_vec(),
+        ([auto x, auto rest @ ..], [auto y, ..]) if x <= y => std::iter::once(*x).chain(merged(rest, b)).collect(),
+        (_, [auto y, auto rest @ ..]) => std::iter::once(*y).chain(merged(a, rest)).collect(),
+    });
+}

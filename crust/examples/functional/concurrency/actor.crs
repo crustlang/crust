@@ -1,0 +1,61 @@
+// expect: deposit 100: balance 100|withdraw 30: balance 70|withdraw 500: refused, balance 70|4 clients each deposited 10: balance 110|the account thread handled 8 requests
+// An actor, functional: the actor is a fold over the stream of requests. The state carried along is (balance, how
+// many handled); each request gives the next state through a pure step(), and the answer for the sender is sent on
+// the way. When the senders are gone the stream ends and the fold hands back the final state.
+// 액터를 함수형으로. 액터는 요청 흐름에 대한 fold 다. 함께 넘기는 상태는 (잔액, 다룬 수)이고, 요청마다 순수한
+// step() 으로 다음 상태를 주며, 보낸 쪽에게 줄 답은 가는 길에 보낸다. 보내는 쪽이 사라지면 흐름이 끝나고 fold 가 마지막
+// 상태를 돌려준다.
+
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread;
+
+variant Request {
+    Deposit(u32, Sender<u32>),
+    Withdraw(u32, Sender<Result<u32, u32>>),
+    Balance(Sender<u32>),
+}
+
+void main() {
+    (Sender<Request> to_account, Receiver<Request> requests) = mpsc::channel();
+    thread::JoinHandle<(u32, usize)> account = thread::spawn(move () -> requests.iter().fold((0, 0), stepped));
+
+    println!("deposit 100: balance {}", asked(&to_account, (Sender<u32> r) -> Request::Deposit(100, r)).unwrap_or(0));
+    [30, 500].into_iter()
+        .map((u32 amount) -> (amount, asked(&to_account, move (Sender<Result<u32, u32>> r) -> Request::Withdraw(amount, r)).unwrap_or(Err(0))))
+        .map(((u32 amount, Result<u32, u32> result)) -> result.map_or_else((u32 b) -> format!("withdraw {amount}: refused, balance {b}"),
+            (u32 left) -> format!("withdraw {amount}: balance {left}")))
+        .for_each((String line) -> println!("{line}"));
+    thread::scope((&thread::Scope<'_, '_> scope) -> (0..4).for_each((usize _) -> {
+        Sender<Request> mine = to_account.clone();
+
+        scope.spawn(move () -> asked(&mine, (Sender<u32> r) -> Request::Deposit(10, r)));
+    }));
+    println!("4 clients each deposited 10: balance {}", asked(&to_account, Request::Balance).unwrap_or(0));
+    drop(to_account);
+    println!("the account thread handled {} requests", account.join().map_or(0, ((u32 _, usize handled)) -> handled));
+}
+
+// The next (balance, handled) after one request; the answer goes back to its sender.
+// 요청 하나 뒤의 다음 (잔액, 다룬 수). 답은 보낸 쪽으로 돌아간다.
+(u32, usize) stepped((u32, usize) state, Request request) {
+    (u32 balance, usize handled) = state;
+
+    return(choose(request) {
+        Request::Deposit(u32 amount, Sender<u32> reply) => answered(reply, balance + amount, (balance + amount, handled + 1)),
+        Request::Withdraw(u32 amount, Sender<Result<u32, u32>> reply) if amount <= balance => answered(reply, Ok(balance - amount), (balance - amount, handled + 1)),
+        Request::Withdraw(u32 _, Sender<Result<u32, u32>> reply) => answered(reply, Err(balance), (balance, handled + 1)),
+        Request::Balance(Sender<u32> reply) => answered(reply, balance, (balance, handled + 1)),
+    });
+}
+
+(u32, usize) answered<T>(Sender<T> reply, T value, (u32, usize) next) {
+    if(reply.send(value).is_err()) { eprintln!("a client left early"); }
+
+    return(next);
+}
+
+Option<T> asked<T>(&Sender<Request> account, impl FnOnce(Sender<T>) -> Request make) {
+    (Sender<T> reply, Receiver<T> answer) = mpsc::channel();
+
+    return(account.send(make(reply)).ok().and_then((void _) -> answer.recv().ok()));
+}

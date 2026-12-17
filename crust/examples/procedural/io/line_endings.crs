@@ -1,0 +1,47 @@
+// expect: 30 bytes in, BOM: yes|line ends: 3 CRLF, 1 LF, 1 line with none|lines: first / second / third / (empty) / last|written back with LF only: 25 bytes
+// Line endings, procedural: text from other systems comes with a byte order mark (EF BB BF) in front, lines that end
+// in CR LF (Windows) or LF alone (Unix), and maybe a last line with no end at all. One pass over the bytes counts the
+// kinds and cuts the lines; writing them back with LF after every line gives one clean form.
+// 줄 끝을 절차형으로. 다른 시스템에서 온 글은 앞에 바이트 순서 표시(EF BB BF)가 붙고, 줄이 CR LF(윈도)나 LF
+// 만으로(유닉스) 끝나며, 끝이 아예 없는 마지막 줄이 있을 수 있다. 바이트를 한 번 걸으며 종류를 세고 줄을 자른다. 줄마다
+// 뒤에 LF 를 붙여 다시 쓰면 깨끗한 형태 하나가 된다.
+
+const &[u8] INPUT = b"\xEF\xBB\xBFfirst\r\nsecond\nthird\r\n\r\nlast";
+
+void main() {
+    bool bom = INPUT.starts_with(&[0xEF, 0xBB, 0xBF]);
+    &[u8] body = (bom => &INPUT[3..] else INPUT);
+    mut Vec<String> lines = Vec::new();
+    mut usize crlf = 0;
+    mut usize lf = 0;
+    mut usize start = 0;
+
+    for(usize i in 0..body.len()) {
+        if(body[i] != b'\n') { continue; }
+
+        usize end = (i > start && body[i - 1] == b'\r' => i - 1 else i);
+
+        if(end < i) { crlf += 1; } else { lf += 1; }
+        lines.push(String::from_utf8_lossy(&body[start..end]).into_owned());
+        start = i + 1;
+    }
+
+    usize no_end = (start < body.len() => 1 else 0);
+
+    if(no_end == 1) { lines.push(String::from_utf8_lossy(&body[start..]).into_owned()); }
+
+    mut Vec<u8> out = Vec::new();
+
+    for(&String line in lines.iter()) {
+        out.extend_from_slice(line.as_bytes());
+        out.push(b'\n');
+    }
+
+    mut Vec<&str> shown = Vec::new();
+
+    for(&String line in lines.iter()) { shown.push((line.is_empty() => "(empty)" else line.as_str())); }
+    println!("{} bytes in, BOM: {}", INPUT.len(), (bom => "yes" else "no"));
+    println!("line ends: {crlf} CRLF, {lf} LF, {no_end} line with none");
+    println!("lines: {}", shown.join(" / "));
+    println!("written back with LF only: {} bytes", out.len());
+}

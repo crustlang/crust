@@ -1,0 +1,57 @@
+// expect: Cid and Ann already know each other|2 groups|Ann, Bob, Cid|Dee, Eve, Fay, Gus, Hal|Bob and Cid: same group|Ann and Hal: apart
+// Friend groups, procedural: union-find. Each person points at a parent; a person who points at themselves heads a
+// group. Finding someone's group follows the parents to the top, and joining two groups points one head at the other
+// (the larger number at the smaller, so the first person of a group stays its head). Seven friendships join eight
+// people into two groups; one friendship was already inside a group.
+// 친구 무리를 절차형으로. union-find 다. 사람마다 부모를 가리키고, 자기 자신을 가리키는 사람이 무리의 머리다. 누군가의
+// 무리를 찾으려면 부모를 따라 맨 위까지 간다. 두 무리를 합칠 때는 한 머리가 다른 머리를 가리키게 한다(큰 번호가 작은
+// 번호를. 그래서 무리의 첫 사람이 머리로 남는다). 친구 관계 일곱이 여덟 사람을 두 무리로 묶는다. 관계 하나는 이미 한
+// 무리 안에 있었다.
+
+const usize PEOPLE = 8;
+const &str NAMES[PEOPLE] = ["Ann", "Bob", "Cid", "Dee", "Eve", "Fay", "Gus", "Hal"];
+
+void main() {
+    mut usize parent[PEOPLE] = [0, 1, 2, 3, 4, 5, 6, 7];
+
+    for((usize a, usize b) in [(0, 1), (1, 2), (3, 4), (5, 6), (6, 7), (2, 0), (4, 5)]) {
+        usize head_a = head(&parent, a);
+        usize head_b = head(&parent, b);
+
+        if(head_a == head_b) {
+            println!("{} and {} already know each other", NAMES[a], NAMES[b]);
+        } else {
+            parent[head_a.max(head_b)] = head_a.min(head_b);
+        }
+    }
+
+    mut usize groups = 0;
+
+    for(usize leader in 0..PEOPLE) {
+        if(head(&parent, leader) == leader) { groups += 1; }
+    }
+    println!("{groups} groups");
+    for(usize leader in 0..PEOPLE) {
+        if(head(&parent, leader) != leader) { continue; }
+
+        mut Vec<&str> members = Vec::new();
+
+        for(usize person in 0..PEOPLE) {
+            if(head(&parent, person) == leader) { members.push(NAMES[person]); }
+        }
+        println!("{}", members.join(", "));
+    }
+    for((usize a, usize b) in [(1, 2), (0, 7)]) {
+        println!("{} and {}: {}", NAMES[a], NAMES[b], (head(&parent, a) == head(&parent, b) => "same group" else "apart"));
+    }
+}
+
+// Follows the parents up to the head of the group.
+// 부모를 따라 무리의 머리까지 올라간다.
+usize head(&[usize] parent, usize person) {
+    mut usize at = person;
+
+    while(parent[at] != at) { at = parent[at]; }
+
+    return(at);
+}

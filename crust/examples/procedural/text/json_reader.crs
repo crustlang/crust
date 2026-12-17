@@ -1,0 +1,169 @@
+// expect: keys: name, version, tags, stable, owner, deps|tags[1] = rust|deps.rustc = 1.9x|version + 1 = 3|stable: false|[1, 2: at 5: expected , or ] but the text ended|{"a" 1}: at 5: expected : after a key|[tru]: at 1: unknown word tru
+// A JSON reader, procedural: recursive descent. A Reader holds the chars and the place it has got to, and one
+// function per kind of value reads it: read_value looks at the next char and hands over to read_object,
+// read_list, read_text, read_number or read_word, which call read_value again for what they hold. A mistake comes
+// back as an Err with the place where it was found.
+// JSON 읽기를 절차형으로. 재귀 하강이다. Reader 는 char 들과 지금까지 온 자리를 들고, 값의 종류마다 함수 하나가 그것을
+// 읽는다: read_value 가 다음 char 를 보고 read_object, read_list, read_text, read_number, read_word 에 넘기고, 이것들은
+// 품은 것을 읽으려고 다시 read_value 를 부른다. 실수는 찾은 자리와 함께 Err 로 돌아온다.
+
+variant Json {
+    Null,
+    Bool(bool),
+    Number(i64),
+    Text(String),
+    List(Vec<Json>),
+    Object(Vec<(String, Json)>),
+}
+
+struct Reader {
+    Vec<char> chars;
+    usize at;
+}
+
+void main() {
+    switch(read("{\"name\": \"crust\", \"version\": 2, \"tags\": [\"c\", \"rust\"], \"stable\": false, \"owner\": null, \"deps\": {\"rustc\": \"1.9x\"}}")) {
+        Ok(Json doc) => {
+            with (Json::Object(&Vec<(String, Json)> fields) = &doc) {
+                mut Vec<&str> keys = Vec::new();
+
+                for(&(String, Json) field in fields.iter()) { keys.push(&field.0); }
+                println!("keys: {}", keys.join(", "));
+            }
+            with (Json::List(&Vec<Json> tags) = field(&doc, "tags")) {
+                with (Json::Text(&String tag) = &tags[1]) { println!("tags[1] = {tag}"); }
+            }
+            with (Json::Text(&String version) = field(field(&doc, "deps"), "rustc")) { println!("deps.rustc = {version}"); }
+            with (Json::Number(&i64 n) = field(&doc, "version")) { println!("version + 1 = {}", n + 1); }
+            with (Json::Bool(&bool b) = field(&doc, "stable")) { println!("stable: {b}"); }
+        }
+        Err(String why) => { println!("error: {why}"); }
+    }
+    for(&str bad in ["[1, 2", "{\"a\" 1}", "[tru]"]) {
+        require String why = read(bad).err() { println!("{bad}: {why}"); }
+    }
+}
+
+// The value under a key of an object, or Null.
+// 객체의 키 아래 값, 또는 Null.
+&'j Json field<'j>(&'j Json value, &str key) {
+    with (Json::Object(&Vec<(String, Json)> fields) = value) {
+        for(&(String, Json) f in fields.iter()) {
+            if(f.0 == key) { return(&f.1); }
+        }
+    }
+
+    return(&Json::Null);
+}
+
+Result<Json, String> read(&str text) {
+    mut Reader r = Reader { chars = text.chars().collect(), at = 0 };
+
+    return(read_value(&mut r));
+}
+
+void skip_spaces(&mut Reader r) {
+    while(r.at < r.chars.len() && r.chars[r.at].is_whitespace()) { r.at += 1; }
+}
+
+Result<Json, String> read_value(&mut Reader r) {
+    skip_spaces(r);
+    if(r.at >= r.chars.len()) { return(Err(format!("at {}: a value is missing", r.at))); }
+
+    char c = r.chars[r.at];
+
+    if(c == '{') { return(read_object(r)); }
+    if(c == '[') { return(read_list(r)); }
+    if(c == '"') { return(Ok(Json::Text(read_text(r)?))); }
+    if(c == '-' || c.is_ascii_digit()) { return(read_number(r)); }
+
+    return(read_word(r));
+}
+
+Result<Json, String> read_list(&mut Reader r) {
+    mut Vec<Json> items = Vec::new();
+
+    r.at += 1;
+    skip_spaces(r);
+    if(r.at < r.chars.len() && r.chars[r.at] == ']') {
+        r.at += 1;
+        return(Ok(Json::List(items)));
+    }
+    loop {
+        items.push(read_value(r)?);
+        skip_spaces(r);
+        if(r.at >= r.chars.len()) { return(Err(format!("at {}: expected , or ] but the text ended", r.at))); }
+        r.at += 1;
+        if(r.chars[r.at - 1] == ']') { return(Ok(Json::List(items))); }
+        if(r.chars[r.at - 1] != ',') { return(Err(format!("at {}: expected , or ]", r.at - 1))); }
+    }
+}
+
+Result<Json, String> read_object(&mut Reader r) {
+    mut Vec<(String, Json)> fields = Vec::new();
+
+    r.at += 1;
+    skip_spaces(r);
+    if(r.at < r.chars.len() && r.chars[r.at] == '}') {
+        r.at += 1;
+        return(Ok(Json::Object(fields)));
+    }
+    loop {
+        skip_spaces(r);
+        if(r.at >= r.chars.len() || r.chars[r.at] != '"') { return(Err(format!("at {}: expected a key in quotes", r.at))); }
+
+        String key = read_text(r)?;
+
+        skip_spaces(r);
+        if(r.at >= r.chars.len() || r.chars[r.at] != ':') { return(Err(format!("at {}: expected : after a key", r.at))); }
+        r.at += 1;
+        fields.push((key, read_value(r)?));
+        skip_spaces(r);
+        if(r.at >= r.chars.len()) { return(Err(format!("at {}: expected , or }} but the text ended", r.at))); }
+        r.at += 1;
+        if(r.chars[r.at - 1] == '}') { return(Ok(Json::Object(fields))); }
+        if(r.chars[r.at - 1] != ',') { return(Err(format!("at {}: expected , or }}", r.at - 1))); }
+    }
+}
+
+Result<String, String> read_text(&mut Reader r) {
+    usize start = r.at;
+    mut String out = String::new();
+
+    r.at += 1;
+    while(r.at < r.chars.len() && r.chars[r.at] != '"') {
+        if(r.chars[r.at] == '\\' && r.at + 1 < r.chars.len()) { r.at += 1; }
+        out.push(r.chars[r.at]);
+        r.at += 1;
+    }
+    if(r.at >= r.chars.len()) { return(Err(format!("at {start}: a text is never closed"))); }
+    r.at += 1;
+
+    return(Ok(out));
+}
+
+Result<Json, String> read_number(&mut Reader r) {
+    usize start = r.at;
+
+    r.at += 1;
+    while(r.at < r.chars.len() && r.chars[r.at].is_ascii_digit()) { r.at += 1; }
+
+    String digits = r.chars[start..r.at].iter().collect();
+
+    return(digits.parse::<i64>().map(Json::Number).map_err((std::num::ParseIntError _) -> format!("at {start}: bad number {digits}")));
+}
+
+Result<Json, String> read_word(&mut Reader r) {
+    usize start = r.at;
+
+    while(r.at < r.chars.len() && r.chars[r.at].is_ascii_alphabetic()) { r.at += 1; }
+
+    String word = r.chars[start..r.at].iter().collect();
+
+    return(choose(word.as_str()) {
+        "true" => Ok(Json::Bool(true)),
+        "false" => Ok(Json::Bool(false)),
+        "null" => Ok(Json::Null),
+        _ => Err(format!("at {start}: unknown word {word}")),
+    });
+}

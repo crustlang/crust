@@ -1,0 +1,73 @@
+// expect: generation 0:|.#....|..#...|###...|......|......|......|generation 4:|......|..#...|...#..|.###..|......|......|the glider moved one cell down and right: yes
+// Life, procedural: a grid of cells, each alive or dead. In the next generation a living cell stays alive with two
+// or three living neighbours, and a dead cell comes alive with exactly three; everything else is dead. Each step
+// builds a new grid from the old one (a cell must not see neighbours that already changed). After four steps the
+// glider has the same shape one cell further down and to the right.
+// 생명 게임을 절차형으로. 칸마다 살았거나 죽은 격자다. 다음 세대에 산 칸은 산 이웃이 둘이나 셋이면 살아남고, 죽은 칸은
+// 산 이웃이 딱 셋이면 살아난다. 나머지는 다 죽는다. 걸음마다 옛 격자로 새 격자를 만든다(이미 바뀐 이웃을 보면 안 된다).
+// 네 걸음 뒤 글라이더는 같은 모양으로 한 칸 아래, 한 칸 오른쪽에 있다.
+
+const usize SIZE = 6;
+
+void main() {
+    mut Vec<Vec<bool>> grid = Vec::init(Vec::init(false, SIZE), SIZE);
+
+    for((usize row, usize column) in [(0, 1), (1, 2), (2, 0), (2, 1), (2, 2)]) { grid[row][column] = true; }
+
+    Vec<Vec<bool>> start = grid.clone();
+
+    show(0, &grid);
+    for(usize _ in 0..4) { grid = step(&grid); }
+    show(4, &grid);
+
+    mut bool moved = true;
+
+    for(usize row in 0..SIZE - 1) {
+        for(usize column in 0..SIZE - 1) {
+            if(start[row][column] != grid[row + 1][column + 1]) { moved = false; }
+        }
+    }
+    println!("the glider moved one cell down and right: {}", (moved => "yes" else "no"));
+}
+
+Vec<Vec<bool>> step(&Vec<Vec<bool>> grid) {
+    mut Vec<Vec<bool>> next = Vec::init(Vec::init(false, SIZE), SIZE);
+
+    for(usize row in 0..SIZE) {
+        for(usize column in 0..SIZE) {
+            usize around = neighbours(grid, row, column);
+
+            next[row][column] = (grid[row][column] => around == 2 || around == 3 else around == 3);
+        }
+    }
+
+    return(next);
+}
+
+// Living cells among the eight around, the edges of the grid counting as dead.
+// 둘레 여덟 칸 중 산 칸의 수. 격자 밖은 죽은 것으로 친다.
+usize neighbours(&Vec<Vec<bool>> grid, usize row, usize column) {
+    mut usize count = 0;
+
+    for(isize down in -1..=1) {
+        for(isize right in -1..=1) {
+            isize r = row as isize + down;
+            isize c = column as isize + right;
+            bool inside = r >= 0 && c >= 0 && r < SIZE as isize && c < SIZE as isize;
+
+            if((down != 0 || right != 0) && inside && grid[r as usize][c as usize]) { count += 1; }
+        }
+    }
+
+    return(count);
+}
+
+void show(usize generation, &Vec<Vec<bool>> grid) {
+    println!("generation {generation}:");
+    for(&Vec<bool> row in grid.iter()) {
+        mut String line = String::new();
+
+        for(&bool alive in row.iter()) { line.push((*alive => '#' else '.')); }
+        println!("{line}");
+    }
+}

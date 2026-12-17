@@ -1,0 +1,108 @@
+// expect: a = 1/2, b = 3/4, c = -1/3|a + b = 5/4|a - b = -1/4|a * b = 3/8|a / b = 2/3|1/2 + 1/3 + 1/6 = 1|c < a: true
+// Fractions, object-oriented: a Fraction can only be made through Fraction::new, which reduces it, so every value in
+// the program is already in its simplest form and == can compare fields. It takes part in +, -, *, / (the ops traits),
+// in < and sorting (Ord, by cross-multiplying), in sum() (Sum), and shows itself with Display.
+// 분수를 객체지향으로. Fraction 은 Fraction::new 로만 만들 수 있고, new 가 약분한다. 그래서 프로그램의 모든 값이 이미
+// 가장 간단한 형태이고 == 가 필드를 견줄 수 있다. +, -, *, / (ops 트레이트), < 와 정렬(Ord, 엇갈려 곱해서), sum()
+// (Sum)에 끼고, Display 로 스스로를 보인다.
+
+use std::cmp::Ordering;
+use std::fmt;
+use std::iter::Sum;
+use std::ops::{Add, Div, Mul, Neg, Sub};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Fraction {
+    i64 top;
+    i64 bottom;
+}
+
+impl Fraction {
+    Fraction new(i64 top, i64 bottom) {
+        mut (i64, i64) pair = (top.abs(), bottom.abs());
+
+        while(pair.1 != 0) { pair = (pair.1, pair.0 % pair.1); }
+
+        i64 d = pair.0 * bottom.signum();
+
+        return(Fraction { top = top / d, bottom = bottom / d });
+    }
+}
+
+impl Add for Fraction {
+    typedef Fraction Output;
+
+    Fraction add(self, Fraction o) {
+        return(Fraction::new(self.top * o.bottom + o.top * self.bottom, self.bottom * o.bottom));
+    }
+}
+
+impl Neg for Fraction {
+    typedef Fraction Output;
+
+    Fraction neg(self) {
+        return(Fraction { top = -self.top, bottom = self.bottom });
+    }
+}
+
+impl Sub for Fraction {
+    typedef Fraction Output;
+
+    Fraction sub(self, Fraction o) {
+        return(self + -o);
+    }
+}
+
+impl Mul for Fraction {
+    typedef Fraction Output;
+
+    Fraction mul(self, Fraction o) {
+        return(Fraction::new(self.top * o.top, self.bottom * o.bottom));
+    }
+}
+
+impl Div for Fraction {
+    typedef Fraction Output;
+
+    Fraction div(self, Fraction o) {
+        return(self * Fraction::new(o.bottom, o.top));
+    }
+}
+
+impl Ord for Fraction {
+    Ordering cmp(&self, &Fraction o) {
+        return((self.top * o.bottom).cmp(&(o.top * self.bottom)));
+    }
+}
+
+impl PartialOrd for Fraction {
+    Option<Ordering> partial_cmp(&self, &Fraction o) {
+        return(Some(self.cmp(o)));
+    }
+}
+
+impl Sum for Fraction {
+    Fraction sum<Iterator<Item = Fraction> I>(I items) {
+        return(items.fold(Fraction::new(0, 1), (Fraction total, Fraction f) -> total + f));
+    }
+}
+
+impl fmt::Display for Fraction {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return((self.bottom == 1 => write!(f, "{}", self.top) else write!(f, "{}/{}", self.top, self.bottom)));
+    }
+}
+
+void main() {
+    Fraction a = Fraction::new(1, 2);
+    Fraction b = Fraction::new(3, 4);
+    Fraction c = Fraction::new(-2, 6);
+
+    println!("a = {a}, b = {b}, c = {c}");
+    println!("a + b = {}", a + b);
+    println!("a - b = {}", a - b);
+    println!("a * b = {}", a * b);
+    println!("a / b = {}", a / b);
+    println!("1/2 + 1/3 + 1/6 = {}", [Fraction::new(1, 2), Fraction::new(1, 3), Fraction::new(1, 6)].into_iter().sum::<Fraction>());
+    println!("c < a: {}", c < a);
+}

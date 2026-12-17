@@ -1,0 +1,75 @@
+// expect:  0- 9 | 0|10-19 | ** 1|20-29 | 0|30-39 | **** 2|40-49 | ****** 3|50-59 | ************ 6|60-69 | **************** 8|70-79 | ********** 5|80-89 | ****** 3|90-99 | **** 2|30 scores, mean 62.6, most in 60-69
+// A histogram, object-oriented: a Histogram is built empty with its bin width and number of bins, takes scores one
+// by one (add), and answers about itself: its mean, its fullest bin, the label of a bin. Drawing is Display, so the
+// caller prints it with one println!. How the counts are kept stays inside.
+// 히스토그램을 객체지향으로. Histogram 은 구간 너비와 개수로 빈 채 만들어지고, 점수를 하나씩 받으며(add), 자기에 대해
+// 답한다: 평균, 가장 찬 구간, 구간의 이름표. 그리기는 Display 라 부르는 쪽은 println! 하나로 찍는다. 개수를 어떻게
+// 두는지는 안에 머문다.
+
+use std::fmt;
+
+struct Histogram {
+    u32 width;
+    Vec<usize> bins;
+    u32 sum;
+    usize count;
+}
+
+impl Histogram {
+    Histogram new(u32 width, usize bins) {
+        return(Histogram { width, bins = Vec::init(0, bins), sum = 0, count = 0 });
+    }
+
+    // A score past the last bin goes into the last one.
+    // 마지막 구간을 넘는 점수는 마지막 구간에 든다.
+    void add(&mut self, u32 score) {
+        usize bin = (score / self.width) as usize;
+        usize last = self.bins.len() - 1;
+
+        self.bins[bin.min(last)] += 1;
+        self.sum += score;
+        self.count += 1;
+    }
+
+    f64 mean(&self) {
+        return(self.sum as f64 / self.count as f64);
+    }
+
+    usize fullest(&self) {
+        mut usize best = 0;
+
+        for(usize bin in 0..self.bins.len()) {
+            if(self.bins[bin] > self.bins[best]) { best = bin; }
+        }
+
+        return(best);
+    }
+
+    String label(&self, usize bin) {
+        u32 low = bin as u32 * self.width;
+
+        return(format!("{:>2}-{:>2}", low, low + self.width - 1));
+    }
+}
+
+impl fmt::Display for Histogram {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        for(usize bin in 0..self.bins.len()) {
+            String bar = "*".repeat(self.bins[bin] * 2);
+
+            writeln!(f, "{} | {}{}", self.label(bin), (bar.is_empty() => String::new() else bar + " "), self.bins[bin])?;
+        }
+
+        return(Ok(void));
+    }
+}
+
+void main() {
+    mut Histogram histogram = Histogram::new(10, 10);
+
+    u32 scores[30] = [55, 62, 71, 48, 90, 67, 59, 83, 34, 66, 52, 77, 61, 45, 88, 73, 58, 64, 39, 96, 50, 69, 75, 42, 81, 57, 63, 70, 18, 65];
+
+    for(u32 score in scores) { histogram.add(score); }
+    print!("{histogram}");
+    println!("{} scores, mean {:.1}, most in {}", histogram.count, histogram.mean(), histogram.label(histogram.fullest()).replace(' ', ""));
+}

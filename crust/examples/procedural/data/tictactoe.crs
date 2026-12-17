@@ -1,0 +1,74 @@
+// expect: XXXOO....: X wins|XOXOXOOXO: draw|XO.XO....: not over|best move for X on X.O.O..X.: square 6, wins
+// Tic-tac-toe, procedural: a board is nine chars, squares 0 to 8 row by row. A table of the eight lines (rows, columns,
+// diagonals) answers who has won. The best move comes from minimax: try every empty square, let the other player
+// answer as well as they can (by the same function, one level down), and keep the move whose worst outcome is best.
+// 틱택토를 절차형으로. 판은 char 아홉 개이고, 칸은 줄마다 0 부터 8 까지다. 여덟 줄(가로, 세로, 대각선)의 테이블이 누가
+// 이겼는지 답한다. 가장 좋은 수는 미니맥스에서 나온다: 빈칸마다 놓아 보고, 상대가 할 수 있는 만큼 잘 받게 하고(같은
+// 함수로, 한 단계 아래), 가장 나쁜 결과가 가장 좋은 수를 남긴다.
+
+typedef usize Line[3];
+
+const Line LINES[8] = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+
+void main() {
+    for(&str text in ["XXXOO....", "XOXOXOOXO", "XO.XO...."]) {
+        Vec<char> board = text.chars().collect();
+        char won = winner(&board);
+
+        if(won != '.') {
+            println!("{text}: {won} wins");
+        } else if(!board.contains(&'.')) {
+            println!("{text}: draw");
+        } else {
+            println!("{text}: not over");
+        }
+    }
+
+    &str text = "X.O.O..X.";
+    mut Vec<char> board = text.chars().collect();
+    mut usize best = 9;
+    mut i32 best_score = -2;
+
+    for(usize square in 0..9) {
+        if(board[square] != '.') { continue; }
+        board[square] = 'X';
+
+        i32 score = -outcome(&mut board, 'O');
+
+        board[square] = '.';
+        if(score > best_score) {
+            best = square;
+            best_score = score;
+        }
+    }
+    println!("best move for X on {text}: square {best}, {}", ["loses", "draws", "wins"][(best_score + 1) as usize]);
+}
+
+// 'X' or 'O' when one of them has a full line, '.' when nobody has.
+// 하나가 줄을 다 채웠으면 'X' 나 'O', 아무도 없으면 '.'.
+char winner(&[char] board) {
+    for(&Line line in LINES.iter()) {
+        if(board[line[0]] != '.' && board[line[0]] == board[line[1]] && board[line[1]] == board[line[2]]) { return(board[line[0]]); }
+    }
+
+    return('.');
+}
+
+// How the game ends for the player about to move, with best play on both sides: 1 a win, 0 a draw, -1 a loss.
+// 둘 다 가장 잘 둘 때, 이제 둘 차례인 쪽에게 놀이가 어떻게 끝나는가: 1 이김, 0 비김, -1 짐.
+i32 outcome(&mut Vec<char> board, char me) {
+    char won = winner(board);
+
+    if(won != '.') { return((won == me => 1 else -1)); }
+
+    mut i32 best = -2;
+
+    for(usize square in 0..9) {
+        if(board[square] != '.') { continue; }
+        board[square] = me;
+        best = best.max(-outcome(board, (me == 'X' => 'O' else 'X')));
+        board[square] = '.';
+    }
+
+    return((best == -2 => 0 else best));
+}

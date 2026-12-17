@@ -1,0 +1,58 @@
+// expect: <h1>Title</h1>|<p>Some <em>soft</em> and <strong>bold</strong> text, 1 &lt; 2.</p>|<ul>|<li>one</li>|<li>two</li>|</ul>|<p>End.</p>
+// Markdown to HTML, procedural: one pass over the lines with one flag, "inside a list". A # line is a heading, a - line
+// is a list item (the list opens before the first and closes after the last), an empty line prints nothing (it
+// still closes a list), and any other line is a paragraph. Inside a line, < and & are escaped first, then ** and *
+// pairs become tags.
+// 마크다운을 HTML 로 절차형으로. 깃발 하나("목록 안")를 들고 줄들을 한 번 걷는다. # 줄은 제목, - 줄은 목록 항목(목록은
+// 첫 항목 앞에서 열고 마지막 뒤에서 닫는다), 빈 줄은 아무것도 찍지 않고(목록은 닫는다), 다른 줄은 문단이다. 줄
+// 안에서는 < 와 & 를 먼저 이스케이프하고, 그 다음 ** 와 * 쌍이 태그가 된다.
+
+const &str TEXT = "# Title\nSome *soft* and **bold** text, 1 < 2.\n- one\n- two\n\nEnd.";
+
+void main() {
+    mut bool in_list = false;
+
+    for(&str line in TEXT.lines()) {
+        bool item = line.starts_with("- ");
+
+        if(in_list && !item) {
+            println!("</ul>");
+            in_list = false;
+        }
+        if(item && !in_list) {
+            println!("<ul>");
+            in_list = true;
+        }
+        if(item) {
+            println!("<li>{}</li>", inline(&line[2..]));
+        } else if(line.starts_with("# ")) {
+            println!("<h1>{}</h1>", inline(&line[2..]));
+        } else if(!line.is_empty()) {
+            println!("<p>{}</p>", inline(line));
+        }
+    }
+    if(in_list) { println!("</ul>"); }
+}
+
+// Escapes the text, then turns **x** into strong and *x* into em, in pairs.
+// 글을 이스케이프하고, 그 다음 **x** 를 strong 으로, *x* 를 em 으로 쌍마다 바꾼다.
+String inline(&str text) {
+    String escaped = text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+
+    return(paired(&paired(&escaped, "**", "strong"), "*", "em"));
+}
+
+String paired(&str text, &str mark, &str tag) {
+    mut String out = String::new();
+    mut bool open = false;
+
+    for((usize i, &str piece) in text.split(mark).enumerate()) {
+        if(i > 0) {
+            out.push_str(&(open => format!("</{tag}>") else format!("<{tag}>")));
+            open = !open;
+        }
+        out.push_str(piece);
+    }
+
+    return(out);
+}

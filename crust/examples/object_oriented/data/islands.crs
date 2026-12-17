@@ -1,0 +1,72 @@
+// expect: AA..B|A...B|..C..|.....|DD.EE|5 islands, sizes 3 2 1 2 2, largest 3
+// Islands, object-oriented: a Chart owns the grid and knows its neighbours (cells inside the map, up, down, left,
+// right). fill() names one island by recursion, cell by cell, and says how big it was; name_islands() walks the
+// chart and fills every unnamed land cell. The Chart draws itself with Display.
+// 섬을 객체지향으로. Chart 가 격자를 들고 제 이웃(지도 안의 위, 아래, 왼쪽, 오른쪽 칸)을 안다. fill() 은 재귀로 칸마다
+// 섬 하나에 이름을 붙이고 얼마나 컸는지 말한다. name_islands() 는 지도를 걸으며 이름 없는 땅 칸마다 채운다. Chart 는
+// Display 로 스스로를 그린다.
+
+use std::fmt;
+
+struct Chart {
+    Vec<Vec<char>> grid;
+}
+
+impl Chart {
+    Chart parse(&[&str] rows) {
+        return(Chart { grid = rows.iter().map((&&str r) -> r.chars().collect()).collect() });
+    }
+
+    Vec<(usize, usize)> neighbours(&self, usize r, usize c) {
+        mut Vec<(usize, usize)> found = Vec::new();
+
+        if(r > 0) { found.push((r - 1, c)); }
+        if(r + 1 < self.grid.len()) { found.push((r + 1, c)); }
+        if(c > 0) { found.push((r, c - 1)); }
+        if(c + 1 < self.grid[r].len()) { found.push((r, c + 1)); }
+
+        return(found);
+    }
+
+    // Names the land joined to (r, c) and answers how many cells it named.
+    // (r, c) 에 이어진 땅에 이름을 붙이고, 몇 칸에 붙였는지 답한다.
+    usize fill(&mut self, usize r, usize c, char letter) {
+        if(self.grid[r][c] != '#') { return(0); }
+        self.grid[r][c] = letter;
+
+        mut usize size = 1;
+
+        for((usize nr, usize nc) in self.neighbours(r, c)) { size += self.fill(nr, nc, letter); }
+
+        return(size);
+    }
+
+    Vec<usize> name_islands(&mut self) {
+        mut Vec<usize> sizes = Vec::new();
+
+        for(usize r in 0..self.grid.len()) {
+            for(usize c in 0..self.grid[r].len()) {
+                if(self.grid[r][c] == '#') { sizes.push(self.fill(r, c, (b'A' + sizes.len() as u8) as char)); }
+            }
+        }
+
+        return(sizes);
+    }
+}
+
+impl fmt::Display for Chart {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        for(&Vec<char> row in self.grid.iter()) { writeln!(f, "{}", row.iter().collect::<String>())?; }
+
+        return(Ok(void));
+    }
+}
+
+void main() {
+    mut Chart chart = Chart::parse(&["##..#", "#...#", "..#..", ".....", "##.##"]);
+    Vec<usize> sizes = chart.name_islands();
+
+    print!("{chart}");
+    println!("{} islands, sizes {}, largest {}", sizes.len(), sizes.iter().map((&usize s) -> s.to_string()).collect::<Vec<String>>().join(" "),
+        sizes.iter().max().copied().unwrap_or(0));
+}

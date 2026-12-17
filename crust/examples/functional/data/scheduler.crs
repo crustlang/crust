@@ -1,0 +1,50 @@
+// expect: run backup (priority 3, came 2nd)|run deploy (priority 3, came 5th)|run email (priority 2, came 1st)|run report (priority 2, came 4th)|run cleanup (priority 1, came 3rd)|5 tasks done
+// A scheduler, functional: the order to run is just the tasks sorted by a key. The key is (Reverse(priority),
+// arrival): sorting puts the higher priority first and, among equals, the earlier arrival. The tasks are numbered
+// with enumerate, sorted by that key into a new list (the no-mut quicksort below), and mapped to their lines.
+// 스케줄러를 함수형으로. 도는 순서는 그냥 열쇠로 정렬한 일들이다. 열쇠는 (Reverse(우선순위), 도착) 이다. 정렬하면
+// 우선순위가 높은 것이 앞에, 같으면 먼저 온 것이 앞에 온다. 일에 enumerate 로 번호를 매기고, 그 열쇠로 정렬한 새 목록을
+// 만들고(아래의 mut 없는 퀵정렬), 저마다의 줄로 바꾼다.
+
+use std::cmp::Reverse;
+
+typedef (Reverse<u8>, usize, &'static str) Keyed;
+
+void main() {
+    Vec<Keyed> keyed = [("email", 2), ("backup", 3), ("cleanup", 1), ("report", 2), ("deploy", 3)].into_iter().enumerate()
+        .map(((usize at, (&'static str name, u8 priority))) -> (Reverse(priority), at + 1, name))
+        .collect();
+    Vec<Keyed> order = sorted(&keyed);
+
+    order.iter().for_each((&Keyed task) ->
+        println!("run {} (priority {}, came {})", task.2, task.0.0, ordinal(task.1)));
+    println!("{} tasks done", order.len());
+}
+
+// Quicksort with no mut, as in basics/sorting.crs.
+// mut 없는 퀵정렬(basics/sorting.crs 와 같다).
+Vec<T> sorted<PartialOrd + Clone T>(&[T] items) {
+    Vec<T> found = choose(items) {
+        [] => Vec::new(),
+        [auto pivot, auto rest @ ..] => {
+            Vec<T> smaller = rest.iter().filter((&&T item) -> *item < pivot).cloned().collect();
+            Vec<T> larger = rest.iter().filter((&&T item) -> *item >= pivot).cloned().collect();
+
+            yield sorted(&smaller).into_iter().chain(std::iter::once(pivot.clone())).chain(sorted(&larger)).collect();
+        }
+    };
+
+    return(found);
+}
+
+// 1st, 2nd, 3rd, 4th …
+String ordinal(usize number) {
+    &str suffix = choose(number % 10) {
+        1 if number % 100 != 11 => "st",
+        2 if number % 100 != 12 => "nd",
+        3 if number % 100 != 13 => "rd",
+        _ => "th",
+    };
+
+    return(format!("{number}{suffix}"));
+}

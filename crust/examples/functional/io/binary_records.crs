@@ -1,0 +1,54 @@
+// expect: packed 3 records into 49 bytes|bytes 0..14: 01 00 00 00 03 61 6e 6e 2c 01 00 00 00 00|checksum 0x4f|read back: #1 ann 3.00|read back: #2 bob 12.50|read back: #300 cid 0.99|one byte changed: checksum does not match
+// Binary records, functional: packing a record is a concat of its fields' bytes, and the buffer is a flat_map over
+// the records. Reading is recursion on what is left of the buffer: one record is taken from the front and the rest
+// is read the same way; each take hands back the value and the bytes after it, so nothing keeps a moving offset.
+// 이진 레코드를 함수형으로. 레코드 묶기는 필드 바이트들의 concat 이고, 버퍼는 레코드들에 대한 flat_map 이다. 읽기는
+// 버퍼의 남은 부분에 대한 재귀다. 앞에서 레코드 하나를 꺼내고 나머지를 같은 방식으로 읽는다. 꺼낼 때마다 값과 그 뒤의
+// 바이트를 돌려주니, 움직이는 위치를 들고 다니는 것이 없다.
+
+typedef (u32, &'static str, u64) Record;
+
+const Record RECORDS[3] = [(1, "ann", 300), (2, "bob", 1250), (300, "cid", 99)];
+
+void main() {
+    Vec<u8> body = RECORDS.iter().flat_map((&Record record) -> packed(*record)).collect();
+    Vec<u8> buffer = [body.clone(), Vec::from([checksum(&body)])].concat();
+    Vec<String> start = buffer[..14].iter().map((&u8 byte) -> format!("{byte:02x}")).collect();
+    Vec<u8> broken = buffer.iter().enumerate().map(((usize at, &u8 byte)) -> (at == 5 => b'A' else *byte)).collect();
+
+    println!("packed {} records into {} bytes", RECORDS.len(), buffer.len());
+    println!("bytes 0..14: {}", start.join(" "));
+    println!("checksum 0x{:02x}", buffer[buffer.len() - 1]);
+    read(&buffer).unwrap_or_default().iter().for_each((&(u32, String, u64) record) ->
+        println!("read back: #{} {} {}.{:02}", record.0, record.1, record.2 / 100, record.2 % 100));
+    println!("one byte changed: {}", (read(&broken).is_none() => "checksum does not match" else "read anyway"));
+}
+
+Vec<u8> packed(Record record) {
+    return([&record.0.to_le_bytes()[..], &[record.1.len() as u8], record.1.as_bytes(), &record.2.to_le_bytes()].concat());
+}
+
+u8 checksum(&[u8] bytes) {
+    return(bytes.iter().fold(0, (u8 sum, &u8 byte) -> sum.wrapping_add(*byte)));
+}
+
+Option<Vec<(u32, String, u64)>> read(&[u8] buffer) {
+    return(buffer.split_last().filter((&(&u8, &[u8]) split) -> checksum(split.1) == *split.0).and_then(((&u8 _, &[u8] body)) -> records(body)));
+}
+
+// Every record in the bytes, one from the front and then the rest.
+// 바이트 속 레코드 전부. 앞에서 하나, 그 다음 나머지.
+Option<Vec<(u32, String, u64)>> records(&[u8] bytes) {
+    return((bytes.is_empty() => Some(Vec::new()) else record(bytes).and_then((((u32, String, u64) first, &[u8] rest)) ->
+        records(rest).map((Vec<(u32, String, u64)> others) -> [Vec::from([first]), others].concat()))));
+}
+
+Option<((u32, String, u64), &[u8])> record(&[u8] bytes) {
+    (&[u8] id, &[u8] rest) = bytes.split_at_checked(4)?;
+    (&[u8] length, &[u8] rest) = rest.split_at_checked(1)?;
+    (&[u8] name, &[u8] rest) = rest.split_at_checked(length[0] as usize)?;
+    (&[u8] cents, &[u8] rest) = rest.split_at_checked(8)?;
+
+    return(Some(((u32::from_le_bytes(id.try_into().ok()?), String::from_utf8_lossy(name).to_string(),
+        u64::from_le_bytes(cents.try_into().ok()?)), rest)));
+}

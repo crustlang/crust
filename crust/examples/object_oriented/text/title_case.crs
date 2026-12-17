@@ -1,0 +1,67 @@
+// expect: The Lord of the Rings|A Tale of Two Cities|War and Peace|To Be or Not to Be|Of Mice and Men
+// Title case, object-oriented: a Style holds its own list of small words, so another house style is another value,
+// not other code. A Title is made from plain text with a style and shows itself in title case with Display; a Word
+// knows whether it is small and how to capitalize itself.
+// 제목 대소문자를 객체지향으로. Style 은 제 작은 단어 목록을 드니, 다른 표기 규칙은 다른 코드가 아니라 다른 값이다.
+// Title 은 맨 글과 스타일로 만들고 Display 로 제목 대소문자로 스스로를 보인다. Word 는 자기가 작은 단어인지와 스스로를
+// 대문자로 시작하게 하는 법을 안다.
+
+use std::fmt;
+
+struct Style {
+    Vec<&'static str> small;
+}
+
+struct Word<'t> {
+    &'t str text;
+}
+
+impl Word<'_> {
+    bool small_in(&self, &Style style) {
+        return(self.text in style.small);
+    }
+
+    String capitalized(&self) {
+        mut std::str::Chars<'_> chars = self.text.chars();
+
+        require char first = chars.next() else { return(String::new()); }
+
+        return(format!("{}{}", first.to_uppercase(), chars.as_str()));
+    }
+}
+
+struct Title<'t> {
+    Vec<Word<'t>> words;
+    &'t Style style;
+}
+
+impl<'t> Title<'t> {
+    Title<'t> new(&'t str text, &'t Style style) {
+        return(Title { words = text.split_whitespace().map((&'t str w) -> Word { text = w }).collect(), style });
+    }
+}
+
+impl fmt::Display for Title<'_> {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        usize last = self.words.len().saturating_sub(1);
+
+        for((usize i, &Word w) in self.words.iter().enumerate()) {
+            if(i > 0) { write!(f, " ")?; }
+            if(i != 0 && i != last && w.small_in(self.style)) {
+                write!(f, "{}", w.text)?;
+            } else {
+                write!(f, "{}", w.capitalized())?;
+            }
+        }
+
+        return(Ok(void));
+    }
+}
+
+void main() {
+    Style style = Style { small = Vec::from(["a", "an", "the", "and", "or", "of", "to", "in"]) };
+
+    for(&str text in ["the lord of the rings", "a tale of two cities", "war and peace", "to be or not to be", "of mice and men"]) {
+        println!("{}", Title::new(text, &style));
+    }
+}

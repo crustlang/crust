@@ -1,0 +1,54 @@
+// expect: SOS -> ... --- ...|back: SOS|hello crust -> .... . .-.. .-.. --- / -.-. .-. ..- ... -|back: HELLO CRUST|... --- ..--- -> SO?
+// Morse code, procedural: one table of 26 codes, in letter order, serves both ways. Encoding looks a letter up by its
+// place in the alphabet (letter - 'A'); decoding searches the table for the code and turns the place back into a
+// letter. Letters are split by a space and words by " / "; a code that is not in the table comes back as '?'.
+// 모스 부호를 절차형으로. 글자 순서로 된 26 개 부호의 테이블 하나가 양쪽으로 쓰인다. 인코딩은 글자를 알파벳 안의 자리로
+// 찾고(letter - 'A'), 디코딩은 테이블에서 부호를 찾아 그 자리를 다시 글자로 바꾼다. 글자는 빈칸으로, 단어는 " / " 로
+// 나눈다. 테이블에 없는 부호는 '?' 로 돌아온다.
+
+const &str CODES[26] = [
+    ".-", "-...", "-.-.", "-..", ".", "..-.", "--.", "....", "..", ".---", "-.-", ".-..", "--",
+    "-.", "---", ".--.", "--.-", ".-.", "...", "-", "..-", "...-", ".--", "-..-", "-.--", "--..",
+];
+
+void main() {
+    for(&str text in ["SOS", "hello crust"]) {
+        String code = encode(text);
+
+        println!("{text} -> {code}");
+        println!("back: {}", decode(&code));
+    }
+    println!("... --- ..--- -> {}", decode("... --- ..---"));
+}
+
+String encode(&str text) {
+    mut String out = String::new();
+
+    for(&str word in text.split_whitespace()) {
+        if(!out.is_empty()) { out.push_str(" / "); }
+        for((usize i, char c) in word.to_ascii_uppercase().chars().enumerate()) {
+            if(i > 0) { out.push(' '); }
+            if(c.is_ascii_uppercase()) { out.push_str(CODES[(c as u8 - b'A') as usize]); }
+        }
+    }
+
+    return(out);
+}
+
+String decode(&str code) {
+    mut String out = String::new();
+
+    for(&str word in code.split(" / ")) {
+        if(!out.is_empty()) { out.push(' '); }
+        for(&str letter in word.split_whitespace()) {
+            mut char found = '?';
+
+            for(usize i in 0..CODES.len()) {
+                if(CODES[i] == letter) { found = (b'A' + i as u8) as char; }
+            }
+            out.push(found);
+        }
+    }
+
+    return(out);
+}

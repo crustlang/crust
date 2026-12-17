@@ -1,0 +1,57 @@
+// expect: a = 1/2, b = 3/4, c = -1/3|a + b = 5/4|a - b = -1/4|a * b = 3/8|a / b = 2/3|1/2 + 1/3 + 1/6 = 1|c < a: true
+// Fractions, procedural: a fraction is a numerator and a denominator, always kept reduced (divided by their greatest
+// common divisor, Euclid's way) with the sign on top. Adding cross-multiplies, multiplying multiplies across, and
+// dividing multiplies by the flipped fraction. A whole number is shown without its /1.
+// 분수를 절차형으로. 분수는 분자와 분모이고, 늘 약분해 둔다(유클리드 방식으로 최대공약수로 나눈다). 부호는 분자에 둔다.
+// 더하기는 엇갈려 곱하고, 곱하기는 가로로 곱하며, 나누기는 뒤집은 분수를 곱한다. 정수는 /1 없이 보인다.
+
+struct Fraction {
+    i64 top;
+    i64 bottom;
+}
+
+void main() {
+    Fraction a = make(1, 2);
+    Fraction b = make(3, 4);
+    Fraction c = make(-2, 6);
+
+    println!("a = {}, b = {}, c = {}", show(&a), show(&b), show(&c));
+    println!("a + b = {}", show(&add(&a, &b)));
+    println!("a - b = {}", show(&add(&a, &make(-b.top, b.bottom))));
+    println!("a * b = {}", show(&multiply(&a, &b)));
+    println!("a / b = {}", show(&multiply(&a, &make(b.bottom, b.top))));
+    println!("1/2 + 1/3 + 1/6 = {}", show(&add(&add(&make(1, 2), &make(1, 3)), &make(1, 6))));
+    println!("c < a: {}", less(&c, &a));
+}
+
+i64 gcd(i64 a, i64 b) {
+    mut (i64, i64) pair = (a.abs(), b.abs());
+
+    while(pair.1 != 0) { pair = (pair.1, pair.0 % pair.1); }
+
+    return(pair.0);
+}
+
+// Reduced, with the sign on top; the bottom must not be 0.
+// 약분하고 부호는 위에. 아래는 0 이면 안 된다.
+Fraction make(i64 top, i64 bottom) {
+    i64 d = gcd(top, bottom) * bottom.signum();
+
+    return(Fraction { top = top / d, bottom = bottom / d });
+}
+
+Fraction add(&Fraction a, &Fraction b) {
+    return(make(a.top * b.bottom + b.top * a.bottom, a.bottom * b.bottom));
+}
+
+Fraction multiply(&Fraction a, &Fraction b) {
+    return(make(a.top * b.top, a.bottom * b.bottom));
+}
+
+bool less(&Fraction a, &Fraction b) {
+    return(a.top * b.bottom < b.top * a.bottom);
+}
+
+String show(&Fraction f) {
+    return((f.bottom == 1 => f.top.to_string() else format!("{}/{}", f.top, f.bottom)));
+}

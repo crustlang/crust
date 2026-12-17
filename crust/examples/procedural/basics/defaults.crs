@@ -1,0 +1,38 @@
+// expect: default: 127.0.0.1:8080, 4 workers, debug off|dev: 127.0.0.1:3000, 4 workers, debug on|live: 0.0.0.0:80, 16 workers, debug off|bad: port 0 is not allowed
+// Defaults, procedural: a Settings struct, one function that gives the default values, and the struct update form
+// { field = value, ...base }: name only the fields that differ and take the rest from another value. A check
+// function looks the result over before it is used.
+// 기본값을 절차형으로. Settings 구조체 하나, 기본값을 주는 함수 하나, 그리고 구조체 갱신 형태 { 필드 = 값, ...base }:
+// 다른 필드만 적고 나머지는 다른 값에서 가져온다. 검사 함수가 결과를 쓰기 전에 살핀다.
+
+struct Settings {
+    &'static str host;
+    u16 port;
+    u32 workers;
+    bool debug;
+}
+
+void main() {
+    Settings base = defaults();
+    Settings dev = Settings { port = 3000, debug = true, ...defaults() };
+    Settings live = Settings { host = "0.0.0.0", port = 80, workers = 16, ...defaults() };
+    Settings bad = Settings { port = 0, ...defaults() };
+
+    for((&str name, &Settings s) in [("default", &base), ("dev", &dev), ("live", &live), ("bad", &bad)]) {
+        switch(check(s)) {
+            Ok(void _) => { println!("{name}: {}:{}, {} workers, debug {}", s.host, s.port, s.workers, (s.debug => "on" else "off")); }
+            Err(String why) => { println!("{name}: {why}"); }
+        }
+    }
+}
+
+Settings defaults() {
+    return(Settings { host = "127.0.0.1", port = 8080, workers = 4, debug = false });
+}
+
+Result<void, String> check(&Settings s) {
+    if(s.port == 0) { return(Err(String::from("port 0 is not allowed"))); }
+    if(s.workers == 0) { return(Err(String::from("at least one worker is needed"))); }
+
+    return(Ok(void));
+}

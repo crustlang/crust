@@ -22,11 +22,11 @@ struct Item {
 }
 
 void main() {
-    Vec<Item> start = vec![
+    Vec<Item> start = Vec::from([
         Item { name = "apple", count = 10, price = 500 },
         Item { name = "pear", count = 2, price = 900 },
         Item { name = "cola", count = 5, price = 1200 },
-    ];
+    ]);
     (Vec<Item> items, Vec<String> log) = EVENTS.iter().fold((start, Vec::new()), ((Vec<Item> items, Vec<String> log), &Event event) -> applied(items, log, event));
 
     log.iter().chain(report(&items).iter()).for_each((&String line) -> println!("{line}"));

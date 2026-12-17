@@ -1,0 +1,37 @@
+// expect: 0000: 48 65 6c 6c 6f 2c 20 43  Hello, C|0008: 52 75 73 74 21 0a 00 01  Rust!...|0010: ff 65 6e 64              .end|20 bytes, 4 not printable
+// A hex dump, procedural: bytes are shown eight to a line, each line with its offset, the bytes in hex, and the
+// same bytes as text where a byte is a printable letter (a dot where it is not). A short last line is padded so its
+// text lines up. The input is a byte string with a newline, a zero, a one and 0xff in it.
+// 헥스 덤프를 절차형으로. 바이트를 한 줄에 여덟 개씩 보인다. 줄마다 오프셋, 16 진수로 쓴 바이트, 그리고 같은 바이트를
+// 글자로 쓴다 (찍을 수 없는 바이트는 점). 짧은 마지막 줄은 글자 쪽이 맞도록 칸을 채운다. 입력은 줄바꿈, 0, 1, 0xff 가
+// 든 바이트 문자열이다.
+
+const usize WIDTH = 8;
+
+void main() {
+    &[u8] data = b"Hello, CRust!\n\x00\x01\xffend";
+    mut usize hidden = 0;
+    mut usize at = 0;
+
+    while(at < data.len()) {
+        usize end = (at + WIDTH).min(data.len());
+        mut String hex = String::new();
+        mut String text = String::new();
+
+        for(usize i in at..end) {
+            u8 byte = data[i];
+
+            if(i > at) { hex.push(' '); }
+            hex.push_str(&format!("{byte:02x}"));
+            if(byte.is_ascii_graphic() || byte == b' ') {
+                text.push(byte as char);
+            } else {
+                text.push('.');
+                hidden += 1;
+            }
+        }
+        println!("{at:04x}: {hex:<23}  {text}");
+        at = end;
+    }
+    println!("{} bytes, {hidden} not printable", data.len());
+}

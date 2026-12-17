@@ -1,0 +1,32 @@
+// expect: "": crc32 00000000, adler32 00000001|"123456789": crc32 cbf43926, adler32 091e01de|"hello crust": crc32 effba7fa, adler32 19da0466|one bit changed: crc32 2e75783a
+// Checksums, functional: both are folds over the bytes. The CRC table is a map over 0..256, each entry a fold of
+// eight steps; the CRC itself folds the bytes through the table, starting from all ones and flipping the result.
+// Adler-32 folds a pair of sums. Changing one bit is a map over the bytes with the index of the one to flip.
+// 검사값을 함수형으로. 둘 다 바이트들에 대한 fold 다. CRC 테이블은 0..256 에 대한 map 이고, 항목마다 여덟 걸음의
+// fold 다. CRC 자체는 모두 1 에서 시작해 바이트들을 테이블에 거쳐 fold 하고 결과를 뒤집는다. Adler-32 는 합 한 쌍을
+// fold 한다. 비트 하나 바꾸기는 뒤집을 자리의 인덱스를 가진, 바이트들에 대한 map 이다.
+
+void main() {
+    Vec<u32> table = (0..256).map((u32 n) -> (0..8).fold(n, (u32 c, i32 _) -> ((c & 1) == 1 => 0xEDB88320 ^ (c >> 1) else c >> 1))).collect();
+
+    ["", "123456789", "hello crust"].into_iter()
+        .for_each((&str text) -> println!("\"{text}\": crc32 {:08x}, adler32 {:08x}", crc32(&table, text.as_bytes()), adler32(text.as_bytes())));
+
+    Vec<u8> changed = b"hello crust".iter().enumerate().map(((usize i, &u8 b)) -> (i == 0 => b ^ 1 else *b)).collect();
+
+    println!("one bit changed: crc32 {:08x}", crc32(&table, &changed));
+}
+
+u32 crc32(&[u32] table, &[u8] bytes) {
+    return(!bytes.iter().fold(0xFFFFFFFF, (u32 crc, &u8 b) -> table[((crc ^ *b as u32) & 0xFF) as usize] ^ (crc >> 8)));
+}
+
+u32 adler32(&[u8] bytes) {
+    (u32 a, u32 b) = bytes.iter().fold((1, 0), ((u32, u32) sums, &u8 byte) -> {
+        u32 a = (sums.0 + *byte as u32) % 65521;
+
+        return((a, (sums.1 + a) % 65521));
+    });
+
+    return((b << 16) | a);
+}

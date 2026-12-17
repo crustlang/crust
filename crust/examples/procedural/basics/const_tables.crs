@@ -1,0 +1,71 @@
+// expect: squares: 0 1 4 9 16 25 36 49 64 81|crc32 of "123456789": cbf43926|fib(50) = 12586269025|all three worked out while compiling
+// Tables made while compiling, procedural: a const function runs inside the compiler when its result is given to a
+// const, so the program starts with the finished table and does no work for it at run time. Inside a const function
+// there are no for loops (they need iterators), so the loops are while loops over an index, as in C.
+// 컴파일하며 만드는 테이블을 절차형으로. const 함수는 그 결과를 const 에 줄 때 컴파일러 안에서 돈다. 그래서 프로그램은
+// 다 만든 테이블을 들고 시작하고, 실행 중에는 그것을 위해 하는 일이 없다. const 함수 안에는 for 루프가 없으니(반복자가
+// 필요하다), 루프는 C 처럼 인덱스에 대한 while 이다.
+
+typedef u32 Squares[10];
+typedef u32 CrcTable[256];
+
+const Squares SQUARES = squares();
+const CrcTable CRC = crc_table();
+const u64 FIB_50 = fib(50);
+
+void main() {
+    mut String shown = String::new();
+
+    for(u32 s in SQUARES) { shown.push_str(&format!(" {s}")); }
+    println!("squares:{shown}");
+
+    mut u32 crc = 0xFFFFFFFF;
+
+    for(u8 b in b"123456789".iter().copied()) { crc = CRC[((crc ^ b as u32) & 0xFF) as usize] ^ (crc >> 8); }
+    println!("crc32 of \"123456789\": {:08x}", !crc);
+    println!("fib(50) = {FIB_50}");
+    println!("all three worked out while compiling");
+}
+
+const Squares squares() {
+    mut Squares table = {0};
+    mut usize i = 0;
+
+    while(i < 10) {
+        table[i] = (i * i) as u32;
+        i += 1;
+    }
+
+    return(table);
+}
+
+const CrcTable crc_table() {
+    mut CrcTable table = {0};
+    mut usize n = 0;
+
+    while(n < 256) {
+        mut u32 c = n as u32;
+        mut usize step = 0;
+
+        while(step < 8) {
+            c = ((c & 1) == 1 => 0xEDB88320 ^ (c >> 1) else c >> 1);
+            step += 1;
+        }
+        table[n] = c;
+        n += 1;
+    }
+
+    return(table);
+}
+
+const u64 fib(u32 n) {
+    mut (u64, u64) pair = (0, 1);
+    mut u32 i = 0;
+
+    while(i < n) {
+        pair = (pair.1, pair.0 + pair.1);
+        i += 1;
+    }
+
+    return(pair.0);
+}

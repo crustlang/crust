@@ -1,0 +1,85 @@
+// expect: 6 jobs, at most 2 at once|jobs done: 6|most running at the same time: 2
+// A semaphore, object-oriented: a Semaphore hands out a Permit from acquire(), sleeping while none is free, and the
+// Permit gives itself back when it is dropped, so a job cannot forget to return it, even if it fails. A Gauge counts
+// how many jobs are running and remembers the most at once; the jobs only hold a Permit while they work.
+// 세마포어를 객체지향으로. Semaphore 는 acquire() 에서 Permit 을 내주고, 빈 것이 없는 동안 잔다. Permit 은 버려질 때
+// 스스로를 돌려주니, 일이 실패해도 돌려주기를 잊을 수 없다. Gauge 는 일이 몇 개 돌고 있는지 세고 한꺼번에 가장 많았던
+// 수를 기억한다. 일은 하는 동안만 Permit 을 쥔다.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::Duration;
+
+struct Semaphore {
+    Mutex<usize> free;
+    Condvar changed;
+}
+
+// Holding one makes a job one of the few allowed to run; dropping it lets the next one in.
+// 하나를 쥐면 돌아도 되는 몇 안 되는 일 가운데 하나가 된다. 버리면 다음 것이 들어온다.
+struct Permit<'s> {
+    &'s Semaphore semaphore;
+}
+
+impl Semaphore {
+    Semaphore new(usize permits) {
+        return(Semaphore { free = Mutex::new(permits), changed = Condvar::new() });
+    }
+
+    Permit<'_> acquire(&self) {
+        mut MutexGuard<usize> free = self.free.lock().unwrap_or_else(PoisonError::into_inner);
+
+        while(*free == 0) { free = self.changed.wait(free).unwrap_or_else(PoisonError::into_inner); }
+        *free -= 1;
+
+        return(Permit { semaphore = self });
+    }
+}
+
+impl Drop for Permit<'_> {
+    void drop(&mut self) {
+        *self.semaphore.free.lock().unwrap_or_else(PoisonError::into_inner) += 1;
+        self.semaphore.changed.notify_one();
+    }
+}
+
+#[derive(Default)]
+struct Gauge {
+    AtomicUsize running;
+    AtomicUsize most;
+    AtomicUsize done;
+}
+
+impl Gauge {
+    void start(&self) {
+        usize now = self.running.fetch_add(1, Ordering::SeqCst) + 1;
+
+        self.most.fetch_max(now, Ordering::SeqCst);
+    }
+
+    void finish(&self) {
+        self.running.fetch_sub(1, Ordering::SeqCst);
+        self.done.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+void main() {
+    Semaphore semaphore = Semaphore::new(2);
+    Gauge gauge = Gauge::default();
+
+    thread::scope((&thread::Scope<'_, '_> scope) -> {
+        for(usize _ in 0..6) {
+            scope.spawn(() -> {
+                with (Permit _permit = semaphore.acquire()) {
+                    gauge.start();
+                    thread::sleep(Duration::from_millis(30));
+                    gauge.finish();
+                }
+            });
+        }
+    });
+    println!("6 jobs, at most 2 at once");
+    println!("jobs done: {}", gauge.done.load(Ordering::SeqCst));
+    println!("most running at the same time: {}", gauge.most.load(Ordering::SeqCst));
+}

@@ -1,0 +1,83 @@
+// expect: a =|1 2 3|4 5 6|a transposed =|1 4|2 5|3 6|a times its transpose =|14 32|32 77|rotate (0, 1) by 90 = (-1, 0)|rotated four times is the identity: yes
+// Matrices, procedural: a matrix is rows of numbers in a Vec, and every operation is loops over row and column
+// numbers, the way it is written on paper. Multiplying takes, for each cell, a row of the left matrix and a column
+// of the right one and adds up their products. A quarter turn, applied four times, gives the identity back.
+// 행렬을 절차형으로. 행렬은 Vec 에 든 숫자 줄들이고, 연산은 모두 행과 열 번호에 대한 루프다(종이에 쓰는 그대로).
+// 곱하기는 칸마다 왼쪽 행렬의 줄 하나와 오른쪽 행렬의 열 하나를 골라 곱한 것들을 더한다. 4분의 1 바퀴 돌리기를 네 번
+// 하면 단위 행렬로 돌아온다.
+
+typedef Vec<Vec<i64>> Matrix;
+
+void main() {
+    Matrix a = Vec::from([Vec::from([1, 2, 3]), Vec::from([4, 5, 6])]);
+    Matrix turned = transposed(&a);
+
+    show("a", &a);
+    show("a transposed", &turned);
+    show("a times its transpose", &times(&a, &turned));
+
+    Matrix quarter = Vec::from([Vec::from([0, -1]), Vec::from([1, 0])]);
+    Matrix point = Vec::from([Vec::from([0]), Vec::from([1])]);
+    Matrix moved = times(&quarter, &point);
+
+    println!("rotate (0, 1) by 90 = ({}, {})", moved[0][0], moved[1][0]);
+
+    mut Matrix power = identity(2);
+
+    for(usize _ in 0..4) { power = times(&power, &quarter); }
+    println!("rotated four times is the identity: {}", (power == identity(2) => "yes" else "no"));
+}
+
+Matrix transposed(&Matrix m) {
+    mut Matrix found = Vec::new();
+
+    for(usize column in 0..m[0].len()) {
+        mut Vec<i64> row = Vec::new();
+
+        for(usize line in 0..m.len()) { row.push(m[line][column]); }
+        found.push(row);
+    }
+
+    return(found);
+}
+
+// Each cell: a row of left times a column of right, added up.
+// 칸마다: left 의 줄과 right 의 열을 곱해 더한다.
+Matrix times(&Matrix left, &Matrix right) {
+    mut Matrix found = Vec::new();
+
+    for(usize row in 0..left.len()) {
+        mut Vec<i64> line = Vec::new();
+
+        for(usize column in 0..right[0].len()) {
+            mut i64 sum = 0;
+
+            for(usize k in 0..right.len()) { sum += left[row][k] * right[k][column]; }
+            line.push(sum);
+        }
+        found.push(line);
+    }
+
+    return(found);
+}
+
+Matrix identity(usize size) {
+    mut Matrix found = Vec::init(Vec::init(0, size), size);
+
+    for(usize at in 0..size) { found[at][at] = 1; }
+
+    return(found);
+}
+
+void show(&str name, &Matrix m) {
+    println!("{name} =");
+    for(&Vec<i64> row in m.iter()) {
+        mut String line = String::new();
+
+        for(&i64 cell in row.iter()) {
+            if(!line.is_empty()) { line.push(' '); }
+            line.push_str(&cell.to_string());
+        }
+        println!("{line}");
+    }
+}

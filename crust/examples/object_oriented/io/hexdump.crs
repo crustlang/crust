@@ -1,0 +1,61 @@
+// expect: 0000: 48 65 6c 6c 6f 2c 20 43  Hello, C|0008: 52 75 73 74 21 0a 00 01  Rust!...|0010: ff 65 6e 64              .end|20 bytes, 4 not printable
+// A hex dump, object-oriented: a Dump borrows the bytes and hands out its lines as Row values (an iterator over
+// chunks). A Row knows its offset and its bytes and shows itself with Display; a Byte wrapper knows whether it can
+// be printed. The Dump also answers how many bytes in it cannot be shown.
+// 헥스 덤프를 객체지향으로. Dump 는 바이트를 빌려 들고 줄들을 Row 값으로 내준다(조각들에 대한 반복자). Row 는 오프셋과
+// 바이트를 알고 Display 로 스스로를 보인다. Byte 감싸개는 자기가 찍힐 수 있는지 안다. Dump 는 보일 수 없는 바이트가 몇
+// 개인지도 답한다.
+
+use std::fmt;
+
+const usize WIDTH = 8;
+
+#[derive(Clone, Copy)]
+struct Byte {
+    u8 value;
+}
+
+impl Byte {
+    bool printable(self) {
+        return(self.value.is_ascii_graphic() || self.value == b' ');
+    }
+
+    char shown(self) {
+        return((self.printable() => self.value as char else '.'));
+    }
+}
+
+struct Row<'d> {
+    usize offset;
+    &'d [u8] bytes;
+}
+
+impl fmt::Display for Row<'_> {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        String hex = self.bytes.iter().map((&u8 b) -> format!("{b:02x}")).collect::<Vec<String>>().join(" ");
+        String text = self.bytes.iter().map((&u8 b) -> (Byte { value = *b }).shown()).collect();
+
+        return(write!(f, "{:04x}: {hex:<23}  {text}", self.offset));
+    }
+}
+
+struct Dump<'d> {
+    &'d [u8] data;
+}
+
+impl<'d> Dump<'d> {
+    impl Iterator<Item = Row<'d>> rows(&self) {
+        return(self.data.chunks(WIDTH).enumerate().map(((usize number, &'d [u8] bytes)) -> Row { offset = number * WIDTH, bytes }));
+    }
+
+    usize hidden(&self) {
+        return(self.data.iter().filter((&&u8 b) -> !(Byte { value = **b }).printable()).count());
+    }
+}
+
+void main() {
+    Dump dump = Dump { data = b"Hello, CRust!\n\x00\x01\xffend" };
+
+    for(Row row in dump.rows()) { println!("{row}"); }
+    println!("{} bytes, {} not printable", dump.data.len(), dump.hidden());
+}

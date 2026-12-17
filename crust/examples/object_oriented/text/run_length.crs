@@ -1,0 +1,91 @@
+// expect: aaabccdddd -> 3a1b2c4d -> aaabccdddd|WWWWWWWWWWWWBWWW -> 12W1B3W -> WWWWWWWWWWWWBWWW|x -> 1x -> x|(empty) -> (empty) -> (empty)|3a2 -> broken at the end
+// Run-length coding, object-oriented: a Run is one letter and how many times it comes. Runs is a list of them that
+// can be made from plain text (Runs::from_text), from packed text (Runs::parse, which can fail) and that can give
+// either back (to_text, Display for the packed form). Each object does one thing; main only joins them up.
+// 런 길이 부호화를 객체지향으로. Run 은 글자 하나와 그 횟수다. Runs 는 그 목록이고, 보통 글에서(Runs::from_text),
+// 압축된 글에서(Runs::parse, 실패할 수 있다) 만들 수 있으며, 둘 다 다시 내놓는다(to_text, 압축된 형태는 Display).
+// 객체는 저마다 한 가지 일을 하고, main 은 이어 붙이기만 한다.
+
+use std::fmt;
+
+struct Run {
+    char letter;
+    usize count;
+}
+
+struct Runs {
+    Vec<Run> list;
+}
+
+impl Runs {
+    Runs from_text(&str text) {
+        mut Vec<Run> list = Vec::new();
+
+        for(char letter in text.chars()) {
+            switch(list.last_mut()) {
+                Some(&mut Run run) if run.letter == letter => { run.count += 1; }
+                _ => { list.push(Run { letter, count = 1 }); }
+            }
+        }
+
+        return(Runs { list });
+    }
+
+    // Packed text back into runs; None when it ends in digits with no letter after them.
+    // 압축된 글을 다시 Run 들로. 숫자로 끝나고 그 뒤에 글자가 없으면 None.
+    Option<Runs> parse(&str packed) {
+        mut Vec<Run> list = Vec::new();
+        mut usize count = 0;
+        mut bool waiting = false;
+
+        for(char letter in packed.chars()) {
+            require u32 digit = letter.to_digit(10) {
+                count = count * 10 + digit as usize;
+                waiting = true;
+            } else {
+                list.push(Run { letter, count });
+                count = 0;
+                waiting = false;
+            }
+        }
+
+        return((waiting => None else Some(Runs { list })));
+    }
+
+    String to_text(&self) {
+        mut String found = String::new();
+
+        for(&Run run in self.list.iter()) {
+            for(usize _ in 0..run.count) { found.push(run.letter); }
+        }
+
+        return(found);
+    }
+}
+
+impl fmt::Display for Runs {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        for(&Run run in self.list.iter()) { write!(f, "{}{}", run.count, run.letter)?; }
+
+        return(Ok(void));
+    }
+}
+
+void main() {
+    for(&str text in ["aaabccdddd", "WWWWWWWWWWWWBWWW", "x", ""]) {
+        String packed = Runs::from_text(text).to_string();
+
+        switch(Runs::parse(&packed)) {
+            Some(Runs back) => { println!("{} -> {} -> {}", shown(text), shown(&packed), shown(&back.to_text())); }
+            None => { println!("{} -> {} -> broken", shown(text), shown(&packed)); }
+        }
+    }
+    switch(Runs::parse("3a2")) {
+        Some(Runs back) => { println!("3a2 -> {}", back.to_text()); }
+        None => { println!("3a2 -> broken at the end"); }
+    }
+}
+
+&str shown(&str text) {
+    return((text.is_empty() => "(empty)" else text));
+}

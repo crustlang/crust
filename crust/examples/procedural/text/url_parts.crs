@@ -1,0 +1,81 @@
+// expect: scheme: https|user: zetop|host: wordpedia.net|port: 8443|path: /dict/spleen|query: lang=ko, audio=1|fragment: top|http://localhost/ -> host localhost, port 80, path /|mailto:someone -> error: no // after the scheme
+// URL parts, procedural: a URL is cut from the outside in. The scheme ends at "://"; the fragment starts at '#'
+// and the query at '?'; the path starts at the first '/' after the host; a user sits before '@' and a port after
+// ':'. A missing port falls back to the scheme's usual one. Each cut is a find and two slices of the same string.
+// URL 조각을 절차형으로. URL 은 바깥에서 안으로 자른다. scheme 은 "://" 에서 끝나고, fragment 는 '#' 에서, query 는
+// '?' 에서 시작한다. path 는 호스트 뒤의 첫 '/' 에서 시작하고, 사용자는 '@' 앞에, 포트는 ':' 뒤에 있다. 포트가 없으면
+// scheme 의 흔한 포트로 돌아간다. 자르기마다 find 하나와 같은 문자열의 조각 둘이다.
+
+struct Url {
+    String scheme;
+    String user;
+    String host;
+    u16 port;
+    String path;
+    Vec<(String, String)> query;
+    String fragment;
+}
+
+void main() {
+    switch(parse("https://zetop@wordpedia.net:8443/dict/spleen?lang=ko&audio=1#top")) {
+        Ok(Url url) => {
+            println!("scheme: {}", url.scheme);
+            println!("user: {}", url.user);
+            println!("host: {}", url.host);
+            println!("port: {}", url.port);
+            println!("path: {}", url.path);
+
+            mut Vec<String> pairs = Vec::new();
+
+            for(&(String, String) pair in url.query.iter()) { pairs.push(format!("{}={}", pair.0, pair.1)); }
+            println!("query: {}", pairs.join(", "));
+            println!("fragment: {}", url.fragment);
+        }
+        Err(String why) => { println!("error: {why}"); }
+    }
+    for(&str text in ["http://localhost/", "mailto:someone"]) {
+        switch(parse(text)) {
+            Ok(Url url) => { println!("{text} -> host {}, port {}, path {}", url.host, url.port, url.path); }
+            Err(String why) => { println!("{text} -> error: {why}"); }
+        }
+    }
+}
+
+Result<Url, String> parse(&str text) {
+    require usize colon = text.find("://") else { return(Err(String::from("no // after the scheme"))); }
+
+    mut Url url = Url { scheme = text[..colon].to_string(), user = String::new(), host = String::new(), port = 0, path = String::from("/"), query = Vec::new(), fragment = String::new() };
+    mut &str rest = &text[colon + 3..];
+
+    require usize hash = rest.find('#') {
+        url.fragment = rest[hash + 1..].to_string();
+        rest = &rest[..hash];
+    }
+    require usize question = rest.find('?') {
+        for(&str pair in rest[question + 1..].split('&')) {
+            require usize equals = pair.find('=') { url.query.push((pair[..equals].to_string(), pair[equals + 1..].to_string())); }
+        }
+        rest = &rest[..question];
+    }
+    require usize slash = rest.find('/') {
+        url.path = rest[slash..].to_string();
+        rest = &rest[..slash];
+    }
+    require usize at = rest.find('@') {
+        url.user = rest[..at].to_string();
+        rest = &rest[at + 1..];
+    }
+    switch(rest.find(':')) {
+        Some(usize port_at) => {
+            require u16 port = rest[port_at + 1..].parse().ok() else { return(Err(format!("bad port in {rest}"))); }
+            url.port = port;
+            url.host = rest[..port_at].to_string();
+        }
+        None => {
+            url.port = (url.scheme == "https" => 443 else 80);
+            url.host = rest.to_string();
+        }
+    }
+
+    return(Ok(url));
+}

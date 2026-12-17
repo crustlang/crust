@@ -1,0 +1,87 @@
+// expect: 42 = 42|-17 = -17|0x1F = 31|0b1010_1010 = 170|0o755 = 493|1_000_000 = 1000000|0x = error: no digits after the prefix|12a = error: 'a' is not a base 10 digit|0b102 = error: '2' is not a base 2 digit
+// Number literals, object-oriented: a Literal is read with FromStr, and every way it can go wrong is a LiteralError
+// variant that shows itself. A Base enum knows its prefix and its radix, so adding hexadecimal's cousins is one more
+// name in Base::ALL.
+// 수 글자를 객체지향으로. Literal 은 FromStr 로 읽고, 잘못될 수 있는 모든 방식은 스스로를 보이는 LiteralError 의
+// variant 다. Base enum 은 제 머리와 진법을 아니, 16 진법의 사촌을 더하려면 Base::ALL 에 이름 하나면 된다.
+
+use std::fmt;
+use std::str::FromStr;
+
+enum Base {
+    Binary,
+    Octal,
+    Decimal,
+    Hex,
+}
+
+impl Base {
+    const Base ALL[3] = [Base::Hex, Base::Binary, Base::Octal];
+
+    &'static str prefix(self) {
+        return(choose(self) {
+            Base::Binary => "0b",
+            Base::Octal => "0o",
+            Base::Decimal => "",
+            Base::Hex => "0x",
+        });
+    }
+
+    u32 radix(self) {
+        return(choose(self) {
+            Base::Binary => 2,
+            Base::Octal => 8,
+            Base::Decimal => 10,
+            Base::Hex => 16,
+        });
+    }
+}
+
+variant LiteralError {
+    NoDigits,
+    BadDigit(char, u32),
+}
+
+impl fmt::Display for LiteralError {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(choose(self) {
+            LiteralError::NoDigits => write!(f, "no digits after the prefix"),
+            LiteralError::BadDigit(&char c, &u32 radix) => write!(f, "'{c}' is not a base {radix} digit"),
+        });
+    }
+}
+
+struct Literal {
+    i64 value;
+}
+
+impl FromStr for Literal {
+    typedef LiteralError Err;
+
+    Result<Literal, LiteralError> from_str(&str text) {
+        bool negative = text.starts_with('-');
+        &str unsigned = (negative => &text[1..] else text);
+        Base base = Base::ALL.iter().copied().find((&Base b) -> unsigned.starts_with(b.prefix())).unwrap_or(Base::Decimal);
+        &str digits = &unsigned[base.prefix().len()..];
+
+        if(digits.is_empty()) { return(Err(LiteralError::NoDigits)); }
+
+        mut i64 value = 0;
+
+        for(char c in digits.chars().filter((&char c) -> *c != '_')) {
+            require u32 d = c.to_digit(base.radix()) else { return(Err(LiteralError::BadDigit(c, base.radix()))); }
+            value = value * base.radix() as i64 + d as i64;
+        }
+
+        return(Ok(Literal { value = (negative => -value else value) }));
+    }
+}
+
+void main() {
+    for(&str text in ["42", "-17", "0x1F", "0b1010_1010", "0o755", "1_000_000", "0x", "12a", "0b102"]) {
+        switch(text.parse::<Literal>()) {
+            Ok(Literal l) => { println!("{text} = {}", l.value); }
+            Err(LiteralError e) => { println!("{text} = error: {e}"); }
+        }
+    }
+}

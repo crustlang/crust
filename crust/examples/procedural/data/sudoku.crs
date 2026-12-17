@@ -1,0 +1,88 @@
+// expect: 1 . . .|. . 3 .|. 4 . .|. . . 2|solved:|1 3 2 4|4 2 3 1|2 4 1 3|3 1 4 2|check: fine|with a 3 in the top left: row 1 has 3 twice
+// A small sudoku, procedural: a 4 x 4 grid in 2 x 2 boxes, 0 for an empty cell. The solver finds the first empty cell,
+// tries 1 to 4 there, and goes on to the next empty cell with each number that fits; when nothing fits it backs up
+// (backtracking, by recursion). The checker looks at every row, column and box for a number seen twice.
+// 작은 스도쿠를 절차형으로. 2 x 2 상자로 된 4 x 4 격자이고, 빈칸은 0 이다. 푸는 함수는 첫 빈칸을 찾아 거기에 1 부터
+// 4 까지 넣어 보고, 맞는 수마다 다음 빈칸으로 간다. 아무것도 맞지 않으면 되돌아간다(재귀로 하는 되돌아가기). 검사하는
+// 함수는 모든 줄, 칸, 상자에서 두 번 나온 수를 찾는다.
+
+const usize SIZE = 4;
+
+typedef u8 Grid[SIZE][SIZE];
+
+void main() {
+    mut Grid grid = [[1, 0, 0, 0], [0, 0, 3, 0], [0, 4, 0, 0], [0, 0, 0, 2]];
+
+    show(&grid);
+    if(solve(&mut grid)) {
+        println!("solved:");
+        show(&grid);
+    }
+    println!("check: {}", check(&grid));
+    grid[0][0] = 3;
+    println!("with a 3 in the top left: {}", check(&grid));
+}
+
+void show(&Grid grid) {
+    for(usize r in 0..SIZE) {
+        mut String line = String::new();
+
+        for(usize c in 0..SIZE) {
+            if(c > 0) { line.push(' '); }
+            line.push((grid[r][c] == 0 => '.' else (b'0' + grid[r][c]) as char));
+        }
+        println!("{line}");
+    }
+}
+
+bool fits(&Grid grid, usize row, usize col, u8 value) {
+    for(usize i in 0..SIZE) {
+        if(grid[row][i] == value || grid[i][col] == value) { return(false); }
+    }
+    for(usize r in row / 2 * 2..row / 2 * 2 + 2) {
+        for(usize c in col / 2 * 2..col / 2 * 2 + 2) {
+            if(grid[r][c] == value) { return(false); }
+        }
+    }
+
+    return(true);
+}
+
+bool solve(&mut Grid grid) {
+    for(usize r in 0..SIZE) {
+        for(usize c in 0..SIZE) {
+            if(grid[r][c] != 0) { continue; }
+            for(u8 value in 1..=SIZE as u8) {
+                if(fits(grid, r, c, value)) {
+                    grid[r][c] = value;
+                    if(solve(grid)) { return(true); }
+                    grid[r][c] = 0;
+                }
+            }
+
+            return(false);
+        }
+    }
+
+    return(true);
+}
+
+// "fine", or the first row, column or box with a number in it twice.
+// "fine", 또는 수가 두 번 든 첫 줄, 칸, 상자.
+String check(&Grid grid) {
+    for(usize kind in 0..3) {
+        for(usize n in 0..SIZE) {
+            mut usize seen[SIZE + 1] = {0};
+
+            for(usize i in 0..SIZE) {
+                (usize r, usize c) = (kind == 0 => (n, i) else (kind == 1 => (i, n) else (n / 2 * 2 + i / 2, n % 2 * 2 + i % 2)));
+                usize value = grid[r][c] as usize;
+
+                seen[value] += 1;
+                if(seen[value] == 2) { return(format!("{} {} has {value} twice", ["row", "column", "box"][kind], n + 1)); }
+            }
+        }
+    }
+
+    return(String::from("fine"));
+}

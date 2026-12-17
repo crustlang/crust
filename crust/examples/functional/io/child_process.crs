@@ -1,0 +1,43 @@
+// expect: sort gave: apple, banana, cherry|wc counted 3 lines|no-such-program: not found
+// Child processes, functional: running a program is one chain of Results: spawn, write the input, wait, decode. Each
+// and_then runs only if the step before worked, so any failure comes out at the end as the Err. The three questions
+// are then a list of (label, program, how to read the reply), mapped to lines.
+// 자식 프로세스를 함수형으로. 프로그램 돌리기는 Result 사슬 하나다: 띄우고, 입력을 쓰고, 기다리고, 풀어 읽는다.
+// and_then 마다 앞 걸음이 됐을 때만 도니, 어떤 실패든 끝에서 Err 로 나온다. 세 물음은 그 다음 (라벨, 프로그램, 답 읽는
+// 법)의 목록이고 줄로 map 한다.
+
+use std::io::Write;
+use std::process::{Child, Command, Output, Stdio};
+
+const &str WORDS = "cherry\napple\nbanana\n";
+
+void main() {
+    (&str, &str, &[&str], String fn(String)) asks[3] = [
+        ("sort gave: ", "sort", &[], joined),
+        ("wc counted ", "wc", &["-l"], counted),
+        ("no-such-program: ", "no-such-program", &[], joined),
+    ];
+
+    asks.into_iter()
+        .map(((&str label, &str program, &[&str] args, String fn(String) read)) -> format!("{label}{}", run(program, args, WORDS).map_or_else(why, read)))
+        .for_each((String line) -> println!("{line}"));
+}
+
+std::io::Result<String> run(&str program, &[&str] args, &str input) {
+    return(Command::new(program).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()
+        .and_then((mut Child child) -> child.stdin.take().map_or(Ok(void), (mut std::process::ChildStdin s) -> s.write_all(input.as_bytes())).map((void _) -> child))
+        .and_then(Child::wait_with_output)
+        .map((Output out) -> String::from_utf8_lossy(&out.stdout).into_owned()));
+}
+
+String joined(String text) {
+    return(text.lines().collect::<Vec<&str>>().join(", "));
+}
+
+String counted(String text) {
+    return(format!("{} lines", text.trim()));
+}
+
+String why(std::io::Error e) {
+    return((e.kind() == std::io::ErrorKind::NotFound => String::from("not found") else String::from("failed")));
+}

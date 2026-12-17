@@ -1,0 +1,63 @@
+// expect: a...bc..def.g|....indent|name....x|widths: 13 10 9
+// Tabs to spaces, object-oriented: a TabStops value knows its width and answers how far a tab at a given column must
+// go; an Expander uses it, taking the column from what it has written. Another width is another TabStops, and
+// nothing else changes. A Line remembers its expanded text and shows itself with the spaces as dots.
+// 탭을 빈칸으로 객체지향으로. TabStops 값은 제 너비를 알고, 주어진 칸의 탭이 얼마나 가야 하는지 답한다. Expander 는
+// 그것을 쓰고, 칸은 지금까지 쓴 것에서 얻는다. 다른 너비는 다른 TabStops 이고, 그 밖에 바뀌는 것은 없다. Line 은 펼친
+// 글을 기억하고 빈칸을 점으로 해 스스로를 보인다.
+
+use std::fmt;
+
+struct TabStops {
+    usize every;
+}
+
+impl TabStops {
+    usize spaces_at(&self, usize column) {
+        return(self.every - column % self.every);
+    }
+}
+
+struct Expander {
+    TabStops stops;
+}
+
+impl Expander {
+    Line expand(&self, &str text) {
+        mut String out = String::new();
+
+        for(char c in text.chars()) {
+            if(c == '\t') {
+                out.push_str(&" ".repeat(self.stops.spaces_at(out.chars().count())));
+            } else {
+                out.push(c);
+            }
+        }
+
+        return(Line { text = out });
+    }
+}
+
+struct Line {
+    String text;
+}
+
+impl Line {
+    usize width(&self) {
+        return(self.text.chars().count());
+    }
+}
+
+impl fmt::Display for Line {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "{}", self.text.replace(' ', ".")));
+    }
+}
+
+void main() {
+    Expander expander = Expander { stops = TabStops { every = 4 } };
+    Vec<Line> lines = ["a\tbc\tdef\tg", "\tindent", "name\tx"].iter().map((&&str t) -> expander.expand(t)).collect();
+
+    for(&Line line in lines.iter()) { println!("{line}"); }
+    println!("widths: {}", lines.iter().map((&Line l) -> l.width().to_string()).collect::<Vec<String>>().join(" "));
+}

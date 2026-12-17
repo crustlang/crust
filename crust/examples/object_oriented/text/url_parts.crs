@@ -1,0 +1,101 @@
+// expect: scheme: https|user: zetop|host: wordpedia.net|port: 8443|path: /dict/spleen|query: lang=ko, audio=1|fragment: top|http://localhost/ -> host localhost, port 80, path /|mailto:someone -> error: no // after the scheme
+// URL parts, object-oriented: Url implements FromStr, so a URL is read with text.parse::<Url>() and a failure is a
+// UrlError that shows itself. The Url borrows nothing: it owns its parts, answers port() with the scheme's usual port
+// when none was given, and finds a query value by its name.
+// URL 조각을 객체지향으로. Url 이 FromStr 를 구현하니, URL 은 text.parse::<Url>() 로 읽고, 실패는 스스로를 보이는
+// UrlError 다. Url 은 아무것도 빌리지 않는다: 제 조각들을 갖고, 포트가 없으면 port() 에 scheme 의 흔한 포트로 답하며,
+// query 값을 이름으로 찾는다.
+
+use std::fmt;
+use std::str::FromStr;
+
+variant UrlError {
+    NoScheme,
+    BadPort(String),
+}
+
+impl fmt::Display for UrlError {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(choose(self) {
+            UrlError::NoScheme => write!(f, "no // after the scheme"),
+            UrlError::BadPort(&String text) => write!(f, "bad port in {text}"),
+        });
+    }
+}
+
+#[derive(Default)]
+struct Url {
+    String scheme;
+    String user;
+    String host;
+    Option<u16> port;
+    String path;
+    Vec<(String, String)> query;
+    String fragment;
+}
+
+impl Url {
+    u16 port(&self) {
+        return(self.port.unwrap_or((self.scheme == "https" => 443 else 80)));
+    }
+
+    String query_line(&self) {
+        return(self.query.iter().map((&(String, String) pair) -> format!("{}={}", pair.0, pair.1)).collect::<Vec<String>>().join(", "));
+    }
+}
+
+impl FromStr for Url {
+    typedef UrlError Err;
+
+    Result<Url, UrlError> from_str(&str text) {
+        require (&str scheme, &str rest) = text.split_once("://") else { return(Err(UrlError::NoScheme)); }
+
+        mut Url url = Url { scheme = scheme.to_string(), path = String::from("/"), ...Url::default() };
+        mut &str rest = rest;
+
+        require (&str before, &str fragment) = rest.split_once('#') {
+            url.fragment = fragment.to_string();
+            rest = before;
+        }
+        require (&str before, &str query) = rest.split_once('?') {
+            url.query = query.split('&').filter_map((&str pair) -> pair.split_once('=')).map(((&str k, &str v)) -> (k.to_string(), v.to_string())).collect();
+            rest = before;
+        }
+        require usize slash = rest.find('/') {
+            url.path = rest[slash..].to_string();
+            rest = &rest[..slash];
+        }
+        require (&str user, &str after) = rest.split_once('@') {
+            url.user = user.to_string();
+            rest = after;
+        }
+        require (&str host, &str port) = rest.split_once(':') {
+            url.port = Some(port.parse().map_err((std::num::ParseIntError _) -> UrlError::BadPort(rest.to_string()))?);
+            rest = host;
+        }
+        url.host = rest.to_string();
+
+        return(Ok(url));
+    }
+}
+
+void main() {
+    switch("https://zetop@wordpedia.net:8443/dict/spleen?lang=ko&audio=1#top".parse::<Url>()) {
+        Ok(Url url) => {
+            println!("scheme: {}", url.scheme);
+            println!("user: {}", url.user);
+            println!("host: {}", url.host);
+            println!("port: {}", url.port());
+            println!("path: {}", url.path);
+            println!("query: {}", url.query_line());
+            println!("fragment: {}", url.fragment);
+        }
+        Err(UrlError e) => { println!("error: {e}"); }
+    }
+    for(&str text in ["http://localhost/", "mailto:someone"]) {
+        switch(text.parse::<Url>()) {
+            Ok(Url url) => { println!("{text} -> host {}, port {}, path {}", url.host, url.port(), url.path); }
+            Err(UrlError e) => { println!("{text} -> error: {e}"); }
+        }
+    }
+}

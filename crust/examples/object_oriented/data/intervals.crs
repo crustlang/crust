@@ -1,0 +1,102 @@
+// expect: busy: 09:00-10:30, 11:00-12:00, 13:00-15:15, 16:00-16:30|free: 10:30-11:00, 12:00-13:00, 15:15-16:00, 16:30-18:00|longest free: 16:30-18:00 (90 min)
+// Intervals, object-oriented: a Span is a start and an end that knows its length, whether it overlaps another, and
+// how to show itself as clock times. A Calendar collects meetings for a working day and answers busy() (merged
+// spans) and free() (the gaps between them); main never sees raw minutes.
+// 구간을 객체지향으로. Span 은 시작과 끝이고, 제 길이, 다른 구간과 겹치는지, 시각으로 보이는 법을 안다. Calendar 는
+// 하루 일하는 시간에 대한 회의를 모아 busy()(합친 구간)와 free()(그 사이 틈)에 답한다. main 은 날것의 분을 보지 않는다.
+
+use std::fmt;
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Span {
+    u32 start;
+    u32 end;
+}
+
+impl Span {
+    Span at(u32 hours, u32 mins, u32 end_hours, u32 end_mins) {
+        return(Span { start = hours * 60 + mins, end = end_hours * 60 + end_mins });
+    }
+
+    u32 length(self) {
+        return(self.end - self.start);
+    }
+
+    bool touches(self, Span other) {
+        return(other.start <= self.end);
+    }
+}
+
+impl fmt::Display for Span {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "{:02}:{:02}-{:02}:{:02}", self.start / 60, self.start % 60, self.end / 60, self.end % 60));
+    }
+}
+
+struct Calendar {
+    Span day;
+    Vec<Span> meetings;
+}
+
+impl Calendar {
+    Calendar new(Span day) {
+        return(Calendar { day, meetings = Vec::new() });
+    }
+
+    void book(&mut self, Span meeting) {
+        self.meetings.push(meeting);
+    }
+
+    // The meetings sorted and merged: one that touches the last merged span stretches it.
+    // 정렬해서 합친 회의들. 마지막으로 합친 구간에 닿는 회의는 그것을 늘린다.
+    Vec<Span> busy(&self) {
+        mut Vec<Span> sorted = self.meetings.clone();
+        mut Vec<Span> merged = Vec::new();
+
+        sorted.sort();
+        for(Span meeting in sorted) {
+            switch(merged.last_mut()) {
+                Some(&mut Span last) if last.touches(meeting) => { last.end = last.end.max(meeting.end); }
+                _ => { merged.push(meeting); }
+            }
+        }
+
+        return(merged);
+    }
+
+    Vec<Span> free(&self) {
+        mut Vec<Span> gaps = Vec::new();
+        mut u32 from = self.day.start;
+
+        for(Span meeting in self.busy()) {
+            if(meeting.start > from) { gaps.push(Span { start = from, end = meeting.start }); }
+            from = from.max(meeting.end);
+        }
+        if(from < self.day.end) { gaps.push(Span { start = from, end = self.day.end }); }
+
+        return(gaps);
+    }
+}
+
+String listed(&[Span] spans) {
+    Vec<String> shown = spans.iter().map((&Span span) -> span.to_string()).collect();
+
+    return(shown.join(", "));
+}
+
+void main() {
+    mut Calendar calendar = Calendar::new(Span::at(9, 0, 18, 0));
+
+    Span meetings[6] = [Span::at(13, 0, 14, 0), Span::at(9, 0, 10, 0), Span::at(16, 0, 16, 30), Span::at(9, 30, 10, 30), Span::at(13, 45, 15, 15),
+        Span::at(11, 0, 12, 0)];
+
+    for(Span meeting in meetings) { calendar.book(meeting); }
+
+    Vec<Span> free = calendar.free();
+
+    println!("busy: {}", listed(&calendar.busy()));
+    println!("free: {}", listed(&free));
+    require &Span longest = free.iter().rev().max_by_key((&&Span span) -> span.length()) {
+        println!("longest free: {longest} ({} min)", longest.length());
+    }
+}

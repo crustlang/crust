@@ -1,0 +1,105 @@
+// expect: 한글 CRust: 12 bytes, 8 chars|한글 -> ㅎㅏㄴㄱㅡㄹ|삐약이 -> ㅃㅣㅇㅑㄱㅇㅣ|워드페디아 -> ㅇㅝㄷㅡㅍㅔㄷㅣㅇㅏ|ㅎ+ㅏ+ㄴ -> 한|initials ㄷㅇ: 다음, 도움, 단어
+// Hangul, object-oriented: a Syllable is the three letter numbers of one Korean syllable. It is made from a char
+// (TryFrom, which fails for anything that is not a syllable), turns back into a char (From), and shows its letters
+// with Display. A Word wraps a &str and answers for its letters and its first consonants.
+// 한글을 객체지향으로. Syllable 은 한글 음절 하나의 세 글자 번호다. char 에서 만들고(TryFrom. 음절이 아닌 것에는
+// 실패한다), 다시 char 로 바뀌고(From), Display 로 제 글자들을 보인다. Word 는 &str 을 감싸고 제 글자들과 초성들에
+// 답한다.
+
+use std::fmt;
+
+const char INITIALS[19] = ['ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+
+const char VOWELS[21] = [
+    'ㅏ', 'ㅐ', 'ㅑ', 'ㅒ', 'ㅓ', 'ㅔ', 'ㅕ', 'ㅖ', 'ㅗ', 'ㅘ', 'ㅙ', 'ㅚ', 'ㅛ', 'ㅜ', 'ㅝ', 'ㅞ', 'ㅟ', 'ㅠ', 'ㅡ', 'ㅢ', 'ㅣ',
+];
+
+const char FINALS[28] = [
+    ' ', 'ㄱ', 'ㄲ', 'ㄳ', 'ㄴ', 'ㄵ', 'ㄶ', 'ㄷ', 'ㄹ', 'ㄺ', 'ㄻ', 'ㄼ', 'ㄽ', 'ㄾ', 'ㄿ', 'ㅀ', 'ㅁ', 'ㅂ', 'ㅄ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅊ',
+    'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ',
+];
+
+#[derive(Clone, Copy)]
+struct Syllable {
+    usize initial;
+    usize vowel;
+    usize last;
+}
+
+impl Syllable {
+    const u32 FIRST = 0xAC00;
+
+    // From the letters themselves; None when one of them is not in its table.
+    // 글자들 자체에서. 그 가운데 하나가 제 테이블에 없으면 None.
+    Option<Syllable> of(char initial, char vowel, char last) {
+        return(Some(Syllable {
+            initial = INITIALS.iter().position((&char c) -> *c == initial)?,
+            vowel = VOWELS.iter().position((&char c) -> *c == vowel)?,
+            last = FINALS.iter().position((&char c) -> *c == last)?,
+        }));
+    }
+
+    char initial_letter(self) {
+        return(INITIALS[self.initial]);
+    }
+}
+
+impl TryFrom<char> for Syllable {
+    typedef char Error;
+
+    Result<Syllable, char> try_from(char c) {
+        usize index = (c as u32).wrapping_sub(Syllable::FIRST) as usize;
+
+        return((index < 11172 => Ok(Syllable { initial = index / 588, vowel = index % 588 / 28, last = index % 28 }) else Err(c)));
+    }
+}
+
+impl From<Syllable> for char {
+    char from(Syllable s) {
+        return(char::from_u32(Syllable::FIRST + ((s.initial * 21 + s.vowel) * 28 + s.last) as u32).unwrap_or('?'));
+    }
+}
+
+impl fmt::Display for Syllable {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        write!(f, "{}{}", INITIALS[self.initial], VOWELS[self.vowel])?;
+        if(self.last > 0) { write!(f, "{}", FINALS[self.last])?; }
+
+        return(Ok(void));
+    }
+}
+
+struct Word<'w> {
+    &'w str text;
+}
+
+impl Word<'_> {
+    String letters(&self) {
+        mut String out = String::new();
+
+        for(char c in self.text.chars()) {
+            switch(Syllable::try_from(c)) {
+                Ok(Syllable s) => { out.push_str(&s.to_string()); }
+                Err(char other) => { out.push(other); }
+            }
+        }
+
+        return(out);
+    }
+
+    String initials(&self) {
+        return(self.text.chars().filter_map((char c) -> Syllable::try_from(c).ok()).map(Syllable::initial_letter).collect());
+    }
+}
+
+void main() {
+    &str sample = "한글 CRust";
+
+    println!("{sample}: {} bytes, {} chars", sample.len(), sample.chars().count());
+    for(&str text in ["한글", "삐약이", "워드페디아"]) { println!("{text} -> {}", (Word { text }).letters()); }
+    require Syllable made = Syllable::of('ㅎ', 'ㅏ', 'ㄴ') { println!("ㅎ+ㅏ+ㄴ -> {}", char::from(made)); }
+
+    Vec<&str> found = ["사과", "다음", "도움", "바나나", "딸기", "단어"].into_iter().filter((&&str text) -> (Word { text = *text }).initials() == "ㄷㅇ").collect();
+
+    println!("initials ㄷㅇ: {}", found.join(", "));
+}

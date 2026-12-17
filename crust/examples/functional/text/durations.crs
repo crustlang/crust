@@ -1,0 +1,44 @@
+// expect: 3723s = 1h 02m 03s|59s = 59s|90061s = 1d 01h 01m 01s|0s = 0s|1h30m = 5400s|2d = 172800s|1h 5m = 3900s|3x: unknown unit 'x'|h: a number is missing before 'h'|45: a unit is missing after 45
+// Durations, functional: writing is a scan over the units that carries the seconds still left and hands out each
+// unit's count; skip_while drops the leading zeros. Reading is a try_fold over the chars that carries the total and
+// the digits so far, so the first bad char ends the fold as an Err; a last check catches digits left without a unit.
+// 기간을 함수형으로. 쓰기는 단위들에 대한 scan 이고, 아직 남은 초를 넘기며 단위마다 제 개수를 내준다. skip_while 이
+// 앞의 0 들을 뺀다. 읽기는 char 들에 대한 try_fold 이고, 합계와 지금까지의 숫자들을 넘긴다. 그래서 처음 나쁜 char 가
+// fold 를 Err 로 끝낸다. 마지막 검사가 단위 없이 남은 숫자들을 잡는다.
+
+const (char, u64) UNITS[4] = [('d', 86400), ('h', 3600), ('m', 60), ('s', 1)];
+
+void main() {
+    [3723, 59, 90061, 0].into_iter().for_each((u64 seconds) -> println!("{seconds}s = {}", written(seconds)));
+    ["1h30m", "2d", "1h 5m", "3x", "h", "45"].into_iter()
+        .for_each((&str text) -> println!("{}", read(text).map_or_else((String why) -> format!("{text}: {why}"), (u64 s) -> format!("{text} = {s}s"))));
+}
+
+String written(u64 seconds) {
+    Vec<(char, u64)> counts = UNITS.iter()
+        .scan(seconds, (&mut u64 left, &(char, u64) unit) -> {
+            u64 count = *left / unit.1;
+
+            *left %= unit.1;
+            return(Some((unit.0, count)));
+        })
+        .skip_while((&(char, u64) c) -> c.1 == 0 && c.0 != 's')
+        .collect();
+
+    return(counts.iter().enumerate()
+        .map(((usize i, &(char unit, u64 count))) -> (i == 0 => format!("{count}{unit}") else format!("{count:02}{unit}")))
+        .collect::<Vec<String>>()
+        .join(" "));
+}
+
+Result<u64, String> read(&str text) {
+    (u64 total, String rest) = text.chars().filter((&char c) -> *c != ' ').try_fold((0, String::new()), ((u64, String) state, char c) ->
+        choose(UNITS.iter().find((&&(char, u64) u) -> u.0 == c)) {
+            _ if c.is_ascii_digit() => Ok((state.0, state.1 + &c.to_string())),
+            None => Err(format!("unknown unit '{c}'")),
+            Some(_) if state.1.is_empty() => Err(format!("a number is missing before '{c}'")),
+            Some(&(char _, u64 size)) => Ok((state.0 + state.1.parse::<u64>().unwrap_or(0) * size, String::new())),
+        })?;
+
+    return((rest.is_empty() => Ok(total) else Err(format!("a unit is missing after {rest}"))));
+}

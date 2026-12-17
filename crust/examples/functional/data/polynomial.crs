@@ -1,0 +1,46 @@
+// expect: p = 3x^2 + 2x - 1|q = x - 4|p + q = 3x^2 + 3x - 5|p * q = 3x^3 - 10x^2 - 9x + 4|p(2) = 15|p' = 6x + 2
+// Polynomials, functional: each operation is an expression over the coefficient lists. A sum zips two lists padded
+// to one length; a product gives each place k the sum of a[i] * b[k - i]; the value is a fold from the top (Horner);
+// the derivative is an enumerate and a map. Showing is a filter of the nonzero terms and a map of each to its text.
+// 다항식을 함수형으로. 연산마다 계수 목록에 대한 식이다. 합은 한 길이로 채운 두 목록을 zip 한다. 곱은 자리 k 마다
+// a[i] * b[k - i] 의 합을 준다. 값은 위에서부터의 fold 다(호너). 미분은 enumerate 와 map 이다. 보이기는 0 이 아닌 항의
+// filter 와 항마다 제 글로 가는 map 이다.
+
+void main() {
+    i64 p[3] = [-1, 2, 3];
+    i64 q[2] = [-4, 1];
+
+    [("p", show(&p)), ("q", show(&q)), ("p + q", show(&add(&p, &q))), ("p * q", show(&multiply(&p, &q))),
+        ("p(2)", value_at(&p, 2).to_string()), ("p'", show(&derivative(&p)))]
+        .iter()
+        .for_each((&(&str, String) line) -> println!("{} = {}", line.0, line.1));
+}
+
+Vec<i64> add(&[i64] a, &[i64] b) {
+    return((0..a.len().max(b.len())).map((usize i) -> a.get(i).unwrap_or(&0) + b.get(i).unwrap_or(&0)).collect());
+}
+
+Vec<i64> multiply(&[i64] a, &[i64] b) {
+    return((0..a.len() + b.len() - 1).map((usize k) -> (0..=k).filter(move (&usize i) -> *i < a.len() && k - *i < b.len()).map((usize i) -> a[i] * b[k - i]).sum()).collect());
+}
+
+i64 value_at(&[i64] p, i64 x) {
+    return(p.iter().rev().fold(0, (i64 value, &i64 c) -> value * x + c));
+}
+
+Vec<i64> derivative(&[i64] p) {
+    return(p.iter().enumerate().skip(1).map(((usize power, &i64 c)) -> c * power as i64).collect());
+}
+
+// Highest power first; zero terms left out; a 1 in front of x left out.
+// 높은 차수부터. 0 인 항은 빼고, x 앞의 1 도 뺀다.
+String show(&[i64] p) {
+    Vec<(usize, i64)> terms = p.iter().copied().enumerate().rev().filter((&(usize, i64) t) -> t.1 != 0).collect();
+    String text = terms.iter().enumerate().map(((usize place, &(usize power, i64 c))) -> format!("{}{}{}{}",
+        (place == 0 => (c < 0 => "-" else "") else (c < 0 => " - " else " + ")),
+        (c.abs() != 1 || power == 0 => c.abs().to_string() else String::new()),
+        (power >= 1 => "x" else ""),
+        (power >= 2 => format!("^{power}") else String::new()))).collect();
+
+    return((text.is_empty() => String::from("0") else text));
+}

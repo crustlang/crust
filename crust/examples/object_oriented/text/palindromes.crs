@@ -1,0 +1,62 @@
+// expect: "A man, a plan, a canal: Panama!" is a palindrome|"Never odd or even." is a palindrome|"Hello, world" is not|longest in "bananas": anana|longest in "forgeeksskeegfor": geeksskeeg|longest in "abc": a
+// Palindromes, object-oriented: a Letters value is made from a text once (only letters and digits, lower case) and
+// answers questions about itself: whether it reads the same both ways, how far a palindrome grows from a centre, and
+// the longest palindrome it holds. The cleaning happens in one place, the constructor.
+// 회문을 객체지향으로. Letters 값은 글에서 한 번 만든다(글자와 숫자만, 소문자로). 그리고 자기에 대한 물음에 답한다:
+// 앞뒤로 같게 읽히는가, 가운데에서 회문이 얼마나 넓어지는가, 품은 가장 긴 회문은 무엇인가. 다듬기는 한 곳, 만드는
+// 함수에서만 한다.
+
+struct Letters {
+    Vec<char> chars;
+}
+
+impl Letters {
+    Letters cleaned(&str text) {
+        return(Letters { chars = text.chars().filter((&char c) -> c.is_alphanumeric()).map((char c) -> c.to_ascii_lowercase()).collect() });
+    }
+
+    Letters raw(&str text) {
+        return(Letters { chars = text.chars().collect() });
+    }
+
+    bool palindrome(&self) {
+        return(self.chars.iter().eq(self.chars.iter().rev()));
+    }
+
+    // The widest palindrome around a centre: from..to, growing while both sides match.
+    // 가운데 둘레의 가장 넓은 회문: from..to. 양쪽이 같은 동안 넓힌다.
+    (usize, usize) grown(&self, usize left, usize right) {
+        mut (usize, usize) span = (left + 1, left + 1);
+        mut isize low = left as isize;
+        mut usize high = right;
+
+        while(low >= 0 && high < self.chars.len() && self.chars[low as usize] == self.chars[high]) {
+            span = (low as usize, high + 1);
+            low -= 1;
+            high += 1;
+        }
+
+        return(span);
+    }
+
+    String longest(&self) {
+        mut (usize, usize) best = (0, 0);
+
+        for(usize at in 0..self.chars.len()) {
+            for((usize, usize) span in [self.grown(at, at), self.grown(at, at + 1)]) {
+                if(span.1 - span.0 > best.1 - best.0) { best = span; }
+            }
+        }
+
+        return(self.chars[best.0..best.1].iter().collect());
+    }
+}
+
+void main() {
+    for(&str sentence in ["A man, a plan, a canal: Panama!", "Never odd or even.", "Hello, world"]) {
+        println!("\"{sentence}\" is {}", (Letters::cleaned(sentence).palindrome() => "a palindrome" else "not"));
+    }
+    for(&str word in ["bananas", "forgeeksskeegfor", "abc"]) {
+        println!("longest in \"{word}\": {}", Letters::raw(word).longest());
+    }
+}

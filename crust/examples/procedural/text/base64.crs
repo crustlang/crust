@@ -1,0 +1,70 @@
+// expect: Man -> TWFu -> Man|Ma -> TWE= -> Ma|M -> TQ== -> M|hello, crust -> aGVsbG8sIGNydXN0 -> hello, crust|TW#u: '#' is not base64
+// Base64, procedural: three bytes (24 bits) become four letters of six bits each, taken from a table of 64 letters.
+// A short last group is padded with '='. Decoding runs the other way: each letter is looked up in the table, its six
+// bits are shifted into a 24-bit number, and the bytes are taken back out of it. A letter not in the table is an error.
+// Base64 를 절차형으로. 세 바이트(24 비트)가 여섯 비트씩 네 글자가 된다. 글자는 64 글자 테이블에서 가져온다. 짧은
+// 마지막 묶음은 '=' 로 채운다. 풀기는 거꾸로 간다: 글자마다 테이블에서 찾아, 그 여섯 비트를 24 비트 수로 밀어 넣고,
+// 거기서 바이트를 다시 꺼낸다. 테이블에 없는 글자는 에러다.
+
+const &[u8] LETTERS = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+void main() {
+    for(&str text in ["Man", "Ma", "M", "hello, crust"]) {
+        String encoded = encode(text.as_bytes());
+
+        switch(decode(&encoded)) {
+            Ok(Vec<u8> bytes) => { println!("{text} -> {encoded} -> {}", String::from_utf8_lossy(&bytes)); }
+            Err(char bad) => { println!("{encoded}: '{bad}' is not base64"); }
+        }
+    }
+    require char bad = decode("TW#u").err() { println!("TW#u: '{bad}' is not base64"); }
+}
+
+String encode(&[u8] bytes) {
+    mut String out = String::new();
+    mut usize at = 0;
+
+    while(at < bytes.len()) {
+        usize count = (bytes.len() - at).min(3);
+        mut u32 group = 0;
+
+        for(usize i in 0..3) {
+            group <<= 8;
+            if(i < count) { group |= bytes[at + i] as u32; }
+        }
+        for(usize i in 0..4) {
+            usize index = ((group >> (18 - 6 * i)) & 63) as usize;
+
+            out.push((i <= count => LETTERS[index] as char else '='));
+        }
+        at += 3;
+    }
+
+    return(out);
+}
+
+// The bytes back, or the first letter that is not base64.
+// 되찾은 바이트들, 또는 base64 가 아닌 첫 글자.
+Result<Vec<u8>, char> decode(&str text) {
+    mut Vec<u8> out = Vec::new();
+    mut u32 group = 0;
+    mut usize letters = 0;
+
+    for(char letter in text.chars()) {
+        if(letter == '=') { break; }
+        require usize value = LETTERS.iter().position((&u8 l) -> *l as char == letter) else { return(Err(letter)); }
+        group = (group << 6) | value as u32;
+        letters += 1;
+        if(letters == 4) {
+            out.extend_from_slice(&group.to_be_bytes()[1..]);
+            group = 0;
+            letters = 0;
+        }
+    }
+    if(letters > 1) {
+        group <<= 6 * (4 - letters) as u32;
+        out.extend_from_slice(&group.to_be_bytes()[1..letters]);
+    }
+
+    return(Ok(out));
+}

@@ -1,0 +1,44 @@
+// expect: scheme: https|user: zetop|host: wordpedia.net|port: 8443|path: /dict/spleen|query: lang=ko, audio=1|fragment: top|http://localhost/ -> host localhost, port 80, path /|mailto:someone -> error: no // after the scheme
+// URL parts, functional: every cut is a split_once with a fallback for when the separator is missing, and each one
+// names two new values: what was cut off and what is left. Nothing is changed along the way; parse is a straight
+// line of such cuts, and a failure anywhere comes out through ? as the Err.
+// URL 조각을 함수형으로. 자르기마다 구분자가 없을 때의 대안을 가진 split_once 이고, 저마다 새 값 둘에 이름을 붙인다:
+// 잘라 낸 것과 남은 것. 가는 길에 바뀌는 것은 없다. parse 는 그런 자르기의 곧은 줄이고, 어디서든 실패하면 ? 를 거쳐
+// Err 로 나온다.
+
+struct Url<'t> {
+    &'t str scheme;
+    &'t str user;
+    &'t str host;
+    u16 port;
+    &'t str path;
+    Vec<(&'t str, &'t str)> query;
+    &'t str fragment;
+}
+
+void main() {
+    parse("https://zetop@wordpedia.net:8443/dict/spleen?lang=ko&audio=1#top").map_or_else((String why) -> Vec::from([format!("error: {why}")]), all_parts)
+        .into_iter()
+        .chain(["http://localhost/", "mailto:someone"].into_iter().map((&str text) -> format!("{text} -> {}", parse(text)
+            .map_or_else((String why) -> format!("error: {why}"), (Url url) -> format!("host {}, port {}, path {}", url.host, url.port, url.path)))))
+        .for_each((String line) -> println!("{line}"));
+}
+
+Vec<String> all_parts(Url url) {
+    String query = url.query.iter().map((&(&str, &str) p) -> format!("{}={}", p.0, p.1)).collect::<Vec<String>>().join(", ");
+
+    return(Vec::from([format!("scheme: {}", url.scheme), format!("user: {}", url.user), format!("host: {}", url.host), format!("port: {}", url.port),
+        format!("path: {}", url.path), format!("query: {query}"), format!("fragment: {}", url.fragment)]));
+}
+
+Result<Url<'t>, String> parse<'t>(&'t str text) {
+    (&str scheme, &str rest) = text.split_once("://").ok_or(String::from("no // after the scheme"))?;
+    (&str rest, &str fragment) = rest.split_once('#').unwrap_or((rest, ""));
+    (&str rest, &str query) = rest.split_once('?').unwrap_or((rest, ""));
+    (&str authority, &str path) = rest.find('/').map_or((rest, "/"), (usize at) -> rest.split_at(at));
+    (&str user, &str hostport) = authority.split_once('@').unwrap_or(("", authority));
+    (&str host, &str port) = hostport.split_once(':').unwrap_or((hostport, ""));
+    u16 number = (port.is_empty() => Ok((scheme == "https" => 443 else 80)) else port.parse().map_err((std::num::ParseIntError _) -> format!("bad port in {hostport}")))?;
+
+    return(Ok(Url { scheme, user, host, port = number, path, query = query.split('&').filter_map((&str p) -> p.split_once('=')).collect(), fragment }));
+}

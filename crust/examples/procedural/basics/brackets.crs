@@ -1,0 +1,42 @@
+// expect: f(a[i], {b}) -> balanced|(]) -> at 2: ] does not close (|(() -> at 1: ( is never closed|{[()()]} -> balanced|x) -> at 2: ) has nothing to close
+// Brackets, procedural: a stack of the brackets still open. An opening bracket is pushed; a closing one must match
+// the one on top, which is popped. The text is balanced when nothing is left open at the end. The first mistake is
+// reported with its place (counted from 1).
+// 괄호를 절차형으로. 아직 열린 괄호의 스택이다. 여는 괄호는 넣고, 닫는 괄호는 맨 위의 것과 짝이 맞아야 하며 그것을
+// 꺼낸다. 끝에서 열린 것이 남지 않으면 균형이 맞다. 첫 실수는 그 자리(1 부터 센다)와 함께 알린다.
+
+void main() {
+    for(&str text in ["f(a[i], {b})", "(])", "(()", "{[()()]}", "x)"]) {
+        println!("{text} -> {}", checked(text));
+    }
+}
+
+String checked(&str text) {
+    mut Vec<(usize, char)> open = Vec::new();
+
+    for((usize at, char letter) in text.chars().enumerate()) {
+        usize place = at + 1;
+
+        if(letter in ['(', '[', '{']) {
+            open.push((place, letter));
+        } else if(letter in [')', ']', '}']) {
+            require (usize _, char last) = open.pop() else { return(format!("at {place}: {letter} has nothing to close")); }
+            if(partner(last) != letter) { return(format!("at {place}: {letter} does not close {last}")); }
+        }
+    }
+    require (usize place, char letter) = open.pop() { return(format!("at {place}: {letter} is never closed")); }
+
+    return(String::from("balanced"));
+}
+
+// The bracket that closes this one.
+// 이 괄호를 닫는 괄호.
+char partner(char opening) {
+    char found = choose(opening) {
+        '(' => ')',
+        '[' => ']',
+        _ => '}',
+    };
+
+    return(found);
+}

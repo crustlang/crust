@@ -1,0 +1,62 @@
+// expect: apple -> 4|kiwi -> none|pear removed|2 entries: apple 4, plum 2
+// A hash table, functional: a table is a value, and put and remove give back a new table instead of changing the old
+// one. Only the one bucket the key falls in is rebuilt; the others are cloned as they are. The operations run as a
+// fold over a list of actions, and every earlier table stays as it was.
+// 해시 테이블을 함수형으로. 테이블은 값이고, put 과 remove 는 옛 테이블을 바꾸지 않고 새 테이블을 돌려준다. 키가
+// 떨어지는 버킷 하나만 다시 짓고, 나머지는 그대로 복제한다. 동작들은 동작 목록에 대한 fold 로 돌고, 앞의 테이블들은
+// 모두 그대로 남는다.
+
+const usize BUCKETS = 8;
+
+typedef Vec<Vec<(&'static str, u32)>> Table;
+
+void main() {
+    Table empty = Vec::init(Vec::new(), BUCKETS);
+    Table filled = [("apple", 3), ("pear", 5), ("plum", 2), ("apple", 4)].into_iter()
+        .fold(empty, (Table table, (&str key, u32 value)) -> put(&table, key, value));
+
+    ["apple", "kiwi"].into_iter().for_each((&str key) -> println!("{key} -> {}", get(&filled, key).map_or(String::from("none"), (u32 v) -> v.to_string())));
+
+    Table trimmed = remove(&filled, "pear");
+
+    if(get(&filled, "pear").is_some() && get(&trimmed, "pear").is_none()) { println!("pear removed"); }
+
+    Vec<(&str, u32)> all = sorted(trimmed.into_iter().flatten().collect());
+
+    println!("{} entries: {}", all.len(), all.iter().map((&(&str, u32) pair) -> format!("{} {}", pair.0, pair.1)).collect::<Vec<String>>().join(", "));
+}
+
+// FNV-1a, 64 bits, as a fold over the bytes.
+// FNV-1a, 64 비트. 바이트들에 대한 fold 로.
+u64 hash(&str key) {
+    return(key.bytes().fold(0xcbf29ce484222325, (u64 h, u8 b) -> (h ^ b as u64).wrapping_mul(0x100000001b3)));
+}
+
+usize bucket_of(&str key) {
+    return((hash(key) % BUCKETS as u64) as usize);
+}
+
+// A copy of the table where the key's bucket has been rebuilt by change.
+// 키의 버킷을 change 로 다시 지은 테이블의 복사본.
+Table with_bucket(&Table table, &str key, impl Fn(&[(&'static str, u32)]) -> Vec<(&'static str, u32)> change) {
+    usize at = bucket_of(key);
+
+    return(table.iter().enumerate().map(((usize i, &Vec<(&'static str, u32)> bucket)) -> (i == at => change(bucket) else bucket.clone())).collect());
+}
+
+Table put(&Table table, &'static str key, u32 value) {
+    return(with_bucket(table, key, (&[(&'static str, u32)] bucket) ->
+        bucket.iter().copied().filter((&(&str, u32) pair) -> pair.0 != key).chain(std::iter::once((key, value))).collect()));
+}
+
+Table remove(&Table table, &'static str key) {
+    return(with_bucket(table, key, (&[(&'static str, u32)] bucket) -> bucket.iter().copied().filter((&(&str, u32) pair) -> pair.0 != key).collect()));
+}
+
+Option<u32> get(&Table table, &str key) {
+    return(table[bucket_of(key)].iter().find((&&(&str, u32) pair) -> pair.0 == key).map((&(&str, u32) pair) -> pair.1));
+}
+
+Vec<(&'static str, u32)> sorted(Vec<(&'static str, u32)> pairs) {
+    return(pairs.into_iter().collect::<std::collections::BTreeSet<(&str, u32)>>().into_iter().collect());
+}

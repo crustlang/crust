@@ -1,0 +1,37 @@
+// expect: add 5 to 10: 15|count: 1 2 3|square then add 1: 26|twice square: 81|applied 3 times: 2 -> 256|kept in a list: 11 20 100
+// Closures, functional: functions are values that are made, joined and handed around. adder makes one, compose joins
+// two, apply_times is a fold of one function over a range, and a list of functions is mapped over by calling each.
+// The count needs no changing variable: it is the numbers 1.. taken three at a time from an iterator.
+// 클로저를 함수형으로. 함수는 만들고, 잇고, 넘겨주는 값이다. adder 가 하나를 만들고, compose 가 둘을 잇고,
+// apply_times 는 한 함수를 범위에 대해 fold 한 것이며, 함수의 목록은 저마다 불러 map 한다. 세기에는 바뀌는 변수가 필요
+// 없다. 반복자에서 1.. 의 수를 셋 꺼내면 된다.
+
+void main() {
+    auto square = (i32 x) -> x * x;
+    Vec<Box<dyn Fn(i32) -> i32>> steps = Vec::from([
+        Box::new(adder(1)) as Box<dyn Fn(i32) -> i32>,
+        Box::new((i32 x) -> x * 2),
+        Box::new(square),
+    ]);
+    Vec<String> counted = (1..).take(3).map((i32 n) -> n.to_string()).collect();
+    Vec<String> kept = steps.iter().map((&Box<dyn Fn(i32) -> i32> step) -> step(10).to_string()).collect();
+
+    println!("add 5 to 10: {}", adder(5)(10));
+    println!("count: {}", counted.join(" "));
+    println!("square then add 1: {}", compose(square, adder(1))(5));
+    println!("twice square: {}", compose(square, square)(3));
+    println!("applied 3 times: 2 -> {}", apply_times(square, 3, 2));
+    println!("kept in a list: {}", kept.join(" "));
+}
+
+impl Fn(i32) -> i32 adder(i32 n) {
+    return(move (i32 x) -> x + n);
+}
+
+impl Fn(i32) -> i32 compose<Fn(i32) -> i32 F, Fn(i32) -> i32 G>(F first, G second) {
+    return(move (i32 x) -> second(first(x)));
+}
+
+i32 apply_times<Fn(i32) -> i32 F>(F step, usize times, i32 start) {
+    return((0..times).fold(start, (i32 value, usize _) -> step(value)));
+}

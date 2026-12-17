@@ -1,0 +1,38 @@
+// expect: - Intro (#intro)|  - Install on Linux (#install-on-linux)|  - First steps (#first-steps)|- Rules & forms (#rules--forms)|    - The `require` form (#the-require-form)|5 headings, 1 inside code skipped
+// A table of contents, functional: scan walks the lines and carries one bool, whether a code block is open, so each
+// line comes out paired with "was it inside code". Fences are dropped, the lines that parse as headings are split
+// into those inside code and those outside by partition, and the ones outside are mapped to their contents lines.
+// 목차를 함수형으로. scan 이 줄을 걸으며 bool 하나(코드 블록이 열렸는지)를 넘긴다. 그래서 줄마다 "코드 안이었나"와
+// 짝지어 나온다. 펜스 줄은 빼고, 제목으로 읽히는 줄은 partition 으로 코드 안과 밖으로 가른 뒤, 밖의 것을 목차 줄로 map
+// 한다.
+
+const &str TEXT = "# Intro\nSome text.\n## Install on Linux\n```\n# not a heading\n```\n## First steps\n# Rules & forms\n### The `require` form\n";
+
+void main() {
+    (Vec<(bool, usize, &str)> inside, Vec<(bool, usize, &str)> outside) = TEXT.lines()
+        .scan(false, (&mut bool in_code, &str line) -> {
+            bool fence = line.starts_with("```");
+
+            *in_code = *in_code != fence;
+
+            return(Some((fence, *in_code, line)));
+        })
+        .filter((&(bool fence, bool _, &str _)) -> !fence)
+        .filter_map(((bool _, bool in_code, &str line)) -> heading(line).map(((usize level, &str title)) -> (in_code, level, title)))
+        .partition((&(bool in_code, usize _, &str _)) -> in_code);
+
+    outside.iter().for_each((&(bool, usize, &str) h) -> println!("{}- {} (#{})", "  ".repeat(h.1 - 1), h.2, slug(h.2)));
+    println!("{} headings, {} inside code skipped", outside.len(), inside.len());
+}
+
+// (level, title) when the line is a heading.
+// 줄이 제목이면 (단계, 제목).
+Option<(usize, &str)> heading(&str line) {
+    usize level = line.len() - line.trim_start_matches('#').len();
+
+    return(line[level..].strip_prefix(' ').filter((&&str _) -> level > 0).map((&str title) -> (level, title)));
+}
+
+String slug(&str title) {
+    return(title.chars().filter((&char c) -> c.is_alphanumeric() || *c == '-' || *c == ' ').map((char c) -> (c == ' ' => '-' else c.to_ascii_lowercase())).collect());
+}

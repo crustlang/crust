@@ -1,0 +1,92 @@
+// expect: [database] host = db.local|[database] port = 5432|[server] port = 8080|[server] workers = 4|line 2: setting outside a section|line 10: no '=' in "verbose"|server.port + 1 = 8081|missing: cache.size
+// An INI file, object-oriented: each line is first told apart into a Line (a section, a setting, nothing, or a
+// problem with its reason), and a Config takes the lines one by one, remembering the section that is open. A Config
+// answers typed questions (get, get_number) so callers never split strings themselves.
+// INI 파일을 객체지향으로. 줄마다 먼저 Line 으로 가른다(구역, 설정, 아무것도 아님, 또는 까닭이 있는 문제). Config 는
+// 줄을 하나씩 받으며 열린 구역을 기억한다. Config 는 타입이 정해진 물음(get, get_number)에 답해서, 부르는 쪽이 직접
+// 문자열을 자르는 일이 없다.
+
+use std::collections::BTreeMap;
+
+const &str TEXT = "; settings for the shop
+timeout = 5
+[database]
+host = db.local
+port = 5432
+
+# the web side
+[server]
+port = 8080
+verbose
+workers = 4";
+
+variant Line {
+    Nothing,
+    Section(String),
+    Setting(String, String),
+    Broken(String),
+}
+
+impl Line {
+    Line read(&str raw) {
+        &str line = raw.trim();
+
+        if(line.is_empty() || line.starts_with(';') || line.starts_with('#')) { return(Line::Nothing); }
+        if(line.starts_with('[') && line.ends_with(']')) { return(Line::Section(line[1..line.len() - 1].to_string())); }
+
+        Line found = choose(line.split_once('=')) {
+            Some((auto name, auto value)) => Line::Setting(name.trim().to_string(), value.trim().to_string()),
+            None => Line::Broken(format!("no '=' in \"{line}\"")),
+        };
+
+        return(found);
+    }
+}
+
+#[derive(Default)]
+struct Config {
+    BTreeMap<(String, String), String> settings;
+    Vec<String> problems;
+    Option<String> section;
+}
+
+impl Config {
+    Config parse(&str text) {
+        mut Config config = Config::default();
+
+        for((usize index, &str raw) in text.lines().enumerate()) { config.take(index + 1, Line::read(raw)); }
+
+        return(config);
+    }
+
+    void take(&mut self, usize number, Line line) {
+        switch(line) {
+            Line::Nothing => {}
+            Line::Section(String name) => { self.section = Some(name); }
+            Line::Broken(String why) => { self.problems.push(format!("line {number}: {why}")); }
+            Line::Setting(String name, String value) => {
+                switch(&self.section) {
+                    Some(&String open) => { self.settings.insert((open.clone(), name), value); }
+                    None => { self.problems.push(format!("line {number}: setting outside a section")); }
+                }
+            }
+        }
+    }
+
+    Option<&str> get(&self, &str section, &str name) {
+        return(self.settings.get(&(section.to_string(), name.to_string())).map((&String value) -> value.as_str()));
+    }
+
+    Option<u32> get_number(&self, &str section, &str name) {
+        return(self.get(section, name).and_then((&str text) -> text.parse::<u32>().ok()));
+    }
+}
+
+void main() {
+    Config config = Config::parse(TEXT);
+
+    for((&(String, String) key, &String value) in config.settings.iter()) { println!("[{}] {} = {value}", key.0, key.1); }
+    for(&String problem in config.problems.iter()) { println!("{problem}"); }
+    require u32 port = config.get_number("server", "port") { println!("server.port + 1 = {}", port + 1); }
+    if(config.get("cache", "size").is_none()) { println!("missing: cache.size"); }
+}

@@ -1,0 +1,100 @@
+// expect: pushed 1 2 3 4: [4, 3, 2, 1]|popped 4|reversed: [1, 2, 3]|length 3, sum 6|after clearing: []
+// A linked list, object-oriented: List<T> owns its first node and keeps its own length, and every change goes
+// through its methods (push, pop, reverse, clear). Walking the list is an iterator of its own (Iter), so callers
+// use for and sum like on any collection, and Display shows the list as [a, b, c].
+// 연결 리스트를 객체지향으로. List<T> 가 첫 노드와 제 길이를 들고, 모든 변경은 메서드(push, pop, reverse, clear)로만
+// 한다. 리스트 걷기는 제 반복자(Iter)라, 부르는 쪽은 여느 모음처럼 for 와 sum 을 쓴다. Display 는 리스트를 [a, b, c] 로
+// 보인다.
+
+use std::fmt;
+
+struct Node<T> {
+    T value;
+    Option<Box<Node<T>>> next;
+}
+
+struct List<T> {
+    Option<Box<Node<T>>> head;
+    usize length;
+}
+
+impl<T> List<T> {
+    List<T> new() {
+        return(List { head = None, length = 0 });
+    }
+
+    void push(&mut self, T value) {
+        self.head = Some(Box::new(Node { value, next = self.head.take() }));
+        self.length += 1;
+    }
+
+    Option<T> pop(&mut self) {
+        require Box<Node<T>> node = self.head.take() else { return(None); }
+        self.head = node.next;
+        self.length -= 1;
+
+        return(Some(node.value));
+    }
+
+    // Each link turned round with take(): no node is copied.
+    // take() 로 고리마다 방향을 돌린다. 노드를 복사하지 않는다.
+    void reverse(&mut self) {
+        mut Option<Box<Node<T>>> done = None;
+        mut Option<Box<Node<T>>> left = self.head.take();
+
+        while(Some(mut Box<Node<T>> node) = left) {
+            left = node.next.take();
+            node.next = done;
+            done = Some(node);
+        }
+        self.head = done;
+    }
+
+    void clear(&mut self) {
+        while(self.pop().is_some()) {}
+    }
+
+    usize len(&self) {
+        return(self.length);
+    }
+
+    Iter<'_, T> iter(&self) {
+        return(Iter { at = self.head.as_deref() });
+    }
+}
+
+struct Iter<'l, T> {
+    Option<&'l Node<T>> at;
+}
+
+impl<'l, T> Iterator for Iter<'l, T> {
+    typedef &'l T Item;
+
+    Option<&'l T> next(&mut self) {
+        require &Node<T> node = self.at else { return(None); }
+        self.at = node.next.as_deref();
+
+        return(Some(&node.value));
+    }
+}
+
+impl<fmt::Display T> fmt::Display for List<T> {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        Vec<String> values = self.iter().map((&T value) -> value.to_string()).collect();
+
+        return(write!(f, "[{}]", values.join(", ")));
+    }
+}
+
+void main() {
+    mut List<i32> list = List::new();
+
+    for(i32 value in 1..=4) { list.push(value); }
+    println!("pushed 1 2 3 4: {list}");
+    require i32 value = list.pop() { println!("popped {value}"); }
+    list.reverse();
+    println!("reversed: {list}");
+    println!("length {}, sum {}", list.len(), list.iter().sum::<i32>());
+    list.clear();
+    println!("after clearing: {list}");
+}

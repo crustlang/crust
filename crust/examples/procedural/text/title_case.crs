@@ -1,0 +1,40 @@
+// expect: The Lord of the Rings|A Tale of Two Cities|War and Peace|To Be or Not to Be|Of Mice and Men
+// Title case, procedural: every word of a title starts with a capital, except small words (a, an, the, and, or, of,
+// to, in) in the middle; the first and the last word are always capitalized. One loop over the words with their
+// places, a table of small words, and a function that capitalizes one word.
+// 제목 대소문자를 절차형으로. 제목의 단어마다 대문자로 시작한다. 다만 가운데의 작은 단어(a, an, the, and, or, of, to,
+// in)는 빼고, 첫 단어와 마지막 단어는 늘 대문자로 시작한다. 자리와 함께 단어들을 도는 루프 하나, 작은 단어 테이블 하나,
+// 단어 하나를 대문자로 시작하게 하는 함수 하나다.
+
+const &str SMALL[8] = ["a", "an", "the", "and", "or", "of", "to", "in"];
+
+void main() {
+    for(&str title in ["the lord of the rings", "a tale of two cities", "war and peace", "to be or not to be", "of mice and men"]) {
+        println!("{}", titled(title));
+    }
+}
+
+String titled(&str title) {
+    Vec<&str> words = title.split_whitespace().collect();
+    mut Vec<String> out = Vec::new();
+
+    for(usize i in 0..words.len()) {
+        bool edge = i == 0 || i == words.len() - 1;
+
+        if(!edge && words[i] in SMALL) {
+            out.push(words[i].to_string());
+        } else {
+            out.push(capitalized(words[i]));
+        }
+    }
+
+    return(out.join(" "));
+}
+
+String capitalized(&str word) {
+    mut std::str::Chars<'_> chars = word.chars();
+
+    require char first = chars.next() else { return(String::new()); }
+
+    return(format!("{}{}", first.to_uppercase(), chars.as_str()));
+}

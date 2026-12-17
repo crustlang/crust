@@ -1,0 +1,37 @@
+// expect: wrote 1000 lines, 16436 bytes|read 1000 lines|100 squares end in 25|last: line 1000: 1000000|file gone: true
+// Buffered files, functional: writing is try_for_each over the lines, so the first failed write stops it and comes
+// out as the Err. Reading collects the lines into one Result of a Vec, and the three answers are a count, a filter
+// count and last(), each its own small expression over the same list.
+// 버퍼 파일을 함수형으로. 쓰기는 줄들에 대한 try_for_each 라, 처음 실패한 쓰기에서 멈추고 Err 로 나온다. 읽기는 줄들을
+// Vec 의 Result 하나로 collect 하고, 세 답은 개수, filter 개수, last() 로, 저마다 같은 목록에 대한 작은 식 하나다.
+
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::path::{Path, PathBuf};
+
+std::io::Result<void> main() {
+    PathBuf path = std::env::temp_dir().join(format!("crust_buffered_functional_{}.txt", std::process::id()));
+
+    println!("wrote 1000 lines, {} bytes", written(&path, (1..=1000).map((u64 n) -> format!("line {n}: {}", n * n)))?);
+
+    Vec<String> lines = BufReader::new(File::open(&path)?).lines().collect::<std::io::Result<Vec<String>>>()?;
+
+    println!("read {} lines", lines.len());
+    println!("{} squares end in 25", lines.iter().filter((&&String line) -> line.ends_with("25")).count());
+    println!("last: {}", lines.last().map_or("", String::as_str));
+    fs::remove_file(&path)?;
+    println!("file gone: {}", !path.exists());
+
+    return(Ok(void));
+}
+
+// The lines written through a buffer, then the size of the file.
+// 버퍼를 거쳐 쓴 줄들, 그 다음 파일 크기.
+std::io::Result<u64> written(&Path path, mut impl Iterator<Item = String> lines) {
+    return(File::create(path)
+        .map(BufWriter::new)
+        .and_then((BufWriter<File> out) -> lines.try_fold(out, (mut BufWriter<File> out, String line) -> writeln!(out, "{line}").map((void _) -> out)))
+        .and_then((mut BufWriter<File> out) -> out.flush())
+        .and_then((void _) -> fs::metadata(path))
+        .map((fs::Metadata m) -> m.len()));
+}

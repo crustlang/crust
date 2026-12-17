@@ -1,0 +1,90 @@
+// expect: 1260 won: 6 coins (500 500 100 100 50 10)|ways to make 100 won from 10, 50, 100: 4|coins 1, 3, 4 for 6: greedy 3 coins (4 1 1), best 2 coins (3 3)
+// Coin change, object-oriented: a Purse knows its coin kinds and answers three questions: fewest() and greedy() each
+// hand back a Change, and ways() a count. A Change is a list of coins that knows its size and shows itself, so the
+// two ways of giving change can be compared side by side.
+// 동전 거슬러 주기를 객체지향으로. Purse 는 제 동전 종류를 알고 세 물음에 답한다: fewest() 와 greedy() 는 저마다
+// Change 를 돌려주고, ways() 는 수를 돌려준다. Change 는 제 크기를 알고 스스로를 보이는 동전 목록이라, 거슬러 주는 두
+// 방법을 나란히 견줄 수 있다.
+
+use std::fmt;
+
+struct Change {
+    Vec<usize> coins;
+}
+
+impl Change {
+    usize count(&self) {
+        return(self.coins.len());
+    }
+}
+
+impl fmt::Display for Change {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "{} coins ({})", self.count(), self.coins.iter().map((&usize c) -> c.to_string()).collect::<Vec<String>>().join(" ")));
+    }
+}
+
+struct Purse {
+    Vec<usize> kinds;
+}
+
+impl Purse {
+    Change fewest(&self, usize amount) {
+        mut Vec<Option<(usize, usize)>> best = Vec::init(None, amount + 1);
+
+        best[0] = Some((0, 0));
+        for(usize a in 1..=amount) {
+            for(usize coin in self.kinds.iter().copied().filter((&usize c) -> *c <= a)) {
+                require (usize n, usize _) = best[a - coin] {
+                    if(best[a].is_none_or(((usize m, usize _)) -> n + 1 < m)) { best[a] = Some((n + 1, coin)); }
+                }
+            }
+        }
+
+        mut Vec<usize> coins = Vec::new();
+        mut usize left = amount;
+
+        while(left > 0) {
+            require (usize _, usize coin) = best[left] else { break; }
+            coins.push(coin);
+            left -= coin;
+        }
+        coins.sort_by((&usize a, &usize b) -> b.cmp(a));
+
+        return(Change { coins });
+    }
+
+    Change greedy(&self, usize amount) {
+        mut Change change = Change { coins = Vec::new() };
+        mut usize left = amount;
+
+        for(usize coin in self.kinds.iter().rev().copied()) {
+            while(left >= coin) {
+                change.coins.push(coin);
+                left -= coin;
+            }
+        }
+
+        return(change);
+    }
+
+    usize ways(&self, usize amount) {
+        mut Vec<usize> ways = Vec::init(0, amount + 1);
+
+        ways[0] = 1;
+        for(usize coin in self.kinds.iter().copied()) {
+            for(usize a in coin..=amount) { ways[a] += ways[a - coin]; }
+        }
+
+        return(ways[amount]);
+    }
+}
+
+void main() {
+    Purse won = Purse { kinds = Vec::from([10, 50, 100, 500]) };
+    Purse odd = Purse { kinds = Vec::from([1, 3, 4]) };
+
+    println!("1260 won: {}", won.fewest(1260));
+    println!("ways to make 100 won from 10, 50, 100: {}", (Purse { kinds = Vec::from([10, 50, 100]) }).ways(100));
+    println!("coins 1, 3, 4 for 6: greedy {}, best {}", odd.greedy(6), odd.fewest(6));
+}

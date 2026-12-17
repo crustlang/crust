@@ -1,0 +1,68 @@
+// expect: dequeued: 1 2 3 4, then none|items moved between the stacks: 4, one move per item
+// A queue from two stacks, object-oriented: a generic Stack<T> offers push, pop and is_empty and nothing more, and a
+// Queue<T> is built from two of them without knowing how a stack stores its items. The Queue keeps count of the
+// moves, so its cost can be checked from outside: one move per item, however the calls are mixed.
+// 스택 둘로 큐를 객체지향으로. 제네릭 Stack<T> 는 push, pop, is_empty 만 내놓고, Queue<T> 는 스택이 항목을 어떻게
+// 담는지 모른 채 그 둘로 짓는다. Queue 는 옮긴 수를 세니, 바깥에서 그 비용을 확인할 수 있다: 호출이 어떻게 섞여도
+// 항목당 한 번.
+
+struct Stack<T> {
+    Vec<T> items;
+}
+
+impl<T> Stack<T> {
+    Stack<T> new() {
+        return(Stack { items = Vec::new() });
+    }
+
+    void push(&mut self, T item) {
+        self.items.push(item);
+    }
+
+    Option<T> pop(&mut self) {
+        return(self.items.pop());
+    }
+
+    bool is_empty(&self) {
+        return(self.items.is_empty());
+    }
+}
+
+struct Queue<T> {
+    Stack<T> inbox;
+    Stack<T> outbox;
+    usize moved;
+}
+
+impl<T> Queue<T> {
+    Queue<T> new() {
+        return(Queue { inbox = Stack::new(), outbox = Stack::new(), moved = 0 });
+    }
+
+    void enqueue(&mut self, T item) {
+        self.inbox.push(item);
+    }
+
+    Option<T> dequeue(&mut self) {
+        if(self.outbox.is_empty()) {
+            while(Some(T item) = self.inbox.pop()) {
+                self.outbox.push(item);
+                self.moved += 1;
+            }
+        }
+
+        return(self.outbox.pop());
+    }
+}
+
+void main() {
+    mut Queue<i32> q = Queue::new();
+    mut Vec<String> out = Vec::new();
+
+    for(i32 n in [1, 2, 3]) { q.enqueue(n); }
+    require i32 first = q.dequeue() { out.push(first.to_string()); }
+    q.enqueue(4);
+    while(Some(i32 n) = q.dequeue()) { out.push(n.to_string()); }
+    println!("dequeued: {}, then {}", out.join(" "), (q.dequeue().is_none() => "none" else "more"));
+    println!("items moved between the stacks: {}, one move per item", q.moved);
+}

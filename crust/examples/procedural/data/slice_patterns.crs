@@ -6,7 +6,7 @@
 // [auto first, .., auto last] 는 둘 이상, auto rest @ .. 는 남은 것을 더 작은 슬라이스로 둔다. 여기서 루프는
 // 돌 때마다 머리를 떼어 내며 목록을 걷는다.
 void main() {
-    Vec<Vec<i32>> lists = vec![vec![], vec![7], vec![3, 4], vec![1, 2, 3, 4, 5]];
+    Vec<Vec<i32>> lists = Vec::from([Vec::new(), Vec::from([7]), Vec::from([3, 4]), Vec::from([1, 2, 3, 4, 5])]);
 
     for(&Vec<i32> list in lists.iter()) {
         println!("{list:?} -> {}", describe(list));

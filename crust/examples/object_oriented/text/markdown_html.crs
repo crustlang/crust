@@ -1,0 +1,80 @@
+// expect: <h1>Title</h1>|<p>Some <em>soft</em> and <strong>bold</strong> text, 1 &lt; 2.</p>|<ul>|<li>one</li>|<li>two</li>|</ul>|<p>End.</p>
+// Markdown to HTML, object-oriented: reading and writing are two steps with a document tree between them. Each line
+// becomes a Block (Heading, Item, Paragraph, Blank); a Document groups runs of items into one List block; and each
+// Block writes its own HTML. A new kind of block is one more variant and one more arm in to_html().
+// 마크다운을 HTML 로 객체지향으로. 읽기와 쓰기는 둘 사이에 문서 트리를 둔 두 걸음이다. 줄마다 Block(Heading, Item,
+// Paragraph, Blank)이 되고, Document 가 잇단 항목들을 List 블록 하나로 묶으며, Block 마다 제 HTML 을 쓴다. 새 블록
+// 종류는 variant 하나와 to_html() 의 arm 하나다.
+
+variant Block {
+    Heading(String),
+    Paragraph(String),
+    Item(String),
+    List(Vec<String>),
+    Blank,
+}
+
+impl Block {
+    Block read(&str line) {
+        require &str text = line.strip_prefix("# ") { return(Block::Heading(text.to_string())); }
+        require &str text = line.strip_prefix("- ") { return(Block::Item(text.to_string())); }
+
+        return((line.is_empty() => Block::Blank else Block::Paragraph(line.to_string())));
+    }
+
+    String to_html(&self) {
+        return(choose(self) {
+            Block::Heading(&String t) => format!("<h1>{}</h1>", Block::inline(t)),
+            Block::Paragraph(&String t) => format!("<p>{}</p>", Block::inline(t)),
+            Block::Item(&String t) => format!("<li>{}</li>", Block::inline(t)),
+            Block::List(&Vec<String> items) => format!("<ul>\n{}\n</ul>", items.iter().map((&String t) -> format!("<li>{}</li>", Block::inline(t))).collect::<Vec<String>>().join("\n")),
+            Block::Blank => String::new(),
+        });
+    }
+
+    String inline(&str text) {
+        String escaped = text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+
+        return(Block::paired(&Block::paired(&escaped, "**", "strong"), "*", "em"));
+    }
+
+    String paired(&str text, &str mark, &str tag) {
+        return(text.split(mark).enumerate()
+            .map(((usize i, &str piece)) -> (i == 0 => piece.to_string() else format!("{}{piece}", (i % 2 == 1 => format!("<{tag}>") else format!("</{tag}>")))))
+            .collect());
+    }
+}
+
+struct Document {
+    Vec<Block> blocks;
+}
+
+impl Document {
+    Document parse(&str text) {
+        mut Vec<Block> blocks = Vec::new();
+
+        for(&str line in text.lines()) {
+            Block block = Block::read(line);
+
+            with (Block::Item(&String item) = &block, Some(Block::List(&mut Vec<String> list)) = blocks.last_mut()) {
+                list.push(item.clone());
+                continue;
+            }
+            switch(block) {
+                Block::Item(String item) => { blocks.push(Block::List(Vec::from([item]))); }
+                Block::Blank => {}
+                _ => { blocks.push(block); }
+            }
+        }
+
+        return(Document { blocks });
+    }
+
+    String to_html(&self) {
+        return(self.blocks.iter().map(Block::to_html).collect::<Vec<String>>().join("\n"));
+    }
+}
+
+void main() {
+    println!("{}", Document::parse("# Title\nSome *soft* and **bold** text, 1 < 2.\n- one\n- two\n\nEnd.").to_html());
+}

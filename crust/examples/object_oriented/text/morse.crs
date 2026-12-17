@@ -1,0 +1,54 @@
+// expect: SOS -> ... --- ...|back: SOS|hello crust -> .... . .-.. .-.. --- / -.-. .-. ..- ... -|back: HELLO CRUST|... --- ..--- -> SO?
+// Morse code, object-oriented: a Morse object is built once and holds two maps, letter to code and code to letter,
+// so both directions are a single lookup. encode() and decode() hide how letters and words are separated; the
+// separators are fields of the object, so another style of writing Morse would only need other values.
+// 모스 부호를 객체지향으로. Morse 객체는 한 번 짓고 맵 둘을 든다: 글자에서 부호로, 부호에서 글자로. 그래서 양쪽 다 찾기
+// 한 번이다. encode() 와 decode() 가 글자와 단어를 어떻게 나누는지 숨긴다. 나누는 표시는 객체의 필드라, 모스를 달리
+// 쓰는 방식에는 다른 값만 있으면 된다.
+
+use std::collections::HashMap;
+
+struct Morse {
+    HashMap<char, &'static str> codes;
+    HashMap<&'static str, char> letters;
+    &'static str between_words;
+}
+
+impl Morse {
+    Morse international() {
+        &str table[26] = [
+            ".-", "-...", "-.-.", "-..", ".", "..-.", "--.", "....", "..", ".---", "-.-", ".-..", "--",
+            "-.", "---", ".--.", "--.-", ".-.", "...", "-", "..-", "...-", ".--", "-..-", "-.--", "--..",
+        ];
+        HashMap<char, &'static str> codes = ('A'..='Z').zip(table).collect();
+        HashMap<&'static str, char> letters = codes.iter().map(((&char l, &&str c)) -> (*c, *l)).collect();
+
+        return(Morse { codes, letters, between_words = " / " });
+    }
+
+    String encode(&self, &str text) {
+        return(text.split_whitespace()
+            .map((&str word) -> word.to_ascii_uppercase().chars().filter_map((char c) -> self.codes.get(&c).copied()).collect::<Vec<&str>>().join(" "))
+            .collect::<Vec<String>>()
+            .join(self.between_words));
+    }
+
+    String decode(&self, &str code) {
+        return(code.split(self.between_words)
+            .map((&str word) -> word.split_whitespace().map((&str c) -> self.letters.get(c).copied().unwrap_or('?')).collect::<String>())
+            .collect::<Vec<String>>()
+            .join(" "));
+    }
+}
+
+void main() {
+    Morse morse = Morse::international();
+
+    for(&str text in ["SOS", "hello crust"]) {
+        String code = morse.encode(text);
+
+        println!("{text} -> {code}");
+        println!("back: {}", morse.decode(&code));
+    }
+    println!("... --- ..--- -> {}", morse.decode("... --- ..---"));
+}

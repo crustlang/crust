@@ -1,0 +1,44 @@
+// expect: 100 jobs on 4 threads|sum of squares 338350|every job done once: true
+// A job counter, procedural: there is no queue and no lock. The jobs are the numbers 1 to 100, and the next job to
+// take is one shared AtomicUsize. Each thread calls fetch_add(1), which hands every caller a different number even
+// when they call at the same moment, works that job, and stops when the number is past the end. Which thread got which
+// job changes from run to run; the total and the "done once" check do not.
+// 일 번호 세기를 절차형으로. 큐도 잠금도 없다. 일은 1 부터 100 까지의 수이고, 다음에 가져갈 일은 함께 쓰는 AtomicUsize
+// 하나다. 스레드마다 fetch_add(1) 을 부르는데, 같은 순간에 불러도 부른 쪽마다 다른 수를 준다. 그 일을 하고, 수가 끝을
+// 넘으면 멈춘다. 어느 스레드가 어느 일을 받았는지는 돌릴 때마다 바뀌지만, 합계와 "한 번씩" 검사는 바뀌지 않는다.
+
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::thread;
+
+const usize JOBS = 100;
+const usize THREADS = 4;
+
+void main() {
+    AtomicUsize next = AtomicUsize::new(1);
+    AtomicU64 sum = AtomicU64::new(0);
+    Vec<AtomicBool> done = (0..=JOBS).map((usize _) -> AtomicBool::new(false)).collect();
+    AtomicUsize twice = AtomicUsize::new(0);
+
+    thread::scope((&thread::Scope<'_, '_> scope) -> {
+        for(usize _ in 0..THREADS) {
+            scope.spawn(() -> {
+                loop {
+                    usize job = next.fetch_add(1, Ordering::Relaxed);
+
+                    if(job > JOBS) { break; }
+                    sum.fetch_add((job * job) as u64, Ordering::Relaxed);
+                    if(done[job].swap(true, Ordering::Relaxed)) { twice.fetch_add(1, Ordering::Relaxed); }
+                }
+            });
+        }
+    });
+
+    mut bool all = twice.load(Ordering::Relaxed) == 0;
+
+    for(usize job in 1..=JOBS) {
+        if(!done[job].load(Ordering::Relaxed)) { all = false; }
+    }
+    println!("{JOBS} jobs on {THREADS} threads");
+    println!("sum of squares {}", sum.load(Ordering::Relaxed));
+    println!("every job done once: {all}");
+}

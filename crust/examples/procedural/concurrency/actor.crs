@@ -1,0 +1,91 @@
+// expect: deposit 100: balance 100|withdraw 30: balance 70|withdraw 500: refused, balance 70|4 clients each deposited 10: balance 110|the account thread handled 8 requests
+// An actor, procedural: one thread owns the account balance and nobody else touches it, so it needs no lock. Others
+// send it requests over a channel; a request that wants an answer carries its own reply channel. The actor handles
+// one request at a time, in the order they arrive, and stops when every sender is gone.
+// 액터를 절차형으로. 스레드 하나가 계좌 잔액을 갖고 다른 누구도 그것을 건드리지 않으니, 잠금이 필요 없다. 다른 쪽은
+// 채널로 요청을 보낸다. 답이 필요한 요청은 제 답 채널을 들고 온다. 액터는 요청을 온 차례대로 하나씩 다루고, 보내는 쪽이
+// 모두 사라지면 멈춘다.
+
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread;
+
+variant Request {
+    Deposit(u32, Sender<u32>),
+    Withdraw(u32, Sender<Result<u32, u32>>),
+    Balance(Sender<u32>),
+}
+
+void main() {
+    (Sender<Request> to_account, Receiver<Request> requests) = mpsc::channel();
+    thread::JoinHandle<usize> account = thread::spawn(move () -> {
+        mut u32 balance = 0;
+        mut usize handled = 0;
+
+        for(Request request in requests) {
+            handled += 1;
+            switch(request) {
+                Request::Deposit(u32 amount, Sender<u32> reply) => {
+                    balance += amount;
+                    if(reply.send(balance).is_err()) { eprintln!("a client left early"); }
+                }
+                Request::Withdraw(u32 amount, Sender<Result<u32, u32>> reply) => {
+                    Result<u32, u32> answer = (amount <= balance => Ok(balance - amount) else Err(balance));
+
+                    with (Ok(u32 left) = answer) { balance = left; }
+                    if(reply.send(answer).is_err()) { eprintln!("a client left early"); }
+                }
+                Request::Balance(Sender<u32> reply) => {
+                    if(reply.send(balance).is_err()) { eprintln!("a client left early"); }
+                }
+            }
+        }
+
+        return(handled);
+    });
+
+    println!("deposit 100: balance {}", deposit(&to_account, 100));
+    for(u32 amount in [30, 500]) {
+        switch(withdraw(&to_account, amount)) {
+            Ok(u32 left) => { println!("withdraw {amount}: balance {left}"); }
+            Err(u32 balance) => { println!("withdraw {amount}: refused, balance {balance}"); }
+        }
+    }
+
+    mut Vec<thread::JoinHandle<u32>> clients = Vec::new();
+
+    for(usize _ in 0..4) {
+        Sender<Request> mine = to_account.clone();
+
+        clients.push(thread::spawn(move () -> deposit(&mine, 10)));
+    }
+    for(thread::JoinHandle<u32> client in clients) {
+        if(client.join().is_err()) { println!("a client failed"); }
+    }
+    println!("4 clients each deposited 10: balance {}", balance(&to_account));
+    drop(to_account);
+    println!("the account thread handled {} requests", account.join().unwrap_or(0));
+}
+
+u32 deposit(&Sender<Request> account, u32 amount) {
+    (Sender<u32> reply, Receiver<u32> answer) = mpsc::channel();
+
+    if(account.send(Request::Deposit(amount, reply)).is_err()) { return(0); }
+
+    return(answer.recv().unwrap_or(0));
+}
+
+Result<u32, u32> withdraw(&Sender<Request> account, u32 amount) {
+    (Sender<Result<u32, u32>> reply, Receiver<Result<u32, u32>> answer) = mpsc::channel();
+
+    if(account.send(Request::Withdraw(amount, reply)).is_err()) { return(Err(0)); }
+
+    return(answer.recv().unwrap_or(Err(0)));
+}
+
+u32 balance(&Sender<Request> account) {
+    (Sender<u32> reply, Receiver<u32> answer) = mpsc::channel();
+
+    if(account.send(Request::Balance(reply)).is_err()) { return(0); }
+
+    return(answer.recv().unwrap_or(0));
+}

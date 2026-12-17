@@ -1,0 +1,87 @@
+// expect: type "hello": hello|type " world": hello world|delete 6: hello|undo: hello world|undo: hello|redo: hello world|type "!": hello world!|redo: hello world! (nothing to redo)
+// Undo and redo, procedural: every change to the text is kept as an edit that can be turned back: typing remembers
+// what was typed, deleting remembers what was deleted. Undo pops an edit, turns it back and pushes it on the redo
+// stack; redo does the opposite. A new edit empties the redo stack, as in every editor.
+// 되돌리기와 다시하기를 절차형으로. 글을 바꿀 때마다 되돌릴 수 있는 편집으로 남긴다: 치기는 친 것을, 지우기는 지운 것을
+// 기억한다. 되돌리기는 편집을 꺼내 되돌리고 다시하기 스택에 넣는다. 다시하기는 그 반대다. 새 편집은 여느 편집기처럼
+// 다시하기 스택을 비운다.
+
+variant Edit {
+    Typed(String),
+    Deleted(String),
+}
+
+variant Step {
+    Type(&'static str),
+    Delete(usize),
+    Undo,
+    Redo,
+}
+
+void main() {
+    mut String text = String::new();
+    mut Vec<Edit> done = Vec::new();
+    mut Vec<Edit> undone = Vec::new();
+    Step steps[8] = [Step::Type("hello"), Step::Type(" world"), Step::Delete(6), Step::Undo, Step::Undo, Step::Redo, Step::Type("!"), Step::Redo];
+
+    for(Step step in steps) {
+        mut String note = String::new();
+        String name = step_name(&step);
+
+        switch(step) {
+            Step::Type(&str typed) => {
+                text.push_str(typed);
+                done.push(Edit::Typed(typed.to_string()));
+                undone.clear();
+            }
+            Step::Delete(usize count) => {
+                String gone = text.split_off(text.len() - count.min(text.len()));
+
+                done.push(Edit::Deleted(gone));
+                undone.clear();
+            }
+            Step::Undo => {
+                switch(done.pop()) {
+                    Some(Edit edit) => {
+                        turn_back(&mut text, &edit);
+                        undone.push(edit);
+                    }
+                    None => { note = String::from(" (nothing to undo)"); }
+                }
+            }
+            Step::Redo => {
+                switch(undone.pop()) {
+                    Some(Edit edit) => {
+                        apply(&mut text, &edit);
+                        done.push(edit);
+                    }
+                    None => { note = String::from(" (nothing to redo)"); }
+                }
+            }
+        }
+        println!("{name}: {text}{note}");
+    }
+}
+
+String step_name(&Step step) {
+    return(choose(step) {
+        Step::Type(&str typed) => format!("type \"{typed}\""),
+        Step::Delete(&usize count) => format!("delete {count}"),
+        Step::Undo => String::from("undo"),
+        Step::Redo => String::from("redo"),
+    });
+}
+
+void apply(&mut String text, &Edit edit) {
+    switch(edit) {
+        Edit::Typed(&String typed) => { text.push_str(typed); }
+        Edit::Deleted(&String gone) => { text.truncate(text.len() - gone.len()); }
+    }
+}
+
+void turn_back(&mut String text, &Edit edit) {
+    switch(edit) {
+        Edit::Typed(&String typed) => { text.truncate(text.len() - typed.len()); }
+        Edit::Deleted(&String gone) => { text.push_str(gone); }
+    }
+}

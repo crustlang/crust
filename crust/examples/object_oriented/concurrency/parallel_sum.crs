@@ -1,0 +1,87 @@
+// expect: part 1: 1..=250000 -> 5208364583375000|part 2: 250001..=500000 -> 36458427083375000|part 3: 500001..=750000 -> 98958489583375000|part 4: 750001..=1000000 -> 192708552083375000|sum of squares 333333833333500000|formula agrees: yes
+// A sum split over threads, object-oriented: a Part is one range of the work; it can be started on a thread of its
+// own (start), which gives back a Running part to wait for (finish). A Job cuts the whole range into parts, starts
+// them all, then finishes them in order. The threads stay inside these types; main only asks the job for a total.
+// 스레드에 나눈 합을 객체지향으로. Part 는 일의 한 범위다. 제 스레드에서 시작할 수 있고(start), 그러면 기다릴 수 있는
+// Running 을 돌려준다(finish). Job 은 전체 범위를 조각으로 자르고, 모두 시작한 뒤 차례로 마친다. 스레드는 이 타입들
+// 안에 머물고, main 은 job 에게 합계만 묻는다.
+
+use std::thread;
+
+#[derive(Clone, Copy)]
+struct Part {
+    usize number;
+    u128 first;
+    u128 last;
+}
+
+struct Running {
+    Part part;
+    thread::JoinHandle<u128> worker;
+}
+
+impl Part {
+    Running start(self) {
+        return(Running { part = self, worker = thread::spawn(move () -> self.squares()) });
+    }
+
+    u128 squares(self) {
+        mut u128 sum = 0;
+
+        for(u128 number in self.first..=self.last) { sum += number * number; }
+
+        return(sum);
+    }
+}
+
+impl Running {
+    // Waits for the thread; None if it panicked.
+    // 스레드를 기다린다. 패닉했으면 None.
+    Option<(Part, u128)> finish(self) {
+        Part part = self.part;
+
+        return(self.worker.join().ok().map((u128 sum) -> (part, sum)));
+    }
+}
+
+struct Job {
+    u128 last;
+    u128 parts;
+}
+
+impl Job {
+    Option<u128> total(&self) {
+        mut Vec<Running> running = Vec::new();
+        u128 size = self.last / self.parts;
+
+        for(u128 at in 0..self.parts) {
+            running.push(Part { number = at as usize + 1, first = at * size + 1, last = (at + 1) * size }.start());
+        }
+
+        mut u128 total = 0;
+
+        for(Running one in running) {
+            require (Part part, u128 sum) = one.finish() else { return(None); }
+            println!("part {}: {}..={} -> {sum}", part.number, part.first, part.last);
+            total += sum;
+        }
+
+        return(Some(total));
+    }
+
+    u128 formula(&self) {
+        return(self.last * (self.last + 1) * (2 * self.last + 1) / 6);
+    }
+}
+
+void main() {
+    Job job = Job { last = 1000000, parts = 4 };
+
+    switch(job.total()) {
+        Some(u128 total) => {
+            println!("sum of squares {total}");
+            println!("formula agrees: {}", (total == job.formula() => "yes" else "no"));
+        }
+        None => { println!("a part panicked"); }
+    }
+}

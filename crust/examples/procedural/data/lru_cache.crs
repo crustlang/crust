@@ -1,0 +1,51 @@
+// expect: get a: miss, load 1|get b: miss, load 2|get a: hit 1|get c: miss, load 3, drop b|get b: miss, load 2, drop a|get c: hit 3|kept (newest first): c b
+// A cache that keeps the last used, procedural: it holds two values at most. A list keeps the keys from the most
+// lately used to the least; a hit moves its key to the front, and when the cache is full a new key pushes out the
+// one at the back. The values sit in a map beside the list.
+// 최근에 쓴 것을 남기는 캐시를 절차형으로. 값은 둘까지만 둔다. 목록 하나에 키를 가장 최근에 쓴 것부터 순서대로 둔다.
+// 맞으면 그 키를 앞으로 옮기고, 가득 찼을 때 새 키가 오면 맨 뒤의 키를 내보낸다. 값은 목록 옆의 맵에 둔다.
+
+use std::collections::HashMap;
+
+const usize ROOM = 2;
+
+void main() {
+    mut Vec<char> order = Vec::new();
+    mut HashMap<char, u32> values = HashMap::new();
+
+    for(char key in ['a', 'b', 'a', 'c', 'b', 'c']) {
+        require u32 value = values.get(&key).copied() {
+            order.retain((&char kept) -> *kept != key);
+            order.insert(0, key);
+            println!("get {key}: hit {value}");
+            continue;
+        }
+
+        u32 loaded = load(key);
+        mut String line = format!("get {key}: miss, load {loaded}");
+
+        if(order.len() == ROOM) {
+            require char oldest = order.pop() {
+                values.remove(&oldest);
+                line.push_str(&format!(", drop {oldest}"));
+            }
+        }
+        order.insert(0, key);
+        values.insert(key, loaded);
+        println!("{line}");
+    }
+
+    mut String kept = String::new();
+
+    for(char key in order.iter().copied()) {
+        kept.push(' ');
+        kept.push(key);
+    }
+    println!("kept (newest first):{kept}");
+}
+
+// The slow way to get a value: a stands for 1, b for 2 and so on.
+// 값을 얻는 느린 길: a 는 1, b 는 2 …
+u32 load(char key) {
+    return(key as u32 - 'a' as u32 + 1);
+}

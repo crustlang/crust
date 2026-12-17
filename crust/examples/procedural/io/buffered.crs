@@ -1,0 +1,39 @@
+// expect: wrote 1000 lines, 16436 bytes|read 1000 lines|100 squares end in 25|last: line 1000: 1000000|file gone: true
+// Buffered files, procedural: a thousand short lines go out through a BufWriter, which gathers them in memory and
+// writes them in a few large pieces instead of a thousand small system calls (flush hands over what is left). They
+// come back in through a BufReader, line by line, with one loop that counts, tests and keeps the last line.
+// 버퍼 파일을 절차형으로. 짧은 줄 천 개를 BufWriter 로 내보낸다. BufWriter 는 줄을 메모리에 모았다가 작은 시스템 호출
+// 천 번 대신 큰 조각 몇 개로 쓴다(flush 가 남은 것을 넘긴다). 줄들은 BufReader 로 한 줄씩 돌아오고, 루프 하나가 세고,
+// 확인하고, 마지막 줄을 남긴다.
+
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::path::PathBuf;
+
+std::io::Result<void> main() {
+    PathBuf path = std::env::temp_dir().join(format!("crust_buffered_procedural_{}.txt", std::process::id()));
+    with (mut BufWriter<File> out = BufWriter::new(File::create(&path)?)) {
+        for(u64 n in 1..=1000) { writeln!(out, "line {n}: {}", n * n)?; }
+        out.flush()?;
+    }
+    println!("wrote 1000 lines, {} bytes", fs::metadata(&path)?.len());
+
+    mut usize count = 0;
+    mut usize ending = 0;
+    mut String last = String::new();
+
+    for(std::io::Result<String> line in BufReader::new(File::open(&path)?).lines()) {
+        String text = line?;
+
+        count += 1;
+        if(text.ends_with("25")) { ending += 1; }
+        last = text;
+    }
+    println!("read {count} lines");
+    println!("{ending} squares end in 25");
+    println!("last: {last}");
+    fs::remove_file(&path)?;
+    println!("file gone: {}", !path.exists());
+
+    return(Ok(void));
+}

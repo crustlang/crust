@@ -1,0 +1,74 @@
+// expect: - Intro (#intro)|  - Install on Linux (#install-on-linux)|  - First steps (#first-steps)|- Rules & forms (#rules--forms)|    - The `require` form (#the-require-form)|5 headings, 1 inside code skipped
+// A table of contents, object-oriented: a Heading is read from a line (or not: `parse` answers Option), knows its
+// slug and shows itself as a line of the contents. A Contents object takes the lines of a text one by one, keeps
+// track of code blocks itself, and holds the headings and the count of skipped ones; Display prints it all.
+// 목차를 객체지향으로. Heading 은 한 줄에서 읽고(아니면 말고: parse 가 Option 으로 답한다), 제 슬러그를 알고, 목차의 한
+// 줄로 스스로를 보인다. Contents 객체는 글의 줄을 하나씩 받아 코드 블록을 스스로 따라가고, 제목들과 건너뛴 수를 든다.
+// Display 가 모두 찍는다.
+
+use std::fmt;
+
+struct Heading {
+    usize level;
+    String title;
+}
+
+impl Heading {
+    Option<Heading> parse(&str line) {
+        usize level = line.len() - line.trim_start_matches('#').len();
+        &str rest = &line[level..];
+
+        return((level > 0 && rest.starts_with(' ') => Some(Heading { level, title = rest[1..].to_string() }) else None));
+    }
+
+    String slug(&self) {
+        return(self.title.chars().filter((&char c) -> c.is_alphanumeric() || *c == '-' || *c == ' ')
+            .map((char c) -> (c == ' ' => '-' else c.to_ascii_lowercase())).collect());
+    }
+}
+
+impl fmt::Display for Heading {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "{}- {} (#{})", "  ".repeat(self.level - 1), self.title, self.slug()));
+    }
+}
+
+#[derive(Default)]
+struct Contents {
+    Vec<Heading> headings;
+    usize skipped;
+    bool in_code;
+}
+
+impl Contents {
+    void take(&mut self, &str line) {
+        if(line.starts_with("```")) {
+            self.in_code = !self.in_code;
+        } else {
+            require Heading heading = Heading::parse(line) {
+                if(self.in_code) {
+                    self.skipped += 1;
+                } else {
+                    self.headings.push(heading);
+                }
+            }
+        }
+    }
+}
+
+impl fmt::Display for Contents {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        for(&Heading heading in self.headings.iter()) { writeln!(f, "{heading}")?; }
+
+        return(write!(f, "{} headings, {} inside code skipped", self.headings.len(), self.skipped));
+    }
+}
+
+void main() {
+    mut Contents contents = Contents::default();
+
+    for(&str line in "# Intro\nSome text.\n## Install on Linux\n```\n# not a heading\n```\n## First steps\n# Rules & forms\n### The `require` form\n".lines()) {
+        contents.take(line);
+    }
+    println!("{contents}");
+}

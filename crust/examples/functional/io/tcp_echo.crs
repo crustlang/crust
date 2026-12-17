@@ -1,0 +1,47 @@
+// expect: sent hello, got HELLO|sent crust, got CRUST|sent bye, got BYE|server answered 3 lines
+// A TCP echo, functional: the server is a function from a listener to a count: it maps each incoming line to its
+// answer and counts the answers with try_fold, so the first broken write ends it as an Err. The client maps each word
+// to its exchange and collects the exchanges into one Result, then the lines are printed from that list.
+// TCP 메아리를 함수형으로. 서버는 리스너에서 수로 가는 함수다: 들어오는 줄마다 답으로 map 하고 try_fold 로 답을 센다.
+// 그래서 처음 깨진 쓰기가 Err 로 끝낸다. 클라이언트는 단어마다 주고받기로 map 하고, 주고받기들을 Result 하나로 collect
+// 한다. 그 다음 그 목록에서 줄들을 찍는다.
+
+use std::io::{BufRead, BufReader, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::thread;
+
+std::io::Result<void> main() {
+    TcpListener listener = TcpListener::bind("127.0.0.1:0")?;
+    SocketAddr address = listener.local_addr()?;
+    thread::JoinHandle<std::io::Result<usize>> server = thread::spawn(move () -> served(listener));
+    Vec<String> lines = talked(address, &["hello", "crust", "bye"])?;
+
+    lines.iter().for_each((&String line) -> println!("{line}"));
+    println!("{}", server.join().ok().and_then((std::io::Result<usize> r) -> r.ok())
+        .map_or(String::from("the server failed"), (usize count) -> format!("server answered {count} lines")));
+
+    return(Ok(void));
+}
+
+std::io::Result<usize> served(TcpListener listener) {
+    (TcpStream stream, SocketAddr _) = listener.accept()?;
+    TcpStream out = stream.try_clone()?;
+
+    return(BufReader::new(stream).lines().try_fold(0, (usize count, std::io::Result<String> line) ->
+        line.and_then((String text) -> writeln!(&out, "{}", text.to_uppercase())).map((void _) -> count + 1)));
+}
+
+// One line per word sent, telling what came back; the connection closes when the function ends.
+// 보낸 단어마다 한 줄, 무엇이 돌아왔는지. 함수가 끝나면 연결이 닫힌다.
+std::io::Result<Vec<String>> talked(SocketAddr address, &[&str] words) {
+    TcpStream stream = TcpStream::connect(address)?;
+    mut BufReader<TcpStream> replies = BufReader::new(stream.try_clone()?);
+
+    return(words.iter().map((&&str word) -> writeln!(&stream, "{word}").and_then((void _) -> {
+        mut String reply = String::new();
+
+        replies.read_line(&mut reply)?;
+
+        return(Ok(format!("sent {word}, got {}", reply.trim_end())));
+    })).collect());
+}

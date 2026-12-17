@@ -1,0 +1,85 @@
+// expect:   apple|- banana|+ blueberry|  cherry|  date|+ elderberry|  fig|1 removed, 2 added
+// A line diff, object-oriented: an Edit is one line kept, removed or added, and shows itself with its mark. A Diff
+// is made between two lists (`between`): it fills the table of what the lists still share and walks it into a list
+// of Edits. Then the Diff can be printed line by line and asked how many lines went and came.
+// 줄 비교를 객체지향으로. Edit 은 남은 줄, 지운 줄, 더한 줄 가운데 하나이고 제 표시와 함께 스스로를 보인다. Diff 는 두
+// 목록 사이에서 만든다(between): 두 목록이 아직 함께 가진 것의 테이블을 채우고, 그것을 걸어 Edit 목록으로 만든다.
+// 그러면 Diff 를 줄마다 찍을 수 있고, 몇 줄이 나가고 들어왔는지 물을 수 있다.
+
+use std::fmt;
+
+variant Edit<'t> {
+    Same(&'t str),
+    Removed(&'t str),
+    Added(&'t str),
+}
+
+impl fmt::Display for Edit<'_> {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(choose(self) {
+            Edit::Same(&str line) => write!(f, "  {line}"),
+            Edit::Removed(&str line) => write!(f, "- {line}"),
+            Edit::Added(&str line) => write!(f, "+ {line}"),
+        });
+    }
+}
+
+struct Diff<'t> {
+    Vec<Edit<'t>> edits;
+}
+
+impl<'t> Diff<'t> {
+    Diff<'t> between(&[&'t str] old, &[&'t str] new) {
+        mut Vec<Vec<usize>> common = Vec::init(Vec::init(0, new.len() + 1), old.len() + 1);
+
+        for(usize i in (0..old.len()).rev()) {
+            for(usize j in (0..new.len()).rev()) {
+                common[i][j] = (old[i] == new[j] => common[i + 1][j + 1] + 1 else common[i + 1][j].max(common[i][j + 1]));
+            }
+        }
+
+        mut Vec<Edit<'t>> edits = Vec::new();
+        mut (usize, usize) at = (0, 0);
+
+        while(at.0 < old.len() || at.1 < new.len()) {
+            (usize i, usize j) = at;
+
+            if(i < old.len() && j < new.len() && old[i] == new[j]) {
+                edits.push(Edit::Same(old[i]));
+                at = (i + 1, j + 1);
+            } else if(j == new.len() || (i < old.len() && common[i + 1][j] >= common[i][j + 1])) {
+                edits.push(Edit::Removed(old[i]));
+                at = (i + 1, j);
+            } else {
+                edits.push(Edit::Added(new[j]));
+                at = (i, j + 1);
+            }
+        }
+
+        return(Diff { edits });
+    }
+
+    (usize, usize) counts(&self) {
+        mut (usize, usize) counts = (0, 0);
+
+        for(&Edit edit in self.edits.iter()) {
+            switch(edit) {
+                Edit::Removed(_) => { counts.0 += 1; }
+                Edit::Added(_) => { counts.1 += 1; }
+                Edit::Same(_) => {}
+            }
+        }
+
+        return(counts);
+    }
+}
+
+void main() {
+    Diff diff = Diff::between(&["apple", "banana", "cherry", "date", "fig"], &["apple", "blueberry", "cherry", "date", "elderberry", "fig"]);
+
+    for(&Edit edit in diff.edits.iter()) { println!("{edit}"); }
+
+    (usize removed, usize added) = diff.counts();
+
+    println!("{removed} removed, {added} added");
+}

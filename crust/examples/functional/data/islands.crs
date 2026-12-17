@@ -1,0 +1,40 @@
+// expect: AA..B|A...B|..C..|.....|DD.EE|5 islands, sizes 3 2 1 2 2, largest 3
+// Islands, functional: the land is a set of (row, column) cells, and an island is what a fill reaches from one cell:
+// a recursion that takes the set seen so far and gives back a bigger one. The islands come out of a fold over the land
+// cells in reading order, each unseen cell starting a new one; the map is drawn by looking each cell up in them.
+// 섬을 함수형으로. 땅은 (줄, 칸) 칸들의 집합이고, 섬은 칸 하나에서 채우기가 닿는 것이다: 지금까지 본 집합을 받아 더 큰
+// 집합을 돌려주는 재귀다. 섬들은 읽는 차례대로 땅 칸들에 대한 fold 에서 나오고, 아직 안 본 칸마다 새 섬을 시작한다.
+// 지도는 칸마다 섬들에서 찾아 그린다.
+
+use std::collections::BTreeSet;
+
+typedef BTreeSet<(usize, usize)> Cells;
+
+const &str MAP[5] = ["##..#", "#...#", "..#..", ".....", "##.##"];
+
+void main() {
+    Cells land = MAP.iter().enumerate()
+        .flat_map(((usize r, &&str row)) -> row.chars().enumerate().filter((&(usize, char) c) -> c.1 == '#').map(move ((usize c, char _)) -> (r, c)))
+        .collect();
+    Vec<Cells> islands = land.iter().fold(Vec::new(), (Vec<Cells> found, &(usize, usize) cell) ->
+        (found.iter().any((&Cells i) -> i.contains(cell)) => found else found.into_iter().chain(std::iter::once(filled(&land, *cell, Cells::new()))).collect()));
+
+    MAP.iter().enumerate().for_each(((usize r, &&str row)) -> println!("{}", (0..row.len()).map((usize c) ->
+        islands.iter().position((&Cells i) -> i.contains(&(r, c))).map_or('.', (usize n) -> (b'A' + n as u8) as char)).collect::<String>()));
+    println!("{} islands, sizes {}, largest {}", islands.len(), islands.iter().map((&Cells i) -> i.len().to_string()).collect::<Vec<String>>().join(" "),
+        islands.iter().map(Cells::len).max().unwrap_or(0));
+}
+
+// The cells seen so far, with every land cell joined to cell added.
+// 지금까지 본 칸들에, cell 에 이어진 모든 땅 칸을 더한 것.
+Cells filled(&Cells land, (usize, usize) cell, Cells seen) {
+    if(!land.contains(&cell) || seen.contains(&cell)) { return(seen); }
+
+    (usize r, usize c) = cell;
+    Cells with_cell = seen.into_iter().chain(std::iter::once(cell)).collect();
+    // A step off the top or left edge wraps round to a huge number, and no land cell has that.
+    // 위나 왼쪽 끝 밖으로 가는 걸음은 아주 큰 수로 돌아가고, 그런 땅 칸은 없다.
+    (usize, usize) around[4] = [(r + 1, c), (r.wrapping_sub(1), c), (r, c + 1), (r, c.wrapping_sub(1))];
+
+    return(around.into_iter().fold(with_cell, (Cells done, (usize, usize) next) -> filled(land, next, done)));
+}

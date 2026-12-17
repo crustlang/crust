@@ -1,0 +1,72 @@
+// expect: fibonacci: 0 1 1 2 3 5 8 13 21 34|even ones under 1000: 0 2 8 34 144 610|collatz from 27: 111 steps, highest 9232|first above 1000 in collatz 27: 1186 at step 36
+// Iterators, procedural: an iterator is a struct that keeps where it is and an Iterator impl whose next() gives the
+// following value, or None at the end. Fibonacci never ends; Collatz ends when it reaches 1. Once next() is written,
+// the standard adapters (take, take_while, filter, enumerate, find) work on it for free, and for loops too.
+// 반복자를 절차형으로. 반복자는 어디까지 왔는지를 든 구조체와, 다음 값을 주거나 끝이면 None 을 주는 next() 를 가진
+// Iterator impl 이다. 피보나치는 끝나지 않고, 콜라츠는 1 에 닿으면 끝난다. next() 만 쓰면 표준 어댑터(take, take_while,
+// filter, enumerate, find)와 for 루프가 그냥 따라온다.
+
+struct Fibonacci {
+    u64 current;
+    u64 following;
+}
+
+impl Iterator for Fibonacci {
+    typedef u64 Item;
+
+    Option<u64> next(&mut self) {
+        u64 value = self.current;
+
+        self.current = self.following;
+        self.following += value;
+
+        return(Some(value));
+    }
+}
+
+struct Collatz {
+    u64 value;
+    bool done;
+}
+
+impl Iterator for Collatz {
+    typedef u64 Item;
+
+    // The value after this one: half when even, three times plus one when odd; nothing after 1.
+    // 이 값 다음의 값: 짝수면 반, 홀수면 세 배 더하기 하나. 1 다음은 없다.
+    Option<u64> next(&mut self) {
+        if(self.done || self.value == 1) {
+            self.done = true;
+            return(None);
+        }
+        self.value = (self.value % 2 == 0 => self.value / 2 else self.value * 3 + 1);
+
+        return(Some(self.value));
+    }
+}
+
+void main() {
+    mut String first = String::new();
+
+    for(u64 value in (Fibonacci { current = 0, following = 1 }).take(10)) { first.push_str(&format!(" {value}")); }
+    println!("fibonacci:{first}");
+
+    mut String even = String::new();
+
+    for(u64 value in (Fibonacci { current = 0, following = 1 }).take_while((&u64 v) -> *v < 1000).filter((&u64 v) -> *v % 2 == 0)) {
+        even.push_str(&format!(" {value}"));
+    }
+    println!("even ones under 1000:{even}");
+
+    mut usize steps = 0;
+    mut u64 highest = 27;
+
+    for(u64 value in (Collatz { value = 27, done = false })) {
+        steps += 1;
+        if(value > highest) { highest = value; }
+    }
+    println!("collatz from 27: {steps} steps, highest {highest}");
+    require (usize at, u64 value) = (Collatz { value = 27, done = false }).enumerate().find((&(usize, u64) pair) -> pair.1 > 1000) {
+        println!("first above 1000 in collatz 27: {value} at step {}", at + 1);
+    }
+}

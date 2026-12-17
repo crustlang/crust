@@ -1,0 +1,138 @@
+// expect: {"name":"crust","version":1,"tags":["c","rust"],"stable":false,"note":"says \"hi\"\n","owner":null}|{|  "name": "crust",|  "version": 1,|  "tags": [|    "c",|    "rust"|  ],|  "stable": false,|  "note": "says \"hi\"\n",|  "owner": null|}
+// A JSON writer, object-oriented: a JsonWriter owns its output and its indent width and knows how to start a line.
+// Types turn themselves into JSON through a trait, ToJson: a str writes a quoted text, a bool and an i64 their value,
+// an Option null or its content, a slice a list, and a Project its own fields. Adding a type is one more impl.
+// JSON 쓰기를 객체지향으로. JsonWriter 가 제 출력과 들여쓰기 폭을 들고 줄 시작하는 법을 안다. 타입들은 트레이트
+// ToJson 을 거쳐 스스로를 JSON 으로 바꾼다: str 은 따옴표 친 글을, bool 과 i64 는 제 값을, Option 은 null 이나 제
+// 내용을, 슬라이스는 목록을, Project 는 제 필드들을 쓴다. 타입을 더하려면 impl 하나면 된다.
+
+struct JsonWriter {
+    String out;
+    usize width;
+    usize depth;
+}
+
+impl JsonWriter {
+    JsonWriter new(usize width) {
+        return(JsonWriter { out = String::new(), width, depth = 0 });
+    }
+
+    void new_line(&mut self) {
+        if(self.width > 0) {
+            self.out.push('\n');
+            self.out.push_str(&" ".repeat(self.width * self.depth));
+        }
+    }
+
+    // Writes items between open and close, a comma between them, each on its own line when indenting.
+    // open 과 close 사이에 항목들을 쓴다. 사이에 쉼표, 들여쓸 때는 저마다 제 줄에.
+    void group(&mut self, char open, char close, usize count, mut impl FnMut(&mut JsonWriter, usize) item) {
+        self.out.push(open);
+        self.depth += 1;
+        for(usize i in 0..count) {
+            if(i > 0) { self.out.push(','); }
+            self.new_line();
+            item(self, i);
+        }
+        self.depth -= 1;
+        if(count > 0) { self.new_line(); }
+        self.out.push(close);
+    }
+
+    void field<?Sized + ToJson T>(&mut self, &str name, &T value) {
+        name.write_json(self);
+        self.out.push_str((self.width > 0 => ": " else ":"));
+        value.write_json(self);
+    }
+}
+
+trait ToJson {
+    void write_json(&self, &mut JsonWriter w);
+}
+
+impl ToJson for str {
+    void write_json(&self, &mut JsonWriter w) {
+        w.out.push('"');
+        for(char c in self.chars()) {
+            switch(c) {
+                '"' => { w.out.push_str("\\\""); }
+                '\\' => { w.out.push_str("\\\\"); }
+                '\n' => { w.out.push_str("\\n"); }
+                '\t' => { w.out.push_str("\\t"); }
+                _ if (c as u32) < 0x20 => { w.out.push_str(&format!("\\u{:04x}", c as u32)); }
+                _ => { w.out.push(c); }
+            }
+        }
+        w.out.push('"');
+    }
+}
+
+// A reference writes what it points at, so a list of &str works like a list of str.
+// 참조는 가리키는 것을 쓴다. 그래서 &str 의 목록이 str 의 목록처럼 된다.
+impl<?Sized + ToJson T> ToJson for &T {
+    void write_json(&self, &mut JsonWriter w) {
+        (**self).write_json(w);
+    }
+}
+
+impl ToJson for bool {
+    void write_json(&self, &mut JsonWriter w) {
+        w.out.push_str((*self => "true" else "false"));
+    }
+}
+
+impl ToJson for i64 {
+    void write_json(&self, &mut JsonWriter w) {
+        w.out.push_str(&self.to_string());
+    }
+}
+
+impl<ToJson T> ToJson for Option<T> {
+    void write_json(&self, &mut JsonWriter w) {
+        switch(self) {
+            Some(&T value) => { value.write_json(w); }
+            None => { w.out.push_str("null"); }
+        }
+    }
+}
+
+impl<ToJson T> ToJson for [T] {
+    void write_json(&self, &mut JsonWriter w) {
+        w.group('[', ']', self.len(), (&mut JsonWriter w, usize i) -> self[i].write_json(w));
+    }
+}
+
+struct Project {
+    &'static str name;
+    i64 version;
+    &'static str tags[2];
+    bool stable;
+    &'static str note;
+    Option<i64> owner;
+}
+
+impl ToJson for Project {
+    void write_json(&self, &mut JsonWriter w) {
+        w.group('{', '}', 6, (&mut JsonWriter w, usize i) -> {
+            switch(i) {
+                0 => { w.field("name", self.name); }
+                1 => { w.field("version", &self.version); }
+                2 => { w.field("tags", &self.tags[..]); }
+                3 => { w.field("stable", &self.stable); }
+                4 => { w.field("note", self.note); }
+                _ => { w.field("owner", &self.owner); }
+            }
+        });
+    }
+}
+
+void main() {
+    Project project = Project { name = "crust", version = 1, tags = ["c", "rust"], stable = false, note = "says \"hi\"\n", owner = None };
+
+    for(usize width in [0, 2]) {
+        mut JsonWriter w = JsonWriter::new(width);
+
+        project.write_json(&mut w);
+        println!("{}", w.out);
+    }
+}

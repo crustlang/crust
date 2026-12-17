@@ -1,0 +1,30 @@
+// expect: 30 bytes in, BOM: yes|line ends: 3 CRLF, 1 LF, 1 line with none|lines: first / second / third / (empty) / last|written back with LF only: 25 bytes
+// Line endings, functional: strip_prefix takes the byte order mark off if it is there; split on LF cuts the lines,
+// and the last piece is a line with no end only when it is not empty. Each line is then mapped to (text, had a CR),
+// the counts are filters over that list, and the clean form is a flat_map that puts LF after every line.
+// 줄 끝을 함수형으로. strip_prefix 가 바이트 순서 표시가 있으면 떼어 낸다. LF 로 split 해 줄을 자르고, 마지막 조각은
+// 비어 있지 않을 때만 끝이 없는 줄이다. 그 다음 줄마다 (글, CR 이 있었나)로 map 하고, 세기는 그 목록에 대한 filter
+// 이며, 깨끗한 형태는 줄마다 뒤에 LF 를 붙이는 flat_map 이다.
+
+const &[u8] INPUT = b"\xEF\xBB\xBFfirst\r\nsecond\nthird\r\n\r\nlast";
+
+void main() {
+    &[u8] body = INPUT.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(INPUT);
+    Vec<&[u8]> pieces = body.split((&u8 b) -> *b == b'\n').collect();
+    usize no_end = pieces.last().map_or(0, (&&[u8] last) -> (last.is_empty() => 0 else 1));
+    Vec<(String, bool)> lines = pieces.iter().enumerate()
+        .filter((&(usize i, &&[u8] p)) -> i + 1 < pieces.len() || !p.is_empty())
+        .map(((usize _, &&[u8] p)) -> {
+            &[u8] text = p.strip_suffix(b"\r").unwrap_or(p);
+
+            return((String::from_utf8_lossy(text).into_owned(), text.len() < p.len()));
+        })
+        .collect();
+    usize ended = lines.len() - no_end;
+    usize crlf = lines.iter().take(ended).filter((&&(String, bool) l) -> l.1).count();
+
+    println!("{} bytes in, BOM: {}", INPUT.len(), (body.len() < INPUT.len() => "yes" else "no"));
+    println!("line ends: {crlf} CRLF, {} LF, {no_end} line with none", ended - crlf);
+    println!("lines: {}", lines.iter().map((&(String, bool) l) -> (l.0.is_empty() => "(empty)" else l.0.as_str())).collect::<Vec<&str>>().join(" / "));
+    println!("written back with LF only: {} bytes", lines.iter().flat_map((&(String, bool) l) -> l.0.bytes().chain(std::iter::once(b'\n'))).count());
+}

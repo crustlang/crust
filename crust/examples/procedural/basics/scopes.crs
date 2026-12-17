@@ -1,0 +1,51 @@
+// expect: inside: first, second|second let go|first let go|after the block|counter 1, locked again: 2|wrote 2 lines, read back 2|file gone: true
+// Scopes, procedural: with (declarations) { … } gives names to values for one block only, and at the } the values are
+// let go (dropped), the last one made first. That is the place to hold a lock or an open file: the lock is free again
+// after the block, and the file is closed (and flushed) before it is read back.
+// 스코프를 절차형으로. with (선언) { … } 은 블록 하나 동안만 값에 이름을 주고, } 에서 값이 놓인다(drop). 마지막에 만든
+// 것이 먼저다. 잠금이나 열린 파일을 쥐기에 딱 맞는 자리다: 블록 뒤에는 잠금이 다시 비고, 파일은 다시 읽기 전에
+// 닫힌다(flush 도 된다).
+
+use std::fs::{self, File};
+use std::io::Write;
+use std::sync::Mutex;
+
+struct Noisy {
+    &'static str name;
+}
+
+impl Drop for Noisy {
+    void drop(&mut self) {
+        println!("{} let go", self.name);
+    }
+}
+
+std::io::Result<void> main() {
+    with (Noisy a = Noisy { name = "first" }, Noisy b = Noisy { name = "second" }) {
+        println!("inside: {}, {}", a.name, b.name);
+    }
+    println!("after the block");
+
+    Mutex<u32> counter = Mutex::new(0);
+
+    with (mut std::sync::MutexGuard<u32> held = counter.lock().unwrap_or_else(std::sync::PoisonError::into_inner)) {
+        *held += 1;
+        print!("counter {}", *held);
+    }
+    with (mut std::sync::MutexGuard<u32> held = counter.lock().unwrap_or_else(std::sync::PoisonError::into_inner)) {
+        *held += 1;
+        println!(", locked again: {}", *held);
+    }
+
+    std::path::PathBuf path = std::env::temp_dir().join(format!("crust_scopes_procedural_{}.txt", std::process::id()));
+
+    with (mut File file = File::create(&path)?) {
+        writeln!(file, "one")?;
+        writeln!(file, "two")?;
+    }
+    println!("wrote 2 lines, read back {}", fs::read_to_string(&path)?.lines().count());
+    fs::remove_file(&path)?;
+    println!("file gone: {}", !path.exists());
+
+    return(Ok(void));
+}

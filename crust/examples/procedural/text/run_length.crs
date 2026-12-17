@@ -1,0 +1,66 @@
+// expect: aaabccdddd -> 3a1b2c4d -> aaabccdddd|WWWWWWWWWWWWBWWW -> 12W1B3W -> WWWWWWWWWWWWBWWW|x -> 1x -> x|(empty) -> (empty) -> (empty)|3a2 -> broken at the end
+// Run-length coding, procedural: a run of the same letter is written as its length and the letter (aaab -> 3a1b).
+// Packing walks the text and counts how long the current run is; unpacking reads digits into a number until a
+// letter comes, then writes that letter that many times. A text that ends in digits is broken.
+// 런 길이 부호화를 절차형으로. 같은 글자가 이어진 것은 길이와 글자로 쓴다(aaab -> 3a1b). 압축은 글을 따라가며 지금
+// 이어지는 길이를 세고, 풀기는 글자가 올 때까지 숫자를 읽어 수로 만든 뒤 그 글자를 그만큼 쓴다. 숫자로 끝나는 글은 깨진
+// 것이다.
+
+void main() {
+    for(&str text in ["aaabccdddd", "WWWWWWWWWWWWBWWW", "x", ""]) {
+        String packed = pack(text);
+
+        switch(unpack(&packed)) {
+            Some(String back) => { println!("{} -> {} -> {}", shown(text), shown(&packed), shown(&back)); }
+            None => { println!("{} -> {} -> broken", shown(text), shown(&packed)); }
+        }
+    }
+    switch(unpack("3a2")) {
+        Some(String back) => { println!("3a2 -> {back}"); }
+        None => { println!("3a2 -> broken at the end"); }
+    }
+}
+
+String pack(&str text) {
+    mut String found = String::new();
+    mut Option<char> current = None;
+    mut usize count = 0;
+
+    for(char letter in text.chars()) {
+        if(current == Some(letter)) {
+            count += 1;
+        } else {
+            require char last = current { found.push_str(&format!("{count}{last}")); }
+            current = Some(letter);
+            count = 1;
+        }
+    }
+    require char last = current { found.push_str(&format!("{count}{last}")); }
+
+    return(found);
+}
+
+// None when the text ends in digits with no letter after them.
+// 글이 숫자로 끝나고 그 뒤에 글자가 없으면 None.
+Option<String> unpack(&str packed) {
+    mut String found = String::new();
+    mut usize count = 0;
+    mut bool waiting = false;
+
+    for(char letter in packed.chars()) {
+        require u32 digit = letter.to_digit(10) {
+            count = count * 10 + digit as usize;
+            waiting = true;
+        } else {
+            for(usize _ in 0..count) { found.push(letter); }
+            count = 0;
+            waiting = false;
+        }
+    }
+
+    return((waiting => None else Some(found)));
+}
+
+&str shown(&str text) {
+    return((text.is_empty() => "(empty)" else text));
+}

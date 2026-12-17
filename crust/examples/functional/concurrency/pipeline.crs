@@ -1,0 +1,47 @@
+// expect: odd squares: 1 9 25 49 81|sum 165|count 5
+// A pipeline, functional: each stage is a thread that maps one channel onto the next, and the stages are made
+// inside a thread scope, so they borrow freely and are all joined when the scope ends. A stage is a function from
+// a receiver to a receiver; the pipeline is those functions applied one after the other. No mut anywhere.
+// 파이프라인을 함수형으로. 단계마다 채널 하나를 다음 채널로 바꾸는 스레드이고, 단계들은 스레드 scope 안에서 만든다.
+// 그래서 마음대로 빌릴 수 있고, scope 가 끝나면 모두 기다려진다. 단계는 받는 쪽을 받아 받는 쪽을 내는 함수이고,
+// 파이프라인은 그 함수들을 차례로 적용한 것이다. mut 은 어디에도 없다.
+
+use std::sync::mpsc;
+use std::thread;
+
+void main() {
+    Vec<u64> squares = thread::scope((&thread::Scope<'_, '_> scope) -> {
+        mpsc::Receiver<u64> numbers = source(scope, 1..=10);
+        mpsc::Receiver<u64> odd = stage(scope, numbers, (u64 number) -> (number % 2 == 1 => Some(number) else None));
+        mpsc::Receiver<u64> squared = stage(scope, odd, (u64 number) -> Some(number * number));
+
+        return(squared.iter().collect());
+    });
+
+    Vec<String> shown = squares.iter().map((&u64 square) -> square.to_string()).collect();
+
+    println!("odd squares: {}", shown.join(" "));
+    println!("sum {}", squares.iter().sum::<u64>());
+    println!("count {}", squares.len());
+}
+
+// A thread that sends these numbers, and the channel it sends them on.
+// 이 숫자들을 보내는 스레드와, 그것들이 오는 채널.
+mpsc::Receiver<u64> source<'s>(&'s thread::Scope<'s, '_> scope, std::ops::RangeInclusive<u64> numbers) {
+    (mpsc::Sender<u64> out, mpsc::Receiver<u64> end) = mpsc::channel();
+
+    scope.spawn(move () -> numbers.for_each((u64 number) -> { _ = out.send(number); }));
+
+    return(end);
+}
+
+// A thread that sends on what the job makes of each value it reads (or nothing).
+// 읽은 값마다 job 이 만든 것을 보내는(또는 보내지 않는) 스레드.
+mpsc::Receiver<u64> stage<'s, Send + 's + Fn(u64) -> Option<u64> J>(&'s thread::Scope<'s, '_> scope,
+    mpsc::Receiver<u64> input, J job) {
+    (mpsc::Sender<u64> out, mpsc::Receiver<u64> end) = mpsc::channel();
+
+    scope.spawn(move () -> input.iter().filter_map(job).for_each((u64 made) -> { _ = out.send(made); }));
+
+    return(end);
+}

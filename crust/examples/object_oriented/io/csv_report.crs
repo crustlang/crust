@@ -1,0 +1,101 @@
+// expect: region  orders    total|east         2    36.50|north        3   126.25|west         1     9.99|all          6   172.74|skipped line 5: price "abc" is not a number|skipped line 7: 2 fields, 3 wanted
+// A CSV report, object-oriented: a Sale is made from one line or refused with a reason (Sale::parse gives a
+// Result). A Report takes sales one by one and keeps a Tally per region and the notes about skipped lines; it
+// prints itself as a table. The reading, the counting and the printing each live in their own type.
+// CSV 보고서를 객체지향으로. Sale 은 한 줄에서 만들어지거나, 까닭과 함께 거절된다(Sale::parse 는 Result 를 준다).
+// Report 는 판매를 하나씩 받아 지역마다 Tally 를 두고, 건너뛴 줄에 대한 메모도 둔다. 그리고 자기를 표로 찍는다. 읽기,
+// 세기, 찍기가 저마다 제 타입에 있다.
+
+use std::collections::BTreeMap;
+
+const &str SALES = "region,item,price
+north,lamp,45.00
+east,chair,24.50
+north,desk,61.25
+west,pen,abc
+west,mug,9.99
+east,12.00
+north,shelf,20.00
+east,stool,12.00";
+
+struct Sale {
+    String region;
+    i64 cents;
+}
+
+impl Sale {
+    Result<Sale, String> parse(&str line) {
+        Vec<&str> fields = line.split(',').collect();
+
+        if(fields.len() != 3) { return(Err(format!("{} fields, 3 wanted", fields.len()))); }
+        require i64 cents = Sale::cents_of(fields[2]) else {
+            return(Err(format!("price \"{}\" is not a number", fields[2])));
+        }
+
+        return(Ok(Sale { region = fields[0].to_string(), cents }));
+    }
+
+    // "61.25" is 6125 cents.
+    // "61.25" 는 6125 센트.
+    Option<i64> cents_of(&str text) {
+        require (&str whole, &str part) = text.split_once('.') else { return(None); }
+        require i64 units = whole.parse::<i64>() else { return(None); }
+        require i64 hundredths = part.parse::<i64>() else { return(None); }
+
+        return((part.len() == 2 => Some(units * 100 + hundredths) else None));
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+struct Tally {
+    u32 orders;
+    i64 cents;
+}
+
+impl Tally {
+    void add(&mut self, i64 cents) {
+        self.orders += 1;
+        self.cents += cents;
+    }
+}
+
+#[derive(Default)]
+struct Report {
+    BTreeMap<String, Tally> regions;
+    Vec<String> skipped;
+}
+
+impl Report {
+    void take(&mut self, usize number, &str line) {
+        switch(Sale::parse(line)) {
+            Ok(Sale sale) => { self.regions.entry(sale.region).or_default().add(sale.cents); }
+            Err(String why) => { self.skipped.push(format!("skipped line {number}: {why}")); }
+        }
+    }
+
+    void print(&self) {
+        mut Tally all = Tally::default();
+
+        println!("{:<6} {:>7} {:>8}", "region", "orders", "total");
+        for((&String region, &Tally tally) in self.regions.iter()) {
+            println!("{:<6} {:>7} {:>8}", region, tally.orders, shown(tally.cents));
+            all.orders += tally.orders;
+            all.cents += tally.cents;
+        }
+        println!("{:<6} {:>7} {:>8}", "all", all.orders, shown(all.cents));
+        for(&String note in self.skipped.iter()) { println!("{note}"); }
+    }
+}
+
+String shown(i64 cents) {
+    return(format!("{}.{:02}", cents / 100, cents % 100));
+}
+
+void main() {
+    mut Report report = Report::default();
+
+    for((usize index, &str line) in SALES.lines().enumerate().skip(1)) {
+        report.take(index + 1, line);
+    }
+    report.print();
+}

@@ -1,0 +1,82 @@
+// expect: "": crc32 00000000, adler32 00000001|"123456789": crc32 cbf43926, adler32 091e01de|"hello crust": crc32 effba7fa, adler32 19da0466|one bit changed: crc32 2e75783a
+// Checksums, object-oriented: Crc32 and Adler32 both implement the standard Hasher trait, so they are fed bytes with
+// write() (in as many pieces as you like) and asked for the result with finish(). Code that takes any Hasher can use
+// either one. The CRC table is built once into a static LazyLock and shared by every Crc32.
+// 검사값을 객체지향으로. Crc32 와 Adler32 는 둘 다 표준 Hasher 트레이트를 구현하니, write() 로 바이트를 먹이고(몇
+// 조각으로 나눠도 된다) finish() 로 결과를 묻는다. 아무 Hasher 나 받는 코드는 둘 다 쓸 수 있다. CRC 테이블은 static
+// LazyLock 에 한 번 짓고 모든 Crc32 가 함께 쓴다.
+
+use std::hash::Hasher;
+use std::sync::LazyLock;
+
+static LazyLock<Vec<u32>> TABLE = LazyLock::new(() -> (0..256).map((u32 n) -> {
+    mut u32 c = n;
+
+    for(usize _ in 0..8) { c = ((c & 1) == 1 => 0xEDB88320 ^ (c >> 1) else c >> 1); }
+
+    return(c);
+}).collect());
+
+struct Crc32 {
+    u32 state;
+}
+
+impl Crc32 {
+    Crc32 new() {
+        return(Crc32 { state = 0xFFFFFFFF });
+    }
+}
+
+impl Hasher for Crc32 {
+    void write(&mut self, &[u8] bytes) {
+        for(u8 b in bytes.iter().copied()) { self.state = TABLE[((self.state ^ b as u32) & 0xFF) as usize] ^ (self.state >> 8); }
+    }
+
+    u64 finish(&self) {
+        return(!self.state as u64);
+    }
+}
+
+struct Adler32 {
+    u32 a;
+    u32 b;
+}
+
+impl Adler32 {
+    Adler32 new() {
+        return(Adler32 { a = 1, b = 0 });
+    }
+}
+
+impl Hasher for Adler32 {
+    void write(&mut self, &[u8] bytes) {
+        for(u8 byte in bytes.iter().copied()) {
+            self.a = (self.a + byte as u32) % 65521;
+            self.b = (self.b + self.a) % 65521;
+        }
+    }
+
+    u64 finish(&self) {
+        return(((self.b << 16) | self.a) as u64);
+    }
+}
+
+// Feeds the bytes to any hasher and hands back what it finished with.
+// 아무 hasher 에나 바이트를 먹이고, 그것이 끝낸 값을 돌려준다.
+u64 checksum(mut impl Hasher hasher, &[u8] bytes) {
+    hasher.write(bytes);
+
+    return(hasher.finish());
+}
+
+void main() {
+    for(&str text in ["", "123456789", "hello crust"]) {
+        println!("\"{text}\": crc32 {:08x}, adler32 {:08x}", checksum(Crc32::new(), text.as_bytes()), checksum(Adler32::new(), text.as_bytes()));
+    }
+
+    mut Crc32 crc = Crc32::new();
+
+    crc.write(&[b'h' ^ 1]);
+    crc.write(b"ello crust");
+    println!("one bit changed: crc32 {:08x}", crc.finish());
+}

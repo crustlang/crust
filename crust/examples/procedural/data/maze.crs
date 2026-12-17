@@ -1,0 +1,120 @@
+// expect: S.#....|*##.##.|***#***|##*#*#*|..***#E|steps 14|walled in: no way through
+// A maze, procedural: the shortest way from S to E, found breadth first. A queue holds the cells to look at, in the
+// order they were reached; each cell remembers which cell it was reached from. When E comes out of the queue, the
+// way is walked back from E to S through those cells and marked. A maze with no way through says so.
+// 미로를 절차형으로. S 에서 E 까지 가장 짧은 길을 너비 우선으로 찾는다. 큐에 볼 칸들을 닿은 차례대로 넣고, 칸마다 어느
+// 칸에서 왔는지 적어 둔다. E 가 큐에서 나오면 그 기록을 따라 E 에서 S 로 되짚으며 길을 표시한다. 길이 없는 미로는
+// 그렇다고 말한다.
+
+use std::collections::VecDeque;
+
+const &str MAZE[5] = [
+    "S.#....",
+    ".##.##.",
+    "...#...",
+    "##.#.#.",
+    ".....#E",
+];
+
+const &str WALLED[2] = [
+    "S#.",
+    "##E",
+];
+
+typedef (usize, usize) Cell;
+
+void main() {
+    mut Vec<Vec<char>> grid = read(&MAZE);
+
+    switch(shortest(&grid)) {
+        Some(Vec<Cell> way) => {
+            for(Cell cell in way[1..way.len() - 1].iter().copied()) { grid[cell.0][cell.1] = '*'; }
+            for(&Vec<char> row in grid.iter()) { println!("{}", row.iter().collect::<String>()); }
+            println!("steps {}", way.len() - 1);
+        }
+        None => { println!("no way through"); }
+    }
+
+    switch(shortest(&read(&WALLED))) {
+        Some(Vec<Cell> way) => { println!("walled in: {} steps", way.len() - 1); }
+        None => { println!("walled in: no way through"); }
+    }
+}
+
+Vec<Vec<char>> read(&[&str] rows) {
+    mut Vec<Vec<char>> grid = Vec::new();
+
+    for(&&str row in rows.iter()) {
+        grid.push(row.chars().collect());
+    }
+
+    return(grid);
+}
+
+// The cells from S to E, both counted, or None when E cannot be reached.
+// S 부터 E 까지의 칸들(둘 다 포함). E 에 닿을 수 없으면 None.
+Option<Vec<Cell>> shortest(&Vec<Vec<char>> grid) {
+    require Cell start = find(grid, 'S') else { return(None); }
+    require Cell end = find(grid, 'E') else { return(None); }
+    mut Vec<Vec<Option<Cell>>> came_from = Vec::new();
+
+    for(&Vec<char> row in grid.iter()) { came_from.push(Vec::init(None, row.len())); }
+
+    mut VecDeque<Cell> queue = VecDeque::from([start]);
+    came_from[start.0][start.1] = Some(start);
+
+    while(Some(Cell cell) = queue.pop_front()) {
+        if(cell == end) { return(Some(walked_back(&came_from, start, end))); }
+        for(Cell next in neighbours(grid, cell)) {
+            if(came_from[next.0][next.1].is_none()) {
+                came_from[next.0][next.1] = Some(cell);
+                queue.push_back(next);
+            }
+        }
+    }
+
+    return(None);
+}
+
+// The open cells next to this one: up, down, left and right.
+// 이 칸 옆의 열린 칸들: 위, 아래, 왼쪽, 오른쪽.
+Vec<Cell> neighbours(&Vec<Vec<char>> grid, Cell cell) {
+    mut Vec<Cell> found = Vec::new();
+
+    for((isize down, isize right) in [(-1, 0), (1, 0), (0, -1), (0, 1)]) {
+        isize row = cell.0 as isize + down;
+        isize column = cell.1 as isize + right;
+
+        if(row >= 0 && column >= 0) {
+            require &char seen = grid.get(row as usize).and_then((&Vec<char> line) -> line.get(column as usize)) {
+                if(*seen != '#') { found.push((row as usize, column as usize)); }
+            }
+        }
+    }
+
+    return(found);
+}
+
+Vec<Cell> walked_back(&Vec<Vec<Option<Cell>>> came_from, Cell start, Cell end) {
+    mut Vec<Cell> way = Vec::from([end]);
+    mut Cell at = end;
+
+    while(at != start) {
+        require Cell before = came_from[at.0][at.1] else { break; }
+        way.push(before);
+        at = before;
+    }
+    way.reverse();
+
+    return(way);
+}
+
+Option<Cell> find(&Vec<Vec<char>> grid, char wanted) {
+    for((usize row, &Vec<char> line) in grid.iter().enumerate()) {
+        for((usize column, &char seen) in line.iter().enumerate()) {
+            if(*seen == wanted) { return(Some((row, column))); }
+        }
+    }
+
+    return(None);
+}

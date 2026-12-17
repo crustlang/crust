@@ -1,0 +1,76 @@
+// expect: coffee 3 x 4.50 = 13.50|bagel 5 x 2.99 = 14.95|beans 1 x 32.99 = 32.99|subtotal 61.44|tax 10% 6.14|total 67.58|split 3 ways: 22.53 22.53 22.52
+// Money, procedural: an amount is kept as whole cents in an i128, never as a float, so nothing gets lost on the
+// way (0.10 + 0.20 is exactly 0.30). A loop adds up the order line by line, the tax is rounded half up to the cent,
+// and the bill is split so that the parts differ by one cent at most; the first parts take the cents left over.
+// 돈을 절차형으로. 금액은 실수가 아니라 i128 센트 정수로 둔다. 그래서 중간에 새는 것이 없다(0.10 + 0.20 은 정확히
+// 0.30). 루프가 주문을 한 줄씩 더하고, 세금은 센트에서 반올림하고, 계산서는 몫이 1센트 넘게 차이 나지 않게 나눈다. 남는
+// 센트는 앞의 몫들이 가져간다.
+
+struct Line {
+    &'static str name;
+    i128 cents;
+    i128 count;
+}
+
+const Line ORDER[3] = [
+    Line { name = "coffee", cents = 450, count = 3 },
+    Line { name = "bagel", cents = 299, count = 5 },
+    Line { name = "beans", cents = 3299, count = 1 },
+];
+
+void main() {
+    mut i128 subtotal = 0;
+
+    for(&Line line in ORDER.iter()) {
+        i128 cost = line.cents * line.count;
+
+        println!("{} {} x {} = {}", line.name, line.count, shown(line.cents), shown(cost));
+        subtotal += cost;
+    }
+
+    i128 tax = percent(subtotal, 10);
+    i128 total = subtotal + tax;
+
+    println!("subtotal {}", shown(subtotal));
+    println!("tax 10% {}", shown(tax));
+    println!("total {}", shown(total));
+
+    mut String parts = String::new();
+
+    for(i128 part in split(total, 3)) {
+        parts.push(' ');
+        parts.push_str(&shown(part));
+    }
+    println!("split 3 ways:{parts}");
+}
+
+// rate percent of an amount, rounded half up to the cent.
+// 금액의 rate 퍼센트. 센트에서 반올림한다.
+i128 percent(i128 cents, i128 rate) {
+    return((cents * rate + 50) / 100);
+}
+
+// Parts that differ by one cent at most. The cents left over go one each to the first parts.
+// 1센트 넘게 차이 나지 않는 몫들. 남는 센트는 앞의 몫부터 하나씩 받는다.
+Vec<i128> split(i128 cents, i128 parts) {
+    i128 each = cents / parts;
+    mut i128 left = cents % parts;
+    mut Vec<i128> found = Vec::new();
+
+    for(i128 _ in 0..parts) {
+        if(left > 0) {
+            found.push(each + 1);
+            left -= 1;
+        } else {
+            found.push(each);
+        }
+    }
+
+    return(found);
+}
+
+// 1234 cents is shown as 12.34.
+// 1234 센트는 12.34 로 보인다.
+String shown(i128 cents) {
+    return(format!("{}.{:02}", cents / 100, cents % 100));
+}

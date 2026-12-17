@@ -1,0 +1,48 @@
+// expect: 200: 4|404: 1|500: 1|slowest: GET /report 840 ms|/home avg 30 ms (2)|/login avg 115 ms (2)|/report avg 840 ms (1)|/missing avg 5 ms (1)|unreadable lines: 1
+// A log summary, functional: every line becomes an Option of a parsed request, and each question is its own small
+// pipeline over the parsed ones: the statuses are the distinct ones, each with its count, the slowest is max_by_key,
+// and the paths are the distinct paths in order, each with a filter, a sum and a count. Nothing is tallied in place.
+// 기록 요약을 함수형으로. 줄마다 읽은 요청의 Option 이 되고, 물음마다 읽은 것들에 대한 작은 파이프라인이다: 상태는 서로
+// 다른 상태마다 개수를 세고, 가장 느린 것은 max_by_key, 경로는 처음 나온 차례의 서로 다른 경로마다 filter, sum,
+// count 다. 그 자리에서 집계하는 것은 없다.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+const &str LOG = "GET /home 200 25
+POST /login 200 120
+GET /report 200 840
+GET /home 200 35
+POST /login 500 110
+GET /missing 404 5
+garbage line";
+
+typedef (&'static str, &'static str, u16, u64) Request;
+
+void main() {
+    Vec<Option<Request>> read = LOG.lines().map(parsed).collect();
+    Vec<Request> requests = read.iter().flatten().copied().collect();
+    BTreeMap<u16, usize> statuses = requests.iter().map((&Request request) -> request.2).collect::<BTreeSet<u16>>().into_iter()
+        .map((u16 status) -> (status, requests.iter().filter((&&Request request) -> request.2 == status).count()))
+        .collect();
+    Vec<&str> paths = requests.iter().map((&Request request) -> request.1)
+        .fold(Vec::new(), (Vec<&str> seen, &str path) -> (seen.contains(&path) => seen else seen.into_iter().chain(std::iter::once(path)).collect()));
+
+    statuses.iter().for_each(((&u16 status, &usize count)) -> println!("{status}: {count}"));
+    requests.iter().max_by_key((&&Request request) -> request.3).into_iter()
+        .for_each((&Request slow) -> println!("slowest: {} {} {} ms", slow.0, slow.1, slow.3));
+    paths.iter().for_each((&&str path) -> println!("{}", path_line(&requests, path)));
+    println!("unreadable lines: {}", read.iter().filter((&&Option<Request> found) -> found.is_none()).count());
+}
+
+Option<Request> parsed(&'static str line) {
+    Vec<&'static str> fields = line.split(' ').collect();
+
+    return((fields.len() == 4 => fields[2].parse::<u16>().ok().zip(fields[3].parse::<u64>().ok())
+        .map(((u16 status, u64 millis)) -> (fields[0], fields[1], status, millis)) else None));
+}
+
+String path_line(&[Request] requests, &str path) {
+    Vec<u64> times = requests.iter().filter((&&Request request) -> request.1 == path).map((&Request request) -> request.3).collect();
+
+    return(format!("{path} avg {} ms ({})", times.iter().sum::<u64>() / times.len() as u64, times.len()));
+}

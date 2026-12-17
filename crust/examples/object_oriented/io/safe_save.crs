@@ -1,0 +1,74 @@
+// expect: first save: version=1|while writing, the old file still says: version=1|after rename: version=2|no temp file left: true
+// Saving safely, object-oriented: a SafeFile owns a path and offers save(text), which hides the temp file, the flush
+// and the rename, so every caller saves safely without knowing how. A Folder makes a scratch folder and removes it on
+// Drop. The callback given to save() runs between writing and renaming, so the example can look at the old file then.
+// 안전한 저장을 객체지향으로. SafeFile 은 경로를 들고 save(text) 를 내놓는데, save() 가 임시 파일, 내보내기, rename 을
+// 숨긴다. 그래서 부르는 쪽은 방법을 몰라도 안전하게 저장한다. Folder 는 임시 폴더를 만들고 Drop 에서 지운다. save() 에
+// 건넨 콜백은 쓰기와 rename 사이에 도니, 예제가 그때 옛 파일을 들여다볼 수 있다.
+
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::PathBuf;
+
+struct Folder {
+    PathBuf path;
+}
+
+impl Folder {
+    std::io::Result<Folder> scratch(&str name) {
+        PathBuf path = std::env::temp_dir().join(format!("{name}_{}", std::process::id()));
+
+        fs::create_dir_all(&path)?;
+
+        return(Ok(Folder { path }));
+    }
+}
+
+impl Drop for Folder {
+    void drop(&mut self) {
+        if(fs::remove_dir_all(&self.path).is_err()) { eprintln!("could not remove {}", self.path.display()); }
+    }
+}
+
+struct SafeFile {
+    PathBuf path;
+}
+
+impl SafeFile {
+    PathBuf temp(&self) {
+        return(self.path.with_extension("tmp"));
+    }
+
+    // Writes the text to the temp file, runs between() while both files exist, then renames over the old file.
+    // 글을 임시 파일에 쓰고, 두 파일이 다 있는 동안 between() 을 돌린 다음, 옛 파일 위로 rename 한다.
+    std::io::Result<void> save(&self, &str text, impl FnOnce() -> std::io::Result<void> between) {
+        with (mut File file = File::create(self.temp())?) {
+            file.write_all(text.as_bytes())?;
+            file.sync_all()?;
+        }
+        between()?;
+
+        return(fs::rename(self.temp(), &self.path));
+    }
+
+    std::io::Result<String> read(&self) {
+        return(Ok(fs::read_to_string(&self.path)?.trim().to_string()));
+    }
+}
+
+std::io::Result<void> main() {
+    with (Folder folder = Folder::scratch("crust_save_object")?) {
+        SafeFile settings = SafeFile { path = folder.path.join("settings.txt") };
+
+        settings.save("version=1\n", () -> Ok(void))?;
+        println!("first save: {}", settings.read()?);
+        settings.save("version=2\n", () -> {
+            println!("while writing, the old file still says: {}", settings.read()?);
+            return(Ok(void));
+        })?;
+        println!("after rename: {}", settings.read()?);
+        println!("no temp file left: {}", !settings.temp().exists());
+    }
+
+    return(Ok(void));
+}

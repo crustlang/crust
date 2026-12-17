@@ -1,0 +1,43 @@
+// expect: aelst: least, slate, stale, steal, tales|eilnst: listen, silent, tinsel|alone: herd, word|groups 2, alone 2
+// Anagrams, functional: the words are sorted by their key and then by themselves, so anagrams come out side by side
+// and in order. chunk_by cuts that sorted list where the key changes; partition splits the chunks into groups and
+// words alone. Nothing is changed in place; each step makes a new list from the one before.
+// 애너그램을 함수형으로. 단어를 열쇠로, 그 다음 자기로 정렬하면 애너그램끼리 나란히, 차례대로 나온다. chunk_by 가 그
+// 목록을 열쇠가 바뀌는 곳에서 자르고, partition 이 조각들을 묶음과 혼자인 단어로 가른다. 그 자리에서 바꾸는 것은 없다.
+// 단계마다 앞의 목록으로 새 목록을 만든다.
+
+const &str WORDS[10] = ["listen", "slate", "silent", "herd", "least", "tinsel", "stale", "tales", "steal", "word"];
+
+void main() {
+    Vec<(String, &str)> keyed = sorted(&WORDS.iter().map((&&str word) -> (key(word), *word)).collect::<Vec<(String, &str)>>());
+    (Vec<&[(String, &str)]> groups, Vec<&[(String, &str)]> alone) = keyed.chunk_by((&(String, &str) a, &(String, &str) b) -> a.0 == b.0)
+        .partition((&&[(String, &str)] chunk) -> chunk.len() > 1);
+    Vec<&str> lonely = alone.iter().map((&&[(String, &str)] chunk) -> chunk[0].1).collect();
+
+    groups.iter().for_each((&&[(String, &str)] chunk) ->
+        println!("{}: {}", chunk[0].0, chunk.iter().map((&(String, &str) entry) -> entry.1).collect::<Vec<&str>>().join(", ")));
+    println!("alone: {}", lonely.join(", "));
+    println!("groups {}, alone {}", groups.len(), lonely.len());
+}
+
+// The letters of the word, sorted: listen and silent both give eilnst.
+// 단어의 글자를 정렬한 것. listen 도 silent 도 eilnst 가 된다.
+String key(&str word) {
+    return(sorted(&word.chars().collect::<Vec<char>>()).into_iter().collect());
+}
+
+// Quicksort with no mut, as in basics/sorting.crs: the pivot, what is smaller before it, the rest after it.
+// mut 없는 퀵정렬(basics/sorting.crs 와 같다): 기준, 그보다 작은 것은 앞에, 나머지는 뒤에.
+Vec<T> sorted<PartialOrd + Clone T>(&[T] items) {
+    Vec<T> found = choose(items) {
+        [] => Vec::new(),
+        [auto pivot, auto rest @ ..] => {
+            Vec<T> smaller = rest.iter().filter((&&T item) -> *item < pivot).cloned().collect();
+            Vec<T> larger = rest.iter().filter((&&T item) -> *item >= pivot).cloned().collect();
+
+            yield sorted(&smaller).into_iter().chain(std::iter::once(pivot.clone())).chain(sorted(&larger)).collect();
+        }
+    };
+
+    return(found);
+}

@@ -1,0 +1,79 @@
+// expect: S.#....|*##.##.|***#***|##*#*#*|..***#E|steps 14|walled in: no way through
+// A maze, functional: no mut and no queue. The search spreads one layer at a time: the open cells next to the
+// cells reached last, not reached before, become the next layer, and each remembers the cell it came from (the
+// first one wins, in a fixed order, so the way found is the same every time). When E is reached, the way is
+// read back by recursion from E to S. A maze whose layers run out before E has no way through.
+// 미로를 함수형으로. mut 도 큐도 없다. 찾기는 한 겹씩 퍼진다. 마지막에 닿은 칸들 옆의 열린 칸 중 전에 닿지 않은 칸들이
+// 다음 겹이 되고, 저마다 어느 칸에서 왔는지 기억한다(정해진 순서에서 처음 것이 이긴다. 그래서 찾는 길이 늘 같다). E 에
+// 닿으면 E 에서 S 로 재귀로 되읽는다. E 전에 겹이 바닥나는 미로는 길이 없다.
+
+use std::collections::HashMap;
+
+typedef (usize, usize) Cell;
+typedef HashMap<Cell, Cell> CameFrom;
+
+void main() {
+    Vec<Vec<char>> grid = read(&["S.#....", ".##.##.", "...#...", "##.#.#.", ".....#E"]);
+
+    switch(shortest(&grid)) {
+        Some(Vec<Cell> way) => {
+            drawn(&grid, &way).iter().for_each((&String row) -> println!("{row}"));
+            println!("steps {}", way.len() - 1);
+        }
+        None => { println!("no way through"); }
+    }
+    println!("walled in: {}", shortest(&read(&["S#.", "##E"])).map_or(String::from("no way through"),
+        (Vec<Cell> way) -> format!("{} steps", way.len() - 1)));
+}
+
+Vec<Vec<char>> read(&[&str] rows) {
+    return(rows.iter().map((&&str row) -> row.chars().collect()).collect());
+}
+
+Option<Cell> find(&Vec<Vec<char>> grid, char wanted) {
+    return(grid.iter().enumerate().find_map(((usize row, &Vec<char> line)) ->
+        line.iter().position((&char seen) -> *seen == wanted).map((usize column) -> (row, column))));
+}
+
+Option<Vec<Cell>> shortest(&Vec<Vec<char>> grid) {
+    return(find(grid, 'S').zip(find(grid, 'E')).and_then(((Cell start, Cell end)) ->
+        spread(grid, Vec::from([start]), CameFrom::from([(start, start)]), end).map((CameFrom came) -> back(&came, start, end))));
+}
+
+// One layer: the cells next to this layer, not reached before, each with the cell it came from.
+// 한 겹: 이 겹 옆의, 전에 닿지 않은 칸들. 저마다 어느 칸에서 왔는지와 함께.
+Option<CameFrom> spread(&Vec<Vec<char>> grid, Vec<Cell> layer, CameFrom came, Cell end) {
+    (CameFrom grown, Vec<Cell> next) = layer.iter()
+        .flat_map((&Cell from) -> neighbours(grid, *from).into_iter().map(move (Cell to) -> (to, *from)))
+        .fold((came, Vec::new()), ((CameFrom known, Vec<Cell> fresh), (Cell to, Cell from)) ->
+            (known.contains_key(&to) => (known, fresh) else (joined(known, (to, from)), joined(fresh, to))));
+
+    return((grown.contains_key(&end) => Some(grown) else (next.is_empty() => None else spread(grid, next, grown, end))));
+}
+
+// A collection with one more item at the end, made new.
+// 끝에 하나를 더한 모음을 새로 만든다.
+C joined<Clone T, IntoIterator<Item = T> + FromIterator<T> C>(C items, T item) {
+    return(items.into_iter().chain(std::iter::once(item)).collect());
+}
+
+Vec<Cell> neighbours(&Vec<Vec<char>> grid, Cell cell) {
+    return([(-1, 0), (1, 0), (0, -1), (0, 1)].into_iter()
+        .map(((isize down, isize right)) -> (cell.0 as isize + down, cell.1 as isize + right))
+        .filter((&(isize, isize) spot) -> spot.0 >= 0 && spot.1 >= 0 &&
+            grid.get(spot.0 as usize).and_then((&Vec<char> line) -> line.get(spot.1 as usize)).is_some_and((&char seen) -> *seen != '#'))
+        .map(((isize row, isize column)) -> (row as usize, column as usize))
+        .collect());
+}
+
+// The way from start to at, read back through where each cell came from.
+// start 에서 at 까지의 길. 칸마다 어디서 왔는지를 따라 되읽는다.
+Vec<Cell> back(&CameFrom came, Cell start, Cell at) {
+    return((at == start => Vec::from([start]) else joined(back(came, start, came[&at]), at)));
+}
+
+Vec<String> drawn(&Vec<Vec<char>> grid, &[Cell] way) {
+    return(grid.iter().enumerate().map(((usize row, &Vec<char> line)) ->
+        line.iter().enumerate().map(((usize column, &char seen)) ->
+            (*seen == '.' && way.contains(&(row, column)) => '*' else *seen)).collect()).collect());
+}

@@ -1,0 +1,54 @@
+// expect: 한글 CRust: 12 bytes, 8 chars|한글 -> ㅎㅏㄴㄱㅡㄹ|삐약이 -> ㅃㅣㅇㅑㄱㅇㅣ|워드페디아 -> ㅇㅝㄷㅡㅍㅔㄷㅣㅇㅏ|ㅎ+ㅏ+ㄴ -> 한|initials ㄷㅇ: 다음, 도움, 단어
+// Hangul, functional: taking a syllable apart is a function from a char to an optional triple of letter numbers,
+// and every other job is built on it: the letters of a word are a flat_map, the first consonants a filter_map, a
+// search a filter. Putting a syllable together looks the three letters up with ? inside one Option chain.
+// 한글을 함수형으로. 음절 풀기는 char 에서 글자 번호 셋의 Option 으로 가는 함수이고, 다른 일은 모두 그 위에 짓는다:
+// 단어의 글자들은 flat_map, 초성들은 filter_map, 찾기는 filter 다. 음절 짓기는 세 글자를 Option 사슬 하나 안에서 ? 로
+// 찾는다.
+
+const u32 FIRST = 0xAC00;
+const char INITIALS[19] = ['ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+
+const char VOWELS[21] = [
+    'ㅏ', 'ㅐ', 'ㅑ', 'ㅒ', 'ㅓ', 'ㅔ', 'ㅕ', 'ㅖ', 'ㅗ', 'ㅘ', 'ㅙ', 'ㅚ', 'ㅛ', 'ㅜ', 'ㅝ', 'ㅞ', 'ㅟ', 'ㅠ', 'ㅡ', 'ㅢ', 'ㅣ',
+];
+
+const char FINALS[28] = [
+    ' ', 'ㄱ', 'ㄲ', 'ㄳ', 'ㄴ', 'ㄵ', 'ㄶ', 'ㄷ', 'ㄹ', 'ㄺ', 'ㄻ', 'ㄼ', 'ㄽ', 'ㄾ', 'ㄿ', 'ㅀ', 'ㅁ', 'ㅂ', 'ㅄ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅊ',
+    'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ',
+];
+
+void main() {
+    &str sample = "한글 CRust";
+
+    println!("{sample}: {} bytes, {} chars", sample.len(), sample.chars().count());
+    ["한글", "삐약이", "워드페디아"].into_iter().for_each((&str word) -> println!("{word} -> {}", letters(word)));
+    joined('ㅎ', 'ㅏ', 'ㄴ').into_iter().for_each((char made) -> println!("ㅎ+ㅏ+ㄴ -> {made}"));
+    println!("initials ㄷㅇ: {}", ["사과", "다음", "도움", "바나나", "딸기", "단어"].into_iter()
+        .filter((&&str word) -> initials(word) == "ㄷㅇ").collect::<Vec<&str>>().join(", "));
+}
+
+// (initial, vowel, last) of a syllable; None for anything else.
+// 음절의 (초성, 중성, 종성). 다른 것에는 None.
+Option<(usize, usize, usize)> parts(char c) {
+    usize index = (c as u32).wrapping_sub(FIRST) as usize;
+
+    return((index < 11172 => Some((index / 588, index % 588 / 28, index % 28)) else None));
+}
+
+String letters(&str word) {
+    return(word.chars().flat_map((char c) -> parts(c).map_or(Vec::from([c]), ((usize l, usize v, usize t)) ->
+        [INITIALS[l], VOWELS[v], FINALS[t]].into_iter().take((t > 0 => 3 else 2)).collect())).collect());
+}
+
+String initials(&str word) {
+    return(word.chars().filter_map(parts).map(((usize l, usize _, usize _)) -> INITIALS[l]).collect());
+}
+
+Option<char> joined(char initial, char vowel, char last) {
+    usize l = INITIALS.iter().position((&char c) -> *c == initial)?;
+    usize v = VOWELS.iter().position((&char c) -> *c == vowel)?;
+    usize t = FINALS.iter().position((&char c) -> *c == last)?;
+
+    return(char::from_u32(FIRST + ((l * 21 + v) * 28 + t) as u32));
+}

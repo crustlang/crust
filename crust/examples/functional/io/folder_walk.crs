@@ -1,0 +1,49 @@
+// expect: a.txt 5|docs/b.txt 12|docs/old/c.txt 3|src/main.crs 20|4 files, 40 bytes, deepest 2|folder gone: true
+// A folder walk, functional: the files under a folder are the files in it chained with the files under each folder
+// in it, a recursion through flat_map. Reading can fail at any step, so every step gives back a Result, and collect
+// gathers a list of Results into one Result of a list. A BTreeSet keeps the paths in order; the report is a map to
+// lines and two folds.
+// 폴더 돌기를 함수형으로. 한 폴더 아래의 파일들은 그 안의 파일들에, 그 안의 폴더마다 아래 파일들을 chain 한 것이다.
+// flat_map 을 통한 재귀다. 읽기는 어느 걸음에서든 실패할 수 있으니, 걸음마다 Result 를 돌려주고, collect 가 Result 의
+// 목록을 목록의 Result 하나로 모은다. 경로는 BTreeSet 이 차례대로 든다. 보고는 줄로 가는 map 하나와 fold 둘이다.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const (&str, &str) FILES[4] = [("a.txt", "hello"), ("docs/b.txt", "twelve bytes"), ("docs/old/c.txt", "old"), ("src/main.crs", "void main() {}\n// ok")];
+
+std::io::Result<void> main() {
+    PathBuf top = std::env::temp_dir().join(format!("crust_walk_functional_{}", std::process::id()));
+
+    FILES.iter().try_for_each((&(&str, &str) file) -> made(&top.join(file.0), file.1))?;
+
+    BTreeSet<(String, u64)> found = files_under(&top)?
+        .into_iter()
+        .map(((PathBuf path, u64 size)) -> (path.strip_prefix(&top).map_or(String::new(), (&Path p) -> p.to_string_lossy().into_owned()), size))
+        .collect();
+
+    found.iter().for_each((&(String, u64) file) -> println!("{} {}", file.0, file.1));
+    println!("{} files, {} bytes, deepest {}", found.len(), found.iter().map((&(String, u64) file) -> file.1).sum::<u64>(),
+        found.iter().map((&(String, u64) file) -> file.0.matches('/').count()).max().unwrap_or(0));
+    fs::remove_dir_all(&top)?;
+    println!("folder gone: {}", !top.exists());
+
+    return(Ok(void));
+}
+
+std::io::Result<void> made(&Path file, &str text) {
+    return(file.parent().map_or(Ok(void), fs::create_dir_all).and_then((void _) -> fs::write(file, text)));
+}
+
+// Every file under the folder with its size, at any depth.
+// 폴더 아래 모든 파일과 그 크기. 깊이와 상관없이.
+std::io::Result<Vec<(PathBuf, u64)>> files_under(&Path folder) {
+    return(fs::read_dir(folder)?
+        .map((std::io::Result<fs::DirEntry> entry) -> entry.map((fs::DirEntry e) -> e.path()))
+        .collect::<std::io::Result<Vec<PathBuf>>>()?
+        .into_iter()
+        .map((PathBuf path) -> (path.is_dir() => files_under(&path) else fs::metadata(&path).map((fs::Metadata m) -> Vec::from([(path, m.len())]))))
+        .collect::<std::io::Result<Vec<Vec<(PathBuf, u64)>>>>()
+        .map((Vec<Vec<(PathBuf, u64)>> parts) -> parts.into_iter().flatten().collect()));
+}

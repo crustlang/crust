@@ -1,0 +1,57 @@
+// expect: type "hello": hello|type " world": hello world|delete 6: hello|undo: hello world|undo: hello|redo: hello world|type "!": hello world!|redo: hello world! (nothing to redo)
+// Undo and redo, functional: no edit is ever turned back, because no text is ever changed. The history is the list
+// of every text there has been plus a place in it. Undo and redo only move the place; a new text drops what lies
+// after the place and goes on the end. Each step is a function from one history to the next, run by a fold.
+// 되돌리기와 다시하기를 함수형으로. 되돌리는 편집은 없다. 바뀌는 글이 없으니까. 역사는 지금까지 있었던 모든 글의 목록과
+// 그 안의 자리다. 되돌리기와 다시하기는 자리만 옮긴다. 새 글은 자리 뒤의 것을 버리고 끝에 붙는다. 걸음마다 한 역사에서
+// 다음 역사로 가는 함수이고, fold 가 돌린다.
+
+variant Step {
+    Type(&'static str),
+    Delete(usize),
+    Undo,
+    Redo,
+}
+
+struct History {
+    Vec<String> texts;
+    usize at;
+}
+
+void main() {
+    Step steps[8] = [Step::Type("hello"), Step::Type(" world"), Step::Delete(6), Step::Undo, Step::Undo, Step::Redo, Step::Type("!"), Step::Redo];
+    History start = History { texts = Vec::from([String::new()]), at = 0 };
+
+    steps.into_iter().fold(start, (History history, Step step) -> {
+        (History next, String line) = stepped(history, step);
+
+        println!("{line}");
+
+        return(next);
+    });
+}
+
+// The history after the step, and the line that tells it.
+// 걸음 뒤의 역사, 그리고 그것을 말하는 줄.
+(History, String) stepped(History history, Step step) {
+    &str now = &history.texts[history.at];
+
+    return(choose(step) {
+        Step::Type(&str typed) => told(added(&history, format!("{now}{typed}")), format!("type \"{typed}\""), ""),
+        Step::Delete(usize count) => told(added(&history, now[..now.len() - count.min(now.len())].to_string()), format!("delete {count}"), ""),
+        Step::Undo if history.at > 0 => told(History { at = history.at - 1, ...history }, String::from("undo"), ""),
+        Step::Redo if history.at + 1 < history.texts.len() => told(History { at = history.at + 1, ...history }, String::from("redo"), ""),
+        Step::Undo => told(history, String::from("undo"), " (nothing to undo)"),
+        Step::Redo => told(history, String::from("redo"), " (nothing to redo)"),
+    });
+}
+
+History added(&History history, String text) {
+    return(History { texts = history.texts[..=history.at].iter().cloned().chain(std::iter::once(text)).collect(), at = history.at + 1 });
+}
+
+(History, String) told(History history, String action, &str note) {
+    String line = format!("{action}: {}{note}", history.texts[history.at]);
+
+    return((history, line));
+}

@@ -1,0 +1,43 @@
+// expect: line 1: 3 apple at 1200 = 3600|line 2: count "x" is not a number (invalid digit found in string)|line 3: kiwi needs a price above 0|line 4: unknown item "plum"|line 5: 1 melon at 15000 = 15000|line 6: needs 3 fields, got 4|total 18600
+// Checking order lines, procedural: each line should be "count item price". The checks read the way they are said.
+// with (Ok(u32 count) = …) { … } catch(auto e) { … } takes the number out or handles the parse error; item in [ … ]
+// asks whether a name is on the list; with (Ok(u32 price) = …, price > 0) { … } else { … } goes on only when the
+// condition holds. Lines that pass are added to the total.
+// 주문 줄 검사를 절차형으로. 줄마다 "개수 품목 값"이어야 한다. 검사는 말하는 대로 읽힌다. with (Ok(u32 count) = …) {
+// … } catch(auto e) { … } 는 수를 꺼내거나 해석 에러를 다룬다. item in [ … ] 은 이름이 목록에 있는지 묻는다. with
+// (Ok(u32 price) = …, price > 0) { … } else { … } 는 조건이 맞을 때만 간다. 통과한 줄은 합계에 더한다.
+
+const &str LINES[6] = ["3 apple 1200", "x pear 900", "2 kiwi 0", "4 plum 300", "1 melon 15000", "5 pear 300 extra"];
+
+void main() {
+    mut u32 total = 0;
+
+    for((usize i, &str line) in LINES.iter().copied().enumerate()) {
+        Vec<&str> fields = line.split_whitespace().collect();
+        String said = check(&fields, &mut total);
+
+        println!("line {}: {said}", i + 1);
+    }
+    println!("total {total}");
+}
+
+// What the line says, or what is wrong with it; a good line is added to total.
+// 줄이 말하는 것, 또는 무엇이 잘못됐는지. 좋은 줄은 total 에 더한다.
+String check(&[&str] fields, &mut u32 total) {
+    if(fields.len() != 3) { return(format!("needs 3 fields, got {}", fields.len())); }
+
+    &str item = fields[1];
+
+    if(item in ["apple", "pear", "kiwi", "melon"] == false) { return(format!("unknown item \"{item}\"")); }
+    with (Ok(u32 count) = fields[0].parse::<u32>()) {
+        with (Ok(u32 price) = fields[2].parse::<u32>(), price > 0) {
+            *total += count * price;
+
+            return(format!("{count} {item} at {price} = {}", count * price));
+        } else {
+            return(format!("{item} needs a price above 0"));
+        }
+    } catch(auto e) {
+        return(format!("count \"{}\" is not a number ({e})", fields[0]));
+    }
+}

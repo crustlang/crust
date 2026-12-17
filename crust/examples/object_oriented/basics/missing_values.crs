@@ -1,0 +1,91 @@
+// expect: ana: Seoul, postcode 04524|bo: no address|cy: no such user|di: no city in the address|eve: bad postcode "4-52"
+// Missing values, object-oriented: every way a lookup can fail is a variant of one error type, Missing, which shows
+// itself. Each object answers for its own part with a Result: the Directory finds users, a User hands out its
+// address, an Address its city and its postcode. The question is then four calls joined by ?, which passes the
+// first failure up as it is.
+// 없는 값을 객체지향으로. 찾기가 실패하는 모든 방식은 에러 타입 하나, Missing 의 variant 이고, Missing 은 스스로를
+// 보인다. 객체마다 제 몫을 Result 로 답한다: Directory 는 사용자를 찾고, User 는 제 주소를, Address 는 도시와
+// 우편번호를 내준다. 그러면 물음은 ? 로 이은 호출 넷이고, ? 는 첫 실패를 그대로 위로 넘긴다.
+
+use std::fmt;
+
+variant Missing {
+    User,
+    Address,
+    City,
+    Postcode(String),
+}
+
+impl fmt::Display for Missing {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(choose(self) {
+            Missing::User => write!(f, "no such user"),
+            Missing::Address => write!(f, "no address"),
+            Missing::City => write!(f, "no city in the address"),
+            Missing::Postcode(&String code) => write!(f, "bad postcode \"{code}\""),
+        });
+    }
+}
+
+struct Address {
+    Option<&'static str> city;
+    &'static str postcode;
+}
+
+impl Address {
+    Result<&'static str, Missing> city(&self) {
+        return(self.city.ok_or(Missing::City));
+    }
+
+    Result<u32, Missing> postcode(&self) {
+        return(self.postcode.parse().map_err((std::num::ParseIntError _) -> Missing::Postcode(self.postcode.to_string())));
+    }
+}
+
+struct User {
+    &'static str name;
+    Option<Address> address;
+}
+
+impl User {
+    Result<&Address, Missing> address(&self) {
+        return(self.address.as_ref().ok_or(Missing::Address));
+    }
+}
+
+struct Directory {
+    Vec<User> users;
+}
+
+impl Directory {
+    Result<&User, Missing> find(&self, &str name) {
+        return(self.users.iter().find((&&User u) -> u.name == name).ok_or(Missing::User));
+    }
+
+    Result<String, Missing> where_lives(&self, &str name) {
+        &Address address = self.find(name)?.address()?;
+        &str city = address.city()?;
+
+        address.postcode()?;
+
+        return(Ok(format!("{city}, postcode {}", address.postcode)));
+    }
+}
+
+void main() {
+    Directory directory = Directory {
+        users = Vec::from([
+            User { name = "ana", address = Some(Address { city = Some("Seoul"), postcode = "04524" }) },
+            User { name = "bo", address = None },
+            User { name = "di", address = Some(Address { city = None, postcode = "48058" }) },
+            User { name = "eve", address = Some(Address { city = Some("Busan"), postcode = "4-52" }) },
+        ])
+    };
+
+    for(&str name in ["ana", "bo", "cy", "di", "eve"]) {
+        switch(directory.where_lives(name)) {
+            Ok(String place) => { println!("{name}: {place}"); }
+            Err(Missing why) => { println!("{name}: {why}"); }
+        }
+    }
+}

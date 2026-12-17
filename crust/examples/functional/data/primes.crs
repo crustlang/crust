@@ -1,0 +1,37 @@
+// expect: below 50: 2 3 5 7 11 13 17 19 23 29 31 37 41 43 47|15 primes below 50|360 = 2^3 * 3^2 * 5|91 = 7 * 13|97 = 97|twins: (3,5) (5,7) (11,13) (17,19) (29,31) (41,43)
+// Primes, functional: the primes are the numbers that no smaller prime divides, found by a fold that keeps the list
+// so far. Factoring is a recursion: find the smallest divisor, then factor what is left, and group equal factors with
+// chunk_by. Twin primes are neighbouring pairs from windows(2) that differ by two.
+// 소수를 함수형으로. 소수는 그보다 작은 어떤 소수로도 나뉘지 않는 수이고, 지금까지의 목록을 넘기는 fold 로 찾는다.
+// 소인수분해는 재귀다: 가장 작은 약수를 찾고, 남은 것을 분해하며, 같은 인수들은 chunk_by 로 묶는다. 쌍둥이 소수는
+// windows(2) 의 이웃 쌍 가운데 둘 차이 나는 것이다.
+
+void main() {
+    Vec<u64> primes = (2..50).fold(Vec::new(), (Vec<u64> found, u64 n) ->
+        (found.iter().any((&u64 p) -> n % p == 0) => found else found.into_iter().chain(std::iter::once(n)).collect()));
+
+    println!("below 50: {}", joined(primes.iter().map((&u64 p) -> p.to_string()), " "));
+    println!("{} primes below 50", primes.len());
+    [360, 91, 97].into_iter().for_each((u64 n) -> println!("{n} = {}", written(&factors(n))));
+    println!("twins: {}", joined(primes.windows(2).filter((&&[u64] w) -> w[1] - w[0] == 2).map((&[u64] w) -> format!("({},{})", w[0], w[1])), " "));
+}
+
+String joined(impl Iterator<Item = String> parts, &str between) {
+    return(parts.collect::<Vec<String>>().join(between));
+}
+
+// The prime factors in order, with repeats: 360 gives 2 2 2 3 3 5.
+// 차례대로의 소인수, 되풀이 포함: 360 은 2 2 2 3 3 5 를 준다.
+Vec<u64> factors(u64 n) {
+    Option<u64> smallest = (2..).take_while((&u64 d) -> d * d <= n).find((&u64 d) -> n % d == 0);
+
+    return(choose(smallest) {
+        Some(u64 d) => std::iter::once(d).chain(factors(n / d)).collect(),
+        None => (n > 1 => Vec::from([n]) else Vec::new()),
+    });
+}
+
+String written(&[u64] factors) {
+    return(joined(factors.chunk_by((&u64 a, &u64 b) -> a == b)
+        .map((&[u64] run) -> (run.len() == 1 => run[0].to_string() else format!("{}^{}", run[0], run.len()))), " * "));
+}

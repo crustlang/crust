@@ -1,0 +1,62 @@
+// expect: 0: zero|7: seven|13: thirteen|42: forty-two|100: one hundred|115: one hundred fifteen|1234: one thousand two hundred thirty-four|90017: ninety thousand seventeen|1000000: one million|2026001: two million twenty-six thousand one
+// Numbers in words, procedural: a number is cut into groups of three digits from the right (ones, thousands,
+// millions). Each group under a thousand is said the same way: the hundreds, then a word for under twenty or a tens
+// word with a dash and a unit; the group's scale word (thousand, million) follows. Empty groups are skipped.
+// 숫자를 단어로, 절차형으로. 숫자를 오른쪽부터 세 자리씩 묶는다(일, 천, 백만). 천보다 작은 묶음은 모두 같은 방식으로
+// 말한다: 백의 자리, 그 다음 스물보다 작으면 그 단어, 아니면 십의 자리 단어와 - 와 일의 자리. 묶음의 크기
+// 단어(thousand, million)이 뒤에 온다. 빈 묶음은 건너뛴다.
+
+const &str SMALL[20] = [
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+    "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
+];
+
+const &str TENS[10] = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+const &str SCALES[3] = ["", "thousand", "million"];
+
+void main() {
+    for(u32 number in [0, 7, 13, 42, 100, 115, 1234, 90017, 1000000, 2026001]) {
+        println!("{number}: {}", words(number));
+    }
+}
+
+String words(u32 number) {
+    if(number == 0) { return(String::from("zero")); }
+
+    mut Vec<String> parts = Vec::new();
+    mut u32 left = number;
+    mut usize scale = 0;
+
+    while(left > 0) {
+        u32 group = left % 1000;
+
+        if(group > 0) {
+            String said = under_thousand(group);
+
+            parts.insert(0, (SCALES[scale].is_empty() => said else format!("{said} {}", SCALES[scale])));
+        }
+        left /= 1000;
+        scale += 1;
+    }
+
+    return(parts.join(" "));
+}
+
+// 1 to 999 in words.
+// 1 부터 999 까지를 단어로.
+String under_thousand(u32 number) {
+    mut Vec<String> parts = Vec::new();
+    u32 hundreds = number / 100;
+    u32 rest = number % 100;
+
+    if(hundreds > 0) { parts.push(format!("{} hundred", SMALL[hundreds as usize])); }
+    if(rest > 0 && rest < 20) {
+        parts.push(SMALL[rest as usize].to_string());
+    } else if(rest >= 20) {
+        &str tens = TENS[(rest / 10) as usize];
+
+        parts.push((rest % 10 == 0 => tens.to_string() else format!("{tens}-{}", SMALL[(rest % 10) as usize])));
+    }
+
+    return(parts.join(" "));
+}

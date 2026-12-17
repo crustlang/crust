@@ -1,0 +1,60 @@
+// expect: 1260 won: 6 coins (500 500 100 100 50 10)|ways to make 100 won from 10, 50, 100: 4|coins 1, 3, 4 for 6: greedy 3 coins (4 1 1), best 2 coins (3 3)
+// Coin change, functional: the best change for every amount from 0 up is built by a fold, each new entry chosen from
+// the entries before it (the best change for a - coin, plus that coin), so the table is never changed in place. The
+// count of ways folds over the coin kinds, each fold a scan along the amounts. Greedy is a recursion.
+// 동전 거슬러 주기를 함수형으로. 0 부터 모든 금액의 가장 좋은 거스름은 fold 로 짓는다. 새 항목마다 앞 항목들에서
+// 고른다(a - coin 의 가장 좋은 거스름에 그 동전을 더한 것). 그래서 테이블은 그 자리에서 바뀌지 않는다. 경우의 수는 동전
+// 종류들에 대해 fold 하고, fold 마다 금액을 따라가는 scan 이다. 욕심쟁이 방법은 재귀다.
+
+void main() {
+    println!("1260 won: {}", shown(&fewest(&[10, 50, 100, 500], 1260)));
+    println!("ways to make 100 won from 10, 50, 100: {}", ways(&[10, 50, 100], 100));
+    println!("coins 1, 3, 4 for 6: greedy {}, best {}", shown(&greedy(&[1, 3, 4], 6)), shown(&fewest(&[1, 3, 4], 6)));
+}
+
+// The fewest coins for the amount, largest first; empty when it cannot be made.
+// 금액에 드는 가장 적은 동전들. 큰 것부터. 만들 수 없으면 빈 목록.
+Vec<usize> fewest(&[usize] coins, usize amount) {
+    Vec<Option<Vec<usize>>> table = (1..=amount).fold(Vec::from([Some(Vec::new())]), (Vec<Option<Vec<usize>>> built, usize a) -> {
+        Option<Vec<usize>> best = coins.iter().copied().filter((&usize c) -> *c <= a)
+            .filter_map((usize c) -> built[a - c].as_ref().map((&Vec<usize> rest) -> rest.iter().copied().chain(std::iter::once(c)).collect::<Vec<usize>>()))
+            .min_by_key((&Vec<usize> found) -> found.len());
+
+        return(built.into_iter().chain(std::iter::once(best)).collect());
+    });
+    Vec<usize> found = table[amount].clone().unwrap_or_default();
+
+    return(sorted_down(found));
+}
+
+Vec<usize> sorted_down(Vec<usize> coins) {
+    return(coins.into_iter().fold(Vec::new(), (Vec<usize> done, usize c) -> {
+        usize at = done.iter().position((&usize d) -> *d < c).unwrap_or(done.len());
+
+        return(done[..at].iter().copied().chain(std::iter::once(c)).chain(done[at..].iter().copied()).collect());
+    }));
+}
+
+usize ways(&[usize] coins, usize amount) {
+    Vec<usize> start = (0..=amount).map((usize a) -> (a == 0 => 1 else 0)).collect();
+    Vec<usize> last = coins.iter().fold(start, (Vec<usize> before, &usize coin) ->
+        (0..=amount).scan(Vec::new(), (&mut Vec<usize> row, usize a) -> {
+            usize here = before[a] + (a >= *coin => row[a - *coin] else 0);
+
+            row.push(here);
+            return(Some(here));
+        }).collect());
+
+    return(last[amount]);
+}
+
+Vec<usize> greedy(&[usize] coins, usize amount) {
+    return(choose(coins.iter().rev().find((&&usize c) -> **c <= amount)) {
+        Some(&usize c) => std::iter::once(*c).chain(greedy(coins, amount - *c)).collect(),
+        None => Vec::new(),
+    });
+}
+
+String shown(&[usize] coins) {
+    return(format!("{} coins ({})", coins.len(), coins.iter().map((&usize c) -> c.to_string()).collect::<Vec<String>>().join(" ")));
+}

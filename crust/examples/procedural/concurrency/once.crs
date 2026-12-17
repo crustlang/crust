@@ -1,0 +1,52 @@
+// expect: 8 threads asked, the settings were made 1 time|every thread saw: name=crust, limit=42
+// Once, procedural: eight threads all want the settings at about the same moment, but making them is slow and must
+// happen only once. A static OnceLock holds them: the first thread to call get_or_init runs the maker, the others
+// wait for it and then share the same value. An atomic counter shows how many times the maker ran.
+// 한 번만을 절차형으로. 스레드 여덟이 거의 같은 때에 설정을 원하지만, 만들기는 느리고 한 번만 일어나야 한다. static
+// OnceLock 이 그것을 든다: get_or_init 을 처음 부른 스레드가 만드는 함수를 돌리고, 나머지는 그것을 기다렸다가 같은 값을
+// 함께 쓴다. atomic 세기가 만드는 함수가 몇 번 돌았는지 보인다.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::OnceLock;
+use std::thread;
+use std::time::Duration;
+
+struct Settings {
+    String name;
+    u32 limit;
+}
+
+const usize ASKERS = 8;
+
+static OnceLock<Settings> SETTINGS = OnceLock::new();
+static AtomicUsize MADE = AtomicUsize::new(0);
+
+void main() {
+    mut Vec<thread::JoinHandle<String>> askers = Vec::new();
+
+    for(usize _ in 0..ASKERS) {
+        askers.push(thread::spawn(() -> {
+            &Settings settings = SETTINGS.get_or_init(make_settings);
+
+            return(format!("name={}, limit={}", settings.name, settings.limit));
+        }));
+    }
+
+    mut Vec<String> seen = Vec::new();
+
+    for(thread::JoinHandle<String> asker in askers) {
+        require String line = asker.join() { seen.push(line); }
+    }
+    seen.dedup();
+    println!("{ASKERS} threads asked, the settings were made {} time", MADE.load(Ordering::SeqCst));
+    println!("every thread saw: {}", seen.join(" / "));
+}
+
+// The slow part: it sleeps a little, as if it read a file.
+// 느린 부분: 파일을 읽는 것처럼 조금 잔다.
+Settings make_settings() {
+    MADE.fetch_add(1, Ordering::SeqCst);
+    thread::sleep(Duration::from_millis(20));
+
+    return(Settings { name = String::from("crust"), limit = 42 });
+}

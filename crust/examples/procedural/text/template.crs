@@ -1,0 +1,54 @@
+// expect: Dear Ann, your order #1042 ships on Friday.|Total: 3 items, 27.50|unknown name {coupon}|{ at 4 is never closed|use { and } for braces: {name}
+// A template, procedural: the text is walked one letter at a time. A { starts a name that runs to the next }, and the
+// name is looked up in a table and replaced by its value; {{ and }} stand for the braces themselves. A name not in
+// the table, or a { that is never closed, stops the filling with a message.
+// 틀 채우기를 절차형으로. 글을 한 글자씩 따라간다. { 는 다음 } 까지 가는 이름을 시작하고, 그 이름을 표에서 찾아 값으로
+// 바꾼다. {{ 와 }} 는 괄호 자체다. 표에 없는 이름, 또는 닫히지 않은 { 는 채우기를 멈추고 알린다.
+
+void main() {
+    (&str, &str) values[5] = [("name", "Ann"), ("order", "1042"), ("day", "Friday"), ("count", "3"), ("total", "27.50")];
+
+    for(&str text in [
+        "Dear {name}, your order #{order} ships on {day}.",
+        "Total: {count} items, {total}",
+        "Use {coupon} now",
+        "Hi {name",
+        "use {{ and }} for braces: {{name}}",
+    ]) {
+        switch(filled(text, &values)) {
+            Ok(String done) => { println!("{done}"); }
+            Err(String why) => { println!("{why}"); }
+        }
+    }
+}
+
+Result<String, String> filled(&str text, &[(&str, &str)] values) {
+    Vec<char> letters = text.chars().collect();
+    mut String found = String::new();
+    mut usize at = 0;
+
+    while(at < letters.len()) {
+        char letter = letters[at];
+        bool doubled = at + 1 < letters.len() && letters[at + 1] == letter;
+
+        if((letter == '{' || letter == '}') && doubled) {
+            found.push(letter);
+            at += 2;
+        } else if(letter == '{') {
+            require usize length = letters[at + 1..].iter().position((&char c) -> *c == '}') else {
+                return(Err(format!("{{ at {} is never closed", at + 1)));
+            }
+            String name = letters[at + 1..at + 1 + length].iter().collect();
+            require &(&str, &str) pair = values.iter().find((&&(&str, &str) pair) -> pair.0 == name) else {
+                return(Err(format!("unknown name {{{name}}}")));
+            }
+            found.push_str(pair.1);
+            at += length + 2;
+        } else {
+            found.push(letter);
+            at += 1;
+        }
+    }
+
+    return(Ok(found));
+}

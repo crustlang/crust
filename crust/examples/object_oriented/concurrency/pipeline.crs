@@ -1,0 +1,68 @@
+// expect: odd squares: 1 9 25 49 81|sum 165|count 5
+// A pipeline, object-oriented: a Stage is a thread that reads from one channel, does its job on each value and
+// sends what it makes on. Pipeline::new starts the source; each then() adds a stage behind the last one and
+// hands back the longer pipeline; collect() drains the end. The threads are hidden inside the objects.
+// 파이프라인을 객체지향으로. Stage 는 채널 하나에서 읽어 값마다 제 일을 하고, 만든 것을 다음으로 보내는 스레드다.
+// Pipeline::new 가 첫 단계를 띄우고, then() 은 마지막 단계 뒤에 단계를 하나 붙여 길어진 파이프라인을 돌려준다.
+// collect() 는 끝에서 다 받아 낸다. 스레드는 객체 안에 숨어 있다.
+
+use std::sync::mpsc;
+use std::thread;
+
+struct Pipeline {
+    mpsc::Receiver<u64> end;
+}
+
+impl Pipeline {
+    // A source thread that sends these numbers.
+    // 이 숫자들을 보내는 첫 스레드.
+    Pipeline new(std::ops::RangeInclusive<u64> numbers) {
+        (mpsc::Sender<u64> out, mpsc::Receiver<u64> end) = mpsc::channel();
+
+        thread::spawn(move () -> {
+            for(u64 number in numbers) {
+                if(out.send(number).is_err()) { break; }
+            }
+        });
+
+        return(Pipeline { end });
+    }
+
+    // One more stage: for each value, the job gives back what to send on, or nothing.
+    // 단계 하나 더. 값마다 job 이 다음으로 보낼 것을 내거나, 아무것도 내지 않는다.
+    Pipeline then(self, Option<u64> fn(u64) job) {
+        (mpsc::Sender<u64> out, mpsc::Receiver<u64> end) = mpsc::channel();
+        mpsc::Receiver<u64> input = self.end;
+
+        thread::spawn(move () -> {
+            for(u64 value in input) {
+                require u64 made = job(value) {
+                    if(out.send(made).is_err()) { break; }
+                }
+            }
+        });
+
+        return(Pipeline { end });
+    }
+
+    Vec<u64> collect(self) {
+        return(self.end.iter().collect());
+    }
+}
+
+Option<u64> odd_square(u64 number) {
+    return((number % 2 == 1 => Some(number * number) else None));
+}
+
+void main() {
+    Vec<u64> squares = Pipeline::new(1..=10).then(odd_square).collect();
+    u64 sum = squares.iter().sum();
+    mut String shown = String::new();
+
+    for(&u64 square in squares.iter()) {
+        shown.push_str(&format!(" {square}"));
+    }
+    println!("odd squares:{shown}");
+    println!("sum {sum}");
+    println!("count {}", squares.len());
+}

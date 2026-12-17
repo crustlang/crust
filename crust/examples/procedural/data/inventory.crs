@@ -24,11 +24,11 @@ struct Item {
 }
 
 void main() {
-    mut Vec<Item> items = vec![
+    mut Vec<Item> items = Vec::from([
         Item { name = "apple", count = 10, price = 500 },
         Item { name = "pear", count = 2, price = 900 },
         Item { name = "cola", count = 5, price = 1200 },
-    ];
+    ]);
 
     for(&Event event in EVENTS.iter()) {
         switch(event) {

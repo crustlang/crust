@@ -1,0 +1,115 @@
+// expect: 1 . . .|. . 3 .|. 4 . .|. . . 2|solved:|1 3 2 4|4 2 3 1|2 4 1 3|3 1 4 2|check: fine|with a 3 in the top left: row 1 has 3 twice
+// A small sudoku, object-oriented: a Sudoku owns its grid and shows itself with Display. A Region (a row, a column or a
+// box, with its number) knows which cells belong to it, so fits() and problem() both just walk regions. solve() fills
+// the grid in place by backtracking; problem() answers None or a Problem that says where and what.
+// 작은 스도쿠를 객체지향으로. Sudoku 가 제 격자를 들고 Display 로 스스로를 보인다. Region(줄, 칸, 상자와 그 번호)은
+// 어떤 칸들이 제 것인지 알아서, fits() 와 problem() 은 둘 다 region 들을 걷기만 한다. solve() 는 되돌아가기로 격자를 그
+// 자리에서 채우고, problem() 은 None 이나 어디서 무엇이 잘못됐는지 말하는 Problem 으로 답한다.
+
+use std::fmt;
+
+#[derive(Debug)]
+enum Kind {
+    Row,
+    Column,
+    Box,
+}
+
+struct Region {
+    Kind kind;
+    usize number;
+}
+
+impl Region {
+    (usize, usize) cell(&self, usize i) {
+        return(choose(self.kind) {
+            Kind::Row => (self.number, i),
+            Kind::Column => (i, self.number),
+            Kind::Box => (self.number / 2 * 2 + i / 2, self.number % 2 * 2 + i % 2),
+        });
+    }
+
+    Vec<Region> all() {
+        return([Kind::Row, Kind::Column, Kind::Box].into_iter().flat_map((Kind kind) -> (0..4).map(move (usize number) -> Region { kind, number })).collect());
+    }
+}
+
+struct Problem {
+    Region region;
+    u8 value;
+}
+
+impl fmt::Display for Problem {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "{} {} has {} twice", format!("{:?}", self.region.kind).to_lowercase(), self.region.number + 1, self.value));
+    }
+}
+
+struct Sudoku {
+    u8 grid[4][4];
+}
+
+impl Sudoku {
+    // The value fits when none of the three regions through the cell holds it yet.
+    // 칸을 지나는 region 셋 가운데 어디에도 아직 그 값이 없으면 맞는다.
+    bool fits(&self, usize row, usize col, u8 value) {
+        Region mine[3] = [Region { kind = Kind::Row, number = row }, Region { kind = Kind::Column, number = col }, Region { kind = Kind::Box, number = row / 2 * 2 + col / 2 }];
+
+        return(mine.iter().all((&Region r) -> (0..4).all((usize i) -> {
+            (usize a, usize b) = r.cell(i);
+
+            return(self.grid[a][b] != value);
+        })));
+    }
+
+    bool solve(&mut self) {
+        require (usize r, usize c) = (0..16).map((usize i) -> (i / 4, i % 4)).find((&(usize r, usize c)) -> self.grid[r][c] == 0) else { return(true); }
+
+        for(u8 value in 1..=4) {
+            if(self.fits(r, c, value)) {
+                self.grid[r][c] = value;
+                if(self.solve()) { return(true); }
+                self.grid[r][c] = 0;
+            }
+        }
+
+        return(false);
+    }
+
+    Option<Problem> problem(&self) {
+        for(Region region in Region::all()) {
+            mut usize seen[5] = {0};
+
+            for(usize i in 0..4) {
+                (usize r, usize c) = region.cell(i);
+                u8 value = self.grid[r][c];
+
+                seen[value as usize] += 1;
+                if(seen[value as usize] == 2) { return(Some(Problem { region, value })); }
+            }
+        }
+
+        return(None);
+    }
+}
+
+impl fmt::Display for Sudoku {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        for(usize r in 0..4) {
+            if(r > 0) { writeln!(f)?; }
+            write!(f, "{}", self.grid[r].iter().map((&u8 v) -> (*v == 0 => String::from(".") else v.to_string())).collect::<Vec<String>>().join(" "))?;
+        }
+
+        return(Ok(void));
+    }
+}
+
+void main() {
+    mut Sudoku sudoku = Sudoku { grid = [[1, 0, 0, 0], [0, 0, 3, 0], [0, 4, 0, 0], [0, 0, 0, 2]] };
+
+    println!("{sudoku}");
+    if(sudoku.solve()) { println!("solved:\n{sudoku}"); }
+    println!("check: {}", sudoku.problem().map_or(String::from("fine"), (Problem p) -> p.to_string()));
+    sudoku.grid[0][0] = 3;
+    println!("with a 3 in the top left: {}", sudoku.problem().map_or(String::from("fine"), (Problem p) -> p.to_string()));
+}

@@ -1,0 +1,157 @@
+// expect: keys: name, version, tags, stable, owner, deps|tags[1] = rust|deps.rustc = 1.9x|version + 1 = 3|stable: false|[1, 2: at 5: expected , or ] but the text ended|{"a" 1}: at 5: expected : after a key|[tru]: at 1: unknown word tru
+// A JSON reader, functional: every reading function takes the chars and a place and gives back a Result of what it
+// read and the place after it; nothing keeps a cursor that changes. A list or an object reads its items by recursion,
+// each step handing its place on to the next. Lookups on the result are Option chains through small accessors.
+// JSON 읽기를 함수형으로. 읽는 함수마다 char 들과 자리를 받아, 읽은 것과 그 뒤의 자리를 Result 로 돌려준다. 바뀌는
+// 커서를 드는 것은 없다. 목록이나 객체는 재귀로 항목들을 읽고, 걸음마다 제 자리를 다음에 넘긴다. 결과에 대한 찾기는
+// 작은 접근 함수들을 거치는 Option 사슬이다.
+
+variant Json {
+    Null,
+    Bool(bool),
+    Number(i64),
+    Text(String),
+    List(Vec<Json>),
+    Object(Vec<(String, Json)>),
+}
+
+typedef Result<(Json, usize), String> Read;
+
+void main() {
+    Vec<char> doc_text = "{\"name\": \"crust\", \"version\": 2, \"tags\": [\"c\", \"rust\"], \"stable\": false, \"owner\": null, \"deps\": {\"rustc\": \"1.9x\"}}".chars().collect();
+
+    value(&doc_text, 0).map(((Json doc, usize _)) -> doc).into_iter().for_each((Json doc) -> {
+        println!("keys: {}", keys(&doc).join(", "));
+        println!("tags[1] = {}", get(&doc, "tags").and_then((&Json t) -> item(t, 1)).and_then(text_of).unwrap_or("?"));
+        println!("deps.rustc = {}", get(&doc, "deps").and_then((&Json d) -> get(d, "rustc")).and_then(text_of).unwrap_or("?"));
+        println!("version + 1 = {}", get(&doc, "version").and_then(number_of).map_or(0, (i64 n) -> n + 1));
+        println!("stable: {}", get(&doc, "stable").and_then(bool_of).unwrap_or(true));
+    });
+    ["[1, 2", "{\"a\" 1}", "[tru]"].into_iter()
+        .filter_map((&str bad) -> value(&bad.chars().collect::<Vec<char>>(), 0).err().map((String why) -> format!("{bad}: {why}")))
+        .for_each((String line) -> println!("{line}"));
+}
+
+usize spaces(&[char] s, usize at) {
+    return(s[at..].iter().position((&char c) -> !c.is_whitespace()).map_or(s.len(), (usize n) -> at + n));
+}
+
+Read value(&[char] s, usize at) {
+    usize at = spaces(s, at);
+
+    return(choose(s.get(at)) {
+        Some('{') => fields(s, at + 1, Vec::new()).map(((Vec<(String, Json)> found, usize end)) -> (Json::Object(found), end)),
+        Some('[') => items(s, at + 1, Vec::new()).map(((Vec<Json> found, usize end)) -> (Json::List(found), end)),
+        Some('"') => text(s, at).map(((String t, usize end)) -> (Json::Text(t), end)),
+        Some('-' | '0'..='9') => number(s, at),
+        Some(_) => word(s, at),
+        None => Err(format!("at {at}: a value is missing")),
+    });
+}
+
+// The items of a list, read one by one by recursion, each handing its place on.
+// 목록의 항목들. 재귀로 하나씩 읽고, 저마다 제 자리를 넘긴다.
+Result<(Vec<Json>, usize), String> items(&[char] s, usize at, Vec<Json> done) {
+    usize at = spaces(s, at);
+
+    if(done.is_empty() && s.get(at) == Some(&']')) { return(Ok((done, at + 1))); }
+
+    (Json v, usize after) = value(s, at)?;
+    Vec<Json> all = done.into_iter().chain(std::iter::once(v)).collect();
+    (bool more, usize next) = more_or_close(s, after, ']')?;
+
+    return((more => items(s, next, all) else Ok((all, next))));
+}
+
+Result<(Vec<(String, Json)>, usize), String> fields(&[char] s, usize at, Vec<(String, Json)> done) {
+    usize at = spaces(s, at);
+
+    if(done.is_empty() && s.get(at) == Some(&'}')) { return(Ok((done, at + 1))); }
+
+    (String key, usize after_key) = (s.get(at) == Some(&'"') => text(s, at) else Err(format!("at {at}: expected a key in quotes")))?;
+    usize colon = spaces(s, after_key);
+    (Json v, usize after) = (s.get(colon) == Some(&':') => value(s, colon + 1) else Err(format!("at {colon}: expected : after a key")))?;
+    Vec<(String, Json)> all = done.into_iter().chain(std::iter::once((key, v))).collect();
+    (bool more, usize next) = more_or_close(s, after, '}')?;
+
+    return((more => fields(s, next, all) else Ok((all, next))));
+}
+
+// After an item: (true, place) after a comma, (false, place) after the closing char, an error otherwise.
+// 항목 뒤: 쉼표 뒤면 (true, 자리), 닫는 char 뒤면 (false, 자리), 그 밖에는 에러.
+Result<(bool, usize), String> more_or_close(&[char] s, usize at, char close) {
+    usize next = spaces(s, at);
+
+    return(choose(s.get(next)) {
+        Some(',') => Ok((true, next + 1)),
+        Some(&char c) => (*c == close => Ok((false, next + 1)) else Err(format!("at {next}: expected , or {close}"))),
+        None => Err(format!("at {next}: expected , or {close} but the text ended")),
+    });
+}
+
+Result<(String, usize), String> text(&[char] s, usize at) {
+    require usize end = s[at + 1..].iter().position((&char c) -> *c == '"') else { return(Err(format!("at {at}: a text is never closed"))); }
+
+    return(Ok((s[at + 1..at + 1 + end].iter().collect(), at + end + 2)));
+}
+
+Read number(&[char] s, usize at) {
+    usize end = s[at + 1..].iter().position((&char c) -> !c.is_ascii_digit()).map_or(s.len(), (usize n) -> at + 1 + n);
+    String digits = s[at..end].iter().collect();
+
+    return(digits.parse::<i64>().map((i64 n) -> (Json::Number(n), end)).map_err((std::num::ParseIntError _) -> format!("at {at}: bad number {digits}")));
+}
+
+Read word(&[char] s, usize at) {
+    usize end = s[at..].iter().position((&char c) -> !c.is_ascii_alphabetic()).map_or(s.len(), (usize n) -> at + n);
+    String w = s[at..end].iter().collect();
+
+    return(choose(w.as_str()) {
+        "true" => Ok((Json::Bool(true), end)),
+        "false" => Ok((Json::Bool(false), end)),
+        "null" => Ok((Json::Null, end)),
+        _ => Err(format!("at {at}: unknown word {w}")),
+    });
+}
+
+Option<&'j Json> get<'j>(&'j Json v, &str key) {
+    return(choose(v) {
+        Json::Object(&Vec<(String, Json)> fields) => fields.iter().find((&&(String, Json) f) -> f.0 == key).map((&(String, Json) f) -> &f.1),
+        _ => None,
+    });
+}
+
+Option<&Json> item(&Json v, usize place) {
+    return(choose(v) {
+        Json::List(&Vec<Json> items) => items.get(place),
+        _ => None,
+    });
+}
+
+Option<&str> text_of(&Json v) {
+    return(choose(v) {
+        Json::Text(&String t) => Some(t.as_str()),
+        _ => None,
+    });
+}
+
+Option<i64> number_of(&Json v) {
+    return(choose(v) {
+        Json::Number(&i64 n) => Some(*n),
+        _ => None,
+    });
+}
+
+Option<bool> bool_of(&Json v) {
+    return(choose(v) {
+        Json::Bool(&bool b) => Some(*b),
+        _ => None,
+    });
+}
+
+Vec<&str> keys(&Json v) {
+    return(choose(v) {
+        Json::Object(&Vec<(String, Json)> fields) => fields.iter().map((&(String, Json) f) -> f.0.as_str()).collect(),
+        _ => Vec::new(),
+    });
+}

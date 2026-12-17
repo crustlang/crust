@@ -1,0 +1,30 @@
+// expect: part 1: 1..=250000 -> 5208364583375000|part 2: 250001..=500000 -> 36458427083375000|part 3: 500001..=750000 -> 98958489583375000|part 4: 750001..=1000000 -> 192708552083375000|sum of squares 333333833333500000|formula agrees: yes
+// A sum split over threads, functional: the parts are a range mapped to (first, last) pairs; inside a thread scope
+// each pair is mapped to a spawned thread, and the threads are mapped to their sums by joining them. The sum of each
+// part is itself a map and a sum over its range. No mut: the work is a chain of maps over the parts.
+// 스레드에 나눈 합을 함수형으로. 조각들은 (first, last) 짝으로 바꾼 범위다. 스레드 scope 안에서 짝마다 띄운 스레드로
+// 바꾸고, 스레드는 join 해서 제 합으로 바꾼다. 조각의 합 자체도 그 범위에 대한 map 과 sum 이다. mut 이 없다. 일은
+// 조각들에 대한 map 의 사슬이다.
+
+use std::thread;
+
+const u128 LAST = 1000000;
+const u128 PARTS = 4;
+
+void main() {
+    u128 size = LAST / PARTS;
+    Vec<(u128, u128)> ranges = (0..PARTS).map((u128 at) -> (at * size + 1, (at + 1) * size)).collect();
+    Vec<u128> sums = thread::scope((&thread::Scope<'_, '_> scope) ->
+        ranges.iter()
+        .map((&(u128, u128) range) -> scope.spawn(move () -> (range.0..=range.1).map((u128 number) -> number * number).sum::<u128>()))
+        .collect::<Vec<thread::ScopedJoinHandle<'_, u128>>>()
+        .into_iter()
+        .map((thread::ScopedJoinHandle<'_, u128> worker) -> worker.join().unwrap_or(0))
+        .collect());
+    u128 total = sums.iter().sum();
+
+    ranges.iter().zip(sums.iter()).enumerate().for_each(((usize at, (&(u128, u128) range, &u128 sum))) ->
+        println!("part {}: {}..={} -> {sum}", at + 1, range.0, range.1));
+    println!("sum of squares {total}");
+    println!("formula agrees: {}", (total == LAST * (LAST + 1) * (2 * LAST + 1) / 6 => "yes" else "no"));
+}

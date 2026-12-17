@@ -1,0 +1,67 @@
+// expect: pushed 5 3 8 1 9 2|smallest: 1|popped in order: 1 2 3 5 8 9|heap sort of 7 4 6 0: 0 4 6 7
+// A binary heap, procedural: a min-heap kept in a Vec, the way it is done in C. The children of slot i are slots 2i+1
+// and 2i+2, and every parent is no larger than its children, so the smallest is always slot 0. Pushing adds at the end
+// and swaps upward (sift up); popping moves the last item to the top and swaps downward (sift down).
+// 이진 힙을 절차형으로. C 에서 하듯 Vec 에 둔 최소 힙이다. 칸 i 의 자식은 칸 2i+1 과 2i+2 이고, 부모는 늘 자식보다 크지
+// 않으니, 가장 작은 것은 늘 칸 0 이다. 넣기는 끝에 더하고 위로 바꿔 올린다(sift up). 꺼내기는 마지막 것을 맨 위로
+// 옮기고 아래로 바꿔 내린다(sift down).
+
+void main() {
+    mut Vec<i32> heap = Vec::new();
+
+    for(i32 n in [5, 3, 8, 1, 9, 2]) { push(&mut heap, n); }
+    println!("pushed 5 3 8 1 9 2");
+    println!("smallest: {}", heap[0]);
+
+    mut String order = String::new();
+
+    while(Some(i32 n) = pop(&mut heap)) { order.push_str(&format!(" {n}")); }
+    println!("popped in order:{order}");
+    println!("heap sort of 7 4 6 0:{}", heap_sort(&[7, 4, 6, 0]).iter().map((&i32 n) -> format!(" {n}")).collect::<String>());
+}
+
+void push(&mut Vec<i32> heap, i32 value) {
+    heap.push(value);
+
+    mut usize at = heap.len() - 1;
+
+    while(at > 0 && heap[(at - 1) / 2] > heap[at]) {
+        heap.swap(at, (at - 1) / 2);
+        at = (at - 1) / 2;
+    }
+}
+
+Option<i32> pop(&mut Vec<i32> heap) {
+    if(heap.is_empty()) { return(None); }
+
+    usize last = heap.len() - 1;
+
+    heap.swap(0, last);
+    require i32 smallest = heap.pop() else { return(None); }
+
+    mut usize at = 0;
+
+    loop {
+        usize left = 2 * at + 1;
+        usize right = left + 1;
+        mut usize least = at;
+
+        if(left < heap.len() && heap[left] < heap[least]) { least = left; }
+        if(right < heap.len() && heap[right] < heap[least]) { least = right; }
+        if(least == at) { break; }
+        heap.swap(at, least);
+        at = least;
+    }
+
+    return(Some(smallest));
+}
+
+Vec<i32> heap_sort(&[i32] items) {
+    mut Vec<i32> heap = Vec::new();
+    mut Vec<i32> out = Vec::new();
+
+    for(i32 n in items.iter().copied()) { push(&mut heap, n); }
+    while(Some(i32 n) = pop(&mut heap)) { out.push(n); }
+
+    return(out);
+}

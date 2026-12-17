@@ -1,0 +1,50 @@
+// expect: a = 1/2, b = 3/4, c = -1/3|a + b = 5/4|a - b = -1/4|a * b = 3/8|a / b = 2/3|1/2 + 1/3 + 1/6 = 1|c < a: true
+// Fractions, functional: a fraction is a plain pair (top, bottom) and every operation is a small pure function that
+// ends in reduced(). gcd is Euclid's rule as recursion. The four operations sit in a list with their signs and are
+// mapped to their lines, and the sum of three fractions is a fold.
+// 분수를 함수형으로. 분수는 그냥 쌍 (위, 아래)이고, 연산마다 reduced() 로 끝나는 작은 순수 함수다. gcd 는 재귀로 쓴
+// 유클리드의 규칙이다. 네 연산은 제 기호와 함께 목록에 들어 제 줄로 map 하고, 분수 셋의 합은 fold 다.
+
+typedef (i64, i64) Fraction;
+
+void main() {
+    Fraction a = reduced((1, 2));
+    Fraction b = reduced((3, 4));
+    Fraction c = reduced((-2, 6));
+    (&str, Fraction fn(Fraction, Fraction)) operations[4] = [("+", add), ("-", sub), ("*", mul), ("/", div)];
+
+    println!("a = {}, b = {}, c = {}", shown(a), shown(b), shown(c));
+    operations.into_iter().for_each(((&str sign, Fraction fn(Fraction, Fraction) op)) -> println!("a {sign} b = {}", shown(op(a, b))));
+    println!("1/2 + 1/3 + 1/6 = {}", shown([(1, 2), (1, 3), (1, 6)].into_iter().fold((0, 1), add)));
+    println!("c < a: {}", c.0 * a.1 < a.0 * c.1);
+}
+
+i64 gcd(i64 a, i64 b) {
+    return((b == 0 => a.abs() else gcd(b, a % b)));
+}
+
+Fraction reduced(Fraction f) {
+    i64 d = gcd(f.0, f.1) * f.1.signum();
+
+    return((f.0 / d, f.1 / d));
+}
+
+Fraction add(Fraction a, Fraction b) {
+    return(reduced((a.0 * b.1 + b.0 * a.1, a.1 * b.1)));
+}
+
+Fraction sub(Fraction a, Fraction b) {
+    return(add(a, (-b.0, b.1)));
+}
+
+Fraction mul(Fraction a, Fraction b) {
+    return(reduced((a.0 * b.0, a.1 * b.1)));
+}
+
+Fraction div(Fraction a, Fraction b) {
+    return(mul(a, (b.1, b.0)));
+}
+
+String shown(Fraction f) {
+    return((f.1 == 1 => f.0.to_string() else format!("{}/{}", f.0, f.1)));
+}

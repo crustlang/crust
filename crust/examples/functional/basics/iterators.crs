@@ -1,0 +1,29 @@
+// expect: fibonacci: 0 1 1 2 3 5 8 13 21 34|even ones under 1000: 0 2 8 34 144 610|collatz from 27: 111 steps, highest 9232|first above 1000 in collatz 27: 1186 at step 36
+// Iterators, functional: no struct and no next() written by hand. std::iter::successors makes a sequence from a
+// first value and a function that gives the value after; Fibonacci walks pairs and keeps the first of each, Collatz
+// stops when the function answers None at 1. The questions are adapters: count, max, and position with find.
+// 반복자를 함수형으로. 구조체도 손으로 쓴 next() 도 없다. std::iter::successors 는 첫 값과 다음 값을 주는 함수로 수열을
+// 만든다. 피보나치는 쌍을 따라가며 쌍마다 앞의 것을 가지고, 콜라츠는 1 에서 함수가 None 을 답하면 멈춘다. 물음은
+// 어댑터다: count, max, 그리고 find 로 찾는 자리.
+
+void main() {
+    println!("fibonacci: {}", line(fibonacci().take(10)));
+    println!("even ones under 1000: {}", line(fibonacci().take_while((&u64 v) -> *v < 1000).filter((&u64 v) -> *v % 2 == 0)));
+    println!("collatz from 27: {} steps, highest {}", collatz(27).count(), collatz(27).max().map_or(27, (u64 top) -> top.max(27)));
+    collatz(27).zip(1..).find((&(u64 value, usize _)) -> value > 1000).into_iter().for_each(((u64 value, usize step)) ->
+        println!("first above 1000 in collatz 27: {value} at step {step}"));
+}
+
+impl Iterator<Item = u64> fibonacci() {
+    return(std::iter::successors(Some((0, 1)), (&(u64 a, u64 b)) -> Some((b, a + b))).map(((u64 a, u64 _)) -> a));
+}
+
+// The values after start, down to 1.
+// start 다음 값들, 1 까지.
+impl Iterator<Item = u64> collatz(u64 start) {
+    return(std::iter::successors(Some(start), (&u64 v) -> (*v <= 1 => None else Some((*v % 2 == 0 => *v / 2 else *v * 3 + 1)))).skip(1));
+}
+
+String line(impl Iterator<Item = u64> values) {
+    return(values.map((u64 value) -> value.to_string()).collect::<Vec<String>>().join(" "));
+}

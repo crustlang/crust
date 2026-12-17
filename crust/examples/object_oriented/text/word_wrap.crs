@@ -1,0 +1,90 @@
+// expect: [The quick brown fox]|[jumps over the lazy]|[dog   and  the  cat]|[sleeps in the sun.]
+// Word wrap, object-oriented: a Line gathers words while they fit (fits, push) and knows how to show itself, either
+// with single spaces or justified to the width. A Page takes words one by one, starts a new Line when one is full,
+// and prints its lines, the last one left ragged. Each object keeps what it needs to know: the line its letters,
+// the page its width.
+// 줄 맞춤을 객체지향으로. Line 은 들어가는 동안 단어를 모으고(fits, push), 자기를 보이는 법을 안다. 빈칸 하나씩, 또는
+// 폭에 맞춰 양끝 맞춤. Page 는 단어를 하나씩 받아 줄이 차면 새 Line 을 시작하고, 마지막 줄만 그대로 두고 줄들을 찍는다.
+// 객체마다 알아야 할 것만 든다. 줄은 제 글자 수를, 쪽은 제 폭을.
+
+struct Line<'t> {
+    Vec<&'t str> words;
+    usize letters;
+}
+
+impl<'t> Line<'t> {
+    Line<'t> new() {
+        return(Line { words = Vec::new(), letters = 0 });
+    }
+
+    // Its length with single spaces between the words.
+    // 단어 사이에 빈칸 하나씩 두었을 때의 길이.
+    usize length(&self) {
+        return(self.letters + self.words.len().saturating_sub(1));
+    }
+
+    bool fits(&self, &str word, usize width) {
+        return(self.words.is_empty() || self.length() + 1 + word.len() <= width);
+    }
+
+    void push(&mut self, &'t str word) {
+        self.words.push(word);
+        self.letters += word.len();
+    }
+
+    String ragged(&self) {
+        return(self.words.join(" "));
+    }
+
+    // Spread over the width; the first gaps get the spaces that do not share evenly.
+    // 폭 전체에 펼친다. 고르게 안 나뉘는 빈칸은 앞의 틈들이 가진다.
+    String justified(&self, usize width) {
+        if(self.words.len() < 2) { return(self.ragged()); }
+
+        usize gaps = self.words.len() - 1;
+        usize spaces = width - self.letters;
+        mut String found = String::new();
+
+        for((usize at, &&str word) in self.words.iter().enumerate()) {
+            found.push_str(word);
+            if(at < gaps) { found.push_str(&" ".repeat(spaces / gaps + ((at < spaces % gaps) => 1 else 0))); }
+        }
+
+        return(found);
+    }
+}
+
+struct Page<'t> {
+    usize width;
+    Vec<Line<'t>> lines;
+}
+
+impl<'t> Page<'t> {
+    Page<'t> new(usize width) {
+        return(Page { width, lines = Vec::from([Line::new()]) });
+    }
+
+    void add(&mut self, &'t str word) {
+        bool full = !self.lines.last().is_some_and((&Line line) -> line.fits(word, self.width));
+
+        if(full) { self.lines.push(Line::new()); }
+        require &mut Line line = self.lines.last_mut() { line.push(word); }
+    }
+
+    void print(&self) {
+        for((usize at, &Line line) in self.lines.iter().enumerate()) {
+            bool last = at + 1 == self.lines.len();
+
+            println!("[{}]", (last => line.ragged() else line.justified(self.width)));
+        }
+    }
+}
+
+void main() {
+    mut Page page = Page::new(19);
+
+    for(&str word in "The quick brown fox jumps over the lazy dog and the cat sleeps in the sun.".split_whitespace()) {
+        page.add(word);
+    }
+    page.print();
+}

@@ -1,0 +1,84 @@
+// expect: apple -> 4|kiwi -> none|pear removed|2 entries: apple 4, plum 2
+// A hash table, object-oriented: HashTable<K, V> works for any key that can be hashed and compared, through the
+// standard Hash trait and a hasher with fixed keys (so a run always lays out the same). It starts with two buckets
+// and grows: when the entries pass three quarters of the buckets, the buckets double and every pair is put again.
+// Its methods mirror HashMap's.
+// 해시 테이블을 객체지향으로. HashTable<K, V> 는 해시하고 비교할 수 있는 어떤 키에도 쓴다. 표준 Hash 트레이트와 키가
+// 고정된 해셔를 쓴다 (그래서 돌릴 때마다 놓이는 자리가 같다). 테이블은 버킷 둘로 시작해 자란다: 항목이 버킷의 4 분의
+// 3 을 넘으면 버킷을 두 배로 하고 쌍마다 다시 넣는다. 메서드는 HashMap 의 것을 닮았다.
+
+use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher, Hash};
+
+struct HashTable<K, V> {
+    Vec<Vec<(K, V)>> buckets;
+    usize count;
+    BuildHasherDefault<DefaultHasher> hasher;
+}
+
+impl<Hash + Eq K, V> HashTable<K, V> {
+    HashTable<K, V> new() {
+        return(HashTable { buckets = (0..2).map((i32 _) -> Vec::new()).collect(), count = 0, hasher = BuildHasherDefault::default() });
+    }
+
+    usize bucket_of(&self, &K key) {
+        return((self.hasher.hash_one(key) % self.buckets.len() as u64) as usize);
+    }
+
+    void insert(&mut self, K key, V value) {
+        usize at = self.bucket_of(&key);
+
+        require &mut (K, V) pair = self.buckets[at].iter_mut().find((&&mut (K, V) pair) -> pair.0 == key) {
+            pair.1 = value;
+            return;
+        }
+        self.buckets[at].push((key, value));
+        self.count += 1;
+        if(self.count * 4 > self.buckets.len() * 3) { self.grow(); }
+    }
+
+    Option<&V> get(&self, &K key) {
+        return(self.buckets[self.bucket_of(key)].iter().find((&&(K, V) pair) -> pair.0 == *key).map((&(K, V) pair) -> &pair.1));
+    }
+
+    Option<V> remove(&mut self, &K key) {
+        usize at = self.bucket_of(key);
+        require usize place = self.buckets[at].iter().position((&(K, V) pair) -> pair.0 == *key) else { return(None); }
+        self.count -= 1;
+
+        return(Some(self.buckets[at].swap_remove(place).1));
+    }
+
+    usize len(&self) {
+        return(self.count);
+    }
+
+    impl Iterator<Item = &(K, V)> iter(&self) {
+        return(self.buckets.iter().flatten());
+    }
+
+    void grow(&mut self) {
+        Vec<Vec<(K, V)>> bigger = (0..self.buckets.len() * 2).map((usize _) -> Vec::new()).collect();
+        Vec<Vec<(K, V)>> old = std::mem::replace(&mut self.buckets, bigger);
+
+        for((K key, V value) in old.into_iter().flatten()) {
+            usize at = self.bucket_of(&key);
+
+            self.buckets[at].push((key, value));
+        }
+    }
+}
+
+void main() {
+    mut HashTable<String, u32> table = HashTable::new();
+
+    for((&str key, u32 value) in [("apple", 3), ("pear", 5), ("plum", 2), ("apple", 4)]) { table.insert(key.to_string(), value); }
+    for(&str key in ["apple", "kiwi"]) {
+        println!("{key} -> {}", table.get(&key.to_string()).map_or(String::from("none"), (&u32 v) -> v.to_string()));
+    }
+    if(table.remove(&String::from("pear")).is_some()) { println!("pear removed"); }
+
+    mut Vec<&(String, u32)> all = table.iter().collect();
+
+    all.sort();
+    println!("{} entries: {}", table.len(), all.iter().map((&&(String, u32) pair) -> format!("{} {}", pair.0, pair.1)).collect::<Vec<String>>().join(", "));
+}

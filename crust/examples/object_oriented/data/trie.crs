@@ -1,0 +1,81 @@
+// expect: car -> car, card, care, careful, cart|care -> care, careful|do -> dog, door|x -> (none)|words 8, nodes 16
+// A trie, object-oriented: each Node owns its children in a sorted map and knows whether a word ends on it, and the
+// work is done by the nodes themselves, recursively: a node inserts the rest of a word below itself, finds the node
+// for a prefix, gathers the words under itself and counts itself and its children. A Trie only holds the root.
+// 트라이를 객체지향으로. Node 마다 자식들을 정렬된 맵으로 들고, 단어가 자기에서 끝나는지 안다. 일은 노드가 스스로,
+// 재귀로 한다: 단어의 나머지를 자기 아래에 넣고, 앞글자에 해당하는 노드를 찾고, 자기 아래의 단어를 모으고, 자기와
+// 자식을 센다. Trie 는 뿌리만 든다.
+
+use std::collections::BTreeMap;
+
+#[derive(Default)]
+struct Node {
+    BTreeMap<char, Node> children;
+    bool ends;
+}
+
+impl Node {
+    void insert(&mut self, &str rest) {
+        switch(rest.chars().next()) {
+            Some(char letter) => { self.children.entry(letter).or_default().insert(&rest[letter.len_utf8()..]); }
+            None => { self.ends = true; }
+        }
+    }
+
+    Option<&Node> find(&self, &str rest) {
+        require char letter = rest.chars().next() else { return(Some(self)); }
+
+        return(self.children.get(&letter).and_then((&Node child) -> child.find(&rest[letter.len_utf8()..])));
+    }
+
+    void gather(&self, String word, &mut Vec<String> found) {
+        if(self.ends) { found.push(word.clone()); }
+        for((&char letter, &Node child) in self.children.iter()) { child.gather(format!("{word}{letter}"), found); }
+    }
+
+    (usize, usize) count(&self) {
+        mut (usize, usize) total = ((self.ends => 1 else 0), 1);
+
+        for(&Node child in self.children.values()) {
+            (usize words, usize nodes) = child.count();
+
+            total = (total.0 + words, total.1 + nodes);
+        }
+
+        return(total);
+    }
+}
+
+#[derive(Default)]
+struct Trie {
+    Node root;
+}
+
+impl Trie {
+    void add(&mut self, &str word) {
+        self.root.insert(word);
+    }
+
+    Vec<String> complete(&self, &str prefix) {
+        mut Vec<String> found = Vec::new();
+
+        require &Node node = self.root.find(prefix) { node.gather(prefix.to_string(), &mut found); }
+
+        return(found);
+    }
+}
+
+void main() {
+    mut Trie trie = Trie::default();
+
+    for(&str word in ["car", "card", "care", "careful", "cart", "dog", "door", "cat"]) { trie.add(word); }
+    for(&str prefix in ["car", "care", "do", "x"]) {
+        Vec<String> found = trie.complete(prefix);
+
+        println!("{prefix} -> {}", (found.is_empty() => String::from("(none)") else found.join(", ")));
+    }
+
+    (usize words, usize nodes) = trie.root.count();
+
+    println!("words {words}, nodes {nodes}");
+}

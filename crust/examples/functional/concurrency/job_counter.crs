@@ -1,0 +1,32 @@
+// expect: 100 jobs on 4 threads|sum of squares 338350|every job done once: true
+// A job counter, functional: each thread's work is an iterator. from_fn asks the shared counter for the next number
+// and take_while stops at the end, so a thread's jobs are just a stream of numbers; it maps them to (job, square) and
+// collects. The joined lists are flattened: the sum is a fold, and "done once" sorts the job numbers and compares.
+// 일 번호 세기를 함수형으로. 스레드마다 할 일은 반복자다. from_fn 이 함께 쓰는 카운터에 다음 수를 묻고 take_while 이
+// 끝에서 멈추니, 스레드의 일들은 그냥 수의 흐름이다. 그것을 (일, 제곱)으로 map 하고 collect 한다. join 한 목록들은
+// 펼친다: 합은 fold 이고, "한 번씩"은 일 번호들을 정렬해 견준다.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
+
+const usize JOBS = 100;
+const usize THREADS = 4;
+
+void main() {
+    AtomicUsize next = AtomicUsize::new(1);
+    &AtomicUsize counter = &next;
+    Vec<(usize, u64)> results = thread::scope((&thread::Scope<'_, '_> scope) ->
+        (0..THREADS).map((usize _) -> scope.spawn(move () -> std::iter::from_fn(() -> Some(counter.fetch_add(1, Ordering::Relaxed)))
+            .take_while((&usize job) -> *job <= JOBS)
+            .map((usize job) -> (job, (job * job) as u64))
+            .collect::<Vec<(usize, u64)>>()))
+        .collect::<Vec<thread::ScopedJoinHandle<'_, Vec<(usize, u64)>>>>()
+        .into_iter()
+        .flat_map((thread::ScopedJoinHandle<'_, Vec<(usize, u64)>> h) -> h.join().unwrap_or_default())
+        .collect());
+    Vec<usize> jobs = results.iter().map((&(usize, u64) r) -> r.0).collect::<std::collections::BinaryHeap<usize>>().into_sorted_vec();
+
+    println!("{JOBS} jobs on {THREADS} threads");
+    println!("sum of squares {}", results.iter().fold(0, (u64 total, &(usize, u64) r) -> total + r.1));
+    println!("every job done once: {}", jobs == (1..=JOBS).collect::<Vec<usize>>());
+}

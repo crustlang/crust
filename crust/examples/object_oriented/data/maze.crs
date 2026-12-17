@@ -1,0 +1,140 @@
+// expect: S.#....|*##.##.|***#***|##*#*#*|..***#E|steps 14|walled in: no way through
+// A maze, object-oriented: a Maze owns its grid and answers questions about it (where a letter is, which cells next
+// to a cell are open). A Search is one breadth-first walk from S: it keeps its own queue and the cell each cell was
+// reached from, and when E is reached it hands back a Path. The Path knows its length and can draw itself onto the
+// maze.
+// 미로를 객체지향으로. Maze 는 격자를 들고 그에 대한 물음에 답한다(글자가 어디 있나, 어느 이웃 칸이 열렸나). Search 는
+// S 에서 시작하는 너비 우선 걷기 한 번이다. 제 큐와 칸마다 어디서 왔는지를 들고 있다가, E 에 닿으면 Path 를 돌려준다.
+// Path 는 제 길이를 알고, 미로 위에 자기를 그릴 수 있다.
+
+use std::collections::VecDeque;
+
+typedef (usize, usize) Cell;
+
+struct Maze {
+    Vec<Vec<char>> grid;
+}
+
+impl Maze {
+    Maze new(&[&str] rows) {
+        return(Maze { grid = rows.iter().map((&&str row) -> row.chars().collect()).collect() });
+    }
+
+    Option<Cell> find(&self, char wanted) {
+        for((usize row, &Vec<char> line) in self.grid.iter().enumerate()) {
+            require usize column = line.iter().position((&char seen) -> *seen == wanted) {
+                return(Some((row, column)));
+            }
+        }
+
+        return(None);
+    }
+
+    bool open(&self, isize row, isize column) {
+        bool inside = row >= 0 && column >= 0;
+
+        return(inside && self.grid.get(row as usize).and_then((&Vec<char> line) -> line.get(column as usize)).is_some_and((&char seen) -> *seen != '#'));
+    }
+
+    Vec<Cell> neighbours(&self, Cell cell) {
+        mut Vec<Cell> found = Vec::new();
+
+        for((isize down, isize right) in [(-1, 0), (1, 0), (0, -1), (0, 1)]) {
+            isize row = cell.0 as isize + down;
+            isize column = cell.1 as isize + right;
+
+            if(self.open(row, column)) { found.push((row as usize, column as usize)); }
+        }
+
+        return(found);
+    }
+
+    Option<Path> shortest(&self) {
+        require Cell start = self.find('S') else { return(None); }
+        require Cell end = self.find('E') else { return(None); }
+
+        return(Search::new(self, start).until(end));
+    }
+}
+
+struct Search<'m> {
+    &'m Maze maze;
+    VecDeque<Cell> queue;
+    Vec<Vec<Option<Cell>>> came_from;
+    Cell start;
+}
+
+impl<'m> Search<'m> {
+    Search<'m> new(&'m Maze maze, Cell start) {
+        mut Vec<Vec<Option<Cell>>> came_from = maze.grid.iter().map((&Vec<char> row) -> Vec::init(None, row.len())).collect();
+
+        came_from[start.0][start.1] = Some(start);
+
+        return(Search { maze, queue = VecDeque::from([start]), came_from, start });
+    }
+
+    Option<Path> until(mut self, Cell end) {
+        while(Some(Cell cell) = self.queue.pop_front()) {
+            if(cell == end) { return(Some(self.path_to(end))); }
+            for(Cell next in self.maze.neighbours(cell)) {
+                if(self.came_from[next.0][next.1].is_none()) {
+                    self.came_from[next.0][next.1] = Some(cell);
+                    self.queue.push_back(next);
+                }
+            }
+        }
+
+        return(None);
+    }
+
+    Path path_to(&self, Cell end) {
+        mut Vec<Cell> cells = Vec::from([end]);
+        mut Cell at = end;
+
+        while(at != self.start) {
+            require Cell before = self.came_from[at.0][at.1] else { break; }
+            cells.push(before);
+            at = before;
+        }
+        cells.reverse();
+
+        return(Path { cells });
+    }
+}
+
+struct Path {
+    Vec<Cell> cells;
+}
+
+impl Path {
+    usize steps(&self) {
+        return(self.cells.len() - 1);
+    }
+
+    // The maze with the cells between S and E marked *.
+    // S 와 E 사이의 칸을 * 로 표시한 미로.
+    Vec<String> drawn_on(&self, &Maze maze) {
+        mut Vec<Vec<char>> grid = maze.grid.clone();
+
+        for(&Cell cell in self.cells[1..self.cells.len() - 1].iter()) { grid[cell.0][cell.1] = '*'; }
+
+        return(grid.iter().map((&Vec<char> row) -> row.iter().collect()).collect());
+    }
+}
+
+void main() {
+    Maze maze = Maze::new(&["S.#....", ".##.##.", "...#...", "##.#.#.", ".....#E"]);
+
+    switch(maze.shortest()) {
+        Some(Path path) => {
+            for(String row in path.drawn_on(&maze)) { println!("{row}"); }
+            println!("steps {}", path.steps());
+        }
+        None => { println!("no way through"); }
+    }
+
+    switch(Maze::new(&["S#.", "##E"]).shortest()) {
+        Some(Path path) => { println!("walled in: {} steps", path.steps()); }
+        None => { println!("walled in: no way through"); }
+    }
+}

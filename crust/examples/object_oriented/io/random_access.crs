@@ -1,0 +1,113 @@
+// expect: file is 80 bytes, 5 records|record 3: di 64|record 1 changed: bo 72 -> 80|all: ana 90, bo 80, cy 85, di 64, eve 99|file gone: true
+// Random access, object-oriented: a Score knows how to turn itself into its 16 bytes and back, and a ScoreFile wraps
+// the open file like an array on disk: len(), get(n) and set(n, score), each a seek and one read or write. The
+// ScoreFile removes its file on Drop, so a with block around it cleans up even when a step fails.
+// 마음대로 읽고 쓰기를 객체지향으로. Score 는 제 16 바이트로 바뀌었다가 돌아오는 법을 알고, ScoreFile 은 열린 파일을
+// 디스크 위의 배열처럼 감싼다: len(), get(n), set(n, score), 저마다 seek 하나와 읽기나 쓰기 하나다. ScoreFile 은
+// Drop 에서 제 파일을 지우니, 둘레의 with 블록은 한 걸음이 실패해도 치운다.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::PathBuf;
+
+typedef u8 Bytes[16];
+
+struct Score {
+    String name;
+    u32 points;
+}
+
+impl Score {
+    const u64 SIZE = 16;
+
+    Bytes to_bytes(&self) {
+        mut Bytes bytes = {0};
+        usize n = self.name.len().min(12);
+
+        bytes[..n].copy_from_slice(&self.name.as_bytes()[..n]);
+        bytes[12..].copy_from_slice(&self.points.to_le_bytes());
+
+        return(bytes);
+    }
+
+    Score from_bytes(&Bytes bytes) {
+        usize end = bytes[..12].iter().position((&u8 b) -> *b == 0).unwrap_or(12);
+
+        return(Score { name = String::from_utf8_lossy(&bytes[..end]).into_owned(), points = u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) });
+    }
+}
+
+struct ScoreFile {
+    PathBuf path;
+    File file;
+}
+
+impl ScoreFile {
+    std::io::Result<ScoreFile> create(PathBuf path, &[Score] scores) {
+        mut File file = OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path)?;
+
+        for(&Score s in scores) { file.write_all(&s.to_bytes())?; }
+
+        return(Ok(ScoreFile { path, file }));
+    }
+
+    std::io::Result<u64> bytes(&self) {
+        return(Ok(self.file.metadata()?.len()));
+    }
+
+    std::io::Result<u64> len(&self) {
+        return(Ok(self.bytes()? / Score::SIZE));
+    }
+
+    std::io::Result<Score> get(&mut self, u64 n) {
+        mut Bytes bytes = {0};
+
+        self.file.seek(SeekFrom::Start(n * Score::SIZE))?;
+        self.file.read_exact(&mut bytes)?;
+
+        return(Ok(Score::from_bytes(&bytes)));
+    }
+
+    std::io::Result<void> set(&mut self, u64 n, &Score score) {
+        self.file.seek(SeekFrom::Start(n * Score::SIZE))?;
+
+        return(self.file.write_all(&score.to_bytes()));
+    }
+}
+
+impl Drop for ScoreFile {
+    void drop(&mut self) {
+        if(fs::remove_file(&self.path).is_err()) { eprintln!("could not remove {}", self.path.display()); }
+    }
+}
+
+std::io::Result<void> main() {
+    PathBuf path = std::env::temp_dir().join(format!("crust_records_object_{}.bin", std::process::id()));
+    Vec<Score> scores = [("ana", 90), ("bo", 72), ("cy", 85), ("di", 64), ("eve", 99)].iter()
+        .map((&(&str, u32) s) -> Score { name = s.0.to_string(), points = s.1 }).collect();
+
+    with (mut ScoreFile file = ScoreFile::create(path.clone(), &scores)?) {
+        println!("file is {} bytes, {} records", file.bytes()?, file.len()?);
+
+        Score third = file.get(3)?;
+
+        println!("record 3: {} {}", third.name, third.points);
+
+        Score before = file.get(1)?;
+
+        file.set(1, &Score { name = before.name.clone(), points = 80 })?;
+        println!("record 1 changed: {} {} -> 80", before.name, before.points);
+
+        mut Vec<String> all = Vec::new();
+
+        for(u64 n in 0..file.len()?) {
+            Score s = file.get(n)?;
+
+            all.push(format!("{} {}", s.name, s.points));
+        }
+        println!("all: {}", all.join(", "));
+    }
+    println!("file gone: {}", !path.exists());
+
+    return(Ok(void));
+}

@@ -1,0 +1,80 @@
+// expect: Ann: teller 1, 0-5, waited 0|Bob: teller 2, 1-4, waited 0|Cid: teller 2, 4-8, waited 2|Dee: teller 1, 6-8, waited 0|Eve: teller 1, 8-14, waited 1|Fay: teller 2, 8-9, waited 0|average wait 0.50, longest 2, all done at 14
+// A bank queue, object-oriented: a Teller knows when it is free and can say when it could start with a customer; a
+// Branch holds the tellers, picks one for each customer and hands back a Visit that shows itself. The Branch also
+// keeps the visits, so it can answer for the average and longest wait and when the day's work is done.
+// 은행 줄을 객체지향으로. Teller 는 언제 비는지 알고, 손님을 언제 시작할 수 있는지 말한다. Branch 는 창구들을 들고,
+// 손님마다 하나를 골라, 스스로를 보이는 Visit 을 돌려준다. Branch 는 방문들도 남기니, 평균과 가장 긴 기다림, 하루 일이
+// 언제 끝나는지 답할 수 있다.
+
+use std::fmt;
+
+struct Customer {
+    &'static str name;
+    u32 arrives;
+    u32 needs;
+}
+
+#[derive(Default)]
+struct Teller {
+    u32 free_at;
+}
+
+impl Teller {
+    u32 could_start(&self, &Customer c) {
+        return(self.free_at.max(c.arrives));
+    }
+}
+
+struct Visit {
+    &'static str name;
+    usize teller;
+    u32 start;
+    u32 end;
+    u32 waited;
+}
+
+impl fmt::Display for Visit {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "{}: teller {}, {}-{}, waited {}", self.name, self.teller + 1, self.start, self.end, self.waited));
+    }
+}
+
+struct Branch {
+    Vec<Teller> tellers;
+    Vec<Visit> visits;
+}
+
+impl Branch {
+    Branch with_tellers(usize count) {
+        return(Branch { tellers = (0..count).map((usize _) -> Teller::default()).collect(), visits = Vec::new() });
+    }
+
+    // The teller who can start first takes the customer; min_by_key keeps the first of equals.
+    // 가장 먼저 시작할 수 있는 창구가 손님을 맡는다. min_by_key 는 같으면 처음 것을 남긴다.
+    &Visit serve(&mut self, Customer c) {
+        usize teller = (0..self.tellers.len()).min_by_key((&usize t) -> self.tellers[*t].could_start(&c)).unwrap_or(0);
+        u32 start = self.tellers[teller].could_start(&c);
+
+        self.tellers[teller].free_at = start + c.needs;
+        self.visits.push(Visit { name = c.name, teller, start, end = start + c.needs, waited = start - c.arrives });
+
+        return(&self.visits[self.visits.len() - 1]);
+    }
+
+    String summary(&self) {
+        u32 total = self.visits.iter().map((&Visit v) -> v.waited).sum();
+        u32 longest = self.visits.iter().map((&Visit v) -> v.waited).max().unwrap_or(0);
+        u32 done = self.tellers.iter().map((&Teller t) -> t.free_at).max().unwrap_or(0);
+
+        return(format!("average wait {:.2}, longest {longest}, all done at {done}", total as f64 / self.visits.len() as f64));
+    }
+}
+
+void main() {
+    mut Branch branch = Branch::with_tellers(2);
+
+    for((&str name, u32 arrives, u32 needs) in [("Ann", 0, 5), ("Bob", 1, 3), ("Cid", 2, 4), ("Dee", 6, 2), ("Eve", 7, 6), ("Fay", 8, 1)]) {
+        println!("{}", branch.serve(Customer { name, arrives, needs }));
+    }
+    println!("{}", branch.summary());
+}

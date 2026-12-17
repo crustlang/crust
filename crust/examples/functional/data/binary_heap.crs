@@ -1,0 +1,66 @@
+// expect: pushed 5 3 8 1 9 2|smallest: 1|popped in order: 1 2 3 5 8 9|heap sort of 7 4 6 0: 0 4 6 7
+// A heap, functional: a leftist heap, the heap that suits values that never change. A heap is Empty or a Node with a
+// value, a rank and two smaller heaps. Everything is merge(): pushing merges in a one-node heap, popping merges the
+// two children of the root. Every operation gives back a new heap and the old one is left as it was.
+// 힙을 함수형으로. 바뀌지 않는 값에 맞는 힙인 leftist 힙이다. 힙은 Empty 이거나, 값과 rank 와 더 작은 힙 둘을 가진
+// Node 다. 모든 것이 merge() 다: 넣기는 노드 하나짜리 힙을 merge 하고, 꺼내기는 뿌리의 두 자식을 merge 한다. 연산마다
+// 새 힙을 돌려주고 옛 힙은 그대로 남는다.
+
+use std::rc::Rc;
+
+variant Heap {
+    Empty,
+    Node(i32, u32, Rc<Heap>, Rc<Heap>),
+}
+
+void main() {
+    Rc<Heap> heap = [5, 3, 8, 1, 9, 2].into_iter().fold(Rc::new(Heap::Empty), pushed);
+
+    println!("pushed 5 3 8 1 9 2");
+    println!("smallest: {}", top(&heap).map_or(String::from("none"), (i32 n) -> n.to_string()));
+    println!("popped in order: {}", drained(&heap).iter().map((&i32 n) -> n.to_string()).collect::<Vec<String>>().join(" "));
+    println!("heap sort of 7 4 6 0: {}", drained(&[7, 4, 6, 0].into_iter().fold(Rc::new(Heap::Empty), pushed))
+        .iter().map((&i32 n) -> n.to_string()).collect::<Vec<String>>().join(" "));
+}
+
+u32 rank(&Heap h) {
+    return(choose(h) {
+        Heap::Empty => 0,
+        Heap::Node(_, &u32 r, _, _) => *r,
+    });
+}
+
+// A node with the smaller-ranked child on the right, which keeps the right spine short.
+// rank 가 작은 자식을 오른쪽에 둔 노드. 그러면 오른쪽 등뼈가 짧게 남는다.
+Rc<Heap> node(i32 value, Rc<Heap> a, Rc<Heap> b) {
+    return((rank(&a) >= rank(&b) => Rc::new(Heap::Node(value, rank(&b) + 1, a, b)) else Rc::new(Heap::Node(value, rank(&a) + 1, b, a))));
+}
+
+Rc<Heap> merge(&Rc<Heap> a, &Rc<Heap> b) {
+    return(choose((&**a, &**b)) {
+        (Heap::Empty, _) => Rc::clone(b),
+        (_, Heap::Empty) => Rc::clone(a),
+        (Heap::Node(&i32 x, _, &Rc<Heap> left, &Rc<Heap> right), _) if top(b).is_some_and((i32 y) -> *x <= y) => node(*x, Rc::clone(left), merge(right, b)),
+        _ => merge(b, a),
+    });
+}
+
+Rc<Heap> pushed(Rc<Heap> heap, i32 value) {
+    return(merge(&heap, &Rc::new(Heap::Node(value, 1, Rc::new(Heap::Empty), Rc::new(Heap::Empty)))));
+}
+
+Option<i32> top(&Heap h) {
+    return(choose(h) {
+        Heap::Empty => None,
+        Heap::Node(&i32 v, _, _, _) => Some(*v),
+    });
+}
+
+// Every value, smallest first; the heap handed in is not touched.
+// 모든 값, 작은 것부터. 건네받은 힙은 건드리지 않는다.
+Vec<i32> drained(&Rc<Heap> heap) {
+    return(choose(&**heap) {
+        Heap::Empty => Vec::new(),
+        Heap::Node(&i32 v, _, &Rc<Heap> left, &Rc<Heap> right) => std::iter::once(*v).chain(drained(&merge(left, right))).collect(),
+    });
+}

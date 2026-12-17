@@ -1,0 +1,66 @@
+// expect: 21: [21] average 21.00|22: [21 22] average 21.50|24: [21 22 24] average 22.33|23: [21 22 24 23] average 22.50|25: [22 24 23 25] average 23.50|27: [24 23 25 27] average 24.75|26: [23 25 27 26] average 25.25|28: [25 27 26 28] average 26.50|oldest kept: 25, newest: 28
+// A ring buffer, object-oriented: RingBuffer<T, N> is generic over what it holds and over its size (a const
+// generic), so its array is part of the value and needs no heap. push() writes over the oldest when full, iter()
+// hands out the items oldest first, and Display shows them. A Window of readings adds the average on top.
+// 링 버퍼를 객체지향으로. RingBuffer<T, N> 은 드는 것과 크기(const 제네릭)에 대해 제네릭이다. 그래서 배열이 값의
+// 일부이고 힙이 필요 없다. push() 는 차면 가장 오래된 것을 덮어쓰고, iter() 는 가장 오래된 것부터 내주며, Display 가
+// 그것들을 보인다. 온도의 Window 가 그 위에 평균을 더한다.
+
+use std::fmt;
+
+struct RingBuffer<T, const usize N> {
+    T items[N];
+    usize oldest;
+    usize count;
+}
+
+impl<Copy + Default T, const usize N> RingBuffer<T, N> {
+    RingBuffer<T, N> new() {
+        return(RingBuffer { items = {T::default()}, oldest = 0, count = 0 });
+    }
+
+    void push(&mut self, T item) {
+        self.items[(self.oldest + self.count) % N] = item;
+        if(self.count < N) {
+            self.count += 1;
+        } else {
+            self.oldest = (self.oldest + 1) % N;
+        }
+    }
+
+    impl Iterator<Item = T> iter(&self) {
+        return((0..self.count).map((usize i) -> self.items[(self.oldest + i) % N]));
+    }
+
+    Option<T> newest(&self) {
+        return(self.iter().last());
+    }
+}
+
+impl<Copy + Default + fmt::Display T, const usize N> fmt::Display for RingBuffer<T, N> {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "[{}]", self.iter().map((T item) -> item.to_string()).collect::<Vec<String>>().join(" ")));
+    }
+}
+
+struct Window {
+    RingBuffer<i32, 4> readings;
+}
+
+impl Window {
+    f64 average(&self) {
+        return(self.readings.iter().sum::<i32>() as f64 / self.readings.count as f64);
+    }
+}
+
+void main() {
+    mut Window window = Window { readings = RingBuffer::new() };
+
+    for(i32 reading in [21, 22, 24, 23, 25, 27, 26, 28]) {
+        window.readings.push(reading);
+        println!("{reading}: {} average {:.2}", window.readings, window.average());
+    }
+    require i32 oldest = window.readings.iter().next() {
+        println!("oldest kept: {oldest}, newest: {}", window.readings.newest().unwrap_or(oldest));
+    }
+}

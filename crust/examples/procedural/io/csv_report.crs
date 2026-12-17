@@ -1,0 +1,66 @@
+// expect: region  orders    total|east         2    36.50|north        3   126.25|west         1     9.99|all          6   172.74|skipped line 5: price "abc" is not a number|skipped line 7: 2 fields, 3 wanted
+// A CSV report, procedural: the text is read line by line, each line split on commas into region, item and price.
+// A line that is broken (too few fields, a price that is not a number) is reported and skipped; the rest is added
+// up per region in a sorted map, and the report is printed as a table with a total at the bottom.
+// CSV 보고서를 절차형으로. 글을 한 줄씩 읽고, 줄마다 쉼표로 지역, 물건, 값을 나눈다. 깨진 줄(칸이 모자라거나 값이
+// 숫자가 아닌 것)은 알리고 건너뛴다. 나머지는 정렬된 맵에 지역별로 더하고, 마지막 줄에 합계를 둔 표로 찍는다.
+
+use std::collections::BTreeMap;
+
+const &str SALES = "region,item,price
+north,lamp,45.00
+east,chair,24.50
+north,desk,61.25
+west,pen,abc
+west,mug,9.99
+east,12.00
+north,shelf,20.00
+east,stool,12.00";
+
+void main() {
+    mut BTreeMap<String, (u32, i64)> regions = BTreeMap::new();
+    mut Vec<String> skipped = Vec::new();
+
+    for((usize index, &str line) in SALES.lines().enumerate().skip(1)) {
+        Vec<&str> fields = line.split(',').collect();
+
+        if(fields.len() != 3) {
+            skipped.push(format!("skipped line {}: {} fields, 3 wanted", index + 1, fields.len()));
+            continue;
+        }
+        require i64 cents = cents_of(fields[2]) else {
+            skipped.push(format!("skipped line {}: price \"{}\" is not a number", index + 1, fields[2]));
+            continue;
+        }
+
+        &mut (u32, i64) entry = regions.entry(fields[0].to_string()).or_insert((0, 0));
+        entry.0 += 1;
+        entry.1 += cents;
+    }
+
+    mut u32 orders = 0;
+    mut i64 total = 0;
+
+    println!("{:<6} {:>7} {:>8}", "region", "orders", "total");
+    for((&String region, &(u32, i64) sums) in regions.iter()) {
+        println!("{:<6} {:>7} {:>8}", region, sums.0, shown(sums.1));
+        orders += sums.0;
+        total += sums.1;
+    }
+    println!("{:<6} {:>7} {:>8}", "all", orders, shown(total));
+    for(&String note in skipped.iter()) { println!("{note}"); }
+}
+
+// "61.25" is 6125 cents; None when the text is not a price.
+// "61.25" 는 6125 센트. 값이 아닌 글이면 None.
+Option<i64> cents_of(&str text) {
+    require (&str whole, &str part) = text.split_once('.') else { return(text.parse::<i64>().ok().map((i64 units) -> units * 100)); }
+    require i64 units = whole.parse::<i64>() else { return(None); }
+    require i64 hundredths = part.parse::<i64>() else { return(None); }
+
+    return((part.len() == 2 => Some(units * 100 + hundredths) else None));
+}
+
+String shown(i64 cents) {
+    return(format!("{}.{:02}", cents / 100, cents % 100));
+}

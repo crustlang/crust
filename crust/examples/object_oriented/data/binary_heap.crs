@@ -1,0 +1,94 @@
+// expect: pushed 5 3 8 1 9 2|smallest: 1|popped in order: 1 2 3 5 8 9|heap sort of 7 4 6 0: 0 4 6 7
+// A binary heap, object-oriented: MinHeap<T> works for anything ordered and keeps its Vec and the sift steps private;
+// callers see push(), peek() and pop(). It is also an Iterator that pops itself empty, so heap sort is collecting a
+// heap built from the items with FromIterator.
+// 이진 힙을 객체지향으로. MinHeap<T> 는 차례가 있는 무엇에나 쓰고, 제 Vec 과 sift 걸음을 숨긴다. 부르는 쪽은 push(),
+// peek(), pop() 만 본다. 스스로를 비울 때까지 pop 하는 Iterator 이기도 하니, 힙 정렬은 FromIterator 로 항목들에서 지은
+// 힙을 collect 하는 것이다.
+
+struct MinHeap<T> {
+    Vec<T> items;
+}
+
+impl<Ord T> MinHeap<T> {
+    MinHeap<T> new() {
+        return(MinHeap { items = Vec::new() });
+    }
+
+    void push(&mut self, T value) {
+        self.items.push(value);
+        self.sift_up(self.items.len() - 1);
+    }
+
+    Option<&T> peek(&self) {
+        return(self.items.first());
+    }
+
+    Option<T> pop(&mut self) {
+        if(self.items.is_empty()) { return(None); }
+
+        usize last = self.items.len() - 1;
+
+        self.items.swap(0, last);
+
+        Option<T> smallest = self.items.pop();
+
+        self.sift_down(0);
+
+        return(smallest);
+    }
+
+    void sift_up(&mut self, usize start) {
+        mut usize at = start;
+
+        while(at > 0 && self.items[(at - 1) / 2] > self.items[at]) {
+            self.items.swap(at, (at - 1) / 2);
+            at = (at - 1) / 2;
+        }
+    }
+
+    void sift_down(&mut self, usize start) {
+        mut usize at = start;
+
+        loop {
+            usize least = [2 * at + 1, 2 * at + 2].into_iter()
+                .filter((&usize c) -> *c < self.items.len())
+                .fold(at, (usize best, usize c) -> (self.items[c] < self.items[best] => c else best));
+
+            if(least == at) { break; }
+            self.items.swap(at, least);
+            at = least;
+        }
+    }
+}
+
+impl<Ord T> Iterator for MinHeap<T> {
+    typedef T Item;
+
+    Option<T> next(&mut self) {
+        return(self.pop());
+    }
+}
+
+impl<Ord T> FromIterator<T> for MinHeap<T> {
+    MinHeap<T> from_iter<IntoIterator<Item = T> I>(I items) {
+        mut MinHeap<T> heap = MinHeap::new();
+
+        for(T item in items) { heap.push(item); }
+
+        return(heap);
+    }
+}
+
+void main() {
+    mut MinHeap<i32> heap = MinHeap::new();
+
+    for(i32 n in [5, 3, 8, 1, 9, 2]) { heap.push(n); }
+    println!("pushed 5 3 8 1 9 2");
+    println!("smallest: {}", heap.peek().copied().unwrap_or(0));
+    println!("popped in order: {}", heap.map((i32 n) -> n.to_string()).collect::<Vec<String>>().join(" "));
+
+    Vec<i32> sorted = [7, 4, 6, 0].into_iter().collect::<MinHeap<i32>>().collect();
+
+    println!("heap sort of 7 4 6 0: {}", sorted.iter().map((&i32 n) -> n.to_string()).collect::<Vec<String>>().join(" "));
+}

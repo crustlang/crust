@@ -1,0 +1,48 @@
+// expect: sent hello, got HELLO|sent crust, got CRUST|sent bye, got BYE|server answered 3 lines
+// A TCP echo, procedural: the program is both ends. It listens on 127.0.0.1 with port 0, so the system picks a free
+// port, and a server thread takes one connection and answers each line in capitals. The main thread connects as the
+// client, sends three lines, reads each answer, and closes; the server counts what it answered and ends.
+// TCP 메아리를 절차형으로. 프로그램이 양쪽 끝이다. 127.0.0.1 의 0 번 포트로 들으니 시스템이 빈 포트를 고르고, 서버
+// 스레드가 연결 하나를 받아 줄마다 대문자로 답한다. main 스레드는 클라이언트로 붙어 세 줄을 보내고, 답을 하나씩 읽고,
+// 닫는다. 서버는 답한 수를 세고 끝난다.
+
+use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+use std::thread;
+
+std::io::Result<void> main() {
+    TcpListener listener = TcpListener::bind("127.0.0.1:0")?;
+    std::net::SocketAddr address = listener.local_addr()?;
+    thread::JoinHandle<std::io::Result<usize>> server = thread::spawn(move () -> serve(listener));
+    with (mut TcpStream client = TcpStream::connect(address)?, mut BufReader<TcpStream> replies = BufReader::new(client.try_clone()?)) {
+        for(&str word in ["hello", "crust", "bye"]) {
+            writeln!(client, "{word}")?;
+
+            mut String reply = String::new();
+
+            replies.read_line(&mut reply)?;
+            println!("sent {word}, got {}", reply.trim_end());
+        }
+    }
+    switch(server.join()) {
+        Ok(Ok(usize count)) => { println!("server answered {count} lines"); }
+        _ => { println!("the server failed"); }
+    }
+
+    return(Ok(void));
+}
+
+// Takes one connection and answers every line in capitals until the client closes.
+// 연결 하나를 받아, 클라이언트가 닫을 때까지 줄마다 대문자로 답한다.
+std::io::Result<usize> serve(TcpListener listener) {
+    (TcpStream stream, std::net::SocketAddr _) = listener.accept()?;
+    mut TcpStream out = stream.try_clone()?;
+    mut usize count = 0;
+
+    for(std::io::Result<String> line in BufReader::new(stream).lines()) {
+        writeln!(out, "{}", line?.to_uppercase())?;
+        count += 1;
+    }
+
+    return(Ok(count));
+}

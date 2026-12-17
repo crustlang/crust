@@ -1,0 +1,55 @@
+// expect: 2026-12-17 to 2027-03-01: 74 days|100 days after 2026-12-17: 2027-03-27|2028-02-28 + 1 day: 2028-02-29|2100-02-28 + 1 day: 2100-03-01|days in 2028: 366
+// Date arithmetic, procedural: every date is turned into a day number (days since 1970-01-01) and back, with the
+// well-known civil-date formulas that count years from March, so the leap day falls at the end of the year. Then
+// "days between" is a subtraction and "n days after" is an addition, and leap years need no special case anywhere.
+// 날짜 셈을 절차형으로. 날짜마다 날 번호(1970-01-01 부터의 날 수)로 바꿨다가 되돌린다. 해를 3 월부터 세는 잘 알려진
+// 날짜 공식을 쓰니, 윤일이 해 끝에 온다. 그러면 "사이의 날 수"는 빼기이고 "n 일 뒤"는 더하기이며, 윤년은 어디서도 따로
+// 다룰 필요가 없다.
+
+struct Date {
+    i64 year;
+    u32 month;
+    u32 day;
+}
+
+void main() {
+    Date today = Date { year = 2026, month = 12, day = 17 };
+
+    println!("2026-12-17 to 2027-03-01: {} days", day_number(&Date { year = 2027, month = 3, day = 1 }) - day_number(&today));
+    println!("100 days after 2026-12-17: {}", shown(&from_day_number(day_number(&today) + 100)));
+    for(i64 year in [2028, 2100]) {
+        println!("{year}-02-28 + 1 day: {}", shown(&from_day_number(day_number(&Date { year, month = 2, day = 28 }) + 1)));
+    }
+    println!("days in 2028: {}", day_number(&Date { year = 2029, month = 1, day = 1 }) - day_number(&Date { year = 2028, month = 1, day = 1 }));
+}
+
+// Days since 1970-01-01; years are counted from March, so January and February belong to the year before.
+// 1970-01-01 부터의 날 수. 해를 3 월부터 세니, 1 월과 2 월은 앞 해에 속한다.
+i64 day_number(&Date d) {
+    i64 y = (d.month <= 2 => d.year - 1 else d.year);
+    i64 era = y.div_euclid(400);
+    i64 year_of_era = y - era * 400;
+    i64 m = d.month as i64;
+    i64 day_of_year = (153 * (m + (m > 2 => -3 else 9)) + 2) / 5 + d.day as i64 - 1;
+    i64 day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+
+    return(era * 146097 + day_of_era - 719468);
+}
+
+Date from_day_number(i64 n) {
+    i64 z = n + 719468;
+    i64 era = z.div_euclid(146097);
+    i64 day_of_era = z - era * 146097;
+    i64 year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146096) / 365;
+    i64 day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    i64 mp = (5 * day_of_year + 2) / 153;
+    u32 day = (day_of_year - (153 * mp + 2) / 5 + 1) as u32;
+    u32 month = (mp < 10 => mp + 3 else mp - 9) as u32;
+    i64 year = year_of_era + era * 400 + (month <= 2 => 1 else 0);
+
+    return(Date { year, month, day });
+}
+
+String shown(&Date d) {
+    return(format!("{:04}-{:02}-{:02}", d.year, d.month, d.day));
+}

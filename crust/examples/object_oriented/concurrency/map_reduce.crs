@@ -1,0 +1,63 @@
+// expect: 4 parts, 26 words, 13 different|the: 7|cat: 3|a: 2
+// Map and reduce, object-oriented: a WordCount is the result type of both steps. A thread makes one from its part
+// (from_text), and WordCount knows how to take another one into itself (absorb), so reducing is a loop of absorb
+// calls. It also answers how many words, how many different ones and which are the most common.
+// 맵과 리듀스를 객체지향으로. WordCount 가 두 단계 모두의 결과 타입이다. 스레드는 제 조각에서 하나를 만들고(from_text),
+// WordCount 는 다른 것을 자기 안에 받아들이는 법을 안다(absorb). 그래서 리듀스는 absorb 호출의 루프다. 단어가 몇
+// 개인지, 다른 것이 몇 개인지, 어느 것이 가장 흔한지도 답한다.
+
+use std::collections::HashMap;
+use std::thread;
+
+#[derive(Default)]
+struct WordCount {
+    HashMap<String, usize> counts;
+}
+
+impl WordCount {
+    WordCount from_text(&str text) {
+        mut WordCount count = WordCount::default();
+
+        for(&str word in text.split_whitespace()) { *count.counts.entry(word.to_string()).or_insert(0) += 1; }
+
+        return(count);
+    }
+
+    void absorb(&mut self, WordCount other) {
+        for((String word, usize n) in other.counts) { *self.counts.entry(word).or_insert(0) += n; }
+    }
+
+    usize words(&self) {
+        return(self.counts.values().sum());
+    }
+
+    usize different(&self) {
+        return(self.counts.len());
+    }
+
+    // The n most common words; among equal counts, in word order.
+    // 가장 흔한 단어 n 개. 수가 같으면 단어 순서로.
+    Vec<(&str, usize)> top(&self, usize n) {
+        mut Vec<(&str, usize)> all = self.counts.iter().map(((&String w, &usize c)) -> (w.as_str(), *c)).collect();
+
+        all.sort_by((&(&str, usize) a, &(&str, usize) b) -> b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        all.truncate(n);
+
+        return(all);
+    }
+}
+
+void main() {
+    &str parts[4] = ["the cat sat on the mat", "the dog sat on the log", "a cat and a dog met", "the end of the story of the cat"];
+    mut WordCount total = WordCount::default();
+
+    thread::scope((&thread::Scope<'_, '_> scope) -> {
+        Vec<thread::ScopedJoinHandle<'_, WordCount>> workers = parts.iter().map((&&str part) -> scope.spawn(() -> WordCount::from_text(part))).collect();
+
+        for(thread::ScopedJoinHandle<'_, WordCount> worker in workers) {
+            require WordCount count = worker.join() { total.absorb(count); }
+        }
+    });
+    println!("{} parts, {} words, {} different", parts.len(), total.words(), total.different());
+    for((&str word, usize n) in total.top(3)) { println!("{word}: {n}"); }
+}

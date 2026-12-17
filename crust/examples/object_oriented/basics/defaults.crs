@@ -1,0 +1,75 @@
+// expect: default: 127.0.0.1:8080, 4 workers, debug off|dev: 127.0.0.1:3000, 4 workers, debug on|live: 0.0.0.0:80, 16 workers, debug off|bad: port 0 is not allowed
+// Defaults, object-oriented: the builder pattern. Settings implements Default, and a SettingsBuilder starts from it and
+// changes one field per call (host(), port(), workers(), debug()), each call handing the builder back so they chain.
+// build() checks the result and answers Result<Settings, String>, so a bad setting never gets out. Settings shows
+// itself.
+// 기본값을 객체지향으로. 빌더 패턴이다. Settings 가 Default 를 구현하고, SettingsBuilder 는 거기서 시작해 호출마다 필드
+// 하나를 바꾼다(host(), port(), workers(), debug()). 호출마다 빌더를 돌려주니 사슬로 잇는다. build() 는 결과를 검사해
+// Result<Settings, String> 으로 답한다. 그래서 나쁜 설정은 밖으로 나가지 못한다. Settings 는 스스로를 보인다.
+
+use std::fmt;
+
+struct Settings {
+    &'static str host;
+    u16 port;
+    u32 workers;
+    bool debug;
+}
+
+impl Default for Settings {
+    Settings default() {
+        return(Settings { host = "127.0.0.1", port = 8080, workers = 4, debug = false });
+    }
+}
+
+impl fmt::Display for Settings {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "{}:{}, {} workers, debug {}", self.host, self.port, self.workers, (self.debug => "on" else "off")));
+    }
+}
+
+#[derive(Default)]
+struct SettingsBuilder {
+    Settings settings;
+}
+
+impl SettingsBuilder {
+    SettingsBuilder host(self, &'static str host) {
+        return(SettingsBuilder { settings = Settings { host, ...self.settings } });
+    }
+
+    SettingsBuilder port(self, u16 port) {
+        return(SettingsBuilder { settings = Settings { port, ...self.settings } });
+    }
+
+    SettingsBuilder workers(self, u32 workers) {
+        return(SettingsBuilder { settings = Settings { workers, ...self.settings } });
+    }
+
+    SettingsBuilder debug(self, bool debug) {
+        return(SettingsBuilder { settings = Settings { debug, ...self.settings } });
+    }
+
+    Result<Settings, String> build(self) {
+        if(self.settings.port == 0) { return(Err(String::from("port 0 is not allowed"))); }
+        if(self.settings.workers == 0) { return(Err(String::from("at least one worker is needed"))); }
+
+        return(Ok(self.settings));
+    }
+}
+
+void main() {
+    (&str, Result<Settings, String>) made[4] = [
+        ("default", SettingsBuilder::default().build()),
+        ("dev", SettingsBuilder::default().port(3000).debug(true).build()),
+        ("live", SettingsBuilder::default().host("0.0.0.0").port(80).workers(16).build()),
+        ("bad", SettingsBuilder::default().port(0).build()),
+    ];
+
+    for((&str name, Result<Settings, String> result) in made) {
+        switch(result) {
+            Ok(Settings s) => { println!("{name}: {s}"); }
+            Err(String why) => { println!("{name}: {why}"); }
+        }
+    }
+}

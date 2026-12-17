@@ -1,0 +1,103 @@
+// expect: line 1: 3 apple at 1200 = 3600|line 2: count "x" is not a number (invalid digit found in string)|line 3: kiwi needs a price above 0|line 4: unknown item "plum"|line 5: 1 melon at 15000 = 15000|line 6: needs 3 fields, got 4|total 18600
+// Checking order lines, object-oriented: an OrderLine is read from text with TryFrom<&str>, and every way it can fail
+// is a variant of LineError that shows itself. The checks inside try_from use with … catch for the parsed count,
+// item in [ … ] for the known items and with (…, price > 0) … else for the price. An Order keeps the good lines.
+// 주문 줄 검사를 객체지향으로. OrderLine 은 TryFrom<&str> 로 글에서 읽고, 실패하는 모든 방식은 스스로를 보이는
+// LineError 의 variant 다. try_from 안의 검사는 해석한 개수에 with … catch 를, 아는 품목에 item in [ … ] 을, 값에
+// with (…, price > 0) … else 를 쓴다. Order 는 좋은 줄들을 든다.
+
+use std::fmt;
+use std::num::ParseIntError;
+
+variant LineError {
+    Fields(usize),
+    Unknown(String),
+    Count(String, ParseIntError),
+    Price(String),
+}
+
+impl fmt::Display for LineError {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(choose(self) {
+            LineError::Fields(&usize n) => write!(f, "needs 3 fields, got {n}"),
+            LineError::Unknown(&String item) => write!(f, "unknown item \"{item}\""),
+            LineError::Count(&String text, &ParseIntError e) => write!(f, "count \"{text}\" is not a number ({e})"),
+            LineError::Price(&String item) => write!(f, "{item} needs a price above 0"),
+        });
+    }
+}
+
+struct OrderLine {
+    u32 count;
+    String item;
+    u32 price;
+}
+
+impl OrderLine {
+    u32 total(&self) {
+        return(self.count * self.price);
+    }
+}
+
+impl TryFrom<&str> for OrderLine {
+    typedef LineError Error;
+
+    Result<OrderLine, LineError> try_from(&str text) {
+        Vec<&str> fields = text.split_whitespace().collect();
+
+        if(fields.len() != 3) { return(Err(LineError::Fields(fields.len()))); }
+
+        String item = fields[1].to_string();
+
+        if(fields[1] in ["apple", "pear", "kiwi", "melon"] == false) { return(Err(LineError::Unknown(item))); }
+        with (Ok(u32 count) = fields[0].parse::<u32>()) {
+            with (Ok(u32 price) = fields[2].parse::<u32>(), price > 0) {
+                return(Ok(OrderLine { count, item, price }));
+            } else {
+                return(Err(LineError::Price(item)));
+            }
+        } catch(ParseIntError e) {
+            return(Err(LineError::Count(fields[0].to_string(), e)));
+        }
+    }
+}
+
+impl fmt::Display for OrderLine {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "{} {} at {} = {}", self.count, self.item, self.price, self.total()));
+    }
+}
+
+#[derive(Default)]
+struct Order {
+    Vec<OrderLine> lines;
+}
+
+impl Order {
+    // Takes a line if it is good; either way hands back what to say about it.
+    // 좋은 줄이면 받는다. 어느 쪽이든 그 줄에 대해 할 말을 돌려준다.
+    String take(&mut self, &str text) {
+        switch(OrderLine::try_from(text)) {
+            Ok(OrderLine line) => {
+                String said = line.to_string();
+
+                self.lines.push(line);
+                return(said);
+            }
+            Err(LineError e) => { return(e.to_string()); }
+        }
+    }
+
+    u32 total(&self) {
+        return(self.lines.iter().map(OrderLine::total).sum());
+    }
+}
+
+void main() {
+    mut Order order = Order::default();
+
+    for((usize i, &str text) in ["3 apple 1200", "x pear 900", "2 kiwi 0", "4 plum 300", "1 melon 15000", "5 pear 300 extra"].into_iter().enumerate()) {
+        println!("line {}: {}", i + 1, order.take(text));
+    }
+    println!("total {}", order.total());
+}

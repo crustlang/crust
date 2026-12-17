@@ -1,0 +1,50 @@
+// expect: in order: 20 30 35 40 50 60 70 80|height 4, smallest 20, largest 80|has 35: yes|has 65: no
+// A binary search tree, functional: a Tree is either Empty or a Node of a left tree, a value and a right tree. Adding a
+// value gives back a new tree (the old one is used up), so the tree is built by a fold over the values. Every
+// question is a recursion that answers for Empty and for a Node, and the in-order list is left, value, right chained.
+// 이진 탐색 트리를 함수형으로. Tree 는 Empty 이거나, 왼쪽 트리, 값, 오른쪽 트리의 Node 다. 값을 더하면 새 트리가
+// 나오니(옛 것은 쓰여 없어진다), 트리는 값들에 대한 fold 로 짓는다. 물음마다 Empty 와 Node 에 답하는 재귀이고, 차례대로
+// 목록은 왼쪽, 값, 오른쪽을 chain 한 것이다.
+
+variant Tree {
+    Empty,
+    Node(Box<Tree>, i32, Box<Tree>),
+}
+
+void main() {
+    Tree tree = [50, 30, 70, 20, 40, 60, 80, 35].into_iter().fold(Tree::Empty, added);
+    Vec<i32> values = in_order(&tree);
+
+    println!("in order: {}", values.iter().map((&i32 v) -> v.to_string()).collect::<Vec<String>>().join(" "));
+    println!("height {}, smallest {}, largest {}", height(&tree), values.first().copied().unwrap_or(0), values.last().copied().unwrap_or(0));
+    [35, 65].into_iter().for_each((i32 wanted) -> println!("has {wanted}: {}", (contains(&tree, wanted) => "yes" else "no")));
+}
+
+Tree added(Tree tree, i32 value) {
+    return(choose(tree) {
+        Tree::Empty => Tree::Node(Box::new(Tree::Empty), value, Box::new(Tree::Empty)),
+        Tree::Node(Box<Tree> left, i32 here, Box<Tree> right) if value < here => Tree::Node(Box::new(added(*left, value)), here, right),
+        Tree::Node(Box<Tree> left, i32 here, Box<Tree> right) => Tree::Node(left, here, Box::new(added(*right, value))),
+    });
+}
+
+bool contains(&Tree tree, i32 wanted) {
+    return(choose(tree) {
+        Tree::Empty => false,
+        Tree::Node(&Box<Tree> left, &i32 here, &Box<Tree> right) => *here == wanted || contains((wanted < *here => left else right), wanted),
+    });
+}
+
+usize height(&Tree tree) {
+    return(choose(tree) {
+        Tree::Empty => 0,
+        Tree::Node(&Box<Tree> left, &i32 _, &Box<Tree> right) => 1 + height(left).max(height(right)),
+    });
+}
+
+Vec<i32> in_order(&Tree tree) {
+    return(choose(tree) {
+        Tree::Empty => Vec::new(),
+        Tree::Node(&Box<Tree> left, &i32 here, &Box<Tree> right) => in_order(left).into_iter().chain(std::iter::once(*here)).chain(in_order(right)).collect(),
+    });
+}

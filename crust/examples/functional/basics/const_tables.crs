@@ -1,0 +1,63 @@
+// expect: squares: 0 1 4 9 16 25 36 49 64 81|crc32 of "123456789": cbf43926|fib(50) = 12586269025|all three worked out while compiling
+// Tables made while compiling, functional: the const functions are recursions instead of loops. A table is a value
+// (an array, copied), so a fill takes a table and a range of places and gives back the table with them filled: one
+// place is set directly, a longer range is filled half by half, so the recursion goes only eight calls deep (the
+// compiler stops a const call chain at about a hundred). fib carries the last two numbers down, 50 steps, not 2^50.
+// 컴파일하며 만드는 테이블을 함수형으로. const 함수가 루프 대신 재귀다. 테이블은 값이라(배열이고, 복사된다), 채우기는
+// 테이블과 자리의 범위를 받아 그 자리들을 채운 테이블을 돌려준다: 자리 하나는 바로 넣고, 더 긴 범위는 반씩 채운다.
+// 그래서 재귀는 여덟 단계만 내려간다(컴파일러는 const 호출 사슬을 백 단계쯤에서 멈춘다). fib 는 마지막 두 수를 넘겨
+// 내려가니, 2^50 이 아니라 50 걸음이다.
+
+typedef u32 Squares[10];
+typedef u32 CrcTable[256];
+
+const Squares NO_SQUARES = {0};
+const CrcTable NO_CRC = {0};
+const Squares SQUARES = squares(NO_SQUARES, 0, 10);
+const CrcTable CRC = crc(NO_CRC, 0, 256);
+const u64 FIB_50 = fib(50, 0, 1);
+
+void main() {
+    println!("squares: {}", SQUARES.iter().map((&u32 s) -> s.to_string()).collect::<Vec<String>>().join(" "));
+    println!("crc32 of \"123456789\": {:08x}", !b"123456789".iter().fold(0xFFFFFFFF, (u32 crc, &u8 b) -> CRC[((crc ^ *b as u32) & 0xFF) as usize] ^ (crc >> 8)));
+    println!("fib(50) = {FIB_50}");
+    println!("all three worked out while compiling");
+}
+
+const Squares squares(Squares table, usize from, usize to) {
+    usize half = (from + to) / 2;
+
+    return((to - from == 1 => with_square(table, from) else squares(squares(table, from, half), half, to)));
+}
+
+const Squares with_square(Squares table, usize i) {
+    mut Squares copy = table;
+
+    copy[i] = (i * i) as u32;
+
+    return(copy);
+}
+
+const CrcTable crc(CrcTable table, usize from, usize to) {
+    usize half = (from + to) / 2;
+
+    return((to - from == 1 => with_entry(table, from) else crc(crc(table, from, half), half, to)));
+}
+
+const CrcTable with_entry(CrcTable table, usize n) {
+    mut CrcTable copy = table;
+
+    copy[n] = crc_steps(n as u32, 8);
+
+    return(copy);
+}
+
+// The value after the given number of steps of the reversed polynomial 0xEDB88320.
+// 뒤집은 다항식 0xEDB88320 으로 주어진 걸음만큼 간 뒤의 값.
+const u32 crc_steps(u32 c, u32 steps) {
+    return((steps == 0 => c else crc_steps(((c & 1) == 1 => 0xEDB88320 ^ (c >> 1) else c >> 1), steps - 1)));
+}
+
+const u64 fib(u32 n, u64 a, u64 b) {
+    return((n == 0 => a else fib(n - 1, b, a + b)));
+}

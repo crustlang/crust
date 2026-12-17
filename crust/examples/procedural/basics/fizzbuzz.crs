@@ -1,0 +1,40 @@
+// expect: 1 2 Fizz 4 Buzz Fizz 7 8 Fizz Buzz 11 Fizz 13 14 FizzBuzz|with 7 as Bazz: 21 FizzBazz, 35 BuzzBazz, 105 FizzBuzzBazz
+// FizzBuzz, procedural: the classic first, then the same rule as a table, so a new word is one more row. For each
+// number the words of every rule that divides it are put together; when none does, the number itself is said.
+// FizzBuzz 를 절차형으로. 먼저 고전 그대로, 그 다음 같은 규칙을 테이블로. 그래서 새 단어는 줄 하나면 된다. 수마다
+// 그것을 나누는 모든 규칙의 단어를 잇는다. 아무것도 나누지 못하면 수 자체를 말한다.
+
+const (u32, &str) RULES[3] = [(3, "Fizz"), (5, "Buzz"), (7, "Bazz")];
+
+void main() {
+    mut String line = String::new();
+
+    for(u32 n in 1..=15) {
+        if(n > 1) { line.push(' '); }
+        if(n % 15 == 0) {
+            line.push_str("FizzBuzz");
+        } else if(n % 3 == 0) {
+            line.push_str("Fizz");
+        } else if(n % 5 == 0) {
+            line.push_str("Buzz");
+        } else {
+            line.push_str(&n.to_string());
+        }
+    }
+    println!("{line}");
+
+    mut Vec<String> said = Vec::new();
+
+    for(u32 n in [21, 35, 105]) { said.push(format!("{n} {}", say(n))); }
+    println!("with 7 as Bazz: {}", said.join(", "));
+}
+
+String say(u32 n) {
+    mut String words = String::new();
+
+    for(&(u32 divisor, &str word) in RULES.iter()) {
+        if(n % divisor == 0) { words.push_str(word); }
+    }
+
+    return((words.is_empty() => n.to_string() else words));
+}

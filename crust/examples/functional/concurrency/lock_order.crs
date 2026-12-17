@@ -1,0 +1,54 @@
+// expect: 4 threads made 1000 transfers|balances: 14 186 14 186|total before 400, after 400
+// Lock order, functional: each thread's work is a list of planned transfers, made by a pure function of the thread
+// number, and a thread runs its plan with a filter and a count. The lock order is a sort: the two account numbers are
+// put in order before locking, and the sign of the amount says which way the money goes.
+// 잠금 순서를 함수형으로. 스레드마다 할 일은 계획된 이체의 목록이고, 스레드 번호의 순수 함수가 만든다. 스레드는 제
+// 계획을 filter 와 count 로 돌린다. 잠금 순서는 정렬이다: 두 계좌 번호를 잠그기 전에 차례대로 놓고, 금액의 부호가 돈이
+// 어느 쪽으로 가는지 말한다.
+
+use std::sync::{Mutex, PoisonError};
+use std::thread;
+
+const usize ACCOUNTS = 4;
+
+void main() {
+    Vec<Mutex<i64>> accounts = (0..ACCOUNTS).map((usize _) -> Mutex::new(100)).collect();
+    &[Mutex<i64>] shared = &accounts;
+    usize made = thread::scope((&thread::Scope<'_, '_> scope) ->
+        (0..4).map((usize t) -> scope.spawn(move () -> plan(t).into_iter().filter((&(usize, usize, i64) p) -> transfer(shared, *p)).count()))
+        .collect::<Vec<thread::ScopedJoinHandle<'_, usize>>>()
+        .into_iter()
+        .map((thread::ScopedJoinHandle<'_, usize> h) -> h.join().unwrap_or(0))
+        .sum());
+    Vec<i64> balances = accounts.iter().map((&Mutex<i64> a) -> *a.lock().unwrap_or_else(PoisonError::into_inner)).collect();
+
+    println!("4 threads made {made} transfers");
+    println!("balances: {}", balances.iter().map((&i64 b) -> b.to_string()).collect::<Vec<String>>().join(" "));
+    println!("total before {}, after {}", 100 * ACCOUNTS, balances.iter().sum::<i64>());
+}
+
+// (from, to, amount) for every round of thread t.
+// 스레드 t 의 라운드마다 (보내는 곳, 받는 곳, 금액).
+Vec<(usize, usize, i64)> plan(usize t) {
+    return((0..250).map((usize i) -> {
+        usize from = (i + 2 * t) % ACCOUNTS;
+
+        return((from, (from + 1 + i / 4 % 3) % ACCOUNTS, (i % 3 + 1) as i64));
+    }).collect());
+}
+
+bool transfer(&[Mutex<i64>] accounts, (usize, usize, i64) planned) {
+    (usize from, usize to, i64 amount) = planned;
+    (usize low, usize high, i64 moved) = (from < to => (from, to, amount) else (to, from, -amount));
+    bool real = from != to;
+
+    if(real) {
+        mut std::sync::MutexGuard<i64> first = accounts[low].lock().unwrap_or_else(PoisonError::into_inner);
+        mut std::sync::MutexGuard<i64> second = accounts[high].lock().unwrap_or_else(PoisonError::into_inner);
+
+        *first -= moved;
+        *second += moved;
+    }
+
+    return(real);
+}

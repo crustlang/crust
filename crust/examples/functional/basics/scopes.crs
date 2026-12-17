@@ -1,0 +1,61 @@
+// expect: inside: first, second|second let go|first let go|after the block|counter 1, locked again: 2|wrote 2 lines, read back 2|file gone: true
+// Scopes, functional: a scope is a function call. Small helpers take a value (or make one) and a function to run with
+// it; the value lives only during that call and is let go when the helper returns, so a lock or a file can never be
+// held past the work. Nested calls let go in reverse order, the same as nested blocks.
+// 스코프를 함수형으로. 스코프는 함수 호출이다. 작은 도우미가 값을 받고(또는 만들고) 그것과 함께 돌릴 함수를 받는다.
+// 값은 그 호출 동안만 살고 도우미가 돌아갈 때 놓인다. 그래서 잠금이나 파일을 일보다 오래 쥘 수가 없다. 겹친 호출은 겹친
+// 블록처럼 거꾸로 놓인다.
+
+use std::fs::{self, File};
+use std::io::Write;
+use std::sync::{Mutex, PoisonError};
+
+struct Noisy {
+    &'static str name;
+}
+
+impl Drop for Noisy {
+    void drop(&mut self) {
+        println!("{} let go", self.name);
+    }
+}
+
+// Runs work with the value, then lets the value go.
+// 값과 함께 work 를 돌리고, 그 다음 값을 놓는다.
+R scoped<T, R>(T value, impl FnOnce(&T) -> R work) {
+    return(work(&value));
+}
+
+R locked<T, R>(&Mutex<T> lock, impl FnOnce(&mut T) -> R work) {
+    return(work(&mut lock.lock().unwrap_or_else(PoisonError::into_inner)));
+}
+
+std::io::Result<void> written(&std::path::Path path, &[&str] lines) {
+    return(File::create(path).and_then((File file) -> lines.iter().try_for_each((&&str line) -> writeln!(&file, "{line}"))));
+}
+
+std::io::Result<void> main() {
+    scoped(Noisy { name = "first" }, (&Noisy a) -> scoped(Noisy { name = "second" }, (&Noisy b) -> println!("inside: {}, {}", a.name, b.name)));
+    println!("after the block");
+
+    Mutex<u32> counter = Mutex::new(0);
+    u32 first = locked(&counter, (&mut u32 n) -> {
+        *n += 1;
+        return(*n);
+    });
+    u32 second = locked(&counter, (&mut u32 n) -> {
+        *n += 1;
+        return(*n);
+    });
+
+    println!("counter {first}, locked again: {second}");
+
+    std::path::PathBuf path = std::env::temp_dir().join(format!("crust_scopes_functional_{}.txt", std::process::id()));
+
+    written(&path, &["one", "two"])?;
+    println!("wrote 2 lines, read back {}", fs::read_to_string(&path)?.lines().count());
+    fs::remove_file(&path)?;
+    println!("file gone: {}", !path.exists());
+
+    return(Ok(void));
+}

@@ -1,0 +1,27 @@
+// expect: longest word: Borrowed|first sentence: CRust keeps Rust's rules.|3 sentences, the shortest: It changes the look.|the text is still whole: 87 bytes
+// Lifetimes, functional: the answers are iterator chains over the one text, and every item they hand along is a slice
+// of it, so the chain itself copies nothing. The two small functions say with 't that what they give back is part of
+// what they were given; split_inclusive keeps each sentence's dot, and min_by_key and max_by_key pick the slices.
+// 수명을 함수형으로. 답들은 글 하나에 대한 반복자 사슬이고, 사슬이 넘기는 항목은 모두 그 글의 조각이다. 그래서 사슬
+// 자체는 아무것도 복사하지 않는다. 두 작은 함수는 't 로, 돌려주는 것이 받은 것의 일부라고 말한다. split_inclusive 는
+// 문장마다 점을 남기고, min_by_key 와 max_by_key 가 조각을 고른다.
+
+void main() {
+    String text = String::from("CRust keeps Rust's rules. It changes the look. Borrowed words never outlive their text.");
+    Vec<&str> found = sentences(&text).collect();
+
+    println!("longest word: {}", longest_word(&text));
+    println!("first sentence: {}", found.first().copied().unwrap_or(""));
+    println!("{} sentences, the shortest: {}", found.len(), found.iter().copied().min_by_key((&&str s) -> s.len()).unwrap_or(""));
+    println!("the text is still whole: {} bytes", text.len());
+}
+
+// The longest word, without the dot after it; max_by_key keeps the last of equals, so the words go in backwards.
+// 가장 긴 단어. 뒤의 점은 뺀다. max_by_key 는 같으면 마지막 것을 남기니, 단어를 거꾸로 넣는다.
+&'t str longest_word<'t>(&'t str text) {
+    return(text.split_whitespace().rev().map((&'t str word) -> word.trim_end_matches('.')).max_by_key((&&str word) -> word.len()).unwrap_or(""));
+}
+
+impl Iterator<Item = &'t str> sentences<'t>(&'t str text) {
+    return(text.split_inclusive('.').map(str::trim).filter((&&str s) -> !s.is_empty()));
+}

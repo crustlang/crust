@@ -1,0 +1,43 @@
+// expect: 5 philosophers, 3 meals each|meals eaten: 15|every fork back on the table: true
+// Dining philosophers, functional: which forks a seat takes is a pure function of the seat (the two forks, lower number
+// first), and a philosopher is a count of meals eaten: a map over the meals that locks the two forks in that order and
+// gives back 1. The total is a sum over the joined threads; nothing is shared but the forks.
+// 식사하는 철학자를 함수형으로. 자리가 어떤 포크를 드는지는 자리의 순수 함수이고(두 포크, 번호 낮은 것 먼저), 철학자는
+// 먹은 끼니 수다: 끼니들에 대한 map 이 그 차례로 두 포크를 잠그고 1 을 돌려준다. 합계는 join 한 스레드들에 대한
+// sum 이다. 포크 말고는 함께 쓰는 것이 없다.
+
+use std::sync::{Mutex, PoisonError};
+use std::thread;
+
+const usize SEATS = 5;
+const usize MEALS = 3;
+
+void main() {
+    Vec<Mutex<void>> forks = (0..SEATS).map((usize _) -> Mutex::new(void)).collect();
+    &[Mutex<void>] table = &forks;
+    usize eaten = thread::scope((&thread::Scope<'_, '_> scope) ->
+        (0..SEATS).map((usize seat) -> scope.spawn(move () -> (0..MEALS).map((usize _) -> meal(table, order(seat))).sum::<usize>()))
+        .collect::<Vec<thread::ScopedJoinHandle<'_, usize>>>()
+        .into_iter()
+        .map((thread::ScopedJoinHandle<'_, usize> h) -> h.join().unwrap_or(0))
+        .sum());
+
+    println!("{SEATS} philosophers, {MEALS} meals each");
+    println!("meals eaten: {eaten}");
+    println!("every fork back on the table: {}", forks.iter().all((&Mutex<void> f) -> f.try_lock().is_ok()));
+}
+
+// The two forks of a seat, lower number first.
+// 자리의 두 포크. 번호 낮은 것 먼저.
+(usize, usize) order(usize seat) {
+    usize other = (seat + 1) % SEATS;
+
+    return((seat.min(other), seat.max(other)));
+}
+
+usize meal(&[Mutex<void>] forks, (usize, usize) pair) {
+    std::sync::MutexGuard<void> _first = forks[pair.0].lock().unwrap_or_else(PoisonError::into_inner);
+    std::sync::MutexGuard<void> _second = forks[pair.1].lock().unwrap_or_else(PoisonError::into_inner);
+
+    return(1);
+}

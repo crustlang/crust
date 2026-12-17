@@ -1,0 +1,78 @@
+// expect: aelst: least, slate, stale, steal, tales|eilnst: listen, silent, tinsel|alone: herd, word|groups 2, alone 2
+// Anagrams, object-oriented: a Word knows its own key (its letters sorted). An Index takes words, files each under
+// its key, and answers two questions: which groups have more than one word, and which words are alone. main asks
+// and prints; it never sees the map inside.
+// 애너그램을 객체지향으로. Word 는 제 열쇠(글자를 정렬한 것)를 안다. Index 는 단어를 받아 열쇠 아래에 넣고, 두 물음에
+// 답한다: 단어가 둘 이상인 묶음은 무엇인가, 혼자인 단어는 무엇인가. main 은 묻고 찍기만 하고, 안의 맵은 보지 않는다.
+
+use std::collections::BTreeMap;
+
+struct Word<'t> {
+    &'t str text;
+}
+
+impl<'t> Word<'t> {
+    String key(&self) {
+        mut Vec<char> letters = self.text.chars().collect();
+
+        letters.sort();
+
+        return(letters.iter().collect());
+    }
+}
+
+#[derive(Default)]
+struct Index<'t> {
+    BTreeMap<String, Vec<&'t str>> groups;
+}
+
+impl<'t> Index<'t> {
+    void add(&mut self, Word<'t> word) {
+        self.groups.entry(word.key()).or_default().push(word.text);
+    }
+
+    // The groups of two words or more, each with its key, the words sorted.
+    // 단어가 둘 이상인 묶음들. 열쇠와 함께, 단어는 정렬해서.
+    Vec<(String, Vec<&'t str>)> groups(&self) {
+        mut Vec<(String, Vec<&'t str>)> found = Vec::new();
+
+        for((&String key, &Vec<&str> words) in self.groups.iter()) {
+            if(words.len() > 1) {
+                mut Vec<&str> sorted = words.clone();
+
+                sorted.sort();
+                found.push((key.clone(), sorted));
+            }
+        }
+
+        return(found);
+    }
+
+    Vec<&'t str> alone(&self) {
+        mut Vec<&'t str> found = Vec::new();
+
+        for(&Vec<&str> words in self.groups.values()) {
+            if(words.len() == 1) { found.push(words[0]); }
+        }
+        found.sort();
+
+        return(found);
+    }
+}
+
+void main() {
+    mut Index index = Index::default();
+
+    for(&str text in ["listen", "slate", "silent", "herd", "least", "tinsel", "stale", "tales", "steal", "word"]) {
+        index.add(Word { text });
+    }
+
+    Vec<(String, Vec<&str>)> groups = index.groups();
+    Vec<&str> alone = index.alone();
+
+    for(&(String, Vec<&str>) group in groups.iter()) {
+        println!("{}: {}", group.0, group.1.join(", "));
+    }
+    println!("alone: {}", alone.join(", "));
+    println!("groups {}, alone {}", groups.len(), alone.len());
+}

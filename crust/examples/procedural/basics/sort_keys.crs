@@ -1,0 +1,57 @@
+// expect: A Joon 92|A Sora 92|A Ara 75|B Hyun 95|B Dae 88|B Mina 88|top of each class: A Joon, B Hyun
+// Sorting by several keys, procedural: students are sorted by class first, then by score from high to low, then by
+// name. One compare function says which of two students goes first, key by key, and an insertion sort uses it, as
+// qsort takes a compare function in C. The first student of each class is then the top one.
+// 여러 키로 정렬을 절차형으로. 학생을 먼저 반으로, 그 다음 점수 높은 순으로, 그 다음 이름으로 정렬한다. 비교 함수
+// 하나가 두 학생 가운데 누가 먼저 오는지를 키마다 말하고, 삽입 정렬이 그것을 쓴다. C 의 qsort 가 비교 함수를 받듯이.
+// 그러면 반마다 첫 학생이 1 등이다.
+
+use std::cmp::Ordering;
+
+struct Student {
+    &'static str name;
+    char class;
+    u32 score;
+}
+
+void main() {
+    mut Student students[6] = [
+        Student { name = "Mina", class = 'B', score = 88 },
+        Student { name = "Joon", class = 'A', score = 92 },
+        Student { name = "Sora", class = 'A', score = 92 },
+        Student { name = "Hyun", class = 'B', score = 95 },
+        Student { name = "Ara", class = 'A', score = 75 },
+        Student { name = "Dae", class = 'B', score = 88 },
+    ];
+
+    for(usize i in 1..students.len()) {
+        mut usize j = i;
+
+        while(j > 0 && compare(&students[j], &students[j - 1]) == Ordering::Less) {
+            students.swap(j, j - 1);
+            j -= 1;
+        }
+    }
+
+    mut String tops = String::new();
+
+    for(usize i in 0..students.len()) {
+        &Student s = &students[i];
+
+        println!("{} {} {}", s.class, s.name, s.score);
+        if(i == 0 || students[i - 1].class != s.class) {
+            if(!tops.is_empty()) { tops.push_str(", "); }
+            tops.push_str(&format!("{} {}", s.class, s.name));
+        }
+    }
+    println!("top of each class: {tops}");
+}
+
+// Class up, score down, name up.
+// 반은 오름, 점수는 내림, 이름은 오름.
+Ordering compare(&Student a, &Student b) {
+    if(a.class != b.class) { return(a.class.cmp(&b.class)); }
+    if(a.score != b.score) { return(b.score.cmp(&a.score)); }
+
+    return(a.name.cmp(b.name));
+}

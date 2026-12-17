@@ -1,0 +1,58 @@
+// expect: add 5 to 10: 15|count: 1 2 3|square then add 1: 26|twice square: 81|applied 3 times: 2 -> 256|kept in a list: 11 20 100
+// Closures, procedural: a closure is a function that keeps hold of the values around it. make_adder hands back one
+// that remembers its n; a counter keeps a number it changes each call (FnMut); compose joins two functions into
+// one; apply_times runs one again and again. Each is an ordinary function taking or giving a closure.
+// 클로저를 절차형으로. 클로저는 둘레의 값을 붙잡아 두는 함수다. make_adder 는 제 n 을 기억하는 클로저를 돌려준다. 세는
+// 함수는 부를 때마다 바꾸는 숫자를 들고 있다(FnMut). compose 는 두 함수를 하나로 잇고, apply_times 는 한 함수를
+// 되풀이해 돌린다. 모두 클로저를 받거나 내는 평범한 함수다.
+
+void main() {
+    auto add_five = make_adder(5);
+    println!("add 5 to 10: {}", add_five(10));
+
+    mut i32 count = 0;
+    mut auto next = () -> {
+        count += 1;
+        return(count);
+    };
+    i32 a = next();
+    i32 b = next();
+    i32 c = next();
+    println!("count: {a} {b} {c}");
+
+    auto square = (i32 x) -> x * x;
+    auto square_then_add = compose(square, make_adder(1));
+    println!("square then add 1: {}", square_then_add(5));
+    println!("twice square: {}", compose(square, square)(3));
+    println!("applied 3 times: 2 -> {}", apply_times(square, 3, 2));
+
+    Vec<Box<dyn Fn(i32) -> i32>> steps = Vec::from([
+        Box::new(make_adder(1)) as Box<dyn Fn(i32) -> i32>,
+        Box::new((i32 x) -> x * 2),
+        Box::new(square),
+    ]);
+    mut String kept = String::new();
+
+    for(&Box<dyn Fn(i32) -> i32> step in steps.iter()) { kept.push_str(&format!(" {}", step(10))); }
+    println!("kept in a list:{kept}");
+}
+
+// A function that adds n; n is kept inside it (move).
+// n 을 더하는 함수. n 은 그 안에 붙잡힌다(move).
+impl Fn(i32) -> i32 make_adder(i32 n) {
+    return(move (i32 x) -> x + n);
+}
+
+// first, then second, as one function.
+// first 다음 second 를 하나의 함수로.
+impl Fn(i32) -> i32 compose<Fn(i32) -> i32 F, Fn(i32) -> i32 G>(F first, G second) {
+    return(move (i32 x) -> second(first(x)));
+}
+
+i32 apply_times<Fn(i32) -> i32 F>(F step, usize times, i32 start) {
+    mut i32 value = start;
+
+    for(usize _ in 0..times) { value = step(value); }
+
+    return(value);
+}

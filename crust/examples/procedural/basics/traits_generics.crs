@@ -14,7 +14,7 @@ variant Shape {
 const i32 NUMBERS[4] = [5, 3, 9, 1];
 
 void main() {
-    Vec<Shape> shapes = vec![Shape::Circle(1.0), Shape::Square(2.0), Shape::Rect(2.0, 3.0)];
+    Vec<Shape> shapes = Vec::from([Shape::Circle(1.0), Shape::Square(2.0), Shape::Rect(2.0, 3.0)]);
     mut Vec<f64> areas = Vec::new();
     mut f64 total = 0.0;
 

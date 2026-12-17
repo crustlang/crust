@@ -1,0 +1,95 @@
+// expect: fibonacci: 0 1 1 2 3 5 8 13 21 34|even ones under 1000: 0 2 8 34 144 610|collatz from 27: 111 steps, highest 9232|first above 1000 in collatz 27: 1186 at step 36
+// Iterators, object-oriented: each sequence is a type with a constructor that hides its starting state, and an
+// Iterator impl. A Walk object sums up any sequence of numbers as it goes (steps, highest, the first value above a
+// line), so the Collatz numbers are read once and the Walk answers the questions afterwards. A Show trait, written
+// once for every iterator of u64, prints a sequence as one line.
+// 반복자를 객체지향으로. 수열마다 시작 상태를 숨기는 만드는 함수와 Iterator impl 을 가진 타입이다. Walk 객체는 어떤
+// 수열이든 지나가며 요약한다(걸음 수, 가장 큰 값, 기준선을 처음 넘는 값). 그래서 콜라츠 수는 한 번만 읽고, 물음에는
+// Walk 가 나중에 답한다. Show 트레이트는 u64 를 내는 모든 반복자에 한 번 써 두고, 수열을 한 줄로 찍는다.
+
+struct Fibonacci {
+    u64 current;
+    u64 following;
+}
+
+impl Fibonacci {
+    Fibonacci new() {
+        return(Fibonacci { current = 0, following = 1 });
+    }
+}
+
+impl Iterator for Fibonacci {
+    typedef u64 Item;
+
+    Option<u64> next(&mut self) {
+        u64 value = self.current;
+
+        self.current = self.following;
+        self.following += value;
+
+        return(Some(value));
+    }
+}
+
+struct Collatz {
+    u64 value;
+}
+
+impl Collatz {
+    Collatz from(u64 start) {
+        return(Collatz { value = start });
+    }
+}
+
+impl Iterator for Collatz {
+    typedef u64 Item;
+
+    Option<u64> next(&mut self) {
+        if(self.value <= 1) { return(None); }
+        self.value = (self.value % 2 == 0 => self.value / 2 else self.value * 3 + 1);
+
+        return(Some(self.value));
+    }
+}
+
+// What a walk through a sequence found: how many steps, the highest value, and the first value above a line.
+// 수열을 지나며 찾은 것: 몇 걸음인지, 가장 큰 값, 기준선을 처음 넘은 값.
+struct Walk {
+    usize steps;
+    u64 highest;
+    Option<(u64, usize)> first_above;
+}
+
+impl Walk {
+    Walk through(impl Iterator<Item = u64> sequence, u64 start, u64 line) {
+        mut Walk walk = Walk { steps = 0, highest = start, first_above = None };
+
+        for(u64 value in sequence) {
+            walk.steps += 1;
+            walk.highest = walk.highest.max(value);
+            if(value > line && walk.first_above.is_none()) { walk.first_above = Some((value, walk.steps)); }
+        }
+
+        return(walk);
+    }
+}
+
+trait Show {
+    String line(self);
+}
+
+impl<Iterator<Item = u64> I> Show for I {
+    String line(self) {
+        return(self.map((u64 value) -> value.to_string()).collect::<Vec<String>>().join(" "));
+    }
+}
+
+void main() {
+    println!("fibonacci: {}", Fibonacci::new().take(10).line());
+    println!("even ones under 1000: {}", Fibonacci::new().take_while((&u64 v) -> *v < 1000).filter((&u64 v) -> *v % 2 == 0).line());
+
+    Walk walk = Walk::through(Collatz::from(27), 27, 1000);
+
+    println!("collatz from 27: {} steps, highest {}", walk.steps, walk.highest);
+    require (u64 value, usize step) = walk.first_above { println!("first above 1000 in collatz 27: {value} at step {step}"); }
+}

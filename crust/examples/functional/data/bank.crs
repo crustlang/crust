@@ -1,0 +1,61 @@
+// expect: ann -> bob 30: ok|bob -> cid 500: refused, bob has 80, needs 500|ann -> zed 10: refused, no account zed|cid -> cid 5: refused, same account|cid -> ann 0: refused, nothing to move|balances: ann 70, bob 80, cid 25|total 175 (was 175)
+// A small bank, functional: the accounts are a value that is never changed. A transfer is a function from the
+// accounts to a Result: new accounts with the money moved, or the reason it was refused. The checks are a chain of
+// Results joined with and_then, so the first one that fails decides. The run is a fold of the transfers: a refused
+// one hands the old accounts on unchanged.
+// 작은 은행을 함수형으로. 계좌는 바뀌지 않는 값이다. 이체는 계좌를 받아 Result 를 내는 함수다: 돈을 옮긴 새 계좌, 또는
+// 거절된 까닭. 검사는 and_then 으로 이은 Result 의 사슬이라 처음 실패한 것이 정한다. 실행은 이체들의 fold 다. 거절된
+// 이체는 옛 계좌를 그대로 넘긴다.
+
+use std::collections::BTreeMap;
+
+typedef BTreeMap<String, u64> Accounts;
+
+void main() {
+    Accounts opening = [("ann", 100), ("bob", 50), ("cid", 25)].into_iter().map(((&str name, u64 balance)) -> (name.to_string(), balance)).collect();
+    (Accounts last, Vec<String> lines) = [("ann", "bob", 30), ("bob", "cid", 500), ("ann", "zed", 10), ("cid", "cid", 5), ("cid", "ann", 0)]
+        .into_iter()
+        .fold((opening.clone(), Vec::new()), ((Accounts accounts, Vec<String> lines), (&str from, &str to, u64 amount)) ->
+            choose(transfer(&accounts, from, to, amount)) {
+                Ok(Accounts moved) => (moved, joined(lines, format!("{from} -> {to} {amount}: ok"))),
+                Err(String why) => (accounts, joined(lines, format!("{from} -> {to} {amount}: refused, {why}"))),
+            });
+    Vec<String> shown = last.iter().map(((&String name, &u64 balance)) -> format!("{name} {balance}")).collect();
+
+    lines.iter().for_each((&String line) -> println!("{line}"));
+    println!("balances: {}", shown.join(", "));
+    println!("total {} (was {})", total(&last), total(&opening));
+}
+
+// New accounts with the money moved, or why not.
+// 돈을 옮긴 새 계좌, 또는 왜 안 되는지.
+Result<Accounts, String> transfer(&Accounts accounts, &str from, &str to, u64 amount) {
+    return(refuse_if(amount == 0, String::from("nothing to move"))
+        .and_then((_) -> refuse_if(from == to, String::from("same account")))
+        .and_then((_) -> balance(accounts, to).map((u64 _) -> void))
+        .and_then((_) -> balance(accounts, from))
+        .and_then((u64 has) -> (has < amount => Err(format!("{from} has {has}, needs {amount}")) else Ok(has)))
+        .map((u64 _) -> accounts.iter().map(((&String name, &u64 balance)) -> (name.clone(), moved(name, *balance, from, to, amount))).collect()));
+}
+
+Result<void, String> refuse_if(bool refused, String why) {
+    return((refused => Err(why) else Ok(void)));
+}
+
+Result<u64, String> balance(&Accounts accounts, &str name) {
+    return(accounts.get(name).copied().ok_or(format!("no account {name}")));
+}
+
+// One account after the transfer: less if it is from, more if it is to.
+// 이체 뒤의 계좌 하나: from 이면 줄고, to 면 는다.
+u64 moved(&str name, u64 balance, &str from, &str to, u64 amount) {
+    return((name == from => balance - amount else (name == to => balance + amount else balance)));
+}
+
+Vec<String> joined(Vec<String> lines, String line) {
+    return(lines.into_iter().chain(std::iter::once(line)).collect());
+}
+
+u64 total(&Accounts accounts) {
+    return(accounts.values().sum());
+}

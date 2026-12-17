@@ -1,0 +1,33 @@
+// expect: after 20 ms: no answer yet|after up to 2 s: the answer is 42|after that: the worker is gone
+// Timeouts, procedural: recv() would wait forever, so recv_timeout() gives the wait a limit and says why it came back.
+// The worker sleeps 200 ms before it answers. A 20 ms wait runs out first (Timeout); a wait of up to two seconds gets
+// the answer; a wait after the worker has finished finds the channel closed (Disconnected). Each case is one arm.
+// 시간 한도를 절차형으로. recv() 는 끝없이 기다릴 수 있으니, recv_timeout() 이 기다림에 한도를 주고 왜 돌아왔는지
+// 말한다. 일꾼은 답하기 전에 200 ms 잔다. 20 ms 기다림은 먼저 끝나고(Timeout), 2 초까지의 기다림은 답을 받으며, 일꾼이
+// 끝난 뒤의 기다림은 채널이 닫힌 것을 본다(Disconnected). 경우마다 arm 하나다.
+
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::thread;
+use std::time::Duration;
+
+void main() {
+    (mpsc::Sender<u32> sender, mpsc::Receiver<u32> receiver) = mpsc::channel();
+    thread::JoinHandle<void> worker = thread::spawn(move () -> {
+        thread::sleep(Duration::from_millis(200));
+        if(sender.send(42).is_err()) { eprintln!("nobody was listening"); }
+    });
+
+    for((&str label, u64 millis) in [("after 20 ms", 20), ("after up to 2 s", 2000)]) {
+        switch(receiver.recv_timeout(Duration::from_millis(millis))) {
+            Ok(u32 answer) => { println!("{label}: the answer is {answer}"); }
+            Err(RecvTimeoutError::Timeout) => { println!("{label}: no answer yet"); }
+            Err(RecvTimeoutError::Disconnected) => { println!("{label}: the worker is gone"); }
+        }
+    }
+    if(worker.join().is_err()) { println!("the worker failed"); }
+    switch(receiver.recv_timeout(Duration::from_millis(20))) {
+        Ok(u32 answer) => { println!("after that: another answer {answer}"); }
+        Err(RecvTimeoutError::Timeout) => { println!("after that: still waiting"); }
+        Err(RecvTimeoutError::Disconnected) => { println!("after that: the worker is gone"); }
+    }
+}

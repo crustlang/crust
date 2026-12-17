@@ -1,0 +1,109 @@
+// expect: deposit 100: balance 100|withdraw 30: balance 70|withdraw 500: refused, balance 70|4 clients each deposited 10: balance 110|the account thread handled 8 requests
+// An actor, object-oriented: an AccountHandle looks like a normal object with deposit(), withdraw() and balance(), but
+// each call is a message to the thread that owns the money, and the answer comes back on a reply channel. Handles can
+// be cloned and given to other threads; the Account behind them is never shared, so there is no lock anywhere.
+// 액터를 객체지향으로. AccountHandle 은 deposit(), withdraw(), balance() 를 가진 보통 객체처럼 보이지만, 호출마다 돈을
+// 가진 스레드로 가는 메시지이고 답은 답 채널로 돌아온다. 손잡이는 복제해 다른 스레드에 줄 수 있다. 그 뒤의 Account 는
+// 결코 함께 쓰이지 않으니, 어디에도 잠금이 없다.
+
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread;
+
+variant Request {
+    Deposit(u32, Sender<u32>),
+    Withdraw(u32, Sender<Result<u32, u32>>),
+    Balance(Sender<u32>),
+}
+
+struct Account {
+    u32 balance;
+    usize handled;
+}
+
+impl Account {
+    // Runs on its own thread until every handle is gone; answers how many requests it handled.
+    // 모든 손잡이가 사라질 때까지 제 스레드에서 돈다. 요청을 몇 개 다뤘는지 답한다.
+    usize serve(self, Receiver<Request> requests) {
+        mut Account account = self;
+
+        for(Request request in requests) {
+            account.handled += 1;
+            switch(request) {
+                Request::Deposit(u32 amount, Sender<u32> reply) => {
+                    account.balance += amount;
+                    account.answer(reply, account.balance);
+                }
+                Request::Withdraw(u32 amount, Sender<Result<u32, u32>> reply) => {
+                    Result<u32, u32> answer = (amount <= account.balance => Ok(account.balance - amount) else Err(account.balance));
+
+                    with (Ok(u32 left) = answer) { account.balance = left; }
+                    account.answer(reply, answer);
+                }
+                Request::Balance(Sender<u32> reply) => { account.answer(reply, account.balance); }
+            }
+        }
+
+        return(account.handled);
+    }
+
+    void answer<T>(&self, Sender<T> reply, T value) {
+        if(reply.send(value).is_err()) { eprintln!("a client left early"); }
+    }
+}
+
+#[derive(Clone)]
+struct AccountHandle {
+    Sender<Request> sender;
+}
+
+impl AccountHandle {
+    (AccountHandle, thread::JoinHandle<usize>) open() {
+        (Sender<Request> sender, Receiver<Request> requests) = mpsc::channel();
+
+        return((AccountHandle { sender }, thread::spawn(move () -> (Account { balance = 0, handled = 0 }).serve(requests))));
+    }
+
+    // Sends the request that make() builds around a fresh reply channel and waits for the answer.
+    // make() 가 새 답 채널을 둘러 지은 요청을 보내고 답을 기다린다.
+    T ask<T>(&self, impl FnOnce(Sender<T>) -> Request make, T fallback) {
+        (Sender<T> reply, Receiver<T> answer) = mpsc::channel();
+
+        if(self.sender.send(make(reply)).is_err()) { return(fallback); }
+
+        return(answer.recv().unwrap_or(fallback));
+    }
+
+    u32 deposit(&self, u32 amount) {
+        return(self.ask((Sender<u32> reply) -> Request::Deposit(amount, reply), 0));
+    }
+
+    Result<u32, u32> withdraw(&self, u32 amount) {
+        return(self.ask((Sender<Result<u32, u32>> reply) -> Request::Withdraw(amount, reply), Err(0)));
+    }
+
+    u32 balance(&self) {
+        return(self.ask(Request::Balance, 0));
+    }
+}
+
+void main() {
+    (AccountHandle account, thread::JoinHandle<usize> worker) = AccountHandle::open();
+
+    println!("deposit 100: balance {}", account.deposit(100));
+    for(u32 amount in [30, 500]) {
+        switch(account.withdraw(amount)) {
+            Ok(u32 left) => { println!("withdraw {amount}: balance {left}"); }
+            Err(u32 balance) => { println!("withdraw {amount}: refused, balance {balance}"); }
+        }
+    }
+    thread::scope((&thread::Scope<'_, '_> scope) -> {
+        for(usize _ in 0..4) {
+            AccountHandle mine = account.clone();
+
+            scope.spawn(move () -> mine.deposit(10));
+        }
+    });
+    println!("4 clients each deposited 10: balance {}", account.balance());
+    drop(account);
+    println!("the account thread handled {} requests", worker.join().unwrap_or(0));
+}

@@ -1,0 +1,35 @@
+// expect: "A man, a plan, a canal: Panama!" is a palindrome|"Never odd or even." is a palindrome|"Hello, world" is not|longest in "bananas": anana|longest in "forgeeksskeegfor": geeksskeeg|longest in "abc": a
+// Palindromes, functional: a palindrome check compares the cleaned letters with themselves reversed. The longest
+// palindrome is a max over every (start, end) slice of the word that equals its own reverse; the slices come from two
+// ranges flat_mapped together. It looks at every slice, which is fine for short words and says plainly what it means.
+// 회문을 함수형으로. 회문 확인은 다듬은 글자를 뒤집은 자기와 견준다. 가장 긴 회문은 단어의 모든 (시작, 끝) 조각 가운데
+// 뒤집어도 같은 것의 max 다. 조각들은 두 범위를 flat_map 으로 엮어 얻는다. 모든 조각을 보는데, 짧은 단어에는 괜찮고
+// 뜻을 그대로 말한다.
+
+void main() {
+    ["A man, a plan, a canal: Panama!", "Never odd or even.", "Hello, world"].into_iter().for_each((&str sentence) ->
+        println!("\"{sentence}\" is {}", (is_palindrome(&cleaned(sentence)) => "a palindrome" else "not")));
+    ["bananas", "forgeeksskeegfor", "abc"].into_iter().for_each((&str word) ->
+        println!("longest in \"{word}\": {}", longest(word)));
+}
+
+Vec<char> cleaned(&str text) {
+    return(text.chars().filter((&char c) -> c.is_alphanumeric()).map((char c) -> c.to_ascii_lowercase()).collect());
+}
+
+bool is_palindrome(&[char] letters) {
+    return(letters.iter().eq(letters.iter().rev()));
+}
+
+// The longest slice that reads the same both ways; the first one wins among equals.
+// 앞뒤로 같게 읽히는 가장 긴 조각. 같으면 처음 것이 이긴다.
+String longest(&str word) {
+    Vec<char> letters = word.chars().collect();
+    usize size = letters.len();
+    Option<(usize, usize)> best = (0..size).flat_map((usize start) -> (start + 1..=size).map(move (usize end) -> (start, end)))
+        .filter((&(usize start, usize end)) -> is_palindrome(&letters[start..end]))
+        .fold(None, (Option<(usize, usize)> kept, (usize start, usize end)) ->
+            (kept.is_some_and(((usize a, usize b)) -> b - a >= end - start) => kept else Some((start, end))));
+
+    return(best.map_or(String::new(), ((usize start, usize end)) -> letters[start..end].iter().collect()));
+}

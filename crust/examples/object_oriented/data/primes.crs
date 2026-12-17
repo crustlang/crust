@@ -1,0 +1,87 @@
+// expect: below 50: 2 3 5 7 11 13 17 19 23 29 31 37 41 43 47|15 primes below 50|360 = 2^3 * 3^2 * 5|91 = 7 * 13|97 = 97|twins: (3,5) (5,7) (11,13) (17,19) (29,31) (41,43)
+// Primes, object-oriented: a Sieve is built once up to a limit and then answers questions: is_prime(), primes() as
+// an iterator, and twins(). A Factors value is a number broken into (prime, power) pairs; it is made by
+// Factors::of and shows itself in the usual written form with Display.
+// 소수를 객체지향으로. Sieve 는 한도까지 한 번 짓고, 그 다음 물음에 답한다: is_prime(), 반복자로서의 primes(), 그리고
+// twins(). Factors 값은 (소수, 지수) 쌍들로 쪼갠 수다. Factors::of 로 만들고, Display 로 흔히 쓰는 형태로 스스로를
+// 보인다.
+
+use std::fmt;
+
+struct Sieve {
+    Vec<bool> flags;
+}
+
+impl Sieve {
+    Sieve up_to(usize limit) {
+        mut Vec<bool> flags = Vec::init(true, limit);
+
+        flags[0] = false;
+        flags[1] = false;
+        for(usize i in 2..limit) {
+            if(flags[i]) {
+                for(usize j in (i * i..limit).step_by(i)) { flags[j] = false; }
+            }
+        }
+
+        return(Sieve { flags });
+    }
+
+    bool is_prime(&self, usize n) {
+        return(n < self.flags.len() && self.flags[n]);
+    }
+
+    impl Iterator<Item = usize> primes(&self) {
+        return((0..self.flags.len()).filter((&usize n) -> self.flags[*n]));
+    }
+
+    Vec<(usize, usize)> twins(&self) {
+        return(self.primes().filter((&usize n) -> self.is_prime(n + 2)).map((usize n) -> (n, n + 2)).collect());
+    }
+}
+
+struct Factors {
+    Vec<(u64, u32)> parts;
+}
+
+impl Factors {
+    Factors of(u64 number) {
+        mut Factors factors = Factors { parts = Vec::new() };
+        mut u64 left = number;
+        mut u64 d = 2;
+
+        while(d * d <= left) {
+            mut u32 times = 0;
+
+            while(left % d == 0) {
+                left /= d;
+                times += 1;
+            }
+            if(times > 0) { factors.parts.push((d, times)); }
+            d += 1;
+        }
+        if(left > 1) { factors.parts.push((left, 1)); }
+
+        return(factors);
+    }
+}
+
+impl fmt::Display for Factors {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        for((usize i, &(u64 p, u32 times)) in self.parts.iter().enumerate()) {
+            if(i > 0) { write!(f, " * ")?; }
+            if(times == 1) { write!(f, "{p}")?; } else { write!(f, "{p}^{times}")?; }
+        }
+
+        return(Ok(void));
+    }
+}
+
+void main() {
+    Sieve sieve = Sieve::up_to(50);
+
+    println!("below 50: {}", sieve.primes().map((usize n) -> n.to_string()).collect::<Vec<String>>().join(" "));
+    println!("{} primes below 50", sieve.primes().count());
+    for(u64 n in [360, 91, 97]) { println!("{n} = {}", Factors::of(n)); }
+    println!("twins: {}", sieve.twins().iter().map((&(usize, usize) t) -> format!("({},{})", t.0, t.1)).collect::<Vec<String>>().join(" "));
+}

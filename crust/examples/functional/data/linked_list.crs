@@ -1,0 +1,59 @@
+// expect: pushed 1 2 3 4: [4, 3, 2, 1]|popped 4|reversed: [1, 2, 3]|length 3, sum 6|after clearing: []
+// A linked list, functional: the list is a value made of Cons cells and Nil, as in Lisp, shared with Rc so a new
+// list can point at an old tail without copying it. Every operation is recursion on that shape and gives back a new
+// list: push wraps a new cell around the old list, reverse is a fold onto an empty list, and length and sum fold too.
+// 연결 리스트를 함수형으로. 리스트는 Lisp 처럼 Cons 칸과 Nil 로 된 값이고, Rc 로 함께 써서 새 리스트가 옛 꼬리를 복사
+// 없이 가리킨다. 연산은 모두 그 모양에 대한 재귀이고 새 리스트를 돌려준다. push 는 옛 리스트를 새 칸으로 감싸고,
+// reverse 는 빈 리스트로의 fold 이며, 길이와 합도 fold 다.
+
+use std::rc::Rc;
+
+variant List {
+    Nil,
+    Cons(i32, Rc<List>),
+}
+
+void main() {
+    Rc<List> pushed = (1..=4).fold(Rc::new(List::Nil), push);
+    (Option<i32> first, Rc<List> rest) = pop(&pushed);
+    Rc<List> turned = reversed(&rest);
+
+    println!("pushed 1 2 3 4: {}", shown(&pushed));
+    first.into_iter().for_each((i32 value) -> println!("popped {value}"));
+    println!("reversed: {}", shown(&turned));
+    println!("length {}, sum {}", fold(&turned, 0, (usize count, i32 _) -> count + 1), fold(&turned, 0, (i32 sum, i32 value) -> sum + value));
+    println!("after clearing: {}", shown(&Rc::new(List::Nil)));
+}
+
+Rc<List> push(Rc<List> list, i32 value) {
+    return(Rc::new(List::Cons(value, list)));
+}
+
+// The first value and the list after it; an empty list has no first value.
+// 첫 값과 그 뒤의 리스트. 빈 리스트에는 첫 값이 없다.
+(Option<i32>, Rc<List>) pop(&Rc<List> list) {
+    return(choose(&**list) {
+        List::Nil => (None, Rc::clone(list)),
+        List::Cons(auto value, auto rest) => (Some(*value), Rc::clone(rest)),
+    });
+}
+
+// The values from front to back, each folded into what came before.
+// 앞에서 뒤로 값마다, 앞서 온 것에 접어 넣는다.
+A fold<A, Fn(A, i32) -> A F>(&Rc<List> list, A start, F step) {
+    return(choose(&**list) {
+        List::Nil => start,
+        List::Cons(auto value, auto rest) => fold(rest, step(start, *value), step),
+    });
+}
+
+Rc<List> reversed(&Rc<List> list) {
+    return(fold(list, Rc::new(List::Nil), push));
+}
+
+String shown(&Rc<List> list) {
+    Vec<String> values = fold(list, Vec::new(), (Vec<String> seen, i32 value) ->
+        seen.into_iter().chain(std::iter::once(value.to_string())).collect());
+
+    return(format!("[{}]", values.join(", ")));
+}

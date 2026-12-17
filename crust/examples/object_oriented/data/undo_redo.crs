@@ -1,0 +1,105 @@
+// expect: type "hello": hello|type " world": hello world|delete 6: hello|undo: hello world|undo: hello|redo: hello world|type "!": hello world!|redo: hello world! (nothing to redo)
+// Undo and redo, object-oriented: the command pattern. Each change is an object behind the Command trait that knows
+// how to do itself and how to undo itself on a Document. The Editor runs commands and keeps two stacks of boxed
+// commands; it never needs to know what kind of change a command is, so a new kind of edit is one more type.
+// 되돌리기와 다시하기를 객체지향으로. 커맨드 패턴이다. 바꿈마다 Command 트레이트 뒤의 객체이고, Document 위에서
+// 스스로를 하는 법과 되돌리는 법을 안다. Editor 는 커맨드를 돌리고 상자에 든 커맨드의 스택 둘을 든다. 커맨드가 어떤
+// 종류의 바꿈인지는 몰라도 되니, 새 편집 종류는 타입 하나면 된다.
+
+#[derive(Default)]
+struct Document {
+    String text;
+}
+
+trait Command {
+    void apply(&mut self, &mut Document doc);
+    void undo(&mut self, &mut Document doc);
+}
+
+struct Type {
+    String typed;
+}
+
+impl Command for Type {
+    void apply(&mut self, &mut Document doc) {
+        doc.text.push_str(&self.typed);
+    }
+
+    void undo(&mut self, &mut Document doc) {
+        doc.text.truncate(doc.text.len() - self.typed.len());
+    }
+}
+
+// Remembers what it took away, so undo can put it back.
+// 가져간 것을 기억하니, 되돌리기가 그것을 돌려놓을 수 있다.
+struct Delete {
+    usize count;
+    String gone;
+}
+
+impl Command for Delete {
+    void apply(&mut self, &mut Document doc) {
+        self.gone = doc.text.split_off(doc.text.len() - self.count.min(doc.text.len()));
+    }
+
+    void undo(&mut self, &mut Document doc) {
+        doc.text.push_str(&self.gone);
+    }
+}
+
+#[derive(Default)]
+struct Editor {
+    Document doc;
+    Vec<Box<dyn Command>> done;
+    Vec<Box<dyn Command>> undone;
+}
+
+impl Editor {
+    void run(&mut self, mut Box<dyn Command> command) {
+        command.apply(&mut self.doc);
+        self.done.push(command);
+        self.undone.clear();
+    }
+
+    bool undo(&mut self) {
+        require mut Box<dyn Command> command = self.done.pop() else { return(false); }
+        command.undo(&mut self.doc);
+        self.undone.push(command);
+
+        return(true);
+    }
+
+    bool redo(&mut self) {
+        require mut Box<dyn Command> command = self.undone.pop() else { return(false); }
+        command.apply(&mut self.doc);
+        self.done.push(command);
+
+        return(true);
+    }
+
+    void show(&self, &str action, bool worked) {
+        println!("{action}: {}{}", self.doc.text, (worked => String::new() else format!(" (nothing to {action})")));
+    }
+}
+
+void main() {
+    mut Editor editor = Editor::default();
+
+    editor.run(Box::new(Type { typed = String::from("hello") }));
+    editor.show("type \"hello\"", true);
+    editor.run(Box::new(Type { typed = String::from(" world") }));
+    editor.show("type \" world\"", true);
+    editor.run(Box::new(Delete { count = 6, gone = String::new() }));
+    editor.show("delete 6", true);
+    for(&str action in ["undo", "undo", "redo"]) {
+        bool worked = (action == "undo" => editor.undo() else editor.redo());
+
+        editor.show(action, worked);
+    }
+    editor.run(Box::new(Type { typed = String::from("!") }));
+    editor.show("type \"!\"", true);
+
+    bool worked = editor.redo();
+
+    editor.show("redo", worked);
+}

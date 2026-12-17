@@ -1,0 +1,104 @@
+// expect: XXXOO....: X wins|XOXOXOOXO: draw|XO.XO....: not over|best move for X on X.O.O..X.: square 6, wins
+// Tic-tac-toe, object-oriented: a Board is a small value (nine cells and whose turn it is) that answers questions about
+// itself: state() says who won, a draw or not over; after(square) gives the board one move later without touching
+// this one; outcome() and best_move() look ahead with minimax. A State variant shows itself.
+// 틱택토를 객체지향으로. Board 는 작은 값이고(칸 아홉과 누구 차례인지) 자기에 대한 물음에 답한다: state() 는 누가
+// 이겼는지, 비김인지, 아직인지 말하고, after(square) 는 이 판을 건드리지 않고 한 수 뒤의 판을 준다. outcome() 과
+// best_move() 는 미니맥스로 앞을 본다. State variant 는 스스로를 보인다.
+
+use std::fmt;
+
+typedef char Cells[9];
+typedef usize Line[3];
+
+variant State {
+    Won(char),
+    Draw,
+    Open,
+}
+
+impl fmt::Display for State {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(choose(self) {
+            State::Won(&char who) => write!(f, "{who} wins"),
+            State::Draw => write!(f, "draw"),
+            State::Open => write!(f, "not over"),
+        });
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Board {
+    Cells cells;
+    char turn;
+}
+
+impl Board {
+    const Line LINES[8] = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+
+    Board parse(&str text) {
+        mut Cells cells = {'.'};
+
+        for((usize i, char c) in text.chars().take(9).enumerate()) { cells[i] = c; }
+
+        usize xs = cells.iter().filter((&&char c) -> **c == 'X').count();
+        usize os = cells.iter().filter((&&char c) -> **c == 'O').count();
+
+        return(Board { cells, turn = (xs > os => 'O' else 'X') });
+    }
+
+    State state(&self) {
+        for(&Line l in Board::LINES.iter()) {
+            char c = self.cells[l[0]];
+
+            if(c != '.' && c == self.cells[l[1]] && c == self.cells[l[2]]) { return(State::Won(c)); }
+        }
+
+        return((self.cells.contains(&'.') => State::Open else State::Draw));
+    }
+
+    Board after(&self, usize square) {
+        mut Board next = *self;
+
+        next.cells[square] = self.turn;
+        next.turn = (self.turn == 'X' => 'O' else 'X');
+
+        return(next);
+    }
+
+    impl Iterator<Item = usize> + '_ moves(&self) {
+        return((0..9).filter((&usize s) -> self.cells[*s] == '.'));
+    }
+
+    // For the player to move, with best play on both sides: 1 a win, 0 a draw, -1 a loss.
+    // 둘 차례인 쪽에게, 둘 다 가장 잘 둘 때: 1 이김, 0 비김, -1 짐.
+    i32 outcome(&self) {
+        return(choose(self.state()) {
+            State::Won(char who) => (who == self.turn => 1 else -1),
+            State::Draw => 0,
+            State::Open => self.moves().map((usize s) -> -self.after(s).outcome()).max().unwrap_or(0),
+        });
+    }
+
+    Option<(usize, i32)> best_move(&self) {
+        mut Option<(usize, i32)> best = None;
+
+        for(usize s in self.moves()) {
+            i32 score = -self.after(s).outcome();
+
+            if(best.is_none_or(((usize _, i32 b)) -> score > b)) { best = Some((s, score)); }
+        }
+
+        return(best);
+    }
+}
+
+void main() {
+    for(&str text in ["XXXOO....", "XOXOXOOXO", "XO.XO...."]) { println!("{text}: {}", Board::parse(text).state()); }
+
+    &str text = "X.O.O..X.";
+
+    require (usize square, i32 score) = Board::parse(text).best_move() {
+        println!("best move for X on {text}: square {square}, {}", ["loses", "draws", "wins"][(score + 1) as usize]);
+    }
+}

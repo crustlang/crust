@@ -1,0 +1,67 @@
+// expect: 20 numbers in 4 parts of 5|sorted: 2 5 9 11 14 18 23 27 31 36 40 44 49 53 58 61 67 72 76 85|in order: true, same numbers: true
+// Parallel sort, object-oriented: a ParallelSorter knows how many parts to cut a slice into and does the whole job in
+// sort(): parts sorted on scoped threads, then merged. It works for any T that can be ordered and sent between
+// threads, so the same sorter would sort words. A Report wraps the result and answers whether it is in order.
+// 병렬 정렬을 객체지향으로. ParallelSorter 는 슬라이스를 몇 조각으로 자를지 알고, sort() 안에서 일을 다 한다: 조각들은
+// scoped 스레드에서 정렬하고, 그 다음 합친다. 차례를 매길 수 있고 스레드 사이로 보낼 수 있는 어떤 T 에도 쓰니, 같은
+// 정렬기가 단어도 정렬한다. Report 는 결과를 감싸고 차례대로인지 답한다.
+
+use std::thread;
+
+struct ParallelSorter {
+    usize parts;
+}
+
+impl ParallelSorter {
+    Vec<T> sort<Ord + Copy + Send T>(&self, &[T] items) {
+        mut Vec<T> work = items.to_vec();
+        usize size = items.len().div_ceil(self.parts).max(1);
+
+        thread::scope((&thread::Scope<'_, '_> scope) -> {
+            for(&mut [T] part in work.chunks_mut(size)) { scope.spawn(move () -> part.sort()); }
+        });
+
+        return(work.chunks(size).fold(Vec::new(), (Vec<T> merged, &[T] part) -> ParallelSorter::merge(&merged, part)));
+    }
+
+    Vec<T> merge<Ord + Copy T>(&[T] a, &[T] b) {
+        mut Vec<T> out = Vec::with_capacity(a.len() + b.len());
+        (mut usize i, mut usize j) = (0, 0);
+
+        while(i < a.len() && j < b.len()) {
+            if(a[i] <= b[j]) {
+                out.push(a[i]);
+                i += 1;
+            } else {
+                out.push(b[j]);
+                j += 1;
+            }
+        }
+        out.extend_from_slice(&a[i..]);
+        out.extend_from_slice(&b[j..]);
+
+        return(out);
+    }
+}
+
+struct Report {
+    Vec<u32> sorted;
+}
+
+impl Report {
+    bool in_order(&self) {
+        return(self.sorted.windows(2).all((&[u32] w) -> w[0] <= w[1]));
+    }
+}
+
+void main() {
+    Vec<u32> numbers = Vec::from([53, 9, 76, 31, 2, 67, 44, 18, 85, 23, 61, 5, 40, 72, 14, 36, 58, 27, 49, 11]);
+    ParallelSorter sorter = ParallelSorter { parts = 4 };
+    Report report = Report { sorted = sorter.sort(&numbers) };
+    mut Vec<u32> plain = numbers.clone();
+
+    plain.sort();
+    println!("{} numbers in {} parts of {}", numbers.len(), sorter.parts, numbers.len() / sorter.parts);
+    println!("sorted: {}", report.sorted.iter().map((&u32 n) -> n.to_string()).collect::<Vec<String>>().join(" "));
+    println!("in order: {}, same numbers: {}", report.in_order(), report.sorted == plain);
+}

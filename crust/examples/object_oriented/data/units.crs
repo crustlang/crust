@@ -1,0 +1,104 @@
+// expect: 1 km = 1000000 mm|1 mi = 1609344 mm|1 ft = 304.8 mm|1 in = 25.4 mm|5 km = 3.107 mi|10 ft = 3.048 m|26.2 mi = 42.165 km|units: mm m km in ft mi
+// Units, object-oriented: a Length is an amount with its unit, and it can say itself in any other unit (to). The
+// Unit knows its own name and size, and the type answers for the list of all its kinds (Unit::ALL). The line
+// Unit in [ … ]; inside all() checks that list against the enum: a unit added to one and not the other stops the build.
+// 단위를 객체지향으로. Length 는 양과 단위를 함께 들고, 다른 단위로 자기를 말할 수 있다(to). Unit 은 자기 이름과 크기를
+// 알고, 모든 이름의 목록(Unit::ALL)도 이 타입이 책임진다. all() 안의 Unit in [ … ]; 가 그 목록을 enum 과 견준다.
+// 한쪽에만 더한 단위가 있으면 빌드가 멈춘다.
+
+use std::fmt;
+
+#[derive(Clone, Copy)]
+variant Unit {
+    Mm,
+    M,
+    Km,
+    In,
+    Ft,
+    Mi,
+}
+
+impl Unit {
+    const Unit ALL[6] = [Unit::Mm, Unit::M, Unit::Km, Unit::In, Unit::Ft, Unit::Mi];
+
+    // Every unit there is. A unit added to the enum and not to ALL stops the build here.
+    // 있는 단위 전부. enum 에 더하고 ALL 에 안 넣은 단위가 있으면 여기서 빌드가 멈춘다.
+    &'static [Unit] all() {
+        Unit in [Unit::Mm, Unit::M, Unit::Km, Unit::In, Unit::Ft, Unit::Mi];
+
+        return(&Unit::ALL);
+    }
+
+    f64 millimetres(self) {
+        f64 found = choose(self) {
+            Unit::Mm => 1.0,
+            Unit::M => 1000.0,
+            Unit::Km => 1000000.0,
+            Unit::In => 25.4,
+            Unit::Ft => 304.8,
+            Unit::Mi => 1609344.0,
+        };
+
+        return(found);
+    }
+
+    &'static str name(self) {
+        &'static str found = choose(self) {
+            Unit::Mm => "mm",
+            Unit::M => "m",
+            Unit::Km => "km",
+            Unit::In => "in",
+            Unit::Ft => "ft",
+            Unit::Mi => "mi",
+        };
+
+        return(found);
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Length {
+    f64 amount;
+    Unit unit;
+}
+
+impl Length {
+    Length of(f64 amount, Unit unit) {
+        return(Length { amount, unit });
+    }
+
+    Length to(self, Unit unit) {
+        return(Length::of(self.amount * self.unit.millimetres() / unit.millimetres(), unit));
+    }
+}
+
+// Three places at most, with the zeros at the end left off, then the unit: 3.048 m.
+// 소수 셋째 자리까지(끝의 0 은 뗀다), 그리고 단위.
+impl fmt::Display for Length {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        String fixed = format!("{:.3}", self.amount);
+
+        return(write!(f, "{} {}", fixed.trim_end_matches('0').trim_end_matches('.'), self.unit.name()));
+    }
+}
+
+void main() {
+    for(Unit unit in [Unit::Km, Unit::Mi, Unit::Ft, Unit::In]) {
+        Length one = Length::of(1.0, unit);
+
+        println!("{one} = {}", one.to(Unit::Mm));
+    }
+    for((f64 amount, Unit from, Unit to) in [(5.0, Unit::Km, Unit::Mi), (10.0, Unit::Ft, Unit::M), (26.2, Unit::Mi, Unit::Km)]) {
+        Length given = Length::of(amount, from);
+
+        println!("{given} = {}", given.to(to));
+    }
+
+    mut String names = String::new();
+
+    for(&Unit unit in Unit::all()) {
+        names.push(' ');
+        names.push_str(unit.name());
+    }
+    println!("units:{names}");
+}

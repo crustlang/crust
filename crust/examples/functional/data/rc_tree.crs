@@ -18,10 +18,10 @@ struct Node {
 
 void main() {
     Rc<Node> io = file("io", 2);
-    Rc<Node> root = folder("/", vec![
-        folder("docs", vec![file("readme", 3), file("notes", 4)]),
-        folder("src", vec![file("main", 10), folder("util", vec![file("lib", 6), Rc::clone(&io)])]),
-    ]);
+    Rc<Node> root = folder("/", Vec::from([
+        folder("docs", Vec::from([file("readme", 3), file("notes", 4)])),
+        folder("src", Vec::from([file("main", 10), folder("util", Vec::from([file("lib", 6), Rc::clone(&io)]))])),
+    ]));
 
     folder_lines(&root, 0).iter().for_each((&String line) -> println!("{line}"));
     println!("up from io: {}", path_up(&io));

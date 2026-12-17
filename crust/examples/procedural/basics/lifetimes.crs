@@ -1,0 +1,57 @@
+// expect: longest word: Borrowed|first sentence: CRust keeps Rust's rules.|3 sentences, the shortest: It changes the look.|the text is still whole: 87 bytes
+// Lifetimes, procedural: every answer here is a slice of the one text, not a copy. A function that hands back a
+// slice says so with a lifetime: &'t str longest_word<'t>(&'t str text) means "what comes back lives as long as the
+// text that went in". The compiler then checks that no slice is used after its text is gone.
+// 수명을 절차형으로. 여기서 답은 모두 글 하나의 조각이지 복사본이 아니다. 조각을 돌려주는 함수는 그것을 수명으로
+// 말한다: &'t str longest_word<'t>(&'t str text) 는 "돌아오는 것은 들어간 글만큼 산다"는 뜻이다. 그러면 컴파일러가 글이
+// 사라진 뒤에 조각을 쓰는 곳이 없는지 확인한다.
+
+void main() {
+    String text = String::from("CRust keeps Rust's rules. It changes the look. Borrowed words never outlive their text.");
+    &str longest = longest_word(&text);
+    &str first = nth_sentence(&text, 0);
+    mut usize count = 0;
+    mut &str shortest = first;
+
+    loop {
+        &str sentence = nth_sentence(&text, count);
+
+        if(sentence.is_empty()) { break; }
+        if(sentence.len() < shortest.len()) { shortest = sentence; }
+        count += 1;
+    }
+    println!("longest word: {longest}");
+    println!("first sentence: {first}");
+    println!("{count} sentences, the shortest: {shortest}");
+    println!("the text is still whole: {} bytes", text.len());
+}
+
+// The longest word, without the dot after it; the first one among equals.
+// 가장 긴 단어. 뒤의 점은 뺀다. 같으면 처음 것.
+&'t str longest_word<'t>(&'t str text) {
+    mut &'t str best = "";
+
+    for(&'t str word in text.split_whitespace()) {
+        &'t str bare = word.trim_end_matches('.');
+
+        if(bare.len() > best.len()) { best = bare; }
+    }
+
+    return(best);
+}
+
+// The sentence at place n (from 0) with its dot, or "" past the end.
+// n 번째(0 부터) 문장과 그 점. 끝을 넘으면 "".
+&'t str nth_sentence<'t>(&'t str text, usize n) {
+    mut usize start = 0;
+    mut usize seen = 0;
+
+    for((usize at, char c) in text.char_indices()) {
+        if(c != '.') { continue; }
+        if(seen == n) { return(text[start..=at].trim()); }
+        seen += 1;
+        start = at + 1;
+    }
+
+    return("");
+}

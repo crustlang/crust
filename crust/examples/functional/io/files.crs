@@ -41,5 +41,5 @@ Vec<String> report(&[(String, u32)] entries) {
         .unwrap_or_default();
     u32 total = entries.iter().map((auto entry) -> entry.1).sum();
 
-    return(vec![format!("{} lines in the file", entries.len()), most, format!("total: {total}")]);
+    return(Vec::from([format!("{} lines in the file", entries.len()), most, format!("total: {total}")]));
 }

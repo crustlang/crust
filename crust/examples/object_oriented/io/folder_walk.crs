@@ -1,0 +1,107 @@
+// expect: a.txt 5|docs/b.txt 12|docs/old/c.txt 3|src/main.crs 20|4 files, 40 bytes, deepest 2|folder gone: true
+// A folder walk, object-oriented: a Scratch object makes its tree in the temp folder and removes it again on Drop,
+// so the files go away even when a step fails. A Listing reads a folder tree into FileInfo values; a FileInfo knows
+// its depth and shows itself, and the Listing gives the summary line.
+// 폴더 돌기를 객체지향으로. Scratch 객체가 임시 폴더에 트리를 만들고 Drop 에서 다시 지운다. 그래서 한 걸음이 실패해도
+// 파일은 사라진다. Listing 은 폴더 트리를 FileInfo 값들로 읽는다. FileInfo 는 제 깊이를 알고 스스로를 보이며,
+// Listing 은 요약 줄을 준다.
+
+use std::fmt;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+struct Scratch {
+    PathBuf top;
+}
+
+impl Scratch {
+    std::io::Result<Scratch> with_files(PathBuf top, &[(&str, &str)] files) {
+        Scratch scratch = Scratch { top };
+
+        for(&(&str path, &str text) in files) {
+            PathBuf file = scratch.top.join(path);
+
+            require &Path folder = file.parent() { fs::create_dir_all(folder)?; }
+            fs::write(&file, text)?;
+        }
+
+        return(Ok(scratch));
+    }
+}
+
+impl Drop for Scratch {
+    void drop(&mut self) {
+        if(fs::remove_dir_all(&self.top).is_err()) { eprintln!("could not remove {}", self.top.display()); }
+    }
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct FileInfo {
+    String path;
+    u64 size;
+}
+
+impl FileInfo {
+    usize depth(&self) {
+        return(self.path.matches('/').count());
+    }
+}
+
+impl fmt::Display for FileInfo {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "{} {}", self.path, self.size));
+    }
+}
+
+struct Listing {
+    Vec<FileInfo> files;
+}
+
+impl Listing {
+    std::io::Result<Listing> of(&Path top) {
+        mut Listing listing = Listing { files = Vec::new() };
+
+        listing.read(top, top)?;
+        listing.files.sort();
+
+        return(Ok(listing));
+    }
+
+    std::io::Result<void> read(&mut self, &Path top, &Path folder) {
+        for(std::io::Result<fs::DirEntry> entry in fs::read_dir(folder)?) {
+            PathBuf path = entry?.path();
+
+            if(path.is_dir()) {
+                self.read(top, &path)?;
+            } else {
+                String name = path.strip_prefix(top).map_or(String::new(), (&Path p) -> p.to_string_lossy().into_owned());
+
+                self.files.push(FileInfo { path = name, size = fs::metadata(&path)?.len() });
+            }
+        }
+
+        return(Ok(void));
+    }
+
+    String summary(&self) {
+        u64 total = self.files.iter().map((&FileInfo f) -> f.size).sum::<u64>();
+        usize deepest = self.files.iter().map(FileInfo::depth).max().unwrap_or(0);
+
+        return(format!("{} files, {total} bytes, deepest {deepest}", self.files.len()));
+    }
+}
+
+std::io::Result<void> main() {
+    PathBuf top = std::env::temp_dir().join(format!("crust_walk_object_{}", std::process::id()));
+    (&str, &str) files[4] = [("a.txt", "hello"), ("docs/b.txt", "twelve bytes"), ("docs/old/c.txt", "old"), ("src/main.crs", "void main() {}\n// ok")];
+
+    with (Scratch scratch = Scratch::with_files(top.clone(), &files)?) {
+        Listing listing = Listing::of(&scratch.top)?;
+
+        for(&FileInfo file in listing.files.iter()) { println!("{file}"); }
+        println!("{}", listing.summary());
+    }
+    println!("folder gone: {}", !top.exists());
+
+    return(Ok(void));
+}

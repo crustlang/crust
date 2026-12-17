@@ -1,0 +1,53 @@
+// expect: 5 philosophers, 3 meals each|meals eaten: 15|every fork back on the table: true
+// Dining philosophers, procedural: five philosophers sit round a table with one fork between each pair, and each needs
+// both forks next to them to eat. If all picked up their left fork first, all could wait for their right one forever.
+// The fix is the lock-order rule: always pick up the lower-numbered fork first, so the last philosopher reaches the
+// other way round and the circle of waiting can never close.
+// 식사하는 철학자를 절차형으로. 철학자 다섯이 둥근 탁자에 앉고 둘 사이마다 포크가 하나 있으며, 저마다 먹으려면 곁의 두
+// 포크가 다 있어야 한다. 모두 왼쪽 포크를 먼저 들면, 모두 오른쪽 포크를 끝없이 기다릴 수 있다. 고치는 법은 잠금 순서
+// 규칙이다: 늘 번호가 낮은 포크를 먼저 든다. 그러면 마지막 철학자는 반대로 손을 뻗고, 기다림의 고리는 결코 닫히지
+// 않는다.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::thread;
+
+const usize SEATS = 5;
+const usize MEALS = 3;
+
+void main() {
+    Vec<Mutex<bool>> forks = (0..SEATS).map((usize _) -> Mutex::new(true)).collect();
+    AtomicUsize eaten = AtomicUsize::new(0);
+
+    thread::scope((&thread::Scope<'_, '_> scope) -> {
+        for(usize seat in 0..SEATS) {
+            (&Vec<Mutex<bool>>, &AtomicUsize) shared = (&forks, &eaten);
+
+            scope.spawn(move () -> {
+                usize left = seat;
+                usize right = (seat + 1) % SEATS;
+
+                (usize low, usize high) = (left.min(right), left.max(right));
+
+                for(usize _ in 0..MEALS) {
+                    with (MutexGuard<bool> first = held(&shared.0[low]), MutexGuard<bool> second = held(&shared.0[high])) {
+                        if(*first && *second) { shared.1.fetch_add(1, Ordering::Relaxed); }
+                    }
+                }
+            });
+        }
+    });
+
+    mut bool all_back = true;
+
+    for(&Mutex<bool> fork in forks.iter()) {
+        if(fork.try_lock().is_err()) { all_back = false; }
+    }
+    println!("{SEATS} philosophers, {MEALS} meals each");
+    println!("meals eaten: {}", eaten.load(Ordering::Relaxed));
+    println!("every fork back on the table: {all_back}");
+}
+
+MutexGuard<'_, bool> held(&Mutex<bool> fork) {
+    return(fork.lock().unwrap_or_else(PoisonError::into_inner));
+}

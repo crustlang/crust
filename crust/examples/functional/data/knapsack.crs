@@ -1,0 +1,56 @@
+// expect: capacity 50: best value 220 with tent, stove (weight 50)|greedy by value per weight: 205 with lamp, tent, rope
+// The knapsack problem, functional: best(items, room) is a recursion with a plain rule: the best of leaving the first
+// item out and taking it (if it fits) plus the best for the rest with less room. It hands back the value and the
+// chosen names together, so nothing has to be read back. Greedy is a fold over the items sorted by value per weight.
+// 배낭 문제를 함수형으로. best(items, room) 은 단순한 규칙의 재귀다: 첫 물건을 빼는 것과, 들어가면 그것을 넣고 나머지를
+// 더 적은 자리로 고른 것 가운데 좋은 것. 값과 고른 이름들을 함께 돌려주니, 거꾸로 읽을 것이 없다. 욕심쟁이는 무게당
+// 값으로 정렬한 물건들에 대한 fold 다.
+
+#[derive(Clone, Copy)]
+struct Item {
+    &'static str name;
+    usize weight;
+    u32 value;
+}
+
+const Item ITEMS[4] = [
+    Item { name = "lamp", weight = 10, value = 60 },
+    Item { name = "tent", weight = 20, value = 100 },
+    Item { name = "stove", weight = 30, value = 120 },
+    Item { name = "rope", weight = 15, value = 45 },
+];
+
+void main() {
+    (u32 value, Vec<&str> names) = best(&ITEMS, 50);
+    usize weight = ITEMS.iter().filter((&&Item i) -> names.contains(&i.name)).map((&Item i) -> i.weight).sum();
+
+    println!("capacity 50: best value {value} with {} (weight {weight})", names.join(", "));
+
+    (usize _, u32 greedy, Vec<&str> picked) = sorted_by_ratio(&ITEMS).iter().fold((50, 0, Vec::new()), ((usize, u32, Vec<&str>) state, &Item item) ->
+        (item.weight <= state.0 => (state.0 - item.weight, state.1 + item.value, state.2.into_iter().chain(std::iter::once(item.name)).collect()) else state));
+
+    println!("greedy by value per weight: {greedy} with {}", picked.join(", "));
+}
+
+// The best value that fits in the room, and the names that make it, in their order.
+// 자리에 들어가는 가장 좋은 값과 그것을 이루는 이름들, 제 차례대로.
+(u32, Vec<&'static str>) best(&[Item] items, usize room) {
+    return(choose(items) {
+        [] => (0, Vec::new()),
+        [auto first, auto rest @ ..] => {
+            (u32, Vec<&str>) without = best(rest, room);
+            Option<(u32, Vec<&str>)> with_it = (first.weight <= room => Some(best(rest, room - first.weight)) else None)
+                .map(((u32 v, Vec<&str> names)) -> (v + first.value, std::iter::once(first.name).chain(names).collect()));
+
+            yield(with_it.filter((&(u32, Vec<&str>) w) -> w.0 > without.0).unwrap_or(without));
+        }
+    });
+}
+
+Vec<Item> sorted_by_ratio(&[Item] items) {
+    return(items.iter().copied().fold(Vec::new(), (Vec<Item> done, Item item) -> {
+        usize at = done.iter().position((&Item d) -> d.value * item.weight as u32 < item.value * d.weight as u32).unwrap_or(done.len());
+
+        return(done[..at].iter().copied().chain(std::iter::once(item)).chain(done[at..].iter().copied()).collect());
+    }));
+}

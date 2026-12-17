@@ -1,0 +1,37 @@
+// expect: ping 1|pong 1|ping 2|pong 2|ping 3|pong 3|done after 6 turns
+// Ping pong, functional: each player is a function from the channel it hears on to the channel it answers on. The
+// pong player is a map over the balls it receives, so it ends by itself when the ping side drops its sender; the
+// ping player is a map over the rounds that waits for each answer. Turns are counted as the lengths of both runs.
+// 핑퐁을 함수형으로. 선수마다 듣는 채널에서 답하는 채널로 가는 함수다. pong 선수는 받는 공들에 대한 map 이라, ping 쪽이
+// 제 보내는 쪽을 버리면 저절로 끝난다. ping 선수는 라운드들에 대한 map 이고 답마다 기다린다. 차례 수는 두 실행의 길이로
+// 센다.
+
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread;
+
+void main() {
+    (Sender<u32> to_pong, Receiver<u32> pong_gets) = mpsc::channel();
+    (Sender<u32> to_ping, Receiver<u32> ping_gets) = mpsc::channel();
+    thread::JoinHandle<usize> pong = thread::spawn(move () -> answered(pong_gets, to_ping));
+    usize pings = served(to_pong, ping_gets, 3);
+
+    println!("done after {} turns", pings + pong.join().unwrap_or(0));
+}
+
+// Sends rounds 1..=rounds, each after its line, waiting for the answer; how many went out.
+// 라운드 1..=rounds 를 보낸다. 저마다 제 줄 뒤에, 답을 기다리며. 몇 개가 나갔는지.
+usize served(Sender<u32> out, Receiver<u32> back, u32 rounds) {
+    return((1..=rounds).take_while((&u32 round) -> {
+        println!("ping {round}");
+
+        return(out.send(*round).is_ok() && back.recv().is_ok());
+    }).count());
+}
+
+usize answered(Receiver<u32> incoming, Sender<u32> back) {
+    return(incoming.iter().take_while((&u32 ball) -> {
+        println!("pong {ball}");
+
+        return(back.send(*ball).is_ok());
+    }).count());
+}

@@ -1,0 +1,57 @@
+// expect: 6 jobs, at most 2 at once|jobs done: 6|most running at the same time: 2
+// A semaphore, procedural: six threads want to do a slow job, but only two may do it at the same time (as with a
+// limit on open connections). A counting semaphore is a number of free permits behind a Mutex, and a Condvar to
+// sleep on while it is zero. Each thread takes a permit, works, and gives it back; a counter records how many were
+// working at once.
+// 세마포어를 절차형으로. 스레드 여섯이 느린 일을 하려 하지만, 한꺼번에 둘만 할 수 있다(열린 연결 수의 한도처럼). 세는
+// 세마포어는 Mutex 뒤의 빈 허가 수이고, 그것이 0 인 동안 잠들 Condvar 다. 스레드마다 허가를 받아 일하고 돌려준다.
+// 카운터가 한꺼번에 몇이 일했는지 적는다.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::Duration;
+
+const usize JOBS = 6;
+const usize PERMITS = 2;
+
+void main() {
+    Mutex<usize> free = Mutex::new(PERMITS);
+    Condvar changed = Condvar::new();
+    AtomicUsize running = AtomicUsize::new(0);
+    AtomicUsize most = AtomicUsize::new(0);
+    AtomicUsize done = AtomicUsize::new(0);
+
+    thread::scope((&thread::Scope<'_, '_> scope) -> {
+        for(usize _ in 0..JOBS) {
+            scope.spawn(() -> {
+                take_permit(&free, &changed);
+
+                usize now = running.fetch_add(1, Ordering::SeqCst) + 1;
+
+                most.fetch_max(now, Ordering::SeqCst);
+                thread::sleep(Duration::from_millis(30));
+                running.fetch_sub(1, Ordering::SeqCst);
+                done.fetch_add(1, Ordering::SeqCst);
+                give_back(&free, &changed);
+            });
+        }
+    });
+    println!("{JOBS} jobs, at most {PERMITS} at once");
+    println!("jobs done: {}", done.load(Ordering::SeqCst));
+    println!("most running at the same time: {}", most.load(Ordering::SeqCst));
+}
+
+// Sleeps while no permit is free, then takes one.
+// 빈 허가가 없는 동안 자다가, 하나를 가져간다.
+void take_permit(&Mutex<usize> free, &Condvar changed) {
+    mut MutexGuard<usize> permits = free.lock().unwrap_or_else(PoisonError::into_inner);
+
+    while(*permits == 0) { permits = changed.wait(permits).unwrap_or_else(PoisonError::into_inner); }
+    *permits -= 1;
+}
+
+void give_back(&Mutex<usize> free, &Condvar changed) {
+    *free.lock().unwrap_or_else(PoisonError::into_inner) += 1;
+    changed.notify_one();
+}

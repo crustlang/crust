@@ -1,0 +1,45 @@
+// expect: a =|1 2 3|4 5 6|a transposed =|1 4|2 5|3 6|a times its transpose =|14 32|32 77|rotate (0, 1) by 90 = (-1, 0)|rotated four times is the identity: yes
+// Matrices, functional: a matrix is rows of numbers and every operation makes a new one. Transposing maps each
+// column number to the column read down the rows. A product cell is the sum of a row zipped with a column. The
+// fourth power of the quarter turn is a fold of four multiplications starting from the identity. No mut.
+// 행렬을 함수형으로. 행렬은 숫자 줄들이고, 연산마다 새 행렬을 만든다. 전치는 열 번호마다 줄들을 따라 내려 읽은 열로
+// 바꾼다. 곱의 칸은 줄과 열을 zip 해서 곱한 것의 합이다. 4분의 1 바퀴의 네제곱은 단위 행렬에서 시작해 곱하기 네 번을
+// fold 한다. mut 이 없다.
+
+typedef Vec<Vec<i64>> Matrix;
+
+void main() {
+    Matrix a = Vec::from([Vec::from([1, 2, 3]), Vec::from([4, 5, 6])]);
+    Matrix quarter = Vec::from([Vec::from([0, -1]), Vec::from([1, 0])]);
+    Matrix moved = times(&quarter, &Vec::from([Vec::from([0]), Vec::from([1])]));
+    Matrix power = (0..4).fold(identity(2), (Matrix so_far, i32 _) -> times(&so_far, &quarter));
+
+    show("a", &a);
+    show("a transposed", &transposed(&a));
+    show("a times its transpose", &times(&a, &transposed(&a)));
+    println!("rotate (0, 1) by 90 = ({}, {})", moved[0][0], moved[1][0]);
+    println!("rotated four times is the identity: {}", (power == identity(2) => "yes" else "no"));
+}
+
+Matrix transposed(&Matrix m) {
+    return((0..m[0].len()).map((usize column) -> m.iter().map((&Vec<i64> row) -> row[column]).collect()).collect());
+}
+
+// Each cell: a row of left zipped with a column of right, multiplied and added up.
+// 칸마다: left 의 줄과 right 의 열을 zip 해서 곱하고 더한다.
+Matrix times(&Matrix left, &Matrix right) {
+    Matrix columns = transposed(right);
+
+    return(left.iter().map((&Vec<i64> row) ->
+        columns.iter().map((&Vec<i64> column) -> row.iter().zip(column).map(((&i64 a, &i64 b)) -> a * b).sum()).collect()).collect());
+}
+
+Matrix identity(usize size) {
+    return((0..size).map((usize row) -> (0..size).map((usize column) -> (row == column => 1 else 0)).collect()).collect());
+}
+
+void show(&str name, &Matrix m) {
+    println!("{name} =");
+    m.iter().for_each((&Vec<i64> row) ->
+        println!("{}", row.iter().map((&i64 cell) -> cell.to_string()).collect::<Vec<String>>().join(" ")));
+}

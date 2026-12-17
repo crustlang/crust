@@ -1,0 +1,91 @@
+// expect: 2026-12-17 to 2027-03-01: 74 days|100 days after 2026-12-17: 2027-03-27|2028-02-28 + 1 day: 2028-02-29|2100-02-28 + 1 day: 2100-03-01|days in 2028: 366
+// Date arithmetic, object-oriented: a Date is read from "2026-12-17" (FromStr) and written back the same way
+// (Display), and it joins the operators: date + days gives a date (Add<i64>), date - date gives days (Sub). Inside,
+// both go through the day number, but no caller ever sees it.
+// 날짜 셈을 객체지향으로. Date 는 "2026-12-17" 에서 읽고(FromStr) 같은 모양으로 다시 쓰며(Display), 연산자에 낀다:
+// 날짜 + 날 수는 날짜를 주고(Add<i64>), 날짜 - 날짜는 날 수를 준다(Sub). 안에서는 둘 다 날 번호를 거치지만, 부르는 쪽은
+// 그것을 보지 않는다.
+
+use std::fmt;
+use std::ops::{Add, Sub};
+use std::str::FromStr;
+
+#[derive(Clone, Copy)]
+struct Date {
+    i64 year;
+    u32 month;
+    u32 day;
+}
+
+impl Date {
+    i64 day_number(self) {
+        i64 y = (self.month <= 2 => self.year - 1 else self.year);
+        i64 era = y.div_euclid(400);
+        i64 year_of_era = y - era * 400;
+        i64 m = self.month as i64;
+        i64 day_of_year = (153 * (m + (m > 2 => -3 else 9)) + 2) / 5 + self.day as i64 - 1;
+
+        return(era * 146097 + year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year - 719468);
+    }
+
+    Date from_day_number(i64 n) {
+        i64 z = n + 719468;
+        i64 era = z.div_euclid(146097);
+        i64 day_of_era = z - era * 146097;
+        i64 year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146096) / 365;
+        i64 day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+        i64 mp = (5 * day_of_year + 2) / 153;
+        u32 month = (mp < 10 => mp + 3 else mp - 9) as u32;
+
+        return(Date { year = year_of_era + era * 400 + (month <= 2 => 1 else 0), month, day = (day_of_year - (153 * mp + 2) / 5 + 1) as u32 });
+    }
+}
+
+impl Add<i64> for Date {
+    typedef Date Output;
+
+    Date add(self, i64 days) {
+        return(Date::from_day_number(self.day_number() + days));
+    }
+}
+
+impl Sub for Date {
+    typedef i64 Output;
+
+    i64 sub(self, Date other) {
+        return(self.day_number() - other.day_number());
+    }
+}
+
+impl FromStr for Date {
+    typedef String Err;
+
+    Result<Date, String> from_str(&str text) {
+        Vec<&str> parts = text.split('-').collect();
+
+        if(parts.len() != 3) { return(Err(format!("{text}: expected year-month-day"))); }
+
+        return(Ok(Date {
+            year = parts[0].parse().map_err((std::num::ParseIntError _) -> format!("{text}: bad year"))?,
+            month = parts[1].parse().map_err((std::num::ParseIntError _) -> format!("{text}: bad month"))?,
+            day = parts[2].parse().map_err((std::num::ParseIntError _) -> format!("{text}: bad day"))?,
+        }));
+    }
+}
+
+impl fmt::Display for Date {
+    fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
+        return(write!(f, "{:04}-{:02}-{:02}", self.year, self.month, self.day));
+    }
+}
+
+Result<void, String> main() {
+    Date today = "2026-12-17".parse()?;
+
+    println!("2026-12-17 to 2027-03-01: {} days", "2027-03-01".parse::<Date>()? - today);
+    println!("100 days after {today}: {}", today + 100);
+    for(&str text in ["2028-02-28", "2100-02-28"]) { println!("{text} + 1 day: {}", text.parse::<Date>()? + 1); }
+    println!("days in 2028: {}", "2029-01-01".parse::<Date>()? - "2028-01-01".parse::<Date>()?);
+
+    return(Ok(void));
+}

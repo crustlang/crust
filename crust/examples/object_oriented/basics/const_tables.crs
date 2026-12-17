@@ -1,0 +1,94 @@
+// expect: squares: 0 1 4 9 16 25 36 49 64 81|crc32 of "123456789": cbf43926|fib(50) = 12586269025|all three worked out while compiling
+// Tables made while compiling, object-oriented: each table belongs to the type that uses it, as an associated const
+// filled by a const function of that type. Crc32::TABLE is built once by the compiler, and every Crc32 value only
+// reads it; Squares and Fibonacci keep their answers the same way, so asking them costs one array read.
+// 컴파일하며 만드는 테이블을 객체지향으로. 테이블마다 그것을 쓰는 타입의 것이고, 그 타입의 const 함수가 채우는 연관
+// const 다. Crc32::TABLE 은 컴파일러가 한 번 짓고, 모든 Crc32 값은 읽기만 한다. Squares 와 Fibonacci 도 같은 방식으로
+// 답을 지니니, 묻는 데는 배열 읽기 하나가 든다.
+
+typedef u32 SquareTable[10];
+typedef u32 CrcTable[256];
+typedef u64 FibTable[51];
+
+struct Squares;
+
+impl Squares {
+    const SquareTable TABLE = Squares::build();
+
+    const SquareTable build() {
+        mut SquareTable table = {0};
+        mut usize i = 0;
+
+        while(i < 10) {
+            table[i] = (i * i) as u32;
+            i += 1;
+        }
+
+        return(table);
+    }
+}
+
+struct Crc32 {
+    u32 state;
+}
+
+impl Crc32 {
+    const CrcTable TABLE = Crc32::build();
+
+    const CrcTable build() {
+        mut CrcTable table = {0};
+        mut usize n = 0;
+
+        while(n < 256) {
+            mut u32 c = n as u32;
+            mut usize step = 0;
+
+            while(step < 8) {
+                c = ((c & 1) == 1 => 0xEDB88320 ^ (c >> 1) else c >> 1);
+                step += 1;
+            }
+            table[n] = c;
+            n += 1;
+        }
+
+        return(table);
+    }
+
+    u32 of(&[u8] bytes) {
+        mut Crc32 crc = Crc32 { state = 0xFFFFFFFF };
+
+        for(u8 b in bytes.iter().copied()) { crc.state = Crc32::TABLE[((crc.state ^ b as u32) & 0xFF) as usize] ^ (crc.state >> 8); }
+
+        return(!crc.state);
+    }
+}
+
+struct Fibonacci;
+
+impl Fibonacci {
+    const FibTable TABLE = Fibonacci::build();
+
+    const FibTable build() {
+        mut FibTable table = {0};
+        mut usize i = 2;
+
+        table[1] = 1;
+        while(i < 51) {
+            table[i] = table[i - 1] + table[i - 2];
+            i += 1;
+        }
+
+        return(table);
+    }
+
+    u64 nth(usize n) {
+        return(Fibonacci::TABLE[n]);
+    }
+}
+
+void main() {
+    println!("squares: {}", Squares::TABLE.iter().map((&u32 s) -> s.to_string()).collect::<Vec<String>>().join(" "));
+    println!("crc32 of \"123456789\": {:08x}", Crc32::of(b"123456789"));
+    println!("fib(50) = {}", Fibonacci::nth(50));
+    println!("all three worked out while compiling");
+}

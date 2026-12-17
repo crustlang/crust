@@ -1,0 +1,62 @@
+// expect: 1 km = 1000000 mm|1 mi = 1609344 mm|1 ft = 304.8 mm|1 in = 25.4 mm|5 km = 3.107 mi|10 ft = 3.048 m|26.2 mi = 42.165 km|units: mm m km in ft mi
+// Units, functional: a conversion is a pure function of an amount and two units, and the table of units is data:
+// a list of (unit, name, millimetres). Looking a unit up is a find over that list. The line Unit in [ … ];
+// checks the list against the enum when the program is built: a unit added to the enum and not to the table stops
+// the build, so the find below can never miss.
+// 단위를 함수형으로. 변환은 양과 단위 둘에 대한 순수 함수이고, 단위표는 데이터다: (단위, 이름, 밀리미터) 의 목록. 단위
+// 찾기는 그 목록에 대한 find 다. Unit in [ … ]; 가 빌드할 때 목록을 enum 과 견준다. enum 에 더하고 표에 안 넣은 단위가
+// 있으면 빌드가 멈추니, 아래의 find 는 빗나갈 수 없다.
+
+#[derive(Clone, Copy, PartialEq)]
+variant Unit {
+    Mm,
+    M,
+    Km,
+    In,
+    Ft,
+    Mi,
+}
+
+const (Unit, &str, f64) TABLE[6] = [
+    (Unit::Mm, "mm", 1.0),
+    (Unit::M, "m", 1000.0),
+    (Unit::Km, "km", 1000000.0),
+    (Unit::In, "in", 25.4),
+    (Unit::Ft, "ft", 304.8),
+    (Unit::Mi, "mi", 1609344.0),
+];
+
+void main() {
+    // A unit added to the enum and not to TABLE stops the build here.
+    // enum 에 더하고 TABLE 에 안 넣은 단위가 있으면 여기서 빌드가 멈춘다.
+    Unit in [Unit::Mm, Unit::M, Unit::Km, Unit::In, Unit::Ft, Unit::Mi];
+
+    [Unit::Km, Unit::Mi, Unit::Ft, Unit::In].into_iter().for_each((Unit unit) ->
+        println!("1 {} = {} mm", name(unit), shown(converted(1.0, unit, Unit::Mm))));
+    [(5.0, Unit::Km, Unit::Mi), (10.0, Unit::Ft, Unit::M), (26.2, Unit::Mi, Unit::Km)].into_iter().for_each(((f64 amount, Unit from, Unit to)) ->
+        println!("{} {} = {} {}", shown(amount), name(from), shown(converted(amount, from, to)), name(to)));
+
+    Vec<&str> names = TABLE.iter().map((&(Unit _, &str name, f64 _)) -> name).collect();
+
+    println!("units: {}", names.join(" "));
+}
+
+f64 converted(f64 amount, Unit from, Unit to) {
+    return(amount * row(from).2 / row(to).2);
+}
+
+&'static str name(Unit unit) {
+    return(row(unit).1);
+}
+
+// The row of the table for a unit. Unit in [ … ] above makes sure every unit has one.
+// 그 단위의 표 줄. 위의 Unit in [ … ] 이 모든 단위에 줄이 있게 한다.
+(Unit, &'static str, f64) row(Unit unit) {
+    return(*TABLE.iter().find((&&(Unit kind, &str _, f64 _)) -> kind == unit).expect("every unit is in TABLE"));
+}
+
+// Three places at most, with the zeros at the end left off: 3.048, 304.8, 1000000.
+// 소수 셋째 자리까지, 끝의 0 은 뗀다.
+String shown(f64 value) {
+    return(format!("{value:.3}").trim_end_matches('0').trim_end_matches('.').to_string());
+}

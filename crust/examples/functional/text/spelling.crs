@@ -1,0 +1,33 @@
+// expect: crsut -> crust (2)|strcut -> struct (2)|rusty -> rust (1)|xyz -> no suggestion|kitten/sitting: 3
+// Spelling suggestions, functional: the distance table is never stored; each row is made from the one above by a
+// scan along the other word, and a fold over the letters carries only the latest row. The suggestion is a min_by_key
+// over the known words, kept only if it is close enough.
+// 맞춤법 제안을 함수형으로. 거리 테이블은 저장하지 않는다. 줄마다 위 줄에서 다른 단어를 따라가는 scan 으로 만들고,
+// 글자들에 대한 fold 는 마지막 줄만 넘긴다. 제안은 알려진 단어들에 대한 min_by_key 이고, 충분히 가까울 때만 남는다.
+
+const &str KNOWN[7] = ["crust", "rust", "trust", "crest", "crush", "cursor", "struct"];
+
+void main() {
+    ["crsut", "strcut", "rusty", "xyz"].into_iter()
+        .map((&str typo) -> format!("{typo} -> {}", suggest(typo).map_or(String::from("no suggestion"), ((&str word, usize steps)) -> format!("{word} ({steps})"))))
+        .chain(std::iter::once(format!("kitten/sitting: {}", distance("kitten", "sitting"))))
+        .for_each((String line) -> println!("{line}"));
+}
+
+// The nearest known word and its distance, when it is at most two steps away.
+// 가장 가까운 알려진 단어와 그 거리. 두 걸음 안일 때만.
+Option<(&'static str, usize)> suggest(&str typo) {
+    return(KNOWN.iter().map((&&'static str word) -> (*word, distance(typo, word))).min_by_key((&(&str, usize) pair) -> pair.1).filter((&(&str, usize) pair) -> pair.1 <= 2));
+}
+
+usize distance(&str a, &str b) {
+    Vec<char> y = b.chars().collect();
+    Vec<usize> first = (0..=y.len()).collect();
+    Vec<usize> last = a.chars().enumerate().fold(first, (Vec<usize> above, (usize i, char c)) ->
+        std::iter::once(i + 1).chain(y.iter().enumerate().scan(i + 1, (&mut usize left, (usize j, &char d)) -> {
+            *left = (above[j + 1] + 1).min(*left + 1).min(above[j] + (c == *d => 0 else 1));
+            return(Some(*left));
+        })).collect());
+
+    return(last[y.len()]);
+}

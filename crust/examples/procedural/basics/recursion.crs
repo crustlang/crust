@@ -1,0 +1,57 @@
+// expect: hanoi 3: 7 moves: AC AB CB AC BA BC AC|hanoi 10: 1023 moves|permutations of abc: abc acb bac bca cab cba|subsets of xyz: {} {z} {y} {yz} {x} {xz} {xy} {xyz}
+// Recursion, procedural: each function solves a smaller copy of its own problem first. Moving n disks of Hanoi from
+// A to C is: move n - 1 out of the way to B, move the biggest to C, move the n - 1 from B onto it. A permutation is
+// each letter in front of every permutation of the rest. The subsets of a list are those of its tail, then the
+// same again with its head added. Results are pushed into a Vec handed down the calls.
+// 재귀를 절차형으로. 함수마다 제 문제의 작은 사본을 먼저 푼다. 하노이 원판 n 개를 A 에서 C 로 옮기기는: n - 1 개를 B 로
+// 비켜 두고, 가장 큰 것을 C 로 옮기고, B 의 n - 1 개를 그 위로 옮기는 것이다. 순열은 글자마다 나머지의 모든 순열 앞에
+// 그 글자를 둔 것이다. 목록의 부분집합은 꼬리의 부분집합들, 그 다음 같은 것에 머리를 더한 것이다. 결과는 호출을 따라
+// 내려가는 Vec 에 넣는다.
+
+void main() {
+    mut Vec<String> moves = Vec::new();
+
+    hanoi(3, 'A', 'B', 'C', &mut moves);
+    println!("hanoi 3: {} moves: {}", moves.len(), moves.join(" "));
+    moves.clear();
+    hanoi(10, 'A', 'B', 'C', &mut moves);
+    println!("hanoi 10: {} moves", moves.len());
+
+    mut Vec<String> found = Vec::new();
+
+    permutations("", "abc", &mut found);
+    println!("permutations of abc: {}", found.join(" "));
+    println!("subsets of xyz: {}", subsets("xyz").iter().map((&String s) -> format!("{{{s}}}")).collect::<Vec<String>>().join(" "));
+}
+
+// Moves n disks from `from` to `to`, using `via` to step aside.
+// n 개의 원판을 from 에서 to 로 옮긴다. 비켜 둘 곳은 via.
+void hanoi(u32 n, char from, char via, char to, &mut Vec<String> moves) {
+    if(n == 0) { return; }
+    hanoi(n - 1, from, to, via, moves);
+    moves.push(format!("{from}{to}"));
+    hanoi(n - 1, via, from, to, moves);
+}
+
+void permutations(&str done, &str left, &mut Vec<String> found) {
+    if(left.is_empty()) {
+        found.push(done.to_string());
+        return;
+    }
+    for((usize i, char c) in left.char_indices()) {
+        String rest = format!("{}{}", &left[..i], &left[i + c.len_utf8()..]);
+
+        permutations(&format!("{done}{c}"), &rest, found);
+    }
+}
+
+Vec<String> subsets(&str items) {
+    if(items.is_empty()) { return(Vec::from([String::new()])); }
+
+    Vec<String> tail = subsets(&items[1..]);
+    mut Vec<String> all = tail.clone();
+
+    for(&String s in tail.iter()) { all.push(format!("{}{s}", &items[..1])); }
+
+    return(all);
+}

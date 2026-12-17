@@ -1,0 +1,37 @@
+// expect: 21: [21] average 21.00|22: [21 22] average 21.50|24: [21 22 24] average 22.33|23: [21 22 24 23] average 22.50|25: [22 24 23 25] average 23.50|27: [24 23 25 27] average 24.75|26: [23 25 27 26] average 25.25|28: [25 27 26 28] average 26.50|oldest kept: 25, newest: 28
+// A ring buffer, functional: the window after each reading is the readings so far, cut to the last four. scan
+// carries the window from reading to reading: each step makes a new window from the old one and the new reading, and
+// hands it out. The lines are those windows mapped to text; the last window answers the last line.
+// 링 버퍼를 함수형으로. 값마다 그 뒤의 창은 지금까지의 값들을 마지막 넷으로 자른 것이다. scan 이 값에서 값으로 창을
+// 넘긴다: 걸음마다 옛 창과 새 값으로 새 창을 만들어 내준다. 줄들은 그 창들을 글로 map 한 것이다. 마지막 창이 마지막
+// 줄에 답한다.
+
+const usize SIZE = 4;
+
+void main() {
+    Vec<(i32, Vec<i32>)> windows = [21, 22, 24, 23, 25, 27, 26, 28].into_iter()
+        .scan(Vec::new(), (&mut Vec<i32> window, i32 reading) -> {
+            *window = slid(window, reading);
+            return(Some((reading, window.clone())));
+        })
+        .collect();
+
+    windows.iter().for_each((&(i32, Vec<i32>) step) -> println!("{}: [{}] average {:.2}", step.0, shown(&step.1), average(&step.1)));
+    windows.last().into_iter().for_each((&(i32, Vec<i32>) step) -> println!("oldest kept: {}, newest: {}", step.1[0], step.0));
+}
+
+// The window with the reading added and the oldest dropped once there are more than SIZE.
+// 값을 더하고, SIZE 개를 넘으면 가장 오래된 것을 뺀 창.
+Vec<i32> slid(&[i32] window, i32 reading) {
+    usize skip = (window.len() + 1).saturating_sub(SIZE);
+
+    return(window.iter().copied().chain(std::iter::once(reading)).skip(skip).collect());
+}
+
+String shown(&[i32] window) {
+    return(window.iter().map((&i32 v) -> v.to_string()).collect::<Vec<String>>().join(" "));
+}
+
+f64 average(&[i32] window) {
+    return(window.iter().sum::<i32>() as f64 / window.len() as f64);
+}

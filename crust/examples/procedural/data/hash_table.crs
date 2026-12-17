@@ -1,0 +1,84 @@
+// expect: apple -> 4|kiwi -> none|pear removed|2 entries: apple 4, plum 2
+// A hash table, procedural: eight buckets, each a short list of (key, value) pairs. A key's bucket is its FNV-1a
+// hash (a few lines of xor and multiply, as in many C programs) taken modulo eight. Putting a key that is already
+// there replaces its value; getting walks one bucket only; removing takes the pair out of its bucket.
+// 해시 테이블을 절차형으로. 버킷 여덟 개이고, 버킷마다 (키, 값) 쌍의 짧은 목록이다. 키의 버킷은 FNV-1a 해시(많은 C
+// 프로그램에 있는, xor 와 곱하기 몇 줄)를 여덟으로 나눈 나머지다. 이미 있는 키를 넣으면 값을 바꾼다. 가져오기는 버킷
+// 하나만 걷고, 지우기는 그 버킷에서 쌍을 뺀다.
+
+const usize BUCKETS = 8;
+
+typedef Vec<Vec<(String, u32)>> Table;
+
+void main() {
+    mut Table table = Vec::init(Vec::new(), BUCKETS);
+
+    put(&mut table, "apple", 3);
+    put(&mut table, "pear", 5);
+    put(&mut table, "plum", 2);
+    put(&mut table, "apple", 4);
+    for(&str key in ["apple", "kiwi"]) {
+        switch(get(&table, key)) {
+            Some(u32 value) => { println!("{key} -> {value}"); }
+            None => { println!("{key} -> none"); }
+        }
+    }
+    if(remove(&mut table, "pear")) { println!("pear removed"); }
+
+    mut Vec<(String, u32)> all = Vec::new();
+
+    for(&Vec<(String, u32)> bucket in table.iter()) { all.extend(bucket.iter().cloned()); }
+    all.sort();
+
+    mut Vec<String> shown = Vec::new();
+
+    for(&(String, u32) pair in all.iter()) { shown.push(format!("{} {}", pair.0, pair.1)); }
+    println!("{} entries: {}", all.len(), shown.join(", "));
+}
+
+// FNV-1a, 64 bits.
+u64 hash(&str key) {
+    mut u64 h = 0xcbf29ce484222325;
+
+    for(u8 byte in key.bytes()) {
+        h ^= byte as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+
+    return(h);
+}
+
+usize bucket_of(&str key) {
+    return((hash(key) % BUCKETS as u64) as usize);
+}
+
+void put(&mut Table table, &str key, u32 value) {
+    &mut Vec<(String, u32)> bucket = &mut table[bucket_of(key)];
+
+    for(&mut (String, u32) pair in bucket.iter_mut()) {
+        if(pair.0 == key) {
+            pair.1 = value;
+            return;
+        }
+    }
+    bucket.push((key.to_string(), value));
+}
+
+Option<u32> get(&Table table, &str key) {
+    for(&(String, u32) pair in table[bucket_of(key)].iter()) {
+        if(pair.0 == key) { return(Some(pair.1)); }
+    }
+
+    return(None);
+}
+
+// True when the key was there.
+// 키가 있었으면 true.
+bool remove(&mut Table table, &str key) {
+    &mut Vec<(String, u32)> bucket = &mut table[bucket_of(key)];
+    usize before = bucket.len();
+
+    bucket.retain((&(String, u32) pair) -> pair.0 != key);
+
+    return(bucket.len() < before);
+}

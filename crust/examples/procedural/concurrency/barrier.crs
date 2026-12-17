@@ -1,0 +1,45 @@
+// expect: stage 1: 4 workers met|stage 2: 4 workers met|worker 0 read part 1: 46|worker 1 read part 2: 86|worker 2 read part 3: 126|worker 3 read part 0: 6
+// A barrier, procedural: four workers share a table of sixteen numbers. In stage one each fills its own part; in
+// stage two each adds up the part of the next worker. Stage two may only start when every part is filled, so the
+// workers wait at a Barrier between the stages: nobody goes on until all four have arrived. The one the barrier
+// names leader says so.
+// 장벽을 절차형으로. 일꾼 넷이 수 열여섯 개의 테이블을 함께 쓴다. 첫 단계에서 저마다 제 몫을 채우고, 둘째 단계에서 다음
+// 일꾼의 몫을 더한다. 둘째 단계는 모든 몫이 채워져야 시작할 수 있으니, 일꾼들은 두 단계 사이에서 Barrier 에서 기다린다:
+// 넷이 다 올 때까지 아무도 나아가지 않는다. 장벽이 leader 로 고른 하나가 그것을 알린다.
+
+use std::sync::{Arc, Barrier, Mutex};
+use std::thread;
+
+const usize WORKERS = 4;
+const usize PART = 4;
+
+void main() {
+    Arc<Mutex<Vec<u32>>> table = Arc::new(Mutex::new(Vec::init(0, WORKERS * PART)));
+    Arc<Barrier> barrier = Arc::new(Barrier::new(WORKERS));
+    mut Vec<thread::JoinHandle<u32>> workers = Vec::new();
+
+    for(usize worker in 0..WORKERS) {
+        Arc<Mutex<Vec<u32>>> table = Arc::clone(&table);
+        Arc<Barrier> barrier = Arc::clone(&barrier);
+
+        workers.push(thread::spawn(move () -> {
+            require mut std::sync::MutexGuard<Vec<u32>> cells = table.lock().ok() {
+                for(usize i in 0..PART) { cells[worker * PART + i] = (worker * 10 + i) as u32; }
+            }
+            if(barrier.wait().is_leader()) { println!("stage 1: {WORKERS} workers met"); }
+
+            usize next = (worker + 1) % WORKERS;
+            mut u32 sum = 0;
+
+            require std::sync::MutexGuard<Vec<u32>> cells = table.lock().ok() {
+                for(usize i in 0..PART) { sum += cells[next * PART + i]; }
+            }
+            if(barrier.wait().is_leader()) { println!("stage 2: {WORKERS} workers met"); }
+
+            return(sum);
+        }));
+    }
+    for((usize worker, thread::JoinHandle<u32> handle) in workers.into_iter().enumerate()) {
+        require u32 sum = handle.join() { println!("worker {worker} read part {}: {sum}", (worker + 1) % WORKERS); }
+    }
+}

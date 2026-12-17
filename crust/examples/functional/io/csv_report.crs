@@ -1,0 +1,69 @@
+// expect: region  orders    total|east         2    36.50|north        3   126.25|west         1     9.99|all          6   172.74|skipped line 5: price "abc" is not a number|skipped line 7: 2 fields, 3 wanted
+// A CSV report, functional: every line becomes a Result (a sale, or the reason it was skipped); partition splits
+// the good from the bad. The sales are folded into a sorted map of (orders, cents) per region, the grand total is
+// a sum over that map, and the table is a list of strings made from it. No mut: each value is made once.
+// CSV 보고서를 함수형으로. 줄마다 Result 가 된다(판매, 또는 건너뛴 까닭). partition 이 좋은 것과 나쁜 것을 가른다.
+// 판매는 지역별 (주문 수, 센트) 의 정렬된 맵으로 fold 하고, 전체 합은 그 맵에 대한 합이고, 표는 그것으로 만든 문자열
+// 목록이다. mut 이 없다. 값마다 한 번만 만든다.
+
+use std::collections::BTreeMap;
+
+const &str SALES = "region,item,price
+north,lamp,45.00
+east,chair,24.50
+north,desk,61.25
+west,pen,abc
+west,mug,9.99
+east,12.00
+north,shelf,20.00
+east,stool,12.00";
+
+typedef (String, i64) Sale;
+typedef BTreeMap<String, (u32, i64)> Regions;
+
+void main() {
+    (Vec<Result<Sale, String>> good, Vec<Result<Sale, String>> bad) = SALES.lines().enumerate().skip(1)
+        .map(((usize index, &str line)) -> sale(line).map_err((String why) -> format!("skipped line {}: {why}", index + 1)))
+        .partition((&Result<Sale, String> found) -> found.is_ok());
+    Regions regions = good.into_iter().flatten().fold(Regions::new(), (Regions known, (String region, i64 cents)) ->
+        added(known, region, cents));
+    (u32 orders, i64 total) = regions.values().fold((0, 0), ((u32 orders, i64 total), &(u32 count, i64 cents)) ->
+        (orders + count, total + cents));
+
+    println!("{}", row("region", "orders", "total"));
+    regions.iter().for_each(((&String region, &(u32 count, i64 cents))) ->
+        println!("{}", row(region, &count.to_string(), &shown(cents))));
+    println!("{}", row("all", &orders.to_string(), &shown(total)));
+    bad.into_iter().filter_map((Result<Sale, String> found) -> found.err()).for_each((String note) -> println!("{note}"));
+}
+
+Result<Sale, String> sale(&str line) {
+    Vec<&str> fields = line.split(',').collect();
+
+    return((fields.len() != 3 => Err(format!("{} fields, 3 wanted", fields.len())) else
+        cents_of(fields[2]).map((i64 cents) -> (fields[0].to_string(), cents))
+        .ok_or(format!("price \"{}\" is not a number", fields[2]))));
+}
+
+// "61.25" is 6125 cents; None when the text is not a price.
+// "61.25" 는 6125 센트. 값이 아닌 글이면 None.
+Option<i64> cents_of(&str text) {
+    return(text.split_once('.').filter((&(&str, &str) pair) -> pair.1.len() == 2).and_then(((&str whole, &str part)) ->
+        whole.parse::<i64>().ok().zip(part.parse::<i64>().ok())).map(((i64 units, i64 hundredths)) -> units * 100 + hundredths));
+}
+
+// The map with one more sale added to its region, made new.
+// 그 지역에 판매 하나를 더한 맵을 새로 만든다.
+Regions added(Regions known, String region, i64 cents) {
+    (u32 count, i64 sum) = known.get(&region).copied().unwrap_or((0, 0));
+
+    return(known.into_iter().chain(std::iter::once((region, (count + 1, sum + cents)))).collect());
+}
+
+String row(&str region, &str orders, &str total) {
+    return(format!("{:<6} {:>7} {:>8}", region, orders, total));
+}
+
+String shown(i64 cents) {
+    return(format!("{}.{:02}", cents / 100, cents % 100));
+}

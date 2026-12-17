@@ -1,0 +1,55 @@
+// expect: a.txt 5|docs/b.txt 12|docs/old/c.txt 3|src/main.crs 20|4 files, 40 bytes, deepest 2|folder gone: true
+// A folder walk, procedural: a small tree of folders and files is made in the temp folder, then walked with a stack
+// of folders still to open, as a C program does with opendir. Each file is noted with its path under the top folder
+// and its size; the list is sorted, printed and summed, and the tree is removed at the end.
+// 폴더 돌기를 절차형으로. 임시 폴더에 작은 폴더와 파일 트리를 만들고, C 프로그램이 opendir 로 하듯 아직 열 폴더의
+// 스택으로 돈다. 파일마다 맨 위 폴더 아래의 경로와 크기를 적는다. 목록은 정렬하고 찍고 더하며, 끝에 트리를 지운다.
+
+use std::fs;
+use std::path::PathBuf;
+
+const (&str, &str) FILES[4] = [("a.txt", "hello"), ("docs/b.txt", "twelve bytes"), ("docs/old/c.txt", "old"), ("src/main.crs", "void main() {}\n// ok")];
+
+std::io::Result<void> main() {
+    PathBuf top = std::env::temp_dir().join(format!("crust_walk_procedural_{}", std::process::id()));
+
+    for((&str path, &str text) in FILES) {
+        PathBuf file = top.join(path);
+
+        require &std::path::Path folder = file.parent() { fs::create_dir_all(folder)?; }
+        fs::write(&file, text)?;
+    }
+
+    mut Vec<(String, u64)> found = Vec::new();
+    mut Vec<PathBuf> waiting = Vec::from([top.clone()]);
+
+    while(Some(PathBuf folder) = waiting.pop()) {
+        for(std::io::Result<fs::DirEntry> entry in fs::read_dir(&folder)?) {
+            PathBuf path = entry?.path();
+
+            if(path.is_dir()) {
+                waiting.push(path);
+            } else {
+                String name = path.strip_prefix(&top).map_or(String::new(), (&std::path::Path p) -> p.to_string_lossy().into_owned());
+
+                found.push((name, fs::metadata(&path)?.len()));
+            }
+        }
+    }
+    found.sort();
+
+    usize files = found.len();
+    mut u64 total = 0;
+    mut usize deepest = 0;
+
+    for((String name, u64 size) in found) {
+        println!("{name} {size}");
+        total += size;
+        deepest = deepest.max(name.matches('/').count());
+    }
+    println!("{files} files, {total} bytes, deepest {deepest}");
+    fs::remove_dir_all(&top)?;
+    println!("folder gone: {}", !top.exists());
+
+    return(Ok(void));
+}

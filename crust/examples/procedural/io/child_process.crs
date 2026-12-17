@@ -1,0 +1,38 @@
+// expect: sort gave: apple, banana, cherry|wc counted 3 lines|no-such-program: not found
+// Child processes, procedural: the program starts other programs, as a shell does. sort gets three words on its
+// stdin through a pipe and its stdout is read back; wc -l counts the same lines. Starting a program that does not
+// exist is an error you can look at (its kind is NotFound), not a crash.
+// 자식 프로세스를 절차형으로. 프로그램이 셸처럼 다른 프로그램을 띄운다. sort 는 파이프로 stdin 에 단어 셋을 받고, 그
+// stdout 을 다시 읽는다. wc -l 은 같은 줄을 센다. 없는 프로그램을 띄우는 것은 들여다볼 수 있는 에러이지(종류는
+// NotFound), 멈춤이 아니다.
+
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+const &str WORDS = "cherry\napple\nbanana\n";
+
+std::io::Result<void> main() {
+    println!("sort gave: {}", run("sort", &[], WORDS)?.lines().collect::<Vec<&str>>().join(", "));
+    println!("wc counted {} lines", run("wc", &["-l"], WORDS)?.trim());
+
+    switch(run("no-such-program", &[], "")) {
+        Ok(String _) => { println!("no-such-program: it ran"); }
+        Err(std::io::Error e) => { println!("no-such-program: {}", (e.kind() == std::io::ErrorKind::NotFound => "not found" else "failed")); }
+    }
+
+    return(Ok(void));
+}
+
+// Starts the program, writes the input to its stdin, waits, and gives back its stdout.
+// 프로그램을 띄워 입력을 stdin 에 쓰고, 기다렸다가, 그 stdout 을 돌려준다.
+std::io::Result<String> run(&str program, &[&str] args, &str input) {
+    mut std::process::Child child = Command::new(program).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
+
+    require mut std::process::ChildStdin stdin = child.stdin.take() {
+        stdin.write_all(input.as_bytes())?;
+    }
+
+    std::process::Output output = child.wait_with_output()?;
+
+    return(Ok(String::from_utf8_lossy(&output.stdout).into_owned()));
+}

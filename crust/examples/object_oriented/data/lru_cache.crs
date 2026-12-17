@@ -1,0 +1,80 @@
+// expect: get a: miss, load 1|get b: miss, load 2|get a: hit 1|get c: miss, load 3, drop b|get b: miss, load 2, drop a|get c: hit 3|kept (newest first): c b
+// A cache that keeps the last used, object-oriented: Lru<K, V> is a generic type with a room size and a loader
+// function. get() answers what happened (a Lookup: hit, or miss with what was dropped), so the caller can tell
+// the story without looking inside. Keys and values can be any types that can be copied and compared.
+// 최근에 쓴 것을 남기는 캐시를 객체지향으로. Lru<K, V> 는 자리 크기와 불러오는 함수를 가진 제네릭 타입이다. get() 은
+// 무슨 일이 있었는지를 답한다(Lookup: 맞음, 또는 빗나감과 내보낸 것). 그래서 부르는 쪽은 안을 들여다보지 않고 이야기를
+// 할 수 있다. 키와 값은 복사하고 견줄 수 있는 어떤 타입이든 된다.
+
+use std::collections::HashMap;
+use std::hash::Hash;
+
+variant Lookup<K, V> {
+    Hit(V),
+    Miss {
+        V loaded;
+        Option<K> dropped;
+    },
+}
+
+struct Lru<K, V> {
+    usize room;
+    V fn(K) load;
+    Vec<K> order;
+    HashMap<K, V> values;
+}
+
+impl<Copy + Eq + Hash K, Copy V> Lru<K, V> {
+    Lru<K, V> new(usize room, V fn(K) load) {
+        return(Lru { room, load, order = Vec::new(), values = HashMap::new() });
+    }
+
+    Lookup<K, V> get(&mut self, K key) {
+        require V value = self.values.get(&key).copied() {
+            self.touch(key);
+            return(Lookup::Hit(value));
+        }
+
+        V loaded = (self.load)(key);
+        Option<K> dropped = (self.order.len() == self.room => self.order.pop() else None);
+
+        require K oldest = dropped { self.values.remove(&oldest); }
+        self.order.insert(0, key);
+        self.values.insert(key, loaded);
+
+        return(Lookup::Miss { loaded, dropped });
+    }
+
+    // The key moves to the front: it is now the most lately used.
+    // 키를 앞으로 옮긴다. 이제 가장 최근에 쓴 것이다.
+    void touch(&mut self, K key) {
+        self.order.retain((&K kept) -> *kept != key);
+        self.order.insert(0, key);
+    }
+
+    &[K] newest_first(&self) {
+        return(&self.order);
+    }
+}
+
+void main() {
+    mut Lru<char, u32> cache = Lru::new(2, (char key) -> key as u32 - 'a' as u32 + 1);
+
+    for(char key in ['a', 'b', 'a', 'c', 'b', 'c']) {
+        switch(cache.get(key)) {
+            Lookup::Hit(u32 value) => { println!("get {key}: hit {value}"); }
+            Lookup::Miss { u32 loaded, dropped = None } => { println!("get {key}: miss, load {loaded}"); }
+            Lookup::Miss { u32 loaded, dropped = Some(char oldest) } => {
+                println!("get {key}: miss, load {loaded}, drop {oldest}");
+            }
+        }
+    }
+
+    mut String kept = String::new();
+
+    for(&char key in cache.newest_first()) {
+        kept.push(' ');
+        kept.push(*key);
+    }
+    println!("kept (newest first):{kept}");
+}

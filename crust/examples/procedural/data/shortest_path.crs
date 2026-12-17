@@ -1,0 +1,70 @@
+// expect: to B: 7 via A-B|to C: 9 via A-C|to D: 20 via A-C-D|to E: 20 via A-C-F-E|to F: 11 via A-C-F
+// Shortest paths, procedural: Dijkstra's method as it is written in a C book. The roads are a table of distances
+// between six towns (0 means no road). Each round settles the nearest town not yet settled and lets it shorten the
+// way to its neighbours; `previous` remembers where each best way came from, so a path is read back from the end.
+// 최단 경로를 절차형으로. C 책에 나오는 대로의 다익스트라 방법이다. 길은 여섯 마을 사이 거리의 테이블이다(0 은 길이
+// 없다는 뜻). 라운드마다 아직 정하지 않은 가장 가까운 마을을 정하고, 그 마을이 이웃으로 가는 길을 줄이게 한다.
+// previous 는 가장 좋은 길이 어디서 왔는지 기억하니, 경로는 끝에서부터 거꾸로 읽는다.
+
+const usize TOWNS = 6;
+const char NAMES[TOWNS] = ['A', 'B', 'C', 'D', 'E', 'F'];
+
+const u32 ROADS[TOWNS][TOWNS] = [
+    [0, 7, 9, 0, 0, 14],
+    [7, 0, 10, 15, 0, 0],
+    [9, 10, 0, 11, 0, 2],
+    [0, 15, 11, 0, 6, 0],
+    [0, 0, 0, 6, 0, 9],
+    [14, 0, 2, 0, 9, 0],
+];
+
+const u32 FAR = u32::MAX;
+
+void main() {
+    mut u32 distance[TOWNS] = {FAR};
+    mut usize previous[TOWNS] = {TOWNS};
+    mut bool settled[TOWNS] = {false};
+
+    distance[0] = 0;
+    for(usize _ in 0..TOWNS) {
+        usize nearest = nearest_open(&distance, &settled);
+
+        if(nearest == TOWNS) { break; }
+        settled[nearest] = true;
+        for(usize next in 0..TOWNS) {
+            u32 road = ROADS[nearest][next];
+
+            if(road > 0 && !settled[next] && distance[nearest] + road < distance[next]) {
+                distance[next] = distance[nearest] + road;
+                previous[next] = nearest;
+            }
+        }
+    }
+    for(usize town in 1..TOWNS) {
+        println!("to {}: {} via {}", NAMES[town], distance[town], path_to(&previous, town));
+    }
+}
+
+// The town with the smallest distance that is not settled yet; TOWNS when none is left within reach.
+// 아직 정하지 않은 마을 가운데 거리가 가장 작은 것. 닿을 곳이 남지 않으면 TOWNS.
+usize nearest_open(&[u32] distance, &[bool] settled) {
+    mut usize nearest = TOWNS;
+
+    for(usize town in 0..TOWNS) {
+        if(!settled[town] && distance[town] != FAR && (nearest == TOWNS || distance[town] < distance[nearest])) { nearest = town; }
+    }
+
+    return(nearest);
+}
+
+String path_to(&[usize] previous, usize town) {
+    mut Vec<char> names = Vec::new();
+    mut usize at = town;
+
+    while(at != TOWNS) {
+        names.insert(0, NAMES[at]);
+        at = previous[at];
+    }
+
+    return(names.iter().map((&char name) -> name.to_string()).collect::<Vec<String>>().join("-"));
+}

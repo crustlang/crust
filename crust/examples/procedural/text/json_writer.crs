@@ -1,0 +1,88 @@
+// expect: {"name":"crust","version":1,"tags":["c","rust"],"stable":false,"note":"says \"hi\"\n","owner":null}|{|  "name": "crust",|  "version": 1,|  "tags": [|    "c",|    "rust"|  ],|  "stable": false,|  "note": "says \"hi\"\n",|  "owner": null|}
+// A JSON writer, procedural: a JSON value is a variant (null, bool, number, text, list, object) and one recursive
+// function writes it into a String. Text is escaped (quote, backslash, newline, tab and other control characters).
+// With an indent width of 0 it writes everything on one line; otherwise every item gets a line of its own.
+// JSON 쓰기를 절차형으로. JSON 값은 variant 이고(null, bool, 수, 글, 목록, 객체), 재귀 함수 하나가 그것을 String 에
+// 쓴다. 글은 이스케이프한다 (따옴표, 역슬래시, 줄바꿈, 탭, 그 밖의 제어 문자). 들여쓰기 폭이 0 이면 모두 한 줄에 쓰고,
+// 아니면 항목마다 제 줄을 갖는다.
+
+variant Json {
+    Null,
+    Bool(bool),
+    Number(i64),
+    Text(String),
+    List(Vec<Json>),
+    Object(Vec<(String, Json)>),
+}
+
+void main() {
+    Json project = Json::Object(Vec::from([
+        (String::from("name"), Json::Text(String::from("crust"))),
+        (String::from("version"), Json::Number(1)),
+        (String::from("tags"), Json::List(Vec::from([Json::Text(String::from("c")), Json::Text(String::from("rust"))]))),
+        (String::from("stable"), Json::Bool(false)),
+        (String::from("note"), Json::Text(String::from("says \"hi\"\n"))),
+        (String::from("owner"), Json::Null),
+    ]));
+    mut String compact = String::new();
+    mut String pretty = String::new();
+
+    write(&mut compact, &project, 0, 0);
+    write(&mut pretty, &project, 2, 0);
+    println!("{compact}");
+    println!("{pretty}");
+}
+
+void write(&mut String out, &Json value, usize width, usize depth) {
+    switch(value) {
+        Json::Null => { out.push_str("null"); }
+        Json::Bool(&bool b) => { out.push_str((*b => "true" else "false")); }
+        Json::Number(&i64 n) => { out.push_str(&n.to_string()); }
+        Json::Text(&String text) => { write_text(out, text); }
+        Json::List(&Vec<Json> items) => {
+            out.push('[');
+            for(usize i in 0..items.len()) {
+                if(i > 0) { out.push(','); }
+                new_line(out, width, depth + 1);
+                write(out, &items[i], width, depth + 1);
+            }
+            if(!items.is_empty()) { new_line(out, width, depth); }
+            out.push(']');
+        }
+        Json::Object(&Vec<(String, Json)> fields) => {
+            out.push('{');
+            for(usize i in 0..fields.len()) {
+                if(i > 0) { out.push(','); }
+                new_line(out, width, depth + 1);
+                write_text(out, &fields[i].0);
+                out.push_str((width > 0 => ": " else ":"));
+                write(out, &fields[i].1, width, depth + 1);
+            }
+            if(!fields.is_empty()) { new_line(out, width, depth); }
+            out.push('}');
+        }
+    }
+}
+
+// A line break and the indent for depth; nothing at all when width is 0.
+// 줄바꿈과 depth 만큼의 들여쓰기. width 가 0 이면 아무것도 없다.
+void new_line(&mut String out, usize width, usize depth) {
+    if(width == 0) { return; }
+    out.push('\n');
+    out.push_str(&" ".repeat(width * depth));
+}
+
+void write_text(&mut String out, &str text) {
+    out.push('"');
+    for(char c in text.chars()) {
+        switch(c) {
+            '"' => { out.push_str("\\\""); }
+            '\\' => { out.push_str("\\\\"); }
+            '\n' => { out.push_str("\\n"); }
+            '\t' => { out.push_str("\\t"); }
+            _ if (c as u32) < 0x20 => { out.push_str(&format!("\\u{:04x}", c as u32)); }
+            _ => { out.push(c); }
+        }
+    }
+    out.push('"');
+}

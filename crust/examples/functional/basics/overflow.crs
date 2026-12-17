@@ -1,0 +1,36 @@
+// expect: checked: 230, then 230 + 30 does not fit|wrapping: 230 4 34|saturating: 230 255 255
+// Overflow, functional: the three ways are plain functions of the same shape, u8 and u8 to Option<u8>, kept in a list
+// with their names (wrapping and saturating always answer Some). successors runs a way from the start value until it
+// answers None, take(3) keeps three steps, and a line says whether the run stopped early.
+// 넘침을 함수형으로. 세 방법은 같은 모양의 그냥 함수다: u8 과 u8 에서 Option<u8> 로. 이름과 함께 목록에
+// 든다(wrapping 과 saturating 은 늘 Some 으로 답한다). successors 가 시작 값에서 방법을 None 이 나올 때까지 돌리고,
+// take(3) 이 세 걸음을 남기며, 한 줄이 일찍 멈췄는지를 말한다.
+
+const u8 START = 200;
+const u8 STEP = 30;
+
+void main() {
+    (&str, Option<u8> fn(u8, u8)) ways[3] = [("checked", u8::checked_add), ("wrapping", wrapping), ("saturating", saturating)];
+
+    ways.into_iter().for_each(((&str name, Option<u8> fn(u8, u8) way)) -> println!("{name}:{}", run(way)));
+}
+
+Option<u8> wrapping(u8 value, u8 step) {
+    return(Some(value.wrapping_add(step)));
+}
+
+Option<u8> saturating(u8 value, u8 step) {
+    return(Some(value.saturating_add(step)));
+}
+
+// Three steps from START, or fewer and the reason when the way gives up.
+// START 에서 세 걸음, 또는 방법이 손을 들면 더 적은 걸음과 까닭.
+String run(Option<u8> fn(u8, u8) way) {
+    Vec<u8> values = std::iter::successors(way(START, STEP), (&u8 v) -> way(*v, STEP)).take(3).collect();
+    String shown = values.iter().map((&u8 v) -> format!(" {v}")).collect();
+
+    return(choose(values.len()) {
+        3 => shown,
+        _ => format!("{shown}, then {} + {STEP} does not fit", values.last().copied().unwrap_or(START)),
+    });
+}

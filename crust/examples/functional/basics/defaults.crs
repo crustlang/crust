@@ -1,0 +1,48 @@
+// expect: default: 127.0.0.1:8080, 4 workers, debug off|dev: 127.0.0.1:3000, 4 workers, debug on|live: 0.0.0.0:80, 16 workers, debug off|bad: port 0 is not allowed
+// Defaults, functional: a change to the settings is a function from old settings to new ones, written with the struct
+// update form { field = value, ...old }. A configuration is a list of such changes folded over the defaults, so dev
+// and live are data, not code. The check is a chain of Results: the first rule that fails gives the error.
+// 기본값을 함수형으로. 설정 바꾸기는 옛 설정에서 새 설정으로 가는 함수이고, 구조체 갱신 형태 { 필드 = 값, ...old } 로
+// 쓴다. 구성은 그런 바꿈들의 목록을 기본값 위로 fold 한 것이다. 그래서 dev 와 live 는 코드가 아니라 데이터다. 검사는
+// Result 사슬이다: 처음 실패하는 규칙이 에러를 준다.
+
+#[derive(Clone, Copy)]
+struct Settings {
+    &'static str host;
+    u16 port;
+    u32 workers;
+    bool debug;
+}
+
+const Settings DEFAULTS = Settings { host = "127.0.0.1", port = 8080, workers = 4, debug = false };
+
+variant Change {
+    Host(&'static str),
+    Port(u16),
+    Workers(u32),
+    Debug(bool),
+}
+
+void main() {
+    [("default", Vec::new()), ("dev", Vec::from([Change::Port(3000), Change::Debug(true)])),
+        ("live", Vec::from([Change::Host("0.0.0.0"), Change::Port(80), Change::Workers(16)])), ("bad", Vec::from([Change::Port(0)]))]
+        .into_iter()
+        .map(((&str name, Vec<Change> changes)) -> format!("{name}: {}", checked(changes.iter().fold(DEFAULTS, applied))
+            .map_or_else((String why) -> why, (Settings s) -> format!("{}:{}, {} workers, debug {}", s.host, s.port, s.workers, (s.debug => "on" else "off")))))
+        .for_each((String line) -> println!("{line}"));
+}
+
+Settings applied(Settings old, &Change change) {
+    return(choose(change) {
+        Change::Host(&&str host) => Settings { host = *host, ...old },
+        Change::Port(&u16 port) => Settings { port = *port, ...old },
+        Change::Workers(&u32 workers) => Settings { workers = *workers, ...old },
+        Change::Debug(&bool debug) => Settings { debug = *debug, ...old },
+    });
+}
+
+Result<Settings, String> checked(Settings s) {
+    return(Ok(s)
+        .and_then((Settings s) -> (s.port != 0 => Ok(s) else Err(String::from("port 0 is not allowed"))))
+        .and_then((Settings s) -> (s.workers != 0 => Ok(s) else Err(String::from("at least one worker is needed")))));
+}

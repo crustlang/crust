@@ -1,0 +1,25 @@
+// expect: A Joon 92|A Sora 92|A Ara 75|B Hyun 95|B Dae 88|B Mina 88|top of each class: A Joon, B Hyun
+// Sorting by several keys, functional: the sort key is a tuple, and tuples compare field by field, so (class,
+// Reverse(score), name) says the whole order in one value. The students are collected into a BTreeSet ordered by
+// that key, and the leaders are the first of each class, found by chunk_by on the sorted list.
+// 여러 키로 정렬을 함수형으로. 정렬 키는 튜플이고, 튜플은 필드마다 차례로 견준다. 그래서 (반, Reverse(점수), 이름) 이
+// 값 하나로 차례 전체를 말한다. 학생들은 그 키로 정렬되는 BTreeSet 으로 collect 하고, 1 등은 정렬된 목록에서
+// chunk_by 로 찾은 반마다 첫 학생이다.
+
+use std::cmp::Reverse;
+use std::collections::BTreeSet;
+
+void main() {
+    Vec<(char, Reverse<u32>, &str)> sorted = [("Mina", 'B', 88), ("Joon", 'A', 92), ("Sora", 'A', 92), ("Hyun", 'B', 95), ("Ara", 'A', 75), ("Dae", 'B', 88)]
+        .into_iter()
+        .map(((&str name, char class, u32 score)) -> (class, Reverse(score), name))
+        .collect::<BTreeSet<(char, Reverse<u32>, &str)>>()
+        .into_iter()
+        .collect();
+
+    sorted.iter().for_each((&(char, Reverse<u32>, &str) s) -> println!("{} {} {}", s.0, s.2, s.1.0));
+    println!("top of each class: {}", sorted.chunk_by((&(char, Reverse<u32>, &str) a, &(char, Reverse<u32>, &str) b) -> a.0 == b.0)
+        .map((&[(char, Reverse<u32>, &str)] class) -> format!("{} {}", class[0].0, class[0].2))
+        .collect::<Vec<String>>()
+        .join(", "));
+}

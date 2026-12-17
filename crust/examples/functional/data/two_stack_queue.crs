@@ -1,0 +1,49 @@
+// expect: dequeued: 1 2 3 4, then none|items moved between the stacks: 4, one move per item
+// A queue from two stacks, functional: the classic persistent queue. A queue is a pair of lists, front and back, and
+// every operation gives back a new queue: enqueue puts the item on the back list, dequeue takes from the front list,
+// and only when the front is empty is the back turned round into a new front. The moves are counted in the value too.
+// 스택 둘로 큐를 함수형으로. 고전적인 바뀌지 않는 큐다. 큐는 목록 한 쌍(앞과 뒤)이고, 연산마다 새 큐를 돌려준다:
+// enqueue 는 항목을 뒤 목록에 얹고, dequeue 는 앞 목록에서 가져가며, 앞이 비었을 때만 뒤를 뒤집어 새 앞으로 삼는다.
+// 옮긴 수도 값 안에 센다.
+
+struct Queue {
+    Vec<i32> front;
+    Vec<i32> back;
+    usize moved;
+}
+
+void main() {
+    Queue start = Queue { front = Vec::new(), back = Vec::new(), moved = 0 };
+    Queue three = [1, 2, 3].into_iter().fold(start, enqueued);
+    (Option<i32> first, Queue rest) = dequeued(three);
+    (Vec<i32> all, Queue empty) = drained(enqueued(rest, 4), first.into_iter().collect());
+    (Option<i32> nothing, Queue last) = dequeued(empty);
+
+    println!("dequeued: {}, then {}", all.iter().map((&i32 n) -> n.to_string()).collect::<Vec<String>>().join(" "),
+        (nothing.is_none() => "none" else "more"));
+    println!("items moved between the stacks: {}, one move per item", last.moved);
+}
+
+Queue enqueued(Queue q, i32 item) {
+    return(Queue { back = q.back.into_iter().chain(std::iter::once(item)).collect(), ...q });
+}
+
+// The oldest item and the queue without it; the back list is turned into the front only when the front is empty.
+// 가장 오래된 항목과 그것을 뺀 큐. 앞이 비었을 때만 뒤 목록을 앞으로 돌린다.
+(Option<i32>, Queue) dequeued(Queue q) {
+    Queue ready = (q.front.is_empty() => Queue { front = q.back.iter().rev().copied().collect(), back = Vec::new(), moved = q.moved + q.back.len() } else q);
+
+    Option<i32> item = ready.front.last().copied();
+    usize keep = ready.front.len().saturating_sub(1);
+
+    return((item, Queue { front = ready.front[..keep].to_vec(), ...ready }));
+}
+
+(Vec<i32>, Queue) drained(Queue q, Vec<i32> taken) {
+    (Option<i32> next, Queue rest) = dequeued(q);
+
+    return(choose(next) {
+        Some(i32 item) => drained(rest, taken.into_iter().chain(std::iter::once(item)).collect()),
+        None => (taken, rest),
+    });
+}

@@ -1,0 +1,38 @@
+// expect: run backup (priority 3, came 2nd)|run deploy (priority 3, came 5th)|run email (priority 2, came 1st)|run report (priority 2, came 4th)|run cleanup (priority 1, came 3rd)|5 tasks done
+// A scheduler, procedural: tasks wait in a binary heap, which always hands out its largest item first. Each item is
+// a tuple (priority, Reverse(arrival), name), compared left to right, so the most urgent task runs first and, among
+// equally urgent ones, the one that came first. A loop pops until the heap is empty.
+// 스케줄러를 절차형으로. 일은 이진 힙에서 기다리고, 힙은 늘 가장 큰 것을 먼저 내준다. 항목마다 (우선순위,
+// Reverse(도착), 이름) 튜플이고 왼쪽부터 견준다. 그래서 가장 급한 일이 먼저, 급하기가 같으면 먼저 온 일이 먼저 돈다.
+// 루프가 힙이 빌 때까지 꺼낸다.
+
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+void main() {
+    mut BinaryHeap<(u8, Reverse<usize>, &str)> waiting = BinaryHeap::new();
+
+    for((usize arrival, (&str name, u8 priority)) in [("email", 2), ("backup", 3), ("cleanup", 1), ("report", 2), ("deploy", 3)].into_iter().enumerate()) {
+        waiting.push((priority, Reverse(arrival + 1), name));
+    }
+
+    mut usize done = 0;
+
+    while(Some((u8 priority, Reverse(usize arrival), &str name)) = waiting.pop()) {
+        println!("run {name} (priority {priority}, came {})", ordinal(arrival));
+        done += 1;
+    }
+    println!("{done} tasks done");
+}
+
+// 1st, 2nd, 3rd, 4th …
+String ordinal(usize number) {
+    &str suffix = choose(number % 10) {
+        1 if number % 100 != 11 => "st",
+        2 if number % 100 != 12 => "nd",
+        3 if number % 100 != 13 => "rd",
+        _ => "th",
+    };
+
+    return(format!("{number}{suffix}"));
+}

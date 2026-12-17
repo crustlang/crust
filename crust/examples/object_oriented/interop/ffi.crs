@@ -83,7 +83,7 @@ c_int c_abs(c_int n) {
 void main() {
     CText name = CText::new("crust");
     CText digits = CText::new("123abc");
-    mut CNumbers numbers = CNumbers { items = vec![5, 3, 8, 1, 9, 2] };
+    mut CNumbers numbers = CNumbers { items = Vec::from([5, 3, 8, 1, 9, 2]) };
 
     println!("strlen(crust) = {}", name.len());
     println!("abs(-42) = {}", c_abs(-42));

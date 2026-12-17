@@ -1,0 +1,61 @@
+// expect: 200: 4|404: 1|500: 1|slowest: GET /report 840 ms|/home avg 30 ms (2)|/login avg 115 ms (2)|/report avg 840 ms (1)|/missing avg 5 ms (1)|unreadable lines: 1
+// A log summary, procedural: each line is "METHOD PATH STATUS MILLISECONDS". The lines are split on spaces and
+// counted three ways at once: requests per status, the slowest request, and the time per path (summed with a count,
+// so the average comes at the end). A line that does not split into four good fields is counted as unreadable. The
+// paths keep the order they first appeared in.
+// 기록 요약을 절차형으로. 줄마다 "METHOD PATH STATUS MILLISECONDS" 다. 줄을 빈칸으로 나눠 한꺼번에 세 가지를 센다:
+// 상태별 요청 수, 가장 느린 요청, 경로별 시간(합과 횟수로 모아 끝에서 평균을 낸다). 좋은 칸 넷으로 나뉘지 않는 줄은 못
+// 읽은 줄로 센다. 경로는 처음 나온 차례를 지킨다.
+
+use std::collections::BTreeMap;
+
+const &str LOG = "GET /home 200 25
+POST /login 200 120
+GET /report 200 840
+GET /home 200 35
+POST /login 500 110
+GET /missing 404 5
+garbage line";
+
+void main() {
+    mut BTreeMap<u16, usize> statuses = BTreeMap::new();
+    mut Vec<(String, u64, usize)> paths = Vec::new();
+    mut Option<(String, String, u64)> slowest = None;
+    mut usize unreadable = 0;
+
+    for(&str line in LOG.lines()) {
+        Vec<&str> fields = line.split(' ').collect();
+
+        if(fields.len() != 4) {
+            unreadable += 1;
+            continue;
+        }
+        require u16 status = fields[2].parse::<u16>().ok() else {
+            unreadable += 1;
+            continue;
+        }
+        require u64 millis = fields[3].parse::<u64>().ok() else {
+            unreadable += 1;
+            continue;
+        }
+
+        *statuses.entry(status).or_insert(0) += 1;
+        if(slowest.as_ref().is_none_or((&(String, String, u64) seen) -> millis > seen.2)) {
+            slowest = Some((fields[0].to_string(), fields[1].to_string(), millis));
+        }
+        switch(paths.iter_mut().find((&&mut (String, u64, usize) entry) -> entry.0 == fields[1])) {
+            Some(&mut (String, u64, usize) entry) => {
+                entry.1 += millis;
+                entry.2 += 1;
+            }
+            None => { paths.push((fields[1].to_string(), millis, 1)); }
+        }
+    }
+
+    for((&u16 status, &usize count) in statuses.iter()) { println!("{status}: {count}"); }
+    require (String method, String path, u64 millis) = slowest { println!("slowest: {method} {path} {millis} ms"); }
+    for(&(String, u64, usize) entry in paths.iter()) {
+        println!("{} avg {} ms ({})", entry.0, entry.1 / entry.2 as u64, entry.2);
+    }
+    println!("unreadable lines: {unreadable}");
+}
