@@ -562,7 +562,18 @@ NodeId valueParameter(&mut Parser parser) {
             parser.at++;
         }
 
+        usize typeStart = parser.at;
         declared = Some(typeNode(parser));
+
+        // Iterator<Item = u32> impl numbers: impl and dyn go in front of the trait, as in a return type.
+        // impl 과 dyn 은 반환 타입에서처럼 트레이트 앞에 온다.
+        if((textAt(parser) in ["impl", "dyn"]) && parser.at + 1 < parser.tokens.len() && parser.tokens[parser.at + 1].kind == Kind::Identifier) {
+            usize word = parser.at;
+            usize name = parser.at + 1;
+            String written = format!("{} {} {}", textAt(parser), &parser.source[parser.tokens[typeStart].start..parser.tokens[word - 1].end], textOf(parser, parser.tokens[name]));
+            reportFix(parser, typeStart, name, words("impl 과 dyn 은 트레이트 앞에 씁니다", "impl and dyn go in front of the trait"), words("이렇게 씁니다", "write it like this"), Some(written));
+            parser.at = name;
+        }
 
         if(isKindAt(parser, Kind::Identifier) && textAt(parser) != "_" && (nextText(parser) in [",", ")", "["])) {
             Token name = expectName(parser);

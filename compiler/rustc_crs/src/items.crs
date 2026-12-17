@@ -11,7 +11,7 @@
 //   implItem()       impl<…> [Trait for] Type { … }                   (타입에 함수 붙이기)
 use crate::generics::{boundList, genericParams, whereClause};
 use crate::parser::{add, arrayType, expect, expectName, expression, function, initial, isAt, isKindAt, nextText, report, reportFix, skipGroup, textAt, textOf, topLevel, words, ABOVE_ASSIGNMENT, Parser};
-use crate::token::{Kind, Token};
+use crate::token::{Kind, Token, KEYWORDS};
 use crate::tree::{Node, NodeId};
 use crate::types::{isFunction, isNameLast, typeNode};
 
@@ -525,12 +525,57 @@ NodeId innerItem(&mut Parser parser, bool asked) {
     } else if(isMacroItem(parser) || isCalledMacro(parser)) {
         found = macroItem(parser);
     } else {
-        report(parser, words("이 블록 안에는 함수, const, static, typedef 가 옵니다", "only functions, const, static and typedef can go in this block"));
-        found = add(parser, Node::Invalid { token = parser.tokens[parser.at] });
-        parser.at++;
+        found = unknownItem(parser);
     }
 
     return(found);
+}
+
+// Something that is no item of this block. One error for it, and then the reader goes on past its end (a ; or
+// a { } group), so one mistake gives one message. A crust word where a function's name goes is told as such:
+// Run with(self) { … } cannot be, since with is a word of the language.
+// 이 블록의 항목이 아닌 것. 에러를 하나 내고 그 끝(; 나 { } 묶음)까지 건너뛴다. 그래서 실수 하나에 메시지 하나다.
+// 함수 이름 자리에 crust 의 낱말이 오면 그렇다고 말한다: with 는 언어의 낱말이라 Run with(self) 는 안 된다.
+NodeId unknownItem(&mut Parser parser) {
+    Token first = parser.tokens[parser.at];
+    mut Option<usize> named = None;
+    mut usize look = parser.at;
+
+    while(named.is_none() && look + 1 < parser.tokens.len() && look < parser.at + 12 && (textOf(parser, parser.tokens[look]) in ["{", "}", ";"]) == false) {
+        if(textOf(parser, parser.tokens[look + 1]) == "(" && (textOf(parser, parser.tokens[look]) in KEYWORDS)) {
+            named = Some(look);
+        }
+        look++;
+    }
+
+    require usize name = named {
+        &str word = textOf(parser, parser.tokens[name]);
+        reportFix(parser, name, name, words(&format!("{word} 은 crust 의 낱말이라 이름으로 쓸 수 없습니다"), &format!("{word} is a word of crust and cannot be a name")), words("다른 이름을 씁니다", "pick another name"), None);
+    } else {
+        report(parser, words("이 블록 안에는 함수, const, static, typedef 가 옵니다", "only functions, const, static and typedef can go in this block"));
+    }
+
+    mut bool more = true;
+
+    while(more && parser.at < parser.tokens.len()) {
+        &str text = textAt(parser);
+
+        if(text in ["(", "["]) {
+            skipGroup(parser);
+        } else if(text == "{") {
+            skipGroup(parser);
+            more = false;
+        } else if(text == ";") {
+            parser.at++;
+            more = false;
+        } else if(text == "}") {
+            more = false;
+        } else {
+            parser.at++;
+        }
+    }
+
+    return(add(parser, Node::Invalid { token = first }));
 }
 
 // The first word, over a pub in front of it, is `word`.

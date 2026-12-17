@@ -1,0 +1,15 @@
+// error: with
+// with is a word of crust (the with (…) { } block), so it cannot name a method: one error says so.
+// with 은 crust 의 낱말(with (…) { } 블록)이라 메서드 이름이 될 수 없다. 에러 하나가 그렇게 말한다.
+struct Run { i32 sum; }
+
+impl Run {
+    Run with(self, i32 value) {
+        return(Run { sum = self.sum + value });
+    }
+}
+
+void main() {
+    Run r = Run { sum = 1 }.with(2);
+    println!("{}", r.sum);
+}

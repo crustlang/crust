@@ -1,0 +1,11 @@
+// error: impl
+// fix: impl Iterator<Item = i32> numbers
+// impl goes in front of the trait in a parameter, as in a return type; the fix puts it there.
+// 매개변수에서도 반환 타입에서처럼 impl 은 트레이트 앞에 온다. 고칠 방법이 그렇게 옮긴다.
+i32 total(Iterator<Item = i32> impl numbers) {
+    return(numbers.sum());
+}
+
+void main() {
+    println!("{}", total([1, 2].into_iter()));
+}
