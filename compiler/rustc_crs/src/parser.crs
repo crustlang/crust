@@ -1189,20 +1189,24 @@ Vec<NodeId> whileItems(&mut Parser parser) {
         }
     }
 
+    // A declaration alone is no test: a name always matches. With a condition or a pattern beside it, it names a
+    // value for them, as in with: while (auto parent = up[at], parent != at) { … }.
+    // 선언 하나만으로는 조건이 못 된다(이름은 늘 맞는다). 조건이나 패턴과 함께면 with 에서처럼 그들이 쓸 값에 이름을 붙인다.
+    if(items.len() == 1 && (parser.nodes[items[0]] is Node::Declaration { .. })) {
+        explain(parser, words("while 의 조건(while condition)에 이름 하나만 쓸 수는 없습니다. 이름 하나는 늘 맞아서 조건이 못 됩니다", "a while condition cannot be a single name: a lone name always matches"), words("패턴을 씁니다: while (Some(auto x) = 값)", "use a pattern: while (Some(auto x) = value)"));
+    }
+
     return(items);
 }
 
-// One item of a while: auto pattern = value, pattern = value, or a condition. A lone name is no test: it
-// always matches.
-// while 의 항목 하나: auto 패턴 = 값, 패턴 = 값, 또는 조건. 이름 하나는 늘 맞아서 조건이 못 된다.
+// One item of a while, as in with: a declaration, auto pattern = value, pattern = value, or a condition.
+// while 의 항목 하나. with 에서처럼 선언, auto 패턴 = 값, 패턴 = 값, 또는 조건.
 NodeId whileItem(&mut Parser parser) {
     NodeId found;
 
-    if(isAt(parser, "auto") || loneEqualBefore(parser, parser.at)) {
-        if(isAt(parser, "auto") && isDeclaration(parser)) {
-            explain(parser, words("while 의 조건(while condition)에 이름 하나만 쓸 수는 없습니다. 이름 하나는 늘 맞아서 조건이 못 됩니다", "a while condition cannot be a single name: a lone name always matches"), words("패턴을 씁니다: while (Some(auto x) = 값)", "use a pattern: while (Some(auto x) = value)"));
-        }
-
+    if(isDeclaration(parser)) {
+        found = declaration(parser);
+    } else if(isAt(parser, "auto") || loneEqualBefore(parser, parser.at)) {
         NodeId shape = (isAt(parser, "auto") => headPattern(parser) else pattern(parser));
 
         expect(parser, "=");
@@ -1234,6 +1238,59 @@ bool hasBindingAt(&Parser parser) {
     }
 
     return(found);
+}
+
+// Looks ahead after an arm's if: ( items ) right before the => , with a comma or a pattern = value inside? Then the
+// guard takes values out as with does. (a, b) == (c, d) => … stays a plain test: its ) is not followed by =>.
+// 갈래의 if 뒤를 미리 본다: => 바로 앞의 ( 항목들 ) 이고 안에 쉼표나 패턴 = 값이 있는가? 그러면 with 처럼 값을
+// 꺼내는 가드다. (a, b) == (c, d) => … 는 ) 뒤가 => 가 아니라서 그냥 조건으로 남는다.
+bool isGuardItems(&Parser parser) {
+    mut usize at = parser.at;
+    mut usize depth = 0;
+    mut bool comma = false;
+    mut bool more = isAt(parser, "(");
+
+    while(more && at < parser.tokens.len()) {
+        &str text = textOf(parser, parser.tokens[at]);
+
+        if(text in ["(", "[", "{"]) {
+            depth++;
+        } else if(text in [")", "]", "}"]) {
+            depth--;
+        } else if(depth == 1 && text == ",") {
+            comma = true;
+        }
+
+        more = depth > 0;
+        at++;
+    }
+
+    bool arrow = isAt(parser, "(") && at < parser.tokens.len() && textOf(parser, parser.tokens[at]) == "=>";
+
+    return(arrow && (comma || hasLoneEqual(parser, parser.at)));
+}
+
+// ( items ) of a guard, each as in with. The parser is at the ( .
+// 가드의 ( 항목들 ). 하나하나 with 에서처럼 읽는다. 파서는 ( 에 서 있다.
+NodeId guardItems(&mut Parser parser) {
+    mut Vec<NodeId> items = Vec::new();
+    mut bool more = true;
+
+    parser.at++;
+
+    while(more && parser.at < parser.tokens.len() && isAt(parser, ")") == false) {
+        items.push(withItem(parser));
+
+        if(isAt(parser, ",")) {
+            parser.at++;
+        } else {
+            more = false;
+        }
+    }
+
+    expect(parser, ")");
+
+    return(add(parser, Node::GuardItems { items }));
 }
 
 // Looks ahead, at a ( : is there an = of its own level before the ) that closes it?
@@ -1407,7 +1464,7 @@ NodeId arm(&mut Parser parser, bool valued) {
 
     if(isAt(parser, "if")) {
         parser.at++;
-        guard = Some(expression(parser, ABOVE_RANGE));
+        guard = Some((isGuardItems(parser) => guardItems(parser) else expression(parser, ABOVE_RANGE)));
     }
 
     expect(parser, "=>");
@@ -1474,16 +1531,24 @@ NodeId labelAfter(&mut Parser parser, NodeId found) {
     return(labeled);
 }
 
-// goto label; : the parser is at the goto.
-// 파서는 goto 에 서 있다.
+// goto label; or goto label(value); : the parser is at the goto. The value goes out of a labelled block that gives
+// one, as return(value) goes out of a function: Rust's break 'label value.
+// 파서는 goto 에 서 있다. 값은 값을 내는 라벨 블록에서 들고 나간다. return(값) 이 함수에서 나가듯이.
 NodeId gotoStatement(&mut Parser parser) {
     Token keyword = parser.tokens[parser.at];
+    mut Option<NodeId> value = None;
 
     parser.at++;
 
     Token label = expectName(parser);
 
-    return(add(parser, Node::Goto { keyword, label }));
+    if(isAt(parser, "(")) {
+        parser.at++;
+        value = Some(expression(parser, ABOVE_ASSIGNMENT));
+        expect(parser, ")");
+    }
+
+    return(add(parser, Node::Goto { keyword, label, value }));
 }
 
 // require …: the parser is at the require. See Require in tree.crs for its forms.

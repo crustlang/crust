@@ -1,0 +1,27 @@
+// expect: zero|small 3|big 42|none
+// goto arm(value) leaves the labelled block arm with a value, from inside any value block in it: Rust's
+// break 'arm value. Here the arm of the choose is the labelled block, so its yield and the goto leave it alike.
+// goto arm(값) 은 값을 들고 라벨 블록 arm 을 나간다. 안쪽의 어느 값 블록에서든 된다: Rust 의 break 'arm 값.
+// 여기서는 choose 의 갈래가 그 라벨 블록이라, 갈래의 yield 와 goto 가 똑같이 그 블록을 나간다.
+
+String kind_of(Option<u32> v) {
+    String said = choose(v) {
+        Some(auto n) => {
+            String size = choose(()) {
+                _ => {
+                    if(n == 0) { goto arm(String::from("zero")); }
+                    yield (n > 9 => String::from("big") else String::from("small"));
+                }
+            };
+            yield format!("{size} {n}");
+        } arm:
+        None => String::from("none"),
+    };
+    return(said);
+}
+
+void main() {
+    for(Option<u32> v in [Some(0), Some(3), Some(42), None]) {
+        println!("{}", kind_of(v));
+    }
+}

@@ -1570,7 +1570,8 @@ switch (tree) {                                     // 갈래 하나를 꺼내�
   갈래를 꺼내려면 switch (값) { 갈래(x) => { … } _ => {} }, Option과 Result는 require를 쓰세요".
 - **`while`은 조건 대신 `패턴 = 값`을 받을 수 있다.** `while (Some(auto x) = 값)`은 값이 패턴에 맞는 동안 돈다.
   Rust로는 `while let 패턴 = 값 { … }`다. 쉼표로 패턴과 조건을 여럿 이을 수 있고, 어느 자리에 와도 된다. 쓴 순서대로
-  따지며, 하나라도 안 맞으면 루프가 끝난다. Rust로는 `while a && let 패턴 = 값 && b { … }`다(45단계, 2026-12-17):
+  따지며, 하나라도 안 맞으면 루프가 끝난다. Rust로는 `while a && let 패턴 = 값 && b { … }`다(45단계, 2026-12-17). 2026-12-18부터는 `with`처럼 선언 항목도 받는다:
+  `while (auto parent = up[at], parent != at)`(시험 83). 선언 하나만 있으면 여전히 에러다:
   `while (at != start, Some(Cell before) = came_from[at])`는 `at != start`를 먼저 보고 나서 `came_from[at]`을 읽는다.
   패턴이 만든 이름은 그 뒤의 항목과 블록에서 쓴다. 전에는 패턴이 맨 앞에 하나만 올 수 있어서, 조건을 먼저 봐야 하는
   루프는 블록 안의 `require … else { break; }`로 돌아가야 했다.
@@ -1855,6 +1856,23 @@ end;
 
 ---
 
+### 10.4.1 갈래 가드에서 값 꺼내기 [구현, 2026-12-18]
+
+```c
+switch (found) {
+    Some(auto text) if (Ok(u32 n) = text.parse::<u32>(), n > 3) => { … }
+    Some(auto text) => { … }
+    None => { … }
+}
+```
+
+- 갈래 가드 `if` 뒤의 `( … )` 안에 쉼표나 `패턴 = 값`이 있고 그 `)` 바로 뒤가 `=>`이면, `with`의 항목들처럼 읽는다(선언,
+  패턴 = 값, 조건). Rust의 if-let 가드(1.95부터 안정) `Some(text) if let Ok(n) = text.parse() && n > 3 =>`로 그대로
+  내린다. `(a, b) == (1, 2) =>` 같은 가드는 `)` 뒤가 `=>`가 아니라서 그냥 조건으로 남는다. 새 낱말 없이 `with`의 항목
+  문법을 썼다(내가 정함, 형님: "규칙에 어긋나는 것만 이야기 하자").
+- 전에는 변환기가 이런 갈래를 중첩 `switch`와 `&`로 흉내 냈고, 그 바람에 바인딩 타입이 바뀌어 컴파일러 파일 둘이 .crs가
+  되지 못했다. 이제 변환기도 이 형태로 쓴다. 시험 84.
+
 ### 10.5 goto [구현, 2026-12-12]
 
 ```c
@@ -1981,6 +1999,28 @@ define shape($name:ident, $field:ident) {       // 항목도 된다
   부른 쪽 크레이트를 가리킨다). Rust로 되돌려 쓰는 bootstrap 묶음은 공식 Rust가 CRust 본문을 못 읽으니, 컴파일러 소스가
   `define`을 쓰게 되면 그쪽 길을 따로 낸다.
 - 예제: `examples/{procedural,object_oriented,functional}/basics/macros.crs`가 `define`으로 바뀌었다. 시험 81, 82, e36.
+
+### 10.5.1 값을 든 goto [구현, 2026-12-18]
+
+```c
+String said = choose (v) {
+    Some(auto n) => {
+        String size = choose (()) { _ => {
+            if (n == 0) { goto arm(String::from("zero")); }
+            yield (n > 9 => String::from("big") else String::from("small"));
+        } };
+        yield format!("{size} {n}");
+    } arm:
+    None => String::from("none"),
+};
+```
+
+- `goto 라벨(값);`은 라벨 블록에서 값을 들고 나간다. `return(값)`이 함수에서 나가듯이. Rust의 `break 'arm 값`이다. 안쪽에
+  다른 값 블록이 있어도 바로 그 라벨 블록을 나간다. 새 낱말 없이 `goto`와 `{ } 라벨:`을 넓혔다(내가 정함).
+- `choose` 갈래의 블록에 라벨이 붙으면 그 블록이 갈래 자신의 블록이라, 갈래의 `yield`와 `goto arm(값)`이 같은 블록을 나간다.
+- 전에는 변환기가 `break 'arm 값`을 가장 가까운 `yield`로 바꿨다. 중간에 값 블록이 끼면 엉뚱한 블록을 나가서, 컴파일러
+  파일 하나가 실패했고 작은 예에서는 **틀린 답**을 조용히 냈다(`zero`가 아니라 `zero 0`). 이제 `goto arm(값)`으로 쓴다.
+  시험 85.
 
 ## 11. Option, Result, async
 

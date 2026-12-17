@@ -979,7 +979,7 @@ impl<'a> State<'a> {
         self.space();
         require &auto guard = &arm.guard {
         self.word_space("if");
-        self.print_expr(&guard.cond, FixupContext::default());
+        self.print_guard(&guard.cond);
         self.space();
     }
 

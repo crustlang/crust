@@ -397,7 +397,9 @@ impl<'a> Bridge<'a> {
         auto span = pat.span;
         auto guard = guard.map((auto found) ->
                     {
-                    auto cond = self.expr(found);
+                    // if (Ok(u32 n) = v.parse(), n > 3): Rust's if-let guard; the typed names join the arm's lets.
+                    // Rust 의 if-let 가드. 타입 적은 이름은 갈래의 let 들에 더한다.
+                    auto cond = ((self.state.nodes[found] is Node::GuardItems { .. }) => self.guard_chain(found, &mut lets) else self.expr(found));
                     auto span_with_leading_if = cond.span;
                     return(Box::new(ast::Guard {
                             cond = *cond,
@@ -418,6 +420,31 @@ impl<'a> Bridge<'a> {
                 id = DUMMY_NODE_ID,
                 is_placeholder = false,
             });
+    }
+
+    // The items of a guard that takes values out, joined by &&: if let Ok(n) = v.parse() && n > 3, as in with.
+    // 값을 꺼내는 가드의 항목들을 && 로 잇는다. with 에서처럼.
+    Box<ast::Expr> guard_chain(&self, NodeId id, &mut Vec<ast::Stmt> lets) {
+        Vec<NodeId> items = choose(&self.state.nodes[id]) {
+                    Node::GuardItems { &auto items } => items.clone(),
+                    _ => Vec::new(),
+                };
+        mut Option<Box<ast::Expr>> test = None;
+
+        for(NodeId item in items.into_iter()) {
+            auto one = self.with_test(item, lets);
+            test =
+                Some(choose(test) {
+                            None => one,
+                            Some(auto before) => {
+                            auto joined = before.span.to(one.span);
+                            yield self.made(ExprKind::Binary(respan(one.span,
+                                        BinOpKind::And), before, one), joined);
+                        }
+                        });
+        }
+
+        return(test.unwrap_or_else(() -> self.psess.dcx().fatal("a guard with nothing in it")));
     }
 
     // Some(char c) if c.is_ascii_digit() => \"digit\": the arm body begins with let c: char = c; but only the
@@ -593,6 +620,13 @@ impl<'a> Bridge<'a> {
 
     // A choose arm: a value, or a block whose yield breaks out of it with the value.
     Box<ast::Expr> chosen_arm(&self, NodeId body, Vec<ast::Stmt> lets) {
+        // P => { …; goto arm(x); …; yield v; } arm: : the arm's own block carries the label, so the arm's yield
+        // and the goto with a value leave the same block, as Rust's 'arm: { …; break 'arm x; …; v }.
+        // 갈래의 블록에 라벨이 붙으면, 갈래의 yield 와 값을 든 goto 가 같은 블록에서 나간다.
+        (NodeId body, Option<Token> named) = choose(&self.state.nodes[body]) {
+                    Node::Labeled { &auto block, &auto label } if (self.state.nodes[*block] is Node::Block { .. }) => (*block, Some(*label)),
+                    _ => (body, None),
+                };
         if(&self.state.nodes[body] is Node::Block {
         ..
         }) {
@@ -600,15 +634,18 @@ impl<'a> Bridge<'a> {
         self.made_labels.set(number + 1);
         // The label takes its place from the block once it is made; place_of() would lower the block
         // early, before the label is there for its yield.
-        mut auto label = Ident::new(Symbol::intern(&format!("'crs_yield_{number}")),
-                self.nowhere());
+        mut auto label = choose(named) {
+                    Some(Token found) => self.label(found).ident,
+                    None => Ident::new(Symbol::intern(&format!("'crs_yield_{number}")), self.nowhere()),
+                };
         self.labels.borrow_mut().push(label);
         self.label_used.borrow_mut().push(false);
         mut auto block = self.inside_label(() -> self.block(body));
         self.labels.borrow_mut().pop();
-        auto used = self.label_used.borrow_mut().pop().unwrap_or(true) &&
-                still_breaks(&mut block, label);
-        label.span = block.span.shrink_to_lo();
+        auto used = named.is_some() || (self.label_used.borrow_mut().pop().unwrap_or(true) &&
+                still_breaks(&mut block, label));
+        if(named.is_some()) { self.label_used.borrow_mut().pop(); }
+        if(named.is_none()) { label.span = block.span.shrink_to_lo(); }
         for((auto at, auto found) in lets.into_iter().enumerate()) {
             block.stmts.insert(at, found);
         }
@@ -1383,6 +1420,17 @@ impl<'a> Bridge<'a> {
                         auto read = value.span;
                         auto span = pat.span.to(value.span);
                         yield (self.made(ExprKind::Let(pat, value, span, Recovered::No), span), read);
+                    }
+                        // auto parent = up[at]: let parent = up[at], as in with.
+                        Node::Declaration {
+                        ..
+                        } => {
+                        auto made = self.with_test(*item, lets);
+                        auto read = choose(&made.kind) {
+                                    ExprKind::Let(_, &auto value, _, _) => value.span,
+                                    _ => made.span,
+                                };
+                        yield (made, read);
                     }
                         _ => {
                         auto cond = self.expr(*item);
@@ -4295,12 +4343,13 @@ impl<'a> Bridge<'a> {
                             Some(self.label(*label))), span);
                 }
                     // goto done;  →  break 'done;
+                    // goto done(value);  →  break 'done value;
                     Node::Goto {
-                    &auto keyword, &auto label
+                    &auto keyword, &auto label, &auto value
                     } => {
                     auto span = self.span(*keyword).to(self.span(*label));
                     yield self.made(ExprKind::Break(Some(self.label(*label)),
-                            None), span);
+                            value.map((NodeId found) -> self.expr(found))), span);
                 }
                     Node::MacroCall {
                     &auto first, &auto last, &auto name, &auto arguments

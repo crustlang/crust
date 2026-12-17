@@ -1,0 +1,22 @@
+// expect: big 7|small 2|not a number: x|none|one two
+// An arm's guard may take values out, as with does: Some(auto text) if (Ok(u32 n) = text.parse::<u32>(), n > 3).
+// It is Rust's if-let guard. A guard like (a, b) == (1, 2) stays a plain test: its ) is not right before =>.
+// 갈래 가드도 with 처럼 값을 꺼낼 수 있다. Rust 의 if-let 가드다. (a, b) == (1, 2) 같은 가드는 ) 바로 뒤가 => 가 아니라서
+// 그냥 조건으로 남는다.
+
+void main() {
+    for(Option<&str> found in [Some("7"), Some("2"), Some("x"), None]) {
+        switch(found) {
+            Some(auto text) if (Ok(u32 n) = text.parse::<u32>(), n > 3) => { println!("big {n}"); }
+            Some(auto text) if (Ok(u32 n) = text.parse::<u32>()) => { println!("small {n}"); }
+            Some(auto text) => { println!("not a number: {text}"); }
+            None => { println!("none"); }
+        }
+    }
+    (u32, u32) pair = (1, 2);
+    String said = choose(pair) {
+        (auto a, auto b) if (a, b) == (1, 2) => String::from("one two"),
+        _ => String::from("other"),
+    };
+    println!("{said}");
+}

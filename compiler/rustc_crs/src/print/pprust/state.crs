@@ -237,6 +237,10 @@ pub struct State<'a> {
     /// The labelled blocks that give a value, inside out, and where that value goes: break 'a v is
     /// written as the value going there, then goto a.
     Vec<(rustc_span::Symbol, Sink)> label_sinks;
+    // The labels of choose arms whose own block is labelled ({ … } arm:): a break to one with a value is
+    // goto arm(value), which leaves that block from inside any value block in it.
+    // 갈래 블록 자체에 붙은 라벨들. 값을 든 break 는 goto arm(값) 이 되어 안쪽 값 블록을 건너 나간다.
+    Vec<rustc_span::Symbol> arm_labels;
 }
 
 const isize INDENT_UNIT = 4;
@@ -259,6 +263,7 @@ pub String print_crate<'a>(&'a SourceMap sm, &ast::Crate krate,
             in_trait = false,
             value_fn = false,
             label_sinks = Vec::new(),
+            arm_labels = Vec::new(),
         };
 
     print_crate_inner(&mut s, krate, is_expanded, edition, g);
@@ -280,6 +285,7 @@ pub String print_crate_as_interface(&ast::Crate krate, Edition edition,
             in_trait = false,
             value_fn = false,
             label_sinks = Vec::new(),
+            arm_labels = Vec::new(),
         };
 
     print_crate_inner(&mut s, krate, false, edition, g);
@@ -1213,6 +1219,7 @@ impl<'a> State<'a> {
             in_trait = false,
             value_fn = false,
             label_sinks = Vec::new(),
+            arm_labels = Vec::new(),
         });
     }
 

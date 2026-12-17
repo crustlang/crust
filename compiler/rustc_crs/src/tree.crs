@@ -322,7 +322,9 @@ pub variant Node {
     Required { NodeId pattern; NodeId value; },
     // goto label; : leaves the block with that label after it, and goes on below it.
     // 그 라벨이 뒤에 붙은 블록을 빠져나가 그 아래로 간다.
-    Goto { Token keyword; Token label; },
+    // goto done; or goto done(value); : out of the labelled block done, with a value when that block gives one.
+    // 라벨 블록 done 에서 빠져나간다. 그 블록이 값을 내면 값을 들고 나간다.
+    Goto { Token keyword; Token label; Option<NodeId> value; },
     // { … } label: a block that a goto can leave.
     // goto 가 빠져나갈 수 있는 블록.
     Labeled { NodeId block; Token label; },
@@ -348,6 +350,10 @@ pub variant Node {
     // One arm: [#[…]] pattern [if guard] => body.
     // 갈래 하나. 앞에 속성이 붙을 수 있다.
     Arm { Vec<NodeId> attributes; NodeId pattern; Option<NodeId> guard; NodeId body; },
+    // A guard that takes values out, as with does: Some(auto v) if (Ok(u32 n) = v.parse(), n > 3) => …. Each item
+    // is a declaration, a Take or a condition; it is Rust's if-let guard, if let Ok(n) = v.parse() && n > 3.
+    // with 처럼 값을 꺼내는 가드. 항목마다 선언, Take, 조건이다. Rust 의 if-let 가드다.
+    GuardItems { Vec<NodeId> items; },
     // const { value }: a value worked out while compiling, where any value goes, as Rust writes it.
     // 컴파일할 때 계산하는 값(Rust 처럼 쓴다). 값이 서는 곳 어디든 된다.
     ConstBlock { Token keyword; NodeId value; },

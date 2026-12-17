@@ -771,6 +771,11 @@ impl<'a> State<'a> {
                 self.print_unsafe_value(body);
                 self.word(",");
             }
+                // P => 'arm: { … } is the arm's own block with the label after it: { …; yield v; } arm:
+                // 갈래 자신의 블록에 라벨을 뒤에 붙인다.
+                Some(&auto body) if (body.kind is ast::ExprKind::Block(_, Some(_))) => {
+                self.print_arm_label_block(body);
+            }
                 Some(&auto body) => {
                     self.print_braced_tail(body, Sink::Yield);
                 }
@@ -789,9 +794,35 @@ impl<'a> State<'a> {
         self.marks = old;
         require &auto guard = &arm.guard {
         self.word(" if ");
-        self.print_expr(&guard.cond, FixupContext::default());
+        self.print_guard(&guard.cond);
     }
         self.word(" => ");
+    }
+
+    /// A guard: a plain test as it is; a chain with lets as the items of a with, if (Ok(auto n) = v.parse(), n > 3).
+    /// 가드: 그냥 조건은 그대로, let 이 섞인 사슬은 with 의 항목들로.
+    pub(crate) void print_guard(&mut self, &ast::Expr cond) {
+        mut Vec<&ast::Expr> parts = Vec::new();
+        flatten_and(cond, &mut parts);
+        if(flat_let_chain(&parts) == false) {
+            self.print_expr(cond, FixupContext::default());
+            return;
+        }
+        self.word("(");
+        for((usize at, &&ast::Expr part) in parts.iter().enumerate()) {
+            if(at > 0) { self.word(", "); }
+            switch(&part.kind) {
+                ast::ExprKind::Let(&auto pat, &auto scrutinee, ..) => {
+                    auto old = std::mem::replace(&mut self.marks, true);
+                    self.print_pat(pat);
+                    self.marks = old;
+                    self.word(" = ");
+                    self.print_expr(scrutinee, FixupContext::default());
+                }
+                _ => { self.print_expr(part, FixupContext::default()); }
+            }
+        }
+        self.word(")");
     }
 
     /// A value if: `(c => a else b)`, or `choose(c) { true => … false => … }` when a branch has statements.
@@ -1987,9 +2018,11 @@ Vec<rustc_span::Symbol> guard_names(&ast::Expr cond) {
 /// Does a match need its arms tried one after another (a let in a guard)?
 /// match 의 갈래를 차례로 시험해야 하는가(가드 안의 let).
 pub(crate) bool needs_arm_chain(&[ast::Arm] arms) {
+    // A guard that is a flat chain of lets and tests is written as items, if (P = v, c): no chain is needed.
+    // let 과 조건이 평평하게 이어진 가드는 항목으로 쓰니 사슬이 필요 없다.
     return(arms.iter().any((auto arm) ->
                     arm.guard.as_ref().is_some_and((auto guard) ->
-                            has_let(&guard.cond))));
+                            has_let(&guard.cond) && !guard_is_flat(&guard.cond))));
 }
 
 ast::Expr name_expr(&str name, rustc_span::Span span) {
@@ -2078,6 +2111,20 @@ impl<'a> State<'a> {
         self.word(":");
     }
 
+    /// A choose arm whose body is a labelled block: that block is the arm's own, { …; yield v; } arm:. A break
+    /// to it with a value is goto arm(value) (print_value_break).
+    /// 몸통이 라벨 블록인 choose 갈래: 그 블록이 갈래 자신의 것이다. 값을 든 break 는 goto arm(값) 이다.
+    void print_arm_label_block(&mut self, &ast::Expr body) {
+        switch(&body.kind) {
+            ast::ExprKind::Block(&auto blk, Some(&auto label)) => {
+                self.arm_labels.push(label.ident.name);
+                self.print_value_label_block(blk, label, Sink::Yield);
+                self.arm_labels.pop();
+            }
+            _ => {}
+        }
+    }
+
     /// break 'a v when 'a: { … } gives a value: the value goes where the block's value goes.
     /// 값을 내는 라벨 블록으로 가는 break 'a v.
     pub(crate) bool print_value_break(&mut self, &ast::Label label,
@@ -2086,6 +2133,14 @@ impl<'a> State<'a> {
                         *name ==
                             label.ident.name).cloned()) { Some((_,
             auto sink)) => sink, _ => { return(false); } };
+        // The block is a choose arm's own: goto arm(value) leaves it from inside any value block.
+        // 갈래 자신의 블록이다. goto arm(값) 은 안쪽의 어느 값 블록에서든 그 블록을 나간다.
+        if(self.arm_labels.contains(&label.ident.name)) {
+            self.word(format!("goto {}(", label_name(label)));
+            self.print_expr(value, FixupContext::default());
+            self.word(")");
+            return(true);
+        }
         switch(sink) {
             Sink::Assign(auto name) => {
             self.word(format!("{name} = "));
@@ -2432,3 +2487,12 @@ bool block_mentions(&ast::Block block, rustc_span::Symbol name) {
     return(mentions(&whole, &[name]));
 }
 
+
+/// Is a guard a flat chain of lets and plain tests (if let P = v && c)?
+/// 가드가 let 과 그냥 조건이 평평하게 이어진 사슬인가?
+bool guard_is_flat(&ast::Expr cond) {
+    mut Vec<&ast::Expr> parts = Vec::new();
+    flatten_and(cond, &mut parts);
+
+    return(flat_let_chain(&parts));
+}

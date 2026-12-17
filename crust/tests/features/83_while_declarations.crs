@@ -1,0 +1,17 @@
+// expect: [5, 4, 3, 2, 1, 0]
+// A while may name a value for its other items, as with does: while (auto parent = up[at], parent != at). It is
+// Rust's while let parent = up[at] && parent != at. A declaration alone is still an error: a name always matches.
+// while 도 with 처럼 다른 항목이 쓸 값에 이름을 붙일 수 있다. Rust 의 while let … && … 다. 선언 하나만으로는 여전히
+// 에러다. 이름은 늘 맞는다.
+
+void main() {
+    usize up[6] = [0, 0, 1, 2, 3, 4];
+    mut usize at = 5;
+    mut Vec<usize> path = Vec::from([at]);
+
+    while(auto parent = up[at], parent != at) {
+        path.push(parent);
+        at = parent;
+    }
+    println!("{path:?}");
+}
