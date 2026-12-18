@@ -16,6 +16,7 @@ pub mod cast;
 mod check;
 mod closure;
 mod coercion;
+mod crs_auto;
 mod demand;
 mod diagnostics;
 mod diverges;

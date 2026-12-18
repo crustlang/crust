@@ -754,6 +754,23 @@ fn write_out_deps(tcx: TyCtxt<'_>, outputs: &OutputFilenames, out_filenames: &[P
                 writeln!(file, "{path}:")?;
             }
 
+            // CRust: the tool that writes types out (crust/tools/auto-types.mjs) sets CRUST_AUTO_TYPES, and what
+            // the compiler says then depends on it. A crate with .crs files names it here, so cargo builds the
+            // crate again when the setting comes, goes or changes.
+            let crs = sess.source_map().files().iter().any(|file| {
+                file.name
+                    .clone()
+                    .into_local_path()
+                    .is_some_and(|path| path.extension().is_some_and(|found| found == "crs"))
+            });
+            if crs {
+                let setting: &str = "CRUST_AUTO_TYPES";
+                sess.env_depinfo.borrow_mut().insert((
+                    Symbol::intern(setting),
+                    std::env::var(setting).ok().map(|value| Symbol::intern(&value)),
+                ));
+            }
+
             // Emit special comments with information about accessed environment variables.
             let env_depinfo = sess.env_depinfo.borrow();
             if !env_depinfo.is_empty() {

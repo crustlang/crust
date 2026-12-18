@@ -109,67 +109,6 @@ struct WritebackCx<'cx, 'tcx> {
 }
 
 impl<'cx, 'tcx> WritebackCx<'cx, 'tcx> {
-    /// CRust's tool that writes types out (crust/tools/auto-types.mjs): with CRUST_AUTO_TYPES set to a length,
-    /// every `auto name` in a .crs file whose type has a name no longer than that gets a note with the fix
-    /// `Type name`. Nothing is said without the setting. A type with no name to write (a closure, an impl), one
-    /// this language writes another way (an array, a function pointer) or a longer one keeps its `auto`.
-    fn crs_auto_type(&self, ident: rustc_span::Ident, hir_id: HirId) {
-        static LIMIT: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
-        let Some(limit) = *LIMIT
-            .get_or_init(|| std::env::var("CRUST_AUTO_TYPES").ok().and_then(|v| v.parse().ok()))
-        else {
-            return;
-        };
-        if ident.span.from_expansion() {
-            return;
-        }
-        let source_map = self.tcx().sess.source_map();
-        let crs = source_map
-            .span_to_filename(ident.span)
-            .into_local_path()
-            .is_some_and(|path| path.extension().is_some_and(|found| found == "crs"));
-        if !crs {
-            return;
-        }
-        let Ok(before) = source_map.span_to_prev_source(ident.span) else { return };
-        let trimmed = before.trim_end();
-        let Some(rest) = trimmed.strip_suffix("auto") else { return };
-        if rest.chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_') {
-            return;
-        }
-        // `&auto x` and `&mut auto x`: the mark goes with the auto, since the type written has it
-        let bare = rest.trim_end();
-        let marked = ["&mut", "& mut", "&"].iter().find_map(|mark| bare.strip_suffix(mark));
-        let kept = marked.map_or(rest.len(), |front| front.len());
-        let Some(ty) = self.typeck_results.node_type_opt(hir_id) else { return };
-        let name = rustc_middle::ty::print::with_forced_trimmed_paths!(ty.to_string());
-        let named = !ty.has_infer()
-            && !ty.references_error()
-            && !["; ", "fn(", "{", "impl ", "!", "@"].iter().any(|part| name.contains(part));
-        if !named || name.chars().count() > limit {
-            return;
-        }
-        let back = (before.len() - kept) as u32;
-        let lo = ident.span.lo() - rustc_span::BytePos(back);
-        let hi = ident.span.lo() - rustc_span::BytePos((before.len() - trimmed.len()) as u32);
-        let forced = rustc_errors::Level::Warning(Some(rustc_errors::EmissionOverride::Forced {
-            lint_id: None,
-        }));
-        rustc_errors::Diag::new(
-            self.tcx().dcx(),
-            forced,
-            format!("`auto` here is `{name}`"),
-        )
-        .with_span(ident.span)
-        .with_span_suggestion_verbose(
-            ident.span.with_lo(lo).with_hi(hi),
-            "write the type",
-            name,
-            rustc_errors::Applicability::MachineApplicable,
-        )
-        .emit();
-    }
-
     fn new(
         fcx: &'cx FnCtxt<'cx, 'tcx>,
         body: &'tcx hir::Body<'tcx>,
@@ -395,7 +334,13 @@ impl<'cx, 'tcx> Visitor<'tcx> for WritebackCx<'cx, 'tcx> {
 
         self.visit_node_id(p.span, p.hir_id);
         if let hir::PatKind::Binding(_, _, ident, _) = p.kind {
-            self.crs_auto_type(ident, p.hir_id);
+            // CRust: the tool that writes types out is told the type of each `auto` (crs_auto.rs)
+            crate::crs_auto::auto_type(
+                self.fcx,
+                ident,
+                p.hir_id,
+                self.typeck_results.node_type_opt(p.hir_id),
+            );
         }
         intravisit::walk_pat(self, p);
     }
