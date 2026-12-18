@@ -112,7 +112,7 @@ impl<'a> State<'a> {
         (auto cb, auto ib) = self.head("");
         self.print_visibility(vis);
         self.print_defaultness(defaultness);
-        self.word_space("typedef");
+        self.word_nbsp("typedef");
         switch(ty) {
             // In a trait, typedef Clone Piece = Vec<f64>; the type used when an impl names none.
             // trait 안에서는 impl 이 안 정할 때 쓰는 타입.

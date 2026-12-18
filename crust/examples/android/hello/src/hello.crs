@@ -30,11 +30,9 @@ pub struct ALooper {
     u8 _opaque[0];
 }
 
-typedef
-    unsafe extern "C" void fn(*mut ANativeActivity, *mut ANativeWindow) WindowCall;
+typedef unsafe extern "C" void fn(*mut ANativeActivity, *mut ANativeWindow) WindowCall;
 
-typedef
-    unsafe extern "C" void fn(*mut ANativeActivity, *mut AInputQueue) QueueCall;
+typedef unsafe extern "C" void fn(*mut ANativeActivity, *mut AInputQueue) QueueCall;
 
 typedef unsafe extern "C" i32 fn(i32, i32, *mut c_void) LooperCall;
 
