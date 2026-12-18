@@ -73,6 +73,33 @@ impl MutVisitor for MutRefPats<'_> {
         mut_visit::walk_expr(self, e);
     }
 
+    // fn mul([x, y, z]: [u32; 3]) { … }: T[3] [x, y, z] would read as sizes in a row, so the parameter takes the
+    // array whole and the body begins by taking it apart: let [x, y, z] = taken;
+    // 배열을 푸는 매개변수는 통째로 받고, 몸통 첫머리에서 푼다(T[3] [x, y, z] 는 크기를 연달아 쓴 것으로 읽힌다).
+    void visit_fn(&mut self, mut mut_visit::FnKind<'_> kind, &ast::AttrVec _attrs, Span _span, ast::NodeId _id) {
+        with(mut_visit::FnKind::Fn(_, _, &mut auto found) = &mut kind) {
+            with(Some(&mut auto block) = &mut found.body) {
+                String body = self.text(block.span);
+                mut usize count = 0;
+                mut ThinVec<ast::Stmt> lets = ThinVec::new();
+
+                for(&mut ast::Param param in found.sig.decl.inputs.iter_mut()) {
+                    if(param.pat.kind is ast::PatKind::Slice(..)) {
+                        Span span = param.pat.span;
+                        Ident name = fresh(&body, &mut count, span);
+                        Box<ast::Pat> inner = std::mem::replace(&mut param.pat, Box::new(name_pat(name)));
+
+                        lets.push(let_stmt(inner, name_expr(name), span));
+                    }
+                }
+                for((usize at, ast::Stmt made) in lets.into_iter().enumerate()) {
+                    block.stmts.insert(at, made);
+                }
+            }
+        }
+        mut_visit::walk_fn(self, kind);
+    }
+
     // A &mut deeper in a pattern, whose names are all taken by reference (ref, ref mut) or which takes no name:
     //   Some(&mut (ref mut a, ref mut b))  →  Some((a, b))
     // The names then come through the reference, as Rust gives them when a pattern goes through one (a and b are
@@ -136,11 +163,18 @@ impl MutRefPats<'_> {
         mut ThinVec<ast::Stmt> lets = ThinVec::new();
 
         for(&mut ast::Param param in closure.fn_decl.inputs.iter_mut()) {
-            require Box<ast::Pat> inner = taken_apart(&param.pat) {
+            // |&&mut c| too: the references in front are all taken off, let c = **taken;
+            // |&&mut c| 도: 앞의 참조를 모두 벗긴다.
+            require (Box<ast::Pat> inner, usize depth) = taken_through(&param.pat, 0, false) {
                 Span span = param.pat.span;
                 Ident name = fresh(&body, &mut count, span);
+                mut Box<ast::Expr> value = name_expr(name);
+
+                for(usize _n in 0..depth) {
+                    value = deref(value);
+                }
                 param.pat = Box::new(name_pat(name));
-                lets.push(let_stmt(inner, deref(name_expr(name)), span));
+                lets.push(let_stmt(inner, value, span));
             }
         }
         if(!lets.is_empty()) {
@@ -153,6 +187,18 @@ impl MutRefPats<'_> {
     String text(&self, Span span) {
         return(self.psess.source_map().span_to_snippet(span).unwrap_or_default());
     }
+}
+
+// The pattern under the references at the top when one of them is &mut, and how many there were:
+// &mut (a, b) gives ((a, b), 1), &&mut c gives (c, 2). None when no &mut is among them (& alone has its own
+// form, *).
+// 맨 위의 참조들 가운데 &mut 가 있으면 그 아래 패턴과 참조의 수. &mut 가 없으면 None.
+Option<(Box<ast::Pat>, usize)> taken_through(&Box<ast::Pat> pat, usize depth, bool mutable) {
+    return(choose(&pat.kind) {
+        ast::PatKind::Ref(&auto inner, ast::Pinnedness::Not, &auto kind) => taken_through(inner, depth + 1, mutable || kind.is_mut()),
+        ast::PatKind::Paren(&auto inner) => taken_through(inner, depth, mutable),
+        _ => ((mutable && depth > 0) => Some((pat.clone(), depth)) else None),
+    });
 }
 
 // The pattern under a &mut at the top, if the pattern is one: &mut (a, b) gives (a, b).
