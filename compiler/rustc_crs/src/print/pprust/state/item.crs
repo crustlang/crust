@@ -1,6 +1,9 @@
-use ast::StaticItem;use rustc_ast::{
+use ast::StaticItem;
+
+use rustc_ast::{
     self as ast, EiiImpl, ModKind, Safety, TraitAlias,
 };
+
 use rustc_span::Ident;
 
 use crate::print::pp::BoxMarker;
@@ -19,8 +22,7 @@ String visibility_qualified(&ast::Visibility vis, &str s) {
 }
 
 impl<'a> State<'a> {
-    void print_foreign_mod(&mut self, &ast::ForeignMod nmod,
-        &[ast::Attribute] attrs) {
+    void print_foreign_mod(&mut self, &ast::ForeignMod nmod, &[ast::Attribute] attrs) {
         self.print_inner_attributes(attrs);
         for(auto item in &nmod.items) { self.print_foreign_item(item); }
     }
@@ -28,23 +30,23 @@ impl<'a> State<'a> {
     pub(crate) void print_foreign_item(&mut self, &ast::ForeignItem item) {
         ast::Item {
             auto id, auto span, ref auto attrs, ref auto kind, ref auto vis, tokens = _
-            } = *item;
+        } = *item;
         self.ann.pre(self, AnnNode::SubItem(id));
         self.hardbreak_if_not_bol();
         self.maybe_print_comment(span.lo());
         self.print_outer_attributes(attrs);
         switch(kind) {
             ast::ForeignItemKind::Fn(&auto func) => {
-            self.print_fn_full(vis, attrs, &*func);
-        }
+                self.print_fn_full(vis, attrs, &*func);
+            }
             ast::ForeignItemKind::Static(ast::StaticItem {
-            &auto ident,
-            &auto ty,
-            &auto mutability,
-            &auto expr,
-            &auto safety,
-            &auto define_opaque,
-            &auto eii_impl
+                &auto ident,
+                &auto ty,
+                &auto mutability,
+                &auto expr,
+                &auto safety,
+                &auto define_opaque,
+                &auto eii_impl
             }) => {
                 self.print_item_const(*ident, Some(*mutability),
                     &ast::Generics::default(), ty, expr.as_deref(), vis,
@@ -52,20 +54,20 @@ impl<'a> State<'a> {
                     define_opaque.as_deref(), eii_impl.as_deref());
             }
             ast::ForeignItemKind::TyAlias(ast::TyAlias {
-            &auto defaultness,
-            &auto ident,
-            &auto generics,
-            &auto after_where_clause,
-            &auto bounds,
-            &auto ty
+                &auto defaultness,
+                &auto ident,
+                &auto generics,
+                &auto after_where_clause,
+                &auto bounds,
+                &auto ty
             }) => {
-            self.print_associated_type(*ident, generics, after_where_clause,
-                bounds, ty.as_deref(), vis, *defaultness);
-        }
+                self.print_associated_type(*ident, generics, after_where_clause,
+                    bounds, ty.as_deref(), vis, *defaultness);
+            }
             ast::ForeignItemKind::MacCall(&auto m) => {
-            self.print_mac(m);
-            if(m.args.need_semicolon()) { self.word(";"); }
-        }
+                self.print_mac(m);
+                if(m.args.need_semicolon()) { self.word(";"); }
+            }
         }
         self.ann.post(self, AnnNode::SubItem(id));
     }
@@ -83,23 +85,23 @@ impl<'a> State<'a> {
         self.print_safety(safety);
         self.print_defaultness(defaultness);
         auto leading = choose(mutbl) {
-                    None => "const",
-                    Some(ast::Mutability::Not) => "static",
-                    Some(ast::Mutability::Mut) => "static mut",
-                };
+            None => "const",
+            Some(ast::Mutability::Not) => "static",
+            Some(ast::Mutability::Mut) => "static mut",
+        };
         self.word_space(leading);
         self.print_decl(Some(ty),
             (auto s) ->
-                {
+            {
                 s.print_ident(ident);
                 s.print_generic_params(&generics.params);
             });
         if(body.is_some()) { self.space(); }
         self.end(ib);
         require auto body = body {
-        self.word_space("=");
-        self.print_fill(body);
-    }
+            self.word_space("=");
+            self.print_fill(body);
+        }
         self.print_where_clause(&generics.where_clause);
         self.word(";");
         self.end(cb);
@@ -117,33 +119,33 @@ impl<'a> State<'a> {
             // In a trait, typedef Clone Piece = Vec<f64>; the type used when an impl names none.
             // trait 안에서는 impl 이 안 정할 때 쓰는 타입.
             Some(auto ty) if self.in_trait => {
-            if(!bounds.is_empty()) {
-            self.print_type_bounds(bounds);
-            self.nbsp();
-        }
-            self.print_ident(ident);
-            self.print_generic_params(&generics.params);
-            self.word(" = ");
-            self.print_type(ty);
-        }
+                if(!bounds.is_empty()) {
+                    self.print_type_bounds(bounds);
+                    self.nbsp();
+                }
+                self.print_ident(ident);
+                self.print_generic_params(&generics.params);
+                self.word(" = ");
+                self.print_type(ty);
+            }
             // typedef u8 Line[80];
             Some(auto ty) => {
                 self.print_decl(Some(ty),
                     (auto s) ->
-                        {
+                    {
                         s.print_ident(ident);
                         s.print_generic_params(&generics.params);
                     });
             }
             // typedef Clone + Debug Piece;
             None => {
-            if(!bounds.is_empty()) {
-            self.print_type_bounds(bounds);
-            self.nbsp();
-        }
-            self.print_ident(ident);
-            self.print_generic_params(&generics.params);
-        }
+                if(!bounds.is_empty()) {
+                    self.print_type_bounds(bounds);
+                    self.nbsp();
+                }
+                self.print_ident(ident);
+                self.print_generic_params(&generics.params);
+            }
         }
         self.print_where_clause(&generics.where_clause);
         self.print_where_clause(&after_where_clause);
@@ -154,285 +156,270 @@ impl<'a> State<'a> {
 
     /// Pretty-prints an item.
     pub(crate) void print_item(&mut self, &ast::Item item) {
-        if(self.is_sdylib_interface &&
-            item.span.is_dummy()) {
-        // Do not print prelude for interface files.
-        return;
-    }
+        if(self.is_sdylib_interface && item.span.is_dummy()) {
+            // Do not print prelude for interface files.
+            return;
+        }
         self.hardbreak_if_not_bol();
         self.maybe_print_comment(item.span.lo());
         self.print_outer_attributes(&item.attrs);
         self.ann.pre(self, AnnNode::Item(item));
         switch(&item.kind) {
-            ast::ItemKind::ExternCrate(&auto orig_name,
-            &auto ident) => {
-            (auto cb,
-                auto ib) = self.head(visibility_qualified(&item.vis,
-                        "extern crate"));
-            switch(orig_name) {
-            *Some(auto orig_name) => {
-            self.print_name(orig_name);
-            self.space();
-            self.word("as");
-            self.space();
-        }
-            _ => {}
-            }
-            self.print_ident(*ident);
-            self.word(";");
-            self.end(ib);
-            self.end(cb);
-        }
-            ast::ItemKind::Use(&auto tree) => {
-            self.print_visibility(&item.vis);
-            self.word_nbsp("use");
-            self.print_use_tree(tree);
-            self.word(";");
-        }
-            ast::ItemKind::Static(StaticItem {
-            &auto ident,
-            &auto ty,
-            &auto safety,
-            mutability = &auto mutbl,
-            expr = &auto body,
-            &auto define_opaque,
-            &auto eii_impl
-            }) => {
-            self.print_safety(*safety);
-            self.consts += 1;
-            self.print_item_const(*ident, Some(*mutbl),
-                &ast::Generics::default(), ty, body.as_deref(), &item.vis,
-                ast::Safety::Default, ast::Defaultness::Implicit,
-                define_opaque.as_deref(), eii_impl.as_deref());
-            self.consts -= 1;
-        }
-            ast::ItemKind::ConstBlock(ast::ConstBlockItem {
-            id = _, span = _, &auto block
-            }) => {
-            auto ib = self.ibox(INDENT_UNIT);
-            self.word("const");
-            self.nbsp();
-            {
-            auto cb = self.cbox(0);
-            auto ib = self.ibox(0);
-            self.consts += 1;
-            self.print_block_with_attrs(block, &[], cb, ib);
-            self.consts -= 1;
-        }
-            self.end(ib);
-        }
-            ast::ItemKind::Const(ast::ConstItem {
-            &auto defaultness,
-            &auto ident,
-            &auto generics,
-            &auto ty,
-            &auto body,
-            &auto define_opaque
-            }) => {
-            self.consts += 1;
-            self.print_item_const(*ident, None, generics, ty, body.as_deref(),
-                &item.vis, ast::Safety::Default, *defaultness,
-                define_opaque.as_deref(), None);
-            self.consts -= 1;
-        }
-            ast::ItemKind::Fn(&auto func) => {
-            self.print_fn_full(&item.vis, &item.attrs, &*func);
-        }
-            ast::ItemKind::Mod(&auto safety, &auto ident,
-            &auto mod_kind) => {
-            (auto cb,
-                auto ib) = self.head(Self::to_string((auto s) ->
-                            {
-                            s.print_visibility(&item.vis);
-                            s.print_safety(*safety);
-                            s.word("mod");
-                        }));
-            self.print_ident(*ident);
-
-            switch(mod_kind) {
-                ModKind::Loaded(&auto items,
-                ..) => {
-                self.nbsp();
-                self.bopen(ib);
-                self.print_inner_attributes(&item.attrs);
-                for(auto item in items) { self.print_item(item); }
-                auto empty = item.attrs.is_empty() && items.is_empty();
-                self.bclose(item.span, empty, cb);
-            }
-                ModKind::Unloaded => {
+            ast::ItemKind::ExternCrate(&auto orig_name, &auto ident) => {
+                (auto cb, auto ib) = self.head(visibility_qualified(&item.vis, "extern crate"));
+                switch(orig_name) {
+                    *Some(auto orig_name) => {
+                        self.print_name(orig_name);
+                        self.space();
+                        self.word("as");
+                        self.space();
+                    }
+                    _ => {}
+                }
+                self.print_ident(*ident);
                 self.word(";");
                 self.end(ib);
                 self.end(cb);
             }
+            ast::ItemKind::Use(&auto tree) => {
+                self.print_visibility(&item.vis);
+                self.word_nbsp("use");
+                self.print_use_tree(tree);
+                self.word(";");
             }
-        }
-            ast::ItemKind::ForeignMod(&auto nmod) => {
-            (auto cb,
-                auto ib) = self.head(Self::to_string((auto s) ->
-                            { s.print_safety(nmod.safety); s.word("extern"); }));
-            require auto abi = nmod.abi {
-            self.print_token_literal(abi.as_token_lit(), abi.span);
-            self.nbsp();
-        }
-            self.bopen(ib);
-            self.print_foreign_mod(nmod, &item.attrs);
-            auto empty = item.attrs.is_empty() && nmod.items.is_empty();
-            self.bclose(item.span, empty, cb);
-        }
-            ast::ItemKind::GlobalAsm(&auto asm) => {
-            // FIXME: Print `k#global_asm` once macro `global_asm` uses `internal_syntax`.
-            (auto cb,
-                auto ib) = self.head(visibility_qualified(&item.vis,
-                        "global_asm!"));
-            self.print_inline_asm(asm);
-            self.word(";");
-            self.end(ib);
-            self.end(cb);
-        }
-            ast::ItemKind::TyAlias(ast::TyAlias {
-            &auto defaultness,
-            &auto ident,
-            &auto generics,
-            &auto after_where_clause,
-            &auto bounds,
-            &auto ty
+            ast::ItemKind::Static(StaticItem {
+                &auto ident,
+                &auto ty,
+                &auto safety,
+                mutability = &auto mutbl,
+                expr = &auto body,
+                &auto define_opaque,
+                &auto eii_impl
             }) => {
-            self.print_associated_type(*ident, generics, after_where_clause,
-                bounds, ty.as_deref(), &item.vis, *defaultness);
-        }
-            ast::ItemKind::Enum(&auto ident, &auto generics,
-            &auto enum_definition) => {
-            self.print_enum_def(enum_definition, generics, *ident, item.span,
-                &item.vis, &item.attrs);
-        }
-            ast::ItemKind::Struct(&auto ident, &auto generics,
-            &auto struct_def) => {
-            (auto cb,
-                auto ib) = self.head(visibility_qualified(&item.vis,
-                        "struct"));
-            self.print_struct(struct_def, generics, *ident, item.span, true,
-                cb, ib, true);
-        }
+                self.print_safety(*safety);
+                self.consts += 1;
+                self.print_item_const(*ident, Some(*mutbl),
+                    &ast::Generics::default(), ty, body.as_deref(), &item.vis,
+                    ast::Safety::Default, ast::Defaultness::Implicit,
+                    define_opaque.as_deref(), eii_impl.as_deref());
+                self.consts -= 1;
+            }
+            ast::ItemKind::ConstBlock(ast::ConstBlockItem { id = _, span = _, &auto block }) => {
+                auto ib = self.ibox(INDENT_UNIT);
+                self.word("const");
+                self.nbsp();
+                {
+                    auto cb = self.cbox(0);
+                    auto ib = self.ibox(0);
+                    self.consts += 1;
+                    self.print_block_with_attrs(block, &[], cb, ib);
+                    self.consts -= 1;
+                }
+                self.end(ib);
+            }
+            ast::ItemKind::Const(ast::ConstItem {
+                &auto defaultness,
+                &auto ident,
+                &auto generics,
+                &auto ty,
+                &auto body,
+                &auto define_opaque
+            }) => {
+                self.consts += 1;
+                self.print_item_const(*ident, None, generics, ty, body.as_deref(),
+                    &item.vis, ast::Safety::Default, *defaultness,
+                    define_opaque.as_deref(), None);
+                self.consts -= 1;
+            }
+            ast::ItemKind::Fn(&auto func) => {
+                self.print_fn_full(&item.vis, &item.attrs, &*func);
+            }
+            ast::ItemKind::Mod(&auto safety, &auto ident, &auto mod_kind) => {
+                (auto cb, auto ib) = self.head(Self::to_string((auto s) ->
+                    {
+                        s.print_visibility(&item.vis);
+                        s.print_safety(*safety);
+                        s.word("mod");
+                    }));
+                self.print_ident(*ident);
+
+                switch(mod_kind) {
+                    ModKind::Loaded(&auto items, ..) => {
+                        self.nbsp();
+                        self.bopen(ib);
+                        self.print_inner_attributes(&item.attrs);
+                        for(auto item in items) { self.print_item(item); }
+                        auto empty = item.attrs.is_empty() && items.is_empty();
+                        self.bclose(item.span, empty, cb);
+                    }
+                    ModKind::Unloaded => {
+                        self.word(";");
+                        self.end(ib);
+                        self.end(cb);
+                    }
+                }
+            }
+            ast::ItemKind::ForeignMod(&auto nmod) => {
+                (auto cb, auto ib) = self.head(Self::to_string((auto s) ->
+                    {
+                        s.print_safety(nmod.safety);
+                        s.word("extern");
+                    }));
+                require auto abi = nmod.abi {
+                    self.print_token_literal(abi.as_token_lit(), abi.span);
+                    self.nbsp();
+                }
+                self.bopen(ib);
+                self.print_foreign_mod(nmod, &item.attrs);
+                auto empty = item.attrs.is_empty() && nmod.items.is_empty();
+                self.bclose(item.span, empty, cb);
+            }
+            ast::ItemKind::GlobalAsm(&auto asm) => {
+                // FIXME: Print `k#global_asm` once macro `global_asm` uses `internal_syntax`.
+                (auto cb, auto ib) = self.head(visibility_qualified(&item.vis, "global_asm!"));
+                self.print_inline_asm(asm);
+                self.word(";");
+                self.end(ib);
+                self.end(cb);
+            }
+            ast::ItemKind::TyAlias(ast::TyAlias {
+                &auto defaultness,
+                &auto ident,
+                &auto generics,
+                &auto after_where_clause,
+                &auto bounds,
+                &auto ty
+            }) => {
+                self.print_associated_type(*ident, generics, after_where_clause,
+                    bounds, ty.as_deref(), &item.vis, *defaultness);
+            }
+            ast::ItemKind::Enum(&auto ident, &auto generics, &auto enum_definition) => {
+                self.print_enum_def(enum_definition, generics, *ident, item.span,
+                    &item.vis, &item.attrs);
+            }
+            ast::ItemKind::Struct(&auto ident, &auto generics, &auto struct_def) => {
+                (auto cb, auto ib) = self.head(visibility_qualified(&item.vis, "struct"));
+                self.print_struct(struct_def, generics, *ident, item.span, true, cb, ib, true);
+            }
             // A union goes through as Rust writes it: copied from the source as it is.
             ast::ItemKind::Union(..) if self.print_verbatim(item.span) => {}
-            ast::ItemKind::Union(&auto ident, &auto generics,
-            &auto struct_def) => {
-            // A union stays in Rust's form (it goes through as written).
-            (auto cb,
-                auto ib) = self.head(visibility_qualified(&item.vis,
-                        "union"));
-            self.print_struct(struct_def, generics, *ident, item.span, true,
-                cb, ib, false);
-        }
-            ast::ItemKind::Impl(ast::Impl {
-            &auto generics,
-            &auto of_trait,
-            &auto self_ty,
-            &auto items,
-            &auto constness
-            }) => {
-            (auto cb, auto ib) = self.head("");
-            self.print_visibility(&item.vis);
-
-            auto impl_generics = (&mut Self this) ->
-                    {
-                    this.word("impl");
-
-                    if(generics.params.is_empty()) {
-                    this.nbsp();
-                } else {
-                    this.print_generic_params(&generics.params);
-                    this.space();
-                }
-                };
-
-            require &auto of_trait = of_trait {
-            ast::TraitImplHeader {
-                auto defaultness, auto safety, auto polarity, ref auto trait_ref
-                } = *of_trait;
-            self.print_defaultness(defaultness);
-            self.print_constness(*constness);
-            self.print_safety(safety);
-            impl_generics(self);
-            if(polarity is ast::ImplPolarity::Negative(_)) { self.word("!"); }
-            self.print_trait_ref(trait_ref);
-            self.space();
-            self.word_space("for");
-        } else { self.print_constness(*constness); impl_generics(self); }
-
-            self.print_type(self_ty);
-            self.print_where_clause(&generics.where_clause);
-
-            self.space();
-            self.bopen(ib);
-            self.print_inner_attributes(&item.attrs);
-            for(auto impl_item in items) { self.print_assoc_item(impl_item); }
-            auto empty = item.attrs.is_empty() && items.is_empty();
-            self.bclose(item.span, empty, cb);
-        }
-            ast::ItemKind::Trait(ast::Trait {
-            &auto impl_restriction,
-            &auto constness,
-            &auto safety,
-            &auto is_auto,
-            &auto ident,
-            &auto generics,
-            &auto bounds,
-            &auto items
-            }) => {
-            (auto cb, auto ib) = self.head("");
-            self.print_visibility(&item.vis);
-            self.print_impl_restriction(impl_restriction);
-            self.print_constness(*constness);
-            self.print_safety(*safety);
-            self.print_is_auto(*is_auto);
-            self.word_nbsp("trait");
-            self.print_ident(*ident);
-            self.print_generic_params(&generics.params);
-            if(!bounds.is_empty()) {
-            self.word_nbsp(":");
-            self.print_type_bounds(bounds);
-        }
-            self.print_where_clause(&generics.where_clause);
-            self.word(" ");
-            self.bopen(ib);
-            self.print_inner_attributes(&item.attrs);
-            auto outer = std::mem::replace(&mut self.in_trait, true);
-            for(auto trait_item in items) {
-                self.print_assoc_item(trait_item);
+            ast::ItemKind::Union(&auto ident, &auto generics, &auto struct_def) => {
+                // A union stays in Rust's form (it goes through as written).
+                (auto cb, auto ib) = self.head(visibility_qualified(&item.vis, "union"));
+                self.print_struct(struct_def, generics, *ident, item.span, true, cb, ib, false);
             }
-            self.in_trait = outer;
-            auto empty = item.attrs.is_empty() && items.is_empty();
-            self.bclose(item.span, empty, cb);
-        }
-            ast::ItemKind::TraitAlias(TraitAlias {
-            &auto constness, &auto ident, &auto generics, &auto bounds
+            ast::ItemKind::Impl(ast::Impl {
+                &auto generics,
+                &auto of_trait,
+                &auto self_ty,
+                &auto items,
+                &auto constness
             }) => {
-            (auto cb, auto ib) = self.head("");
-            self.print_visibility(&item.vis);
-            self.print_constness(*constness);
-            self.word_nbsp("trait");
-            self.print_ident(*ident);
-            self.print_generic_params(&generics.params);
-            self.nbsp();
-            if(!bounds.is_empty()) {
-            self.word_nbsp("=");
-            self.print_type_bounds(bounds);
-        }
-            self.print_where_clause(&generics.where_clause);
-            self.word(";");
-            self.end(ib);
-            self.end(cb);
-        }
+                (auto cb, auto ib) = self.head("");
+                self.print_visibility(&item.vis);
+
+                auto impl_generics = (&mut Self this) ->
+                    {
+                        this.word("impl");
+
+                        if(generics.params.is_empty()) {
+                            this.nbsp();
+                        } else {
+                            this.print_generic_params(&generics.params);
+                            this.space();
+                        }
+                    };
+
+                require &auto of_trait = of_trait {
+                    ast::TraitImplHeader {
+                        auto defaultness, auto safety, auto polarity, ref auto trait_ref
+                    } = *of_trait;
+                    self.print_defaultness(defaultness);
+                    self.print_constness(*constness);
+                    self.print_safety(safety);
+                    impl_generics(self);
+                    if(polarity is ast::ImplPolarity::Negative(_)) { self.word("!"); }
+                    self.print_trait_ref(trait_ref);
+                    self.space();
+                    self.word_space("for");
+                } else {
+                    self.print_constness(*constness);
+                    impl_generics(self);
+                }
+
+                self.print_type(self_ty);
+                self.print_where_clause(&generics.where_clause);
+
+                self.space();
+                self.bopen(ib);
+                self.print_inner_attributes(&item.attrs);
+                for(auto impl_item in items) { self.print_assoc_item(impl_item); }
+                auto empty = item.attrs.is_empty() && items.is_empty();
+                self.bclose(item.span, empty, cb);
+            }
+            ast::ItemKind::Trait(ast::Trait {
+                &auto impl_restriction,
+                &auto constness,
+                &auto safety,
+                &auto is_auto,
+                &auto ident,
+                &auto generics,
+                &auto bounds,
+                &auto items
+            }) => {
+                (auto cb, auto ib) = self.head("");
+                self.print_visibility(&item.vis);
+                self.print_impl_restriction(impl_restriction);
+                self.print_constness(*constness);
+                self.print_safety(*safety);
+                self.print_is_auto(*is_auto);
+                self.word_nbsp("trait");
+                self.print_ident(*ident);
+                self.print_generic_params(&generics.params);
+                if(!bounds.is_empty()) {
+                    self.word_nbsp(":");
+                    self.print_type_bounds(bounds);
+                }
+                self.print_where_clause(&generics.where_clause);
+                self.word(" ");
+                self.bopen(ib);
+                self.print_inner_attributes(&item.attrs);
+                auto outer = std::mem::replace(&mut self.in_trait, true);
+                for(auto trait_item in items) {
+                    self.print_assoc_item(trait_item);
+                }
+                self.in_trait = outer;
+                auto empty = item.attrs.is_empty() && items.is_empty();
+                self.bclose(item.span, empty, cb);
+            }
+            ast::ItemKind::TraitAlias(TraitAlias {
+                &auto constness, &auto ident, &auto generics, &auto bounds
+            }) => {
+                (auto cb, auto ib) = self.head("");
+                self.print_visibility(&item.vis);
+                self.print_constness(*constness);
+                self.word_nbsp("trait");
+                self.print_ident(*ident);
+                self.print_generic_params(&generics.params);
+                self.nbsp();
+                if(!bounds.is_empty()) {
+                    self.word_nbsp("=");
+                    self.print_type_bounds(bounds);
+                }
+                self.print_where_clause(&generics.where_clause);
+                self.word(";");
+                self.end(ib);
+                self.end(cb);
+            }
             ast::ItemKind::MacCall(&auto mac) => {
-            self.print_mac(mac);
-            if(mac.args.need_semicolon()) { self.word(";"); }
-        }
+                self.print_mac(mac);
+                if(mac.args.need_semicolon()) { self.word(";"); }
+            }
             ast::ItemKind::MacroDef(&auto ident,
-            &auto macro_def) if !self.print_verbatim(item.span) => {
-            self.print_mac_def(macro_def, &ident, item.span,
-                (auto state) -> { return(state.print_visibility(&item.vis)); });
-        }
+                &auto macro_def) if !self.print_verbatim(item.span) => {
+                    self.print_mac_def(macro_def, &ident, item.span,
+                        (auto state) -> { return(state.print_visibility(&item.vis)); });
+                }
             ast::ItemKind::MacroDef(..) => {}
             ast::ItemKind::Delegation(&auto deleg) => {
                 self.print_delegation(&item.attrs, &item.vis, &deleg.qself,
@@ -442,13 +429,13 @@ impl<'a> State<'a> {
                 self.print_delegation(&item.attrs, &item.vis, &deleg.qself,
                     &deleg.prefix,
                     choose(&deleg.suffixes) {
-                            ast::DelegationSuffixes::List(&auto s) => DelegationKind::List(s),
-                            ast::DelegationSuffixes::Glob(_) => DelegationKind::Glob,
-                        }, &deleg.body);
+                        ast::DelegationSuffixes::List(&auto s) => DelegationKind::List(s),
+                        ast::DelegationSuffixes::Glob(_) => DelegationKind::Glob,
+                    }, &deleg.body);
             }
             ast::ItemKind::TestBinderConstraints(_) => {
-            self.word("test_binder_constraints!(/* pretty-printing not supported */)");
-        }
+                self.word("test_binder_constraints!(/* pretty-printing not supported */)");
+            }
         }
         self.ann.post(self, AnnNode::Item(item));
     }
@@ -457,15 +444,13 @@ impl<'a> State<'a> {
         &ast::Generics generics, Ident ident, rustc_span::Span span,
         &ast::Visibility visibility, &[ast::Attribute] attrs) {
         // enum is a list of names that compare and copy; anything else is a variant.
-        String derives = attrs.iter().map((auto a) ->
-                        self.attribute_to_string(a)).collect();
+        String derives = attrs.iter().map((auto a) -> self.attribute_to_string(a)).collect();
         auto plain = enum_definition.variants.iter().all((auto v) ->
-                    matches!(v.data, ast::VariantData::Unit(..)));
+            matches!(v.data, ast::VariantData::Unit(..)));
         auto copies = ["Clone", "Copy", "PartialEq",
-                            "Eq"].iter().all((auto d) -> derives.contains(d));
+            "Eq"].iter().all((auto d) -> derives.contains(d));
         auto word = (plain && copies => "enum" else "variant");
-        (auto cb,
-            auto ib) = self.head(visibility_qualified(visibility, word));
+        (auto cb, auto ib) = self.head(visibility_qualified(visibility, word));
         self.print_ident(ident);
         self.print_generic_params(&generics.params);
         self.print_where_clause(&generics.where_clause);
@@ -488,58 +473,44 @@ impl<'a> State<'a> {
     pub(crate) void print_visibility(&mut self, &ast::Visibility vis) {
         switch(&vis.kind) {
             ast::VisibilityKind::Public => { self.word_nbsp("pub"); }
-            ast::VisibilityKind::Restricted {
-            &auto path, &auto shorthand,
-            ..
-            } => {
-            auto path = Self::to_string((auto s) -> s.print_path(path, false, 0));
-            if(*shorthand &&
-                (path == "crate" || path == "self" ||
-                        path ==
-                            "super")) {
-            self.word_nbsp(format!("pub({path})"));
-        } else { self.word_nbsp(format!("pub(in {path})")); }
-        }
+            ast::VisibilityKind::Restricted { &auto path, &auto shorthand, .. } => {
+                auto path = Self::to_string((auto s) -> s.print_path(path, false, 0));
+                if(*shorthand && (path == "crate" || path == "self" || path == "super")) {
+                    self.word_nbsp(format!("pub({path})"));
+                } else { self.word_nbsp(format!("pub(in {path})")); }
+            }
             ast::VisibilityKind::Inherited => {}
         }
     }
 
-    pub(crate) void print_impl_restriction(&mut self,
-        &ast::ImplRestriction impl_restriction) {
+    pub(crate) void print_impl_restriction(&mut self, &ast::ImplRestriction impl_restriction) {
         switch(&impl_restriction.kind) {
-            ast::RestrictionKind::Restricted {
-            &auto path, &auto shorthand,
-            ..
-            } => {
-            auto path = Self::to_string((auto s) -> s.print_path(path, false, 0));
-            if(*shorthand) {
-            self.word_nbsp(format!("impl({path})"));
-        } else { self.word_nbsp(format!("impl(in {path})")); }
-        }
+            ast::RestrictionKind::Restricted { &auto path, &auto shorthand, .. } => {
+                auto path = Self::to_string((auto s) -> s.print_path(path, false, 0));
+                if(*shorthand) {
+                    self.word_nbsp(format!("impl({path})"));
+                } else { self.word_nbsp(format!("impl(in {path})")); }
+            }
             ast::RestrictionKind::Unrestricted => {}
         }
     }
 
-    pub(crate) void print_mut_restriction(&mut self,
-        &ast::MutRestriction mut_restriction) {
+    pub(crate) void print_mut_restriction(&mut self, &ast::MutRestriction mut_restriction) {
         switch(&mut_restriction.kind) {
-            ast::RestrictionKind::Restricted {
-            &auto path, &auto shorthand,
-            ..
-            } => {
-            auto path = Self::to_string((auto s) -> s.print_path(path, false, 0));
-            if(*shorthand) {
-            self.word_nbsp(format!("mut({path})"));
-        } else { self.word_nbsp(format!("mut(in {path})")); }
-        }
+            ast::RestrictionKind::Restricted { &auto path, &auto shorthand, .. } => {
+                auto path = Self::to_string((auto s) -> s.print_path(path, false, 0));
+                if(*shorthand) {
+                    self.word_nbsp(format!("mut({path})"));
+                } else { self.word_nbsp(format!("mut(in {path})")); }
+            }
             ast::RestrictionKind::Unrestricted => {}
         }
     }
 
     void print_defaultness(&mut self, ast::Defaultness defaultness) {
         if(defaultness is ast::Defaultness::Default(_)) {
-        self.word_nbsp("default");
-    }
+            self.word_nbsp("default");
+        }
     }
 
     void print_struct(&mut self, &ast::VariantData struct_def,
@@ -549,63 +520,60 @@ impl<'a> State<'a> {
         self.print_generic_params(&generics.params);
         switch(&struct_def) {
             ast::VariantData::Tuple(..) |
-            ast::VariantData::Unit(..) => {
-            if(struct_def is ast::VariantData::Tuple(..)) {
-            self.popen();
-            self.commasep(Inconsistent, struct_def.fields(),
-                (auto s, auto field) ->
-                    {
-                    s.maybe_print_comment(field.span.lo());
-                    s.print_outer_attributes(&field.attrs);
-                    s.print_visibility(&field.vis);
-                    s.print_mut_restriction(field.mut_restriction());
-                    return(s.print_type(&field.ty));
-                });
-            self.pclose();
-        }
-            self.print_where_clause(&generics.where_clause);
-            if(print_finalizer) { self.word(";"); }
-            self.end(ib);
-            self.end(cb);
-        }
-            ast::VariantData::Struct {
-            &auto fields,
-            ..
-            } => {
-            self.print_where_clause(&generics.where_clause);
-            self.nbsp();
-            self.bopen(ib);
+                ast::VariantData::Unit(..) => {
+                    if(struct_def is ast::VariantData::Tuple(..)) {
+                        self.popen();
+                        self.commasep(Inconsistent, struct_def.fields(),
+                            (auto s, auto field) ->
+                            {
+                                s.maybe_print_comment(field.span.lo());
+                                s.print_outer_attributes(&field.attrs);
+                                s.print_visibility(&field.vis);
+                                s.print_mut_restriction(field.mut_restriction());
+                                return(s.print_type(&field.ty));
+                            });
+                        self.pclose();
+                    }
+                    self.print_where_clause(&generics.where_clause);
+                    if(print_finalizer) { self.word(";"); }
+                    self.end(ib);
+                    self.end(cb);
+                }
+            ast::VariantData::Struct { &auto fields, .. } => {
+                self.print_where_clause(&generics.where_clause);
+                self.nbsp();
+                self.bopen(ib);
 
-            auto empty = fields.is_empty();
-            if(!empty) {
-            self.hardbreak_if_not_bol();
+                auto empty = fields.is_empty();
+                if(!empty) {
+                    self.hardbreak_if_not_bol();
 
-            for(auto field in fields) {
-                self.hardbreak_if_not_bol();
-                self.maybe_print_comment(field.span.lo());
-                self.print_outer_attributes(&field.attrs);
-                self.print_visibility(&field.vis);
-                self.print_mut_restriction(field.mut_restriction());
-                if(crs) {
-                // Type name; or Type name = default; (Rust's field default values)
-                self.print_decl(Some(&field.ty),
-                    (auto s) -> s.print_ident(field.ident.unwrap()));
-                require auto found = field.default_value() {
-                self.word(" = ");
-                self.print_expr(&found.value, FixupContext::default());
-            }
-                self.word(";");
-            } else {
-                self.print_ident(field.ident.unwrap());
-                self.word_nbsp(":");
-                self.print_type(&field.ty);
-                self.word(",");
-            }
-            }
-        }
+                    for(auto field in fields) {
+                        self.hardbreak_if_not_bol();
+                        self.maybe_print_comment(field.span.lo());
+                        self.print_outer_attributes(&field.attrs);
+                        self.print_visibility(&field.vis);
+                        self.print_mut_restriction(field.mut_restriction());
+                        if(crs) {
+                            // Type name; or Type name = default; (Rust's field default values)
+                            self.print_decl(Some(&field.ty),
+                                (auto s) -> s.print_ident(field.ident.unwrap()));
+                            require auto found = field.default_value() {
+                                self.word(" = ");
+                                self.print_expr(&found.value, FixupContext::default());
+                            }
+                            self.word(";");
+                        } else {
+                            self.print_ident(field.ident.unwrap());
+                            self.word_nbsp(":");
+                            self.print_type(&field.ty);
+                            self.word(",");
+                        }
+                    }
+                }
 
-            self.bclose(span, empty, cb);
-        }
+                self.bclose(span, empty, cb);
+            }
         }
     }
 
@@ -613,56 +581,55 @@ impl<'a> State<'a> {
         (auto cb, auto ib) = self.head("");
         self.print_visibility(&v.vis);
         auto generics = ast::Generics::default();
-        self.print_struct(&v.data, &generics, v.ident, v.span, false, cb, ib,
-            true);
+        self.print_struct(&v.data, &generics, v.ident, v.span, false, cb, ib, true);
         require &auto d = &v.disr_expr {
-        self.space();
-        self.word_space("=");
-        self.print_expr(&d.value, FixupContext::default());
-    }
+            self.space();
+            self.word_space("=");
+            self.print_expr(&d.value, FixupContext::default());
+        }
     }
 
     pub(crate) void print_assoc_item(&mut self, &ast::AssocItem item) {
         ast::Item {
             auto id, auto span, ref auto attrs, ref auto kind, ref auto vis, tokens = _
-            } = *item;
+        } = *item;
         self.ann.pre(self, AnnNode::SubItem(id));
         self.hardbreak_if_not_bol();
         self.maybe_print_comment(span.lo());
         self.print_outer_attributes(attrs);
         switch(kind) {
             ast::AssocItemKind::Fn(&auto func) => {
-            self.print_fn_full(vis, attrs, &*func);
-        }
+                self.print_fn_full(vis, attrs, &*func);
+            }
             ast::AssocItemKind::Const(ast::ConstItem {
-            &auto defaultness,
-            &auto ident,
-            &auto generics,
-            &auto ty,
-            &auto body,
-            &auto define_opaque
+                &auto defaultness,
+                &auto ident,
+                &auto generics,
+                &auto ty,
+                &auto body,
+                &auto define_opaque
             }) => {
-            self.consts += 1;
-            self.print_item_const(*ident, None, generics, ty, body.as_deref(),
-                vis, ast::Safety::Default, *defaultness,
-                define_opaque.as_deref(), None);
-            self.consts -= 1;
-        }
+                self.consts += 1;
+                self.print_item_const(*ident, None, generics, ty, body.as_deref(),
+                    vis, ast::Safety::Default, *defaultness,
+                    define_opaque.as_deref(), None);
+                self.consts -= 1;
+            }
             ast::AssocItemKind::Type(ast::TyAlias {
-            &auto defaultness,
-            &auto ident,
-            &auto generics,
-            &auto after_where_clause,
-            &auto bounds,
-            &auto ty
+                &auto defaultness,
+                &auto ident,
+                &auto generics,
+                &auto after_where_clause,
+                &auto bounds,
+                &auto ty
             }) => {
-            self.print_associated_type(*ident, generics, after_where_clause,
-                bounds, ty.as_deref(), vis, *defaultness);
-        }
+                self.print_associated_type(*ident, generics, after_where_clause,
+                    bounds, ty.as_deref(), vis, *defaultness);
+            }
             ast::AssocItemKind::MacCall(&auto m) => {
-            self.print_mac(m);
-            if(m.args.need_semicolon()) { self.word(";"); }
-        }
+                self.print_mac(m);
+                if(m.args.need_semicolon()) { self.word(";"); }
+            }
             ast::AssocItemKind::Delegation(&auto deleg) => {
                 self.print_delegation(&item.attrs, vis, &deleg.qself,
                     &deleg.path, DelegationKind::Single, &deleg.body);
@@ -671,9 +638,9 @@ impl<'a> State<'a> {
                 self.print_delegation(&item.attrs, vis, &deleg.qself,
                     &deleg.prefix,
                     choose(&deleg.suffixes) {
-                            ast::DelegationSuffixes::List(&auto s) => DelegationKind::List(s),
-                            ast::DelegationSuffixes::Glob(_) => DelegationKind::Glob,
-                        }, &deleg.body);
+                        ast::DelegationSuffixes::List(&auto s) => DelegationKind::List(s),
+                        ast::DelegationSuffixes::Glob(_) => DelegationKind::Glob,
+                    }, &deleg.body);
             }
         }
         self.ann.post(self, AnnNode::SubItem(id));
@@ -687,39 +654,39 @@ impl<'a> State<'a> {
         self.word_nbsp("reuse");
 
         require &auto qself = qself {
-        self.print_qpath(path, qself, false);
-    } else { self.print_path(path, false, 0); }
+            self.print_qpath(path, qself, false);
+        } else { self.print_path(path, false, 0); }
         switch(kind) {
             DelegationKind::Single => {}
             DelegationKind::List(auto suffixes) => {
-            self.word("::");
-            self.word("{");
-            for((auto i, (&auto ident, &auto rename)) in suffixes.iter().enumerate()) {
-                self.print_ident(*ident);
-                require &auto rename = rename {
-                self.nbsp();
-                self.word_nbsp("as");
-                self.print_ident(*rename);
+                self.word("::");
+                self.word("{");
+                for((auto i, (&auto ident, &auto rename)) in suffixes.iter().enumerate()) {
+                    self.print_ident(*ident);
+                    require &auto rename = rename {
+                        self.nbsp();
+                        self.word_nbsp("as");
+                        self.print_ident(*rename);
+                    }
+                    if(i != suffixes.len() - 1) { self.word_space(","); }
+                }
+                self.word("}");
             }
-                if(i != suffixes.len() - 1) { self.word_space(","); }
+            DelegationKind::Glob => {
+                self.word("::");
+                self.word("*");
             }
-            self.word("}");
-        }
-            DelegationKind::Glob => { self.word("::"); self.word("*"); }
         }
         switch(body_cb_ib) {
-        Some((auto body,
-        (auto cb,
-        auto ib))) => {
-        self.nbsp();
-        self.print_block_with_attrs(body, attrs, cb, ib);
-    }
-        _ => { self.word(";"); }
+            Some((auto body, (auto cb, auto ib))) => {
+                self.nbsp();
+                self.print_block_with_attrs(body, attrs, cb, ib);
+            }
+            _ => { self.word(";"); }
         }
     }
 
-    void print_fn_full(&mut self, &ast::Visibility vis,
-        &[ast::Attribute] attrs, &ast::Fn func) {
+    void print_fn_full(&mut self, &ast::Visibility vis, &[ast::Attribute] attrs, &ast::Fn func) {
         ast::Fn {
             &auto defaultness,
             &auto ident,
@@ -728,7 +695,8 @@ impl<'a> State<'a> {
             &auto contract,
             &auto body,
             &auto define_opaque,
-            &auto eii_impl } = func;
+            &auto eii_impl
+        } = func;
 
         self.print_define_opaques(define_opaque.as_deref());
 
@@ -740,72 +708,69 @@ impl<'a> State<'a> {
         self.print_defaultness(*defaultness);
         self.print_fn(&sig.decl, sig.header, Some(*ident), generics);
         require &auto contract = contract {
-        self.nbsp();
-        self.print_contract(contract);
-    }
+            self.nbsp();
+            self.print_contract(contract);
+        }
         switch(body_cb_ib) {
-        Some((auto body,
-        (auto cb,
-        auto ib))) => {
-        if(self.is_sdylib_interface) {
-        self.word(";");
-        self.end(ib); // end inner head-block
-        self.end(cb); // end outer head-block
-        return;
-    }
+            Some((auto body, (auto cb, auto ib))) => {
+                if(self.is_sdylib_interface) {
+                    self.word(";");
+                    self.end(ib); // end inner head-block
+                    self.end(cb); // end outer head-block
+                    return;
+                }
 
-        self.nbsp();
-        self.sink = Some(Self::sink_of(&sig.decl.output));
-        auto constant = sig.header.constness is ast::Const::Yes(_);
-        if(constant) { self.consts += 1; }
-        auto outer = std::mem::replace(&mut self.value_fn, self.sink == Some(super::crs::Sink::Return));
-        self.print_block_with_attrs(body, attrs, cb, ib);
-        self.value_fn = outer;
-        if(constant) { self.consts -= 1; }
-    }
-        _ => { self.word(";"); }
+                self.nbsp();
+                self.sink = Some(Self::sink_of(&sig.decl.output));
+                auto constant = sig.header.constness is ast::Const::Yes(_);
+                if(constant) { self.consts += 1; }
+                auto outer = std::mem::replace(&mut self.value_fn, self.sink == Some(super::crs::Sink::Return));
+                self.print_block_with_attrs(body, attrs, cb, ib);
+                self.value_fn = outer;
+                if(constant) { self.consts -= 1; }
+            }
+            _ => { self.word(";"); }
         }
     }
 
     void print_eii_impl(&mut self, &ast::EiiImpl eii) {
         self.word("#[");
         if(eii.impl_safety is Safety::Unsafe(..)) {
-        self.word("unsafe");
-        self.popen();
-    }
+            self.word("unsafe");
+            self.popen();
+        }
         self.print_path(&eii.eii_macro_path, false, 0);
         if(eii.impl_safety is Safety::Unsafe(..)) { self.pclose(); }
         self.word("]");
         self.hardbreak();
     }
 
-    void print_define_opaques(&mut self,
-        Option<&[(ast::NodeId, ast::Path)]> define_opaque) {
+    void print_define_opaques(&mut self, Option<&[(ast::NodeId, ast::Path)]> define_opaque) {
         require auto define_opaque = define_opaque {
-        self.word("#[define_opaque(");
-        for((auto i, (_, &auto path)) in define_opaque.iter().enumerate()) {
-            if(i != 0) { self.word_space(","); }
+            self.word("#[define_opaque(");
+            for((auto i, (_, &auto path)) in define_opaque.iter().enumerate()) {
+                if(i != 0) { self.word_space(","); }
 
-            self.print_path(path, false, 0);
+                self.print_path(path, false, 0);
+            }
+            self.word(")]");
         }
-        self.word(")]");
-    }
         self.hardbreak_if_not_bol();
     }
 
     void print_contract(&mut self, &ast::FnContract contract) {
         require &auto pred = &contract.requires {
-        self.word("rustc_requires");
-        self.popen();
-        self.print_expr(pred, FixupContext::default());
-        self.pclose();
-    }
+            self.word("rustc_requires");
+            self.popen();
+            self.print_expr(pred, FixupContext::default());
+            self.pclose();
+        }
         require &auto pred = &contract.ensures {
-        self.word("rustc_ensures");
-        self.popen();
-        self.print_expr(pred, FixupContext::default());
-        self.pclose();
-    }
+            self.word("rustc_ensures");
+            self.popen();
+            self.print_expr(pred, FixupContext::default());
+            self.pclose();
+        }
     }
 
     pub(crate) void print_fn(&mut self, &ast::FnDecl decl,
@@ -827,8 +792,7 @@ impl<'a> State<'a> {
         self.print_where_clause(&generics.where_clause);
     }
 
-    pub(crate) void print_fn_params_and_ret(&mut self, &ast::FnDecl decl,
-        bool is_closure) {
+    pub(crate) void print_fn_params_and_ret(&mut self, &ast::FnDecl decl, bool is_closure) {
         // A closure's parameters stand in ( ) as a function's do; the type it gives back stands in front of
         // them (see the closure in expr.rs), so none is written after.
         // 클로저의 매개변수도 함수처럼 ( ) 안에 선다. 돌려주는 타입은 그 앞에 서므로(expr.rs) 뒤에는 쓰지 않는다.
@@ -840,8 +804,7 @@ impl<'a> State<'a> {
     }
 
     void print_where_clause(&mut self, &ast::WhereClause where_clause) {
-        ast::WhereClause { auto has_where_token, ref auto predicates, span = _
-            } = *where_clause;
+        ast::WhereClause { auto has_where_token, ref auto predicates, span = _ } = *where_clause;
         if(predicates.is_empty() && !has_where_token) { return; }
 
         self.space();
@@ -854,25 +817,25 @@ impl<'a> State<'a> {
         }
     }
 
-    pub void print_where_predicate(&mut self,
-        &ast::WherePredicate predicate) {
+    pub void print_where_predicate(&mut self, &ast::WherePredicate predicate) {
         ast::WherePredicate {
-            &auto attrs, &auto kind, id = _, span = _, is_placeholder = _ } = predicate;
+            &auto attrs, &auto kind, id = _, span = _, is_placeholder = _
+        } = predicate;
         self.print_outer_attributes(attrs);
         switch(kind) {
             ast::WherePredicateKind::BoundPredicate(&auto where_bound_predicate) => {
-            self.print_where_bound_predicate(where_bound_predicate);
-        }
+                self.print_where_bound_predicate(where_bound_predicate);
+            }
             ast::WherePredicateKind::RegionPredicate(ast::WhereRegionPredicate {
-            &auto lifetime, &auto bounds, ..
+                &auto lifetime, &auto bounds, ..
             }) => {
-            self.print_lifetime(*lifetime);
-            self.word(":");
-            if(!bounds.is_empty()) {
-            self.nbsp();
-            self.print_lifetime_bounds(bounds);
-        }
-        }
+                self.print_lifetime(*lifetime);
+                self.word(":");
+                if(!bounds.is_empty()) {
+                    self.nbsp();
+                    self.print_lifetime_bounds(bounds);
+                }
+            }
         }
     }
 
@@ -881,82 +844,78 @@ impl<'a> State<'a> {
         // where Debug T, Into<String> + Clone B
         self.print_formal_generic_params(&where_bound_predicate.bound_generic_params);
         if(!where_bound_predicate.bounds.is_empty()) {
-        self.print_type_bounds(&where_bound_predicate.bounds);
-        self.nbsp();
-    }
+            self.print_type_bounds(&where_bound_predicate.bounds);
+            self.nbsp();
+        }
         self.print_type(&where_bound_predicate.bounded_ty);
     }
 
     void print_use_tree(&mut self, &ast::UseTree tree) {
         switch(&tree.kind) {
             ast::UseTreeKind::Simple(&auto rename) => {
-            self.print_path(&tree.prefix, false, 0);
-            switch(rename) {
-            *Some(auto rename) => {
-            self.nbsp();
-            self.word_nbsp("as");
-            self.print_ident(rename);
-        }
-            _ => {}
+                self.print_path(&tree.prefix, false, 0);
+                switch(rename) {
+                    *Some(auto rename) => {
+                        self.nbsp();
+                        self.word_nbsp("as");
+                        self.print_ident(rename);
+                    }
+                    _ => {}
+                }
             }
-        }
             ast::UseTreeKind::Glob(_) => {
-            if(!tree.prefix.segments.is_empty()) {
-            self.print_path(&tree.prefix, false, 0);
-            self.word("::");
-        }
-            self.word("*");
-        }
-            ast::UseTreeKind::Nested {
-            &auto items,
-            ..
-            } => {
-            if(!tree.prefix.segments.is_empty()) {
-            self.print_path(&tree.prefix, false, 0);
-            self.word("::");
-        }
-            if(items.is_empty()) {
-            self.word("{}");
-        } else {
-                {
-                switch(items.as_slice()) {
-                    auto slice2 => {
-                    if(slice2.len() ==
-                        1) {
-                    auto item = &slice2[0];
-                    if(!item.inner.prefix.segments.first().is_some_and((auto seg) ->
-                                seg.ident.name ==
-                                    rustc_span::symbol::kw::SelfLower)) {
-                    self.print_use_tree(&item.inner);
-                    goto matched1;
+                if(!tree.prefix.segments.is_empty()) {
+                    self.print_path(&tree.prefix, false, 0);
+                    self.word("::");
                 }
-                }
-                }
-                }
-                {
-                auto cb = self.cbox(INDENT_UNIT);
-                self.word("{");
-                self.zerobreak();
-                auto ib = self.ibox(0);
-                for((auto idx, auto use_tree) in items.iter().enumerate()) {
-                    auto is_last = idx == items.len() - 1;
-                    self.print_use_tree(&use_tree.inner);
-                    if(!is_last) {
-                    self.word(",");
-                    if(use_tree.inner.kind is ast::UseTreeKind::Nested {
-                    ..
-                    }) { self.hardbreak(); } else { self.space(); }
-                }
-                }
-                self.end(ib);
-                self.trailing_comma();
-                self.offset(-INDENT_UNIT);
-                self.word("}");
-                self.end(cb);
+                self.word("*");
             }
-            } matched1:
+            ast::UseTreeKind::Nested { &auto items, .. } => {
+                if(!tree.prefix.segments.is_empty()) {
+                    self.print_path(&tree.prefix, false, 0);
+                    self.word("::");
+                }
+                if(items.is_empty()) {
+                    self.word("{}");
+                } else {
+                    {
+                        switch(items.as_slice()) {
+                            auto slice2 => {
+                                if(slice2.len() == 1) {
+                                    auto item = &slice2[0];
+                                    if(!item.inner.prefix.segments.first().is_some_and((auto seg) ->
+                                        seg.ident.name ==
+                                        rustc_span::symbol::kw::SelfLower)) {
+                                        self.print_use_tree(&item.inner);
+                                        goto matched1;
+                                    }
+                                }
+                            }
+                        }
+                        {
+                            auto cb = self.cbox(INDENT_UNIT);
+                            self.word("{");
+                            self.zerobreak();
+                            auto ib = self.ibox(0);
+                            for((auto idx, auto use_tree) in items.iter().enumerate()) {
+                                auto is_last = idx == items.len() - 1;
+                                self.print_use_tree(&use_tree.inner);
+                                if(!is_last) {
+                                    self.word(",");
+                                    if(use_tree.inner.kind is ast::UseTreeKind::Nested {
+                                        ..
+                                    }) { self.hardbreak(); } else { self.space(); }
+                                }
+                            }
+                            self.end(ib);
+                            self.trailing_comma();
+                            self.offset(-INDENT_UNIT);
+                            self.word("}");
+                            self.end(cb);
+                        }
+                    } matched1:
+                }
             }
-        }
         }
     }
 }

@@ -7,9 +7,11 @@ use std::{assert_matches, io, str};
 
 use ast::token::IdentKind;
 use rustc_ast::token::{self, Delimiter, Token};
+
 use rustc_ast::tokenstream::{
     DelimSpacing, DelimSpan, Spacing, TokenStream, TokenTree,
 };
+
 use rustc_ast::{self as ast, PatKind, visit};
 use rustc_ast_pretty::pprust::item_to_string;
 use rustc_errors::annotate_snippet_emitter_writer::AnnotateSnippetEmitter;
@@ -17,6 +19,7 @@ use rustc_errors::emitter::OutputTheme;
 use rustc_errors::{AutoStream, DiagCtxt, MultiSpan, PResult};
 use rustc_session::parse::ParseSess;
 use rustc_span::source_map::{FilePathMapping, SourceMap};
+
 use rustc_span::{
     BytePos, FileName, Pos, Span, Symbol, create_default_session_globals_then,
     kw, sym,
@@ -24,24 +27,24 @@ use rustc_span::{
 
 use crate::lexer::StripTokens;
 use crate::parser::{AllowConstBlockItems, ForceCollect, Parser};
+
 use crate::{
     new_parser_from_source_str, source_str_to_stream, unwrap_or_emit_fatal,
 };
 
 FileName filename(&SourceMap sm, &str path) {
     return(FileName::Real(sm.path_mapping().to_real_filename(sm.working_dir(),
-            PathBuf::from(path))));
+        PathBuf::from(path))));
 }
 
 /// Map string to parser (via tts).
 Parser<'_> string_to_parser(&ParseSess psess, String source_str) {
     return(unwrap_or_emit_fatal(new_parser_from_source_str(psess,
-            filename(psess.source_map(), "bogofile"), source_str,
-            StripTokens::Nothing)));
+        filename(psess.source_map(), "bogofile"), source_str,
+        StripTokens::Nothing)));
 }
 
-(DiagCtxt, Arc<SourceMap>,
-    Arc<Mutex<Vec<u8>>>) create_test_handler(OutputTheme theme) {
+(DiagCtxt, Arc<SourceMap>, Arc<Mutex<Vec<u8>>>) create_test_handler(OutputTheme theme) {
     auto output = Arc::new(Mutex::new(Vec::new()));
     auto source_map = Arc::new(SourceMap::new(FilePathMapping::empty()));
     Box<dyn Write + Send> shared = Box::new(Shared { data = output.clone() });
@@ -55,36 +58,35 @@ Parser<'_> string_to_parser(&ParseSess psess, String source_str) {
 /// If there are any errors, this will panic.
 T with_error_checking_parse<'a, T, F>(String s, &'a ParseSess psess, F f)
     where FnOnce(&mut Parser<'a>) -> PResult<'a, T> F {
-    mut auto p = string_to_parser(&psess, s);
-    auto x = f(&mut p).unwrap();
-    p.dcx().abort_if_errors();
-    return(x);
-}
+        mut auto p = string_to_parser(&psess, s);
+        auto x = f(&mut p).unwrap();
+        p.dcx().abort_if_errors();
+        return(x);
+    }
 
 /// Verifies that parsing the given string using the given callback will
 /// generate an error that contains the given text.
 void with_expected_parse_error<T,
     F>(&str source_str, &str expected_output, F f) where
     for<'a> FnOnce(&mut Parser<'a>) -> PResult<'a, T> F {
-    (auto handler, auto source_map,
-        auto output) = create_test_handler(OutputTheme::Ascii);
-    auto psess = ParseSess::with_dcx(handler, source_map);
-    mut auto p = string_to_parser(&psess, source_str.to_string());
-    auto result = f(&mut p);
-    assert!(result.is_ok());
+        (auto handler, auto source_map, auto output) = create_test_handler(OutputTheme::Ascii);
+        auto psess = ParseSess::with_dcx(handler, source_map);
+        mut auto p = string_to_parser(&psess, source_str.to_string());
+        auto result = f(&mut p);
+        assert!(result.is_ok());
 
-    auto bytes = output.lock().unwrap();
-    auto actual_output = str::from_utf8(&bytes).unwrap();
-    println!("expected output:\n------\n{}------", expected_output);
-    println!("actual output:\n------\n{}------", actual_output);
-    assert!(actual_output.contains(expected_output));
-}
+        auto bytes = output.lock().unwrap();
+        auto actual_output = str::from_utf8(&bytes).unwrap();
+        println!("expected output:\n------\n{}------", expected_output);
+        println!("actual output:\n------\n{}------", actual_output);
+        assert!(actual_output.contains(expected_output));
+    }
 
 /// Maps a string to tts, using a made-up filename.
 pub(crate) TokenStream string_to_stream(String source_str) {
     auto psess = ParseSess::new();
     return(unwrap_or_emit_fatal(source_str_to_stream(&psess,
-            filename(psess.source_map(), "bogofile"), source_str, None)));
+        filename(psess.source_map(), "bogofile"), source_str, None)));
 }
 
 /// Does the given string match the pattern? whitespace in the first string
@@ -96,29 +98,28 @@ pub(crate) bool matches_codepattern(&str a, &str b) {
     mut auto b_iter = b.chars().peekable();
 
     loop {
-        (auto a,
-            auto b) = choose((a_iter.peek(), b_iter.peek())) {
-                    (None, None) => { return(true); }
-                    (None, _) => { return(false); }
-                    (Some(*auto a),
-                    None) => {
-                    if(rustc_lexer::is_whitespace(a)) {
+        (auto a, auto b) = choose((a_iter.peek(), b_iter.peek())) {
+            (None, None) => { return(true); }
+            (None, _) => { return(false); }
+            (Some(*auto a), None) => {
+                if(rustc_lexer::is_whitespace(a)) {
                     break; // Trailing whitespace check is out of loop for borrowck.
                 } else { return(false); }
-                }
-                    (Some(*auto a), Some(*auto b)) => (a, b),
-                };
+            }
+            (Some(*auto a), Some(*auto b)) => (a, b),
+        };
 
-        if(rustc_lexer::is_whitespace(a) &&
-            rustc_lexer::is_whitespace(b)) {
-        // Skip whitespace for `a` and `b`.
-        scan_for_non_ws_or_end(&mut a_iter);
-        scan_for_non_ws_or_end(&mut b_iter);
-    } else if(rustc_lexer::is_whitespace(a)) {
-        // Skip whitespace for `a`.
-        scan_for_non_ws_or_end(&mut a_iter);
-    } else if(a ==
-            b) { a_iter.next(); b_iter.next(); } else { return(false); }
+        if(rustc_lexer::is_whitespace(a) && rustc_lexer::is_whitespace(b)) {
+            // Skip whitespace for `a` and `b`.
+            scan_for_non_ws_or_end(&mut a_iter);
+            scan_for_non_ws_or_end(&mut b_iter);
+        } else if(rustc_lexer::is_whitespace(a)) {
+            // Skip whitespace for `a`.
+            scan_for_non_ws_or_end(&mut a_iter);
+        } else if(a == b) {
+            a_iter.next();
+            b_iter.next();
+        } else { return(false); }
     }
 
     // Check if a has *only* trailing whitespace.
@@ -163,26 +164,17 @@ void test_harness(&str file_text, Vec<SpanLabel> span_labels,
     &str expected_output_ascii, &str expected_output_unicode) {
     create_default_session_globals_then(
 
-
-
-
-
         () ->
-            {
-            for((auto theme,
-                auto expected_output) in [(OutputTheme::Ascii,
-                            expected_output_ascii),
-                        (OutputTheme::Unicode, expected_output_unicode)]) {
-                (auto dcx, auto source_map,
-                    auto output) = create_test_handler(theme);
-                source_map.new_source_file(filename(&source_map, "test.rs"),
-                    file_text.to_owned());
+        {
+            for((auto theme, auto expected_output) in [(OutputTheme::Ascii, expected_output_ascii),
+                (OutputTheme::Unicode, expected_output_unicode)]) {
+                (auto dcx, auto source_map, auto output) = create_test_handler(theme);
+                source_map.new_source_file(filename(&source_map, "test.rs"), file_text.to_owned());
                 auto primary_span = make_span(&file_text,
-                        &span_labels[0].start, &span_labels[0].end);
+                    &span_labels[0].start, &span_labels[0].end);
                 mut auto msp = MultiSpan::from_span(primary_span);
                 for(auto span_label in &span_labels) {
-                    auto span = make_span(&file_text, &span_label.start,
-                            &span_label.end);
+                    auto span = make_span(&file_text, &span_label.start, &span_label.end);
                     msp.push_span_label(span, span_label.label);
                     println!("span: {:?} label: {:?}", span, span_label.label);
                     println!("text: {:?}", source_map.span_to_snippet(span));
@@ -190,19 +182,18 @@ void test_harness(&str file_text, Vec<SpanLabel> span_labels,
                 mut auto err = dcx.handle().struct_span_err(msp, "foo");
                 for((auto position, auto note) in &notes) {
                     switch(position) {
-                    Some((auto start,
-                    auto end)) => {
-                    auto span = make_span(&file_text, &start, &end);
-                    err.span_note(span, *note);
-                }
-                    _ => { err.note(*note); }
+                        Some((auto start, auto end)) => {
+                            auto span = make_span(&file_text, &start, &end);
+                            err.span_note(span, *note);
+                        }
+                        _ => { err.note(*note); }
                     }
                 }
                 err.emit();
                 assert!(
-                expected_output.chars().next() == Some('\n'),
-                "expected output should begin with newline"
-            );
+                    expected_output.chars().next() == Some('\n'),
+                    "expected output should begin with newline"
+                );
                 auto expected_output = &expected_output[1..];
                 auto bytes = output.lock().unwrap();
                 auto actual_output = str::from_utf8(&bytes).unwrap();
@@ -216,7 +207,7 @@ void test_harness(&str file_text, Vec<SpanLabel> span_labels,
 Span make_span(&str file_text, &Position start, &Position end) {
     auto start = make_pos(file_text, start);
     auto end = make_pos(file_text, end) +
-            end.string.len(); // just after matching thing ends
+        end.string.len(); // just after matching thing ends
     assert!(start <= end);
     return(Span::with_root_ctxt(BytePos(start as u32), BytePos(end as u32)));
 }
@@ -226,11 +217,11 @@ usize make_pos(&str file_text, &Position pos) {
     mut auto offset = 0;
     for(auto _ in 0..pos.count) {
         require auto n = remainder.find(&pos.string) {
-        offset += n;
-        remainder = &remainder[n + 1..];
-    } else {
-        panic!("failed to find {} instances of {:?} in {:?}", pos.count, pos.string, file_text);
-    }
+            offset += n;
+            remainder = &remainder[n + 1..];
+        } else {
+            panic!("failed to find {} instances of {:?} in {:?}", pos.count, pos.string, file_text);
+        }
     }
     return(offset);
 }
@@ -306,6 +297,7 @@ error: foo
 
 $$);
 }
+
 #[test]
 void non_nested() {
     test_harness($$
@@ -2144,9 +2136,8 @@ PResult<'_,
     Option<Box<ast::Item>>> parse_item_from_source_str(FileName name,
     String source, &ParseSess psess) {
     return(unwrap_or_emit_fatal(new_parser_from_source_str(psess, name,
-                source,
-                StripTokens::Nothing)).parse_item(ForceCollect::No,
-        AllowConstBlockItems::Yes));
+        source,
+        StripTokens::Nothing)).parse_item(ForceCollect::No, AllowConstBlockItems::Yes));
 }
 
 // Produces a `rustc_span::span`.
@@ -2156,15 +2147,14 @@ Span sp(u32 a, u32 b) {
 
 /// Parses a string, return an expression.
 Box<ast::Expr> string_to_expr(String source_str) {
-    return(with_error_checking_parse(source_str, &ParseSess::new(),
-        (auto p) -> p.parse_expr()));
+    return(with_error_checking_parse(source_str, &ParseSess::new(), (auto p) -> p.parse_expr()));
 }
 
 /// Parses a string, returns an item.
 Option<Box<ast::Item>> string_to_item(String source_str) {
     return(with_error_checking_parse(source_str, &ParseSess::new(),
         (auto p) ->
-            {
+        {
             return(p.parse_item(ForceCollect::No, AllowConstBlockItems::Yes));
         }));
 }
@@ -2173,7 +2163,7 @@ Option<Box<ast::Item>> string_to_item(String source_str) {
 void bad_path_expr_1() {
     // This should trigger error: expected identifier, found keyword `return`
     create_default_session_globals_then(() ->
-            {
+        {
             with_expected_parse_error("::abc::def::return",
                 "expected identifier, found keyword `return`",
                 (auto p) -> p.parse_expr());
@@ -2186,126 +2176,127 @@ void string_to_tts_macro() {
     create_default_session_globals_then(
 
         () ->
-            {
+        {
             auto stream = string_to_stream("macro_rules! zip (($a)=>($a))".to_string());
             auto tts = &stream.iter().collect::<Vec<_>>()[..];
             {
-            if(tts.len() ==
-                4) {
-            switch(&tts[0]) {
-                TokenTree::Token(Token {
-                kind = token::Ident(auto name_macro_rules, IdentKind::Normal),
-                .. },
-                _) => {
-                switch(&tts[1]) {
-                    TokenTree::Token(Token { kind = token::Bang, .. },
-                    _) => {
-                    switch(&tts[2]) {
+                if(tts.len() == 4) {
+                    switch(&tts[0]) {
                         TokenTree::Token(Token {
-                        kind = token::Ident(auto name_zip, IdentKind::Normal), .. },
-                        _) => {
-                        switch(&tts[3]) {
-                            TokenTree::Delimited(.., auto macro_delim,
-                            auto macro_tts) => {
-                            if(name_macro_rules == &kw::MacroRules &&
-                                name_zip.as_str() ==
-                                    "zip") {
-                            auto tts = &macro_tts.iter().collect::<Vec<_>>();
-                            switch(&tts[..]) {
-                                auto slice1 => {
-                                if(slice1.len() ==
-                                    3) {
-                                switch(&slice1[0]) {
-                                    TokenTree::Delimited(.., auto first_delim,
-                                    auto first_tts) => {
-                                    switch(&slice1[1]) {
-                                        TokenTree::Token(Token { kind = token::FatArrow, .. },
-                                        _) => {
-                                        switch(&slice1[2]) {
-                                            TokenTree::Delimited(.., auto second_delim,
-                                            auto second_tts) => {
-                                            if(macro_delim ==
-                                                &Delimiter::Parenthesis) {
-                                            auto tts = &first_tts.iter().collect::<Vec<_>>();
-                                            switch(&tts[..]) {
-                                                auto slice3 => {
-                                                {
-                                                    if(slice3.len() ==
-                                                        2) {
-                                                    switch(&slice3[0]) {
-                                                        TokenTree::Token(Token { kind = token::Dollar, .. },
-                                                        _) => {
-                                                        switch(&slice3[1]) {
-                                                            TokenTree::Token(Token {
-                                                            kind = token::Ident(auto name, IdentKind::Normal), .. },
-                                                            _) => {
-                                                            if(first_delim == &Delimiter::Parenthesis &&
-                                                                name.as_str() == "a") { goto matched2; }
-                                                        }
-                                                            _ => {}
-                                                        }
-                                                    }
+                            kind = token::Ident(auto name_macro_rules, IdentKind::Normal),
+                            ..
+                        },
+                            _) => {
+                                switch(&tts[1]) {
+                                    TokenTree::Token(Token { kind = token::Bang, .. }, _) => {
+                                        switch(&tts[2]) {
+                                            TokenTree::Token(Token {
+                                                kind = token::Ident(auto name_zip, IdentKind::Normal), ..
+                                            },
+                                                _) => {
+                                                    switch(&tts[3]) {
+                                                        TokenTree::Delimited(.., auto macro_delim,
+                                                            auto macro_tts) => {
+                                                                if(name_macro_rules == &kw::MacroRules &&
+                                                                    name_zip.as_str() ==
+                                                                    "zip") {
+                                                                    auto tts = &macro_tts.iter().collect::<Vec<_>>();
+                                                                    switch(&tts[..]) {
+                                                                        auto slice1 => {
+                                                                            if(slice1.len() == 3) {
+                                                                                switch(&slice1[0]) {
+                                                                                    TokenTree::Delimited(.., auto first_delim,
+                                                                                        auto first_tts) => {
+                                                                                            switch(&slice1[1]) {
+                                                                                                TokenTree::Token(Token { kind = token::FatArrow, .. },
+                                                                                                    _) => {
+                                                                                                        switch(&slice1[2]) {
+                                                                                                            TokenTree::Delimited(.., auto second_delim,
+                                                                                                                auto second_tts) => {
+                                                                                                                    if(macro_delim ==
+                                                                                                                        &Delimiter::Parenthesis) {
+                                                                                                                        auto tts = &first_tts.iter().collect::<Vec<_>>();
+                                                                                                                        switch(&tts[..]) {
+                                                                                                                            auto slice3 => {
+                                                                                                                                {
+                                                                                                                                    if(slice3.len() ==
+                                                                                                                                        2) {
+                                                                                                                                        switch(&slice3[0]) {
+                                                                                                                                            TokenTree::Token(Token { kind = token::Dollar, .. },
+                                                                                                                                                _) => {
+                                                                                                                                                    switch(&slice3[1]) {
+                                                                                                                                                        TokenTree::Token(Token {
+                                                                                                                                                            kind = token::Ident(auto name, IdentKind::Normal), ..
+                                                                                                                                                        },
+                                                                                                                                                            _) => {
+                                                                                                                                                                if(first_delim == &Delimiter::Parenthesis &&
+                                                                                                                                                                    name.as_str() == "a") { goto matched2; }
+                                                                                                                                                            }
+                                                                                                                                                        _ => {}
+                                                                                                                                                    }
+                                                                                                                                                }
+                                                                                                                                            _ => {}
+                                                                                                                                        }
+                                                                                                                                    }
+                                                                                                                                    panic!("value 3: {:?} {:?}", first_delim, first_tts);
+                                                                                                                                } matched2:
+                                                                                                                            }
+                                                                                                                        }
+                                                                                                                        auto tts = &second_tts.iter().collect::<Vec<_>>();
+                                                                                                                        switch(&tts[..]) {
+                                                                                                                            auto slice4 => {
+                                                                                                                                if(slice4.len() ==
+                                                                                                                                    2) {
+                                                                                                                                    switch(&slice4[0]) {
+                                                                                                                                        TokenTree::Token(Token { kind = token::Dollar, .. },
+                                                                                                                                            _) => {
+                                                                                                                                                switch(&slice4[1]) {
+                                                                                                                                                    TokenTree::Token(Token {
+                                                                                                                                                        kind = token::Ident(auto name, IdentKind::Normal), ..
+                                                                                                                                                    },
+                                                                                                                                                        _) => {
+                                                                                                                                                            if(second_delim == &Delimiter::Parenthesis &&
+                                                                                                                                                                name.as_str() == "a") {}
+                                                                                                                                                        }
+                                                                                                                                                    _ => {}
+                                                                                                                                                }
+                                                                                                                                            }
+                                                                                                                                        _ => {}
+                                                                                                                                    }
+                                                                                                                                }
+                                                                                                                                panic!("value 4: {:?} {:?}", second_delim, second_tts);
+                                                                                                                            }
+                                                                                                                        }
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            _ => {}
+                                                                                                        }
+                                                                                                    }
+                                                                                                _ => {}
+                                                                                            }
+                                                                                        }
+                                                                                    _ => {}
+                                                                                }
+                                                                            }
+                                                                            panic!("value 2: {:?} {:?}", macro_delim, macro_tts);
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
                                                         _ => {}
                                                     }
                                                 }
-                                                    panic!("value 3: {:?} {:?}", first_delim, first_tts);
-                                                } matched2:
-                                            }
-                                            }
-                                            auto tts = &second_tts.iter().collect::<Vec<_>>();
-                                            switch(&tts[..]) {
-                                                auto slice4 => {
-                                                if(slice4.len() ==
-                                                    2) {
-                                                switch(&slice4[0]) {
-                                                    TokenTree::Token(Token { kind = token::Dollar, .. },
-                                                    _) => {
-                                                    switch(&slice4[1]) {
-                                                        TokenTree::Token(Token {
-                                                        kind = token::Ident(auto name, IdentKind::Normal), .. },
-                                                        _) => {
-                                                        if(second_delim == &Delimiter::Parenthesis &&
-                                                            name.as_str() == "a") {}
-                                                    }
-                                                        _ => {}
-                                                    }
-                                                }
-                                                    _ => {}
-                                                }
-                                            }
-                                                panic!("value 4: {:?} {:?}", second_delim, second_tts);
-                                            }
-                                            }
-                                        }
-                                        }
                                             _ => {}
                                         }
                                     }
-                                        _ => {}
-                                    }
-                                }
                                     _ => {}
                                 }
                             }
-                                panic!("value 2: {:?} {:?}", macro_delim, macro_tts);
-                            }
-                            }
-                        }
-                        }
-                            _ => {}
-                        }
-                    }
                         _ => {}
                     }
                 }
-                    _ => {}
-                }
+                panic!("value: {:?}", tts);
             }
-                _ => {}
-            }
-        }
-            panic!("value: {:?}", tts);
-        }
         });
 }
 
@@ -2322,50 +2313,50 @@ void string_to_tts_1() {
         // `Alone` because the `;` is followed by whitespace.
 
         () ->
-            {
+        {
             auto tts = string_to_stream("fn a(b: i32) { b; }".to_string());
             auto expected = TokenStream::new(vec![
-            TokenTree::token_alone(token::Ident(kw::Fn, IdentKind::Normal), sp(0, 2)),
-            TokenTree::token_joint_hidden(
-                token::Ident(sym::character('a'), IdentKind::Normal),
-                sp(3, 4),
-            ),
-            TokenTree::Delimited(
-                DelimSpan::from_pair(sp(4, 5), sp(11, 12)),
-                // `JointHidden` because the `(` is followed immediately by
-                // `b`, `Alone` because the `)` is followed by whitespace.
-                DelimSpacing::new(Spacing::JointHidden, Spacing::Alone),
-                Delimiter::Parenthesis,
-                TokenStream::new(vec![
-                    TokenTree::token_joint(
-                        token::Ident(sym::character('b'), IdentKind::Normal),
-                        sp(5, 6),
-                    ),
-                    TokenTree::token_alone(token::Colon, sp(6, 7)),
-                    // `JointHidden` because the `i32` is immediately followed by the `)`.
-                    TokenTree::token_joint_hidden(
-                        token::Ident(sym::i32, IdentKind::Normal),
-                        sp(8, 11),
-                    ),
-                ]),
-            ),
-            TokenTree::Delimited(
-                DelimSpan::from_pair(sp(13, 14), sp(18, 19)),
-                // First `Alone` because the `{` is followed by whitespace,
-                // second `Alone` because the `}` is followed immediately by
-                // EOF.
-                DelimSpacing::new(Spacing::Alone, Spacing::Alone),
-                Delimiter::Brace,
-                TokenStream::new(vec![
-                    TokenTree::token_joint(
-                        token::Ident(sym::character('b'), IdentKind::Normal),
-                        sp(15, 16),
-                    ),
-                    // `Alone` because the `;` is followed by whitespace.
-                    TokenTree::token_alone(token::Semi, sp(16, 17)),
-                ]),
-            ),
-        ]);
+                TokenTree::token_alone(token::Ident(kw::Fn, IdentKind::Normal), sp(0, 2)),
+                TokenTree::token_joint_hidden(
+                    token::Ident(sym::character('a'), IdentKind::Normal),
+                    sp(3, 4),
+                ),
+                TokenTree::Delimited(
+                    DelimSpan::from_pair(sp(4, 5), sp(11, 12)),
+                    // `JointHidden` because the `(` is followed immediately by
+                    // `b`, `Alone` because the `)` is followed by whitespace.
+                    DelimSpacing::new(Spacing::JointHidden, Spacing::Alone),
+                    Delimiter::Parenthesis,
+                    TokenStream::new(vec![
+                        TokenTree::token_joint(
+                            token::Ident(sym::character('b'), IdentKind::Normal),
+                            sp(5, 6),
+                        ),
+                        TokenTree::token_alone(token::Colon, sp(6, 7)),
+                        // `JointHidden` because the `i32` is immediately followed by the `)`.
+                        TokenTree::token_joint_hidden(
+                            token::Ident(sym::i32, IdentKind::Normal),
+                            sp(8, 11),
+                        ),
+                    ]),
+                ),
+                TokenTree::Delimited(
+                    DelimSpan::from_pair(sp(13, 14), sp(18, 19)),
+                    // First `Alone` because the `{` is followed by whitespace,
+                    // second `Alone` because the `}` is followed immediately by
+                    // EOF.
+                    DelimSpacing::new(Spacing::Alone, Spacing::Alone),
+                    Delimiter::Brace,
+                    TokenStream::new(vec![
+                        TokenTree::token_joint(
+                            token::Ident(sym::character('b'), IdentKind::Normal),
+                            sp(15, 16),
+                        ),
+                        // `Alone` because the `;` is followed by whitespace.
+                        TokenTree::token_alone(token::Semi, sp(16, 17)),
+                    ]),
+                ),
+            ]);
             assert_eq!(tts, expected);
         });
 }
@@ -2375,7 +2366,7 @@ void parse_use() {
     create_default_session_globals_then(
 
         () ->
-            {
+        {
             auto use_s = "use foo::bar::baz;";
             auto vitem = string_to_item(use_s.to_string()).unwrap();
             auto vitem_s = item_to_string(&vitem);
@@ -2392,7 +2383,7 @@ void parse_extern_crate() {
     create_default_session_globals_then(
 
         () ->
-            {
+        {
             auto ex_s = "extern crate foo;";
             auto vitem = string_to_item(ex_s.to_string()).unwrap();
             auto vitem_s = item_to_string(&vitem);
@@ -2413,8 +2404,7 @@ Vec<Span> get_spans_of_pat_idents(&str src) {
     impl<'a> visit::Visitor<'a> for PatIdentVisitor {
         void visit_pat(&mut self, &'a ast::Pat p) {
             switch(&p.kind) {
-                PatKind::Ident(_, auto ident,
-                _) => { self.spans.push(ident.span); }
+                PatKind::Ident(_, auto ident, _) => { self.spans.push(ident.span); }
                 _ => { visit::walk_pat(self, p); }
             }
         }
@@ -2429,21 +2419,21 @@ void span_of_self_arg_pat_idents_are_correct() {
     create_default_session_globals_then(
 
         () ->
-            {
+        {
             auto srcs = ["impl z { fn a (&self, &myarg: i32) {} }",
-                        "impl z { fn a (&mut self, &myarg: i32) {} }",
-                        "impl z { fn a (&'a self, &myarg: i32) {} }",
-                        "impl z { fn a (self, &myarg: i32) {} }",
-                        "impl z { fn a (self: Foo, &myarg: i32) {} }"];
+                "impl z { fn a (&mut self, &myarg: i32) {} }",
+                "impl z { fn a (&'a self, &myarg: i32) {} }",
+                "impl z { fn a (self, &myarg: i32) {} }",
+                "impl z { fn a (self: Foo, &myarg: i32) {} }"];
             for(auto src in srcs) {
                 auto spans = get_spans_of_pat_idents(src);
                 (auto lo, auto hi) = (spans[0].lo(), spans[0].hi());
                 assert!(
-                "self" == &src[lo.to_usize()..hi.to_usize()],
-                "\"{}\" != \"self\". src=\"{}\"",
-                &src[lo.to_usize()..hi.to_usize()],
-                src
-            );
+                    "self" == &src[lo.to_usize()..hi.to_usize()],
+                    "\"{}\" != \"self\". src=\"{}\"",
+                    &src[lo.to_usize()..hi.to_usize()],
+                    src
+                );
             }
         });
 }
@@ -2453,7 +2443,7 @@ void parse_exprs() {
     create_default_session_globals_then(
         // just make sure that they parse....
         () ->
-            {
+        {
             string_to_expr("3 + 4".to_string());
             string_to_expr("a::z.froob(b,&(987+3))".to_string());
         });
@@ -2462,7 +2452,7 @@ void parse_exprs() {
 #[test]
 void attrs_fix_bug() {
     create_default_session_globals_then(() ->
-            {
+        {
             string_to_item("pub fn mk_file_writer(path: &Path, flags: &[FileFlag])
                 -> Result<Box<Writer>, String> {
 #[cfg(windows)]
@@ -2482,33 +2472,24 @@ let mut fflags: c_int = wb();
 void crlf_doc_comments() {
     create_default_session_globals_then(
 
-
-
         () ->
-            {
+        {
             auto psess = ParseSess::new();
             auto name_1 = FileName::Custom("crlf_source_1".to_string());
             auto source = "/// doc comment\r\nfn foo() {}".to_string();
-            auto item = parse_item_from_source_str(name_1, source,
-                            &psess).unwrap().unwrap();
-            auto doc = item.attrs.iter().filter_map((auto at) ->
-                                at.doc_str()).next().unwrap();
+            auto item = parse_item_from_source_str(name_1, source, &psess).unwrap().unwrap();
+            auto doc = item.attrs.iter().filter_map((auto at) -> at.doc_str()).next().unwrap();
             assert_eq!(doc.as_str(), " doc comment");
             auto name_2 = FileName::Custom("crlf_source_2".to_string());
             auto source = "/// doc comment\r\n/// line 2\r\nfn foo() {}".to_string();
-            auto item = parse_item_from_source_str(name_2, source,
-                            &psess).unwrap().unwrap();
-            auto docs = item.attrs.iter().filter_map((auto at) ->
-                            at.doc_str()).collect::<Vec<_>>();
-            &[_] b = &[Symbol::intern(" doc comment"),
-                            Symbol::intern(" line 2")];
+            auto item = parse_item_from_source_str(name_2, source, &psess).unwrap().unwrap();
+            auto docs = item.attrs.iter().filter_map((auto at) -> at.doc_str()).collect::<Vec<_>>();
+            &[_] b = &[Symbol::intern(" doc comment"), Symbol::intern(" line 2")];
             assert_eq!(&docs[..], b);
             auto name_3 = FileName::Custom("clrf_source_3".to_string());
             auto source = "/** doc comment\r\n *  with CRLF */\r\nfn foo() {}".to_string();
-            auto item = parse_item_from_source_str(name_3, source,
-                            &psess).unwrap().unwrap();
-            auto doc = item.attrs.iter().filter_map((auto at) ->
-                                at.doc_str()).next().unwrap();
+            auto item = parse_item_from_source_str(name_3, source, &psess).unwrap().unwrap();
+            auto doc = item.attrs.iter().filter_map((auto at) -> at.doc_str()).next().unwrap();
             assert_eq!(doc.as_str(), " doc comment\n *  with CRLF ");
         });
 }
@@ -2516,29 +2497,29 @@ void crlf_doc_comments() {
 #[test]
 void ttdelim_span() {
     PResult<'_,
-        Box<ast::Expr>> parse_expr_from_source_str(FileName name,
-        String source, &ParseSess psess) {
+        Box<ast::Expr>> parse_expr_from_source_str(FileName name, String source, &ParseSess psess) {
         return(unwrap_or_emit_fatal(new_parser_from_source_str(psess, name,
-                    source, StripTokens::Nothing)).parse_expr());
+            source, StripTokens::Nothing)).parse_expr());
     }
 
     create_default_session_globals_then(
 
-
         () ->
-            {
+        {
             auto psess = ParseSess::new();
             auto expr = parse_expr_from_source_str(filename(psess.source_map(),
-                            "foo"), "foo!( fn main() { body } )".to_string(),
-                        &psess).unwrap();
-            auto mac = choose(&expr.kind) { ast::ExprKind::MacCall(auto mac) => mac, _ => {
-                panic!("not a macro");
-            } };
+                "foo"), "foo!( fn main() { body } )".to_string(),
+                &psess).unwrap();
+            auto mac = choose(&expr.kind) {
+                ast::ExprKind::MacCall(auto mac) => mac, _ => {
+                    panic!("not a macro");
+                }
+            };
             auto span = mac.args.tokens.iter().last().unwrap().span();
             return(choose(psess.source_map().span_to_snippet(span)) {
-                    Ok(auto s) => assert_eq!(&s[..], "{ body }"),
-                    Err(_) => panic!("could not get snippet"),
-                });
+                Ok(auto s) => assert_eq!(&s[..], "{ body }"),
+                Err(_) => panic!("could not get snippet"),
+            });
         });
 }
 
@@ -2555,7 +2536,6 @@ void look(&Parser<'_> p, usize dist, rustc_ast::token::TokenKind kind) {
 void look_ahead() {
     create_default_session_globals_then(
 
-
         // Current position is the `fn`.
         // Any lookahead past the end of the token stream returns `Eof`.
 
@@ -2568,15 +2548,14 @@ void look_ahead() {
 
         // Bumping after Eof is idempotent.
         () ->
-            {
+        {
             auto sym_f = sym::character('f');
             auto sym_x = sym::character('x');
             #[allow(non_snake_case)]
             auto sym_S = sym::character('S');
             auto normal = IdentKind::Normal;
             auto psess = ParseSess::new();
-            mut auto p = string_to_parser(&psess,
-                    "fn f(x: u32) { x } struct S;".to_string());
+            mut auto p = string_to_parser(&psess, "fn f(x: u32) { x } struct S;".to_string());
             look(&p, 0, token::Ident(kw::Fn, normal));
             look(&p, 1, token::Ident(sym_f, normal));
             look(&p, 2, token::OpenParen);
@@ -2629,12 +2608,11 @@ void look_ahead() {
 void look_ahead_non_outermost_stream() {
     create_default_session_globals_then(
 
-
         // Move forward to the `fn`, which is not within the outermost token
         // stream (because it's inside the `mod { ... }`).
         // Any lookahead past the end of the token stream returns `Eof`.
         () ->
-            {
+        {
             auto sym_f = sym::character('f');
             auto sym_x = sym::character('x');
             #[allow(non_snake_case)]
@@ -2642,7 +2620,7 @@ void look_ahead_non_outermost_stream() {
             auto normal = IdentKind::Normal;
             auto psess = ParseSess::new();
             mut auto p = string_to_parser(&psess,
-                    "mod m { fn f(x: u32) { x } struct S; }".to_string());
+                "mod m { fn f(x: u32) { x } struct S; }".to_string());
             for(auto _ in 0..3) { p.bump(); }
             look(&p, 0, token::Ident(kw::Fn, normal));
             look(&p, 1, token::Ident(sym_f, normal));
@@ -2675,13 +2653,12 @@ void debug_lookahead() {
 
         // Move two past the final token (the `;`).
         () ->
-            {
+        {
             auto psess = ParseSess::new();
-            mut auto p = string_to_parser(&psess,
-                    "fn f(x: u32) { x } struct S;".to_string());
+            mut auto p = string_to_parser(&psess, "fn f(x: u32) { x } struct S;".to_string());
             assert_eq!(
-            &format!("{:#?}", p.debug_lookahead(0)),
-            "Parser {
+                &format!("{:#?}", p.debug_lookahead(0)),
+                "Parser {
     prev_token: Token {
         kind: Question,
         span: Span {
@@ -2698,10 +2675,10 @@ void debug_lookahead() {
     approx_token_stream_pos: 0,
     ..
 }"
-        );
+            );
             assert_eq!(
-            &format!("{:#?}", p.debug_lookahead(7)),
-            "Parser {
+                &format!("{:#?}", p.debug_lookahead(7)),
+                "Parser {
     prev_token: Token {
         kind: Question,
         span: Span {
@@ -2738,10 +2715,10 @@ void debug_lookahead() {
     approx_token_stream_pos: 0,
     ..
 }"
-        );
+            );
             assert_eq!(
-            &format!("{:#?}", p.debug_lookahead(15)),
-            "Parser {
+                &format!("{:#?}", p.debug_lookahead(15)),
+                "Parser {
     prev_token: Token {
         kind: Question,
         span: Span {
@@ -2794,11 +2771,11 @@ void debug_lookahead() {
     approx_token_stream_pos: 0,
     ..
 }"
-        );
+            );
             for(auto _ in 0..8) { p.bump(); }
             assert_eq!(
-            &format!("{:#?}", p.debug_lookahead(1)),
-            "Parser {
+                &format!("{:#?}", p.debug_lookahead(1)),
+                "Parser {
     prev_token: Token {
         kind: OpenBrace,
         span: Span {
@@ -2820,10 +2797,10 @@ void debug_lookahead() {
     approx_token_stream_pos: 8,
     ..
 }"
-        );
+            );
             assert_eq!(
-            &format!("{:#?}", p.debug_lookahead(4)),
-            "Parser {
+                &format!("{:#?}", p.debug_lookahead(4)),
+                "Parser {
     prev_token: Token {
         kind: OpenBrace,
         span: Span {
@@ -2854,11 +2831,11 @@ void debug_lookahead() {
     approx_token_stream_pos: 8,
     ..
 }"
-        );
+            );
             for(auto _ in 0..6) { p.bump(); }
             assert_eq!(
-            &format!("{:#?}", p.debug_lookahead(3)),
-            "Parser {
+                &format!("{:#?}", p.debug_lookahead(3)),
+                "Parser {
     prev_token: Token {
         kind: Eof,
         span: Span {
@@ -2877,7 +2854,7 @@ void debug_lookahead() {
     approx_token_stream_pos: 14,
     ..
 }"
-        );
+            );
         });
 }
 
@@ -2889,14 +2866,14 @@ void out_of_line_mod() {
     create_default_session_globals_then(
 
         () ->
-            {
+        {
             auto psess = ParseSess::new();
-            auto item = parse_item_from_source_str(filename(psess.source_map(),
-                                "foo"),
-                            "mod foo { struct S; mod this_does_not_exist; }".to_owned(),
-                            &psess).unwrap().unwrap();
-            auto mod_kind = choose(&item.kind) { ast::ItemKind::Mod(_, _,
-                auto mod_kind) => mod_kind, _ => { panic!(); } };
+            auto item = parse_item_from_source_str(filename(psess.source_map(), "foo"),
+                "mod foo { struct S; mod this_does_not_exist; }".to_owned(),
+                &psess).unwrap().unwrap();
+            auto mod_kind = choose(&item.kind) {
+                ast::ItemKind::Mod(_, _, auto mod_kind) => mod_kind, _ => { panic!(); }
+            };
             assert_matches!(mod_kind, ast::ModKind::Loaded(items, ..) if items.len() == 2);
         });
 }

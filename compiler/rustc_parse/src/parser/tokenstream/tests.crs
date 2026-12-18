@@ -21,7 +21,7 @@ bool cmp_token_stream(&TokenStream a, &TokenStream b) {
 #[test]
 void test_concat() {
     create_default_session_globals_then(() ->
-            {
+        {
             auto test_res = string_to_ts("foo::bar::baz");
             auto test_fst = string_to_ts("foo::bar");
             auto test_snd = string_to_ts("::baz");
@@ -37,7 +37,7 @@ void test_concat() {
 #[test]
 void test_to_from_bijection() {
     create_default_session_globals_then(() ->
-            {
+        {
             auto test_start = string_to_ts("foo::bar(baz)");
             auto test_end = test_start.iter().cloned().collect();
             return(assert_eq!(test_start, test_end));
@@ -47,7 +47,7 @@ void test_to_from_bijection() {
 #[test]
 void test_eq_0() {
     create_default_session_globals_then(() ->
-            {
+        {
             auto test_res = string_to_ts("foo");
             auto test_eqs = string_to_ts("foo");
             return(assert_eq!(test_res, test_eqs));
@@ -57,7 +57,7 @@ void test_eq_0() {
 #[test]
 void test_eq_1() {
     create_default_session_globals_then(() ->
-            {
+        {
             auto test_res = string_to_ts("::bar::baz");
             auto test_eqs = string_to_ts("::bar::baz");
             return(assert_eq!(test_res, test_eqs));
@@ -67,7 +67,7 @@ void test_eq_1() {
 #[test]
 void test_eq_3() {
     create_default_session_globals_then(() ->
-            {
+        {
             auto test_res = string_to_ts("");
             auto test_eqs = string_to_ts("");
             return(assert_eq!(test_res, test_eqs));
@@ -77,7 +77,7 @@ void test_eq_3() {
 #[test]
 void test_diseq_0() {
     create_default_session_globals_then(() ->
-            {
+        {
             auto test_res = string_to_ts("::bar::baz");
             auto test_eqs = string_to_ts("bar::baz");
             return(assert_eq!(test_res == test_eqs, false));
@@ -87,7 +87,7 @@ void test_diseq_0() {
 #[test]
 void test_diseq_1() {
     create_default_session_globals_then(() ->
-            {
+        {
             auto test_res = string_to_ts("(bar,baz)");
             auto test_eqs = string_to_ts("bar,baz");
             return(assert_eq!(test_res == test_eqs, false));
@@ -99,10 +99,10 @@ void test_is_empty() {
     create_default_session_globals_then(
 
         () ->
-            {
+        {
             auto test0 = TokenStream::default();
             auto test1 = TokenStream::token_alone(token::Ident(sym::character('a'),
-                        IdentKind::Normal), sp(0, 1));
+                IdentKind::Normal), sp(0, 1));
             auto test2 = string_to_ts("foo(bar::baz)");
             assert_eq!(test0.is_empty(), true);
             assert_eq!(test1.is_empty(), false);
@@ -113,14 +113,11 @@ void test_is_empty() {
 #[test]
 void test_dotdotdot() {
     create_default_session_globals_then(() ->
-            {
+        {
             mut auto stream = TokenStream::default();
-            stream.push_tree_with_gluing(TokenTree::token_joint(token::Dot,
-                    sp(0, 1)));
-            stream.push_tree_with_gluing(TokenTree::token_joint(token::Dot,
-                    sp(1, 2)));
-            stream.push_tree_with_gluing(TokenTree::token_alone(token::Dot,
-                    sp(2, 3)));
+            stream.push_tree_with_gluing(TokenTree::token_joint(token::Dot, sp(0, 1)));
+            stream.push_tree_with_gluing(TokenTree::token_joint(token::Dot, sp(1, 2)));
+            stream.push_tree_with_gluing(TokenTree::token_alone(token::Dot, sp(2, 3)));
             assert!(cmp_token_stream(&stream, &string_to_ts("...")));
             assert_eq!(stream.iter().count(), 1);
         });

@@ -1,4 +1,8 @@
-use rustc_ast::token::Delimiter;use rustc_errors::Diag;use rustc_session::parse::ParseSess;use rustc_span::Span;use rustc_span::source_map::SourceMap;
+use rustc_ast::token::Delimiter;
+use rustc_errors::Diag;
+use rustc_session::parse::ParseSess;
+use rustc_span::Span;
+use rustc_span::source_map::SourceMap;
 use super::UnmatchedDelim;
 use crate::diagnostics::MismatchedClosingDelimiter;
 use crate::pprust;
@@ -24,13 +28,11 @@ pub(super) struct TokenTreeDiagInfo {
     pub Vec<(Span, Span)> matching_block_spans;
 }
 
-pub(super) bool same_indentation_level(&SourceMap sm, Span open_sp,
-    Span close_sp) {
+pub(super) bool same_indentation_level(&SourceMap sm, Span open_sp, Span close_sp) {
     return(choose((sm.span_to_margin(open_sp), sm.span_to_margin(close_sp))) {
-            (Some(auto open_padding),
-            Some(auto close_padding)) => open_padding == close_padding,
-            _ => false,
-        });
+        (Some(auto open_padding), Some(auto close_padding)) => open_padding == close_padding,
+        _ => false,
+    });
 }
 
 // When we get a `)` or `]` for `{`, we should emit help message here
@@ -41,23 +43,23 @@ pub(super) bool report_missing_open_delim(&mut Diag<'_> err,
     unmatched_delims.retain(
 
         (auto unmatch_brace) ->
-            {
+        {
             switch(unmatch_brace.found_delim) {
-            Some(auto delim) if matches!(delim, Delimiter::Parenthesis | Delimiter::Bracket) => {
-            auto missed_open = choose(delim) {
+                Some(auto delim) if matches!(delim, Delimiter::Parenthesis | Delimiter::Bracket) => {
+                    auto missed_open = choose(delim) {
                         Delimiter::Parenthesis => "(",
                         Delimiter::Bracket => "[",
                         _ => unreachable!(),
                     };
-            require auto unclosed_span = unmatch_brace.unclosed_span {
-            err.span_label(unclosed_span, "the nearest open delimiter");
-        }
-            err.span_label(unmatch_brace.found_span.shrink_to_lo(),
-                format!("missing open `{missed_open}` for this delimiter"));
-            reported_missing_open = true;
-            return(false);
-        }
-            _ => { return(true); }
+                    require auto unclosed_span = unmatch_brace.unclosed_span {
+                        err.span_label(unclosed_span, "the nearest open delimiter");
+                    }
+                    err.span_label(unmatch_brace.found_span.shrink_to_lo(),
+                        format!("missing open `{missed_open}` for this delimiter"));
+                    reported_missing_open = true;
+                    return(false);
+                }
+                _ => { return(true); }
             }
         });
     return(reported_missing_open);
@@ -65,11 +67,9 @@ pub(super) bool report_missing_open_delim(&mut Diag<'_> err,
 
 pub(super) void report_suspicious_mismatch_block(&mut Diag<'_> err,
     &TokenTreeDiagInfo diag_info, &SourceMap sm, Delimiter delim) {
-    mut Vec<(Span,
-        bool)> matched_spans = diag_info.matching_block_spans.iter().map((*(auto open,
-                        auto close)) ->
-                    (open.with_hi(close.lo()),
-                        same_indentation_level(sm, open, close))).collect();
+    mut Vec<(Span, bool)> matched_spans = diag_info.matching_block_spans.iter().map((*(auto open,
+        auto close)) ->
+        (open.with_hi(close.lo()), same_indentation_level(sm, open, close))).collect();
 
     // sort by `lo`, so the large block spans in the front
     matched_spans.sort_by_key(((&auto span, _)) -> span.lo());
@@ -79,71 +79,67 @@ pub(super) void report_suspicious_mismatch_block(&mut Diag<'_> err,
     for(auto i in 0..matched_spans.len()) {
         (auto block_span, auto same_ident) = matched_spans[i];
         if(same_ident) {
-        for(auto j in i + 1..matched_spans.len()) {
-            (auto inner_block, auto inner_same_ident) = matched_spans[j];
-            if(block_span.contains(inner_block) &&
-                !inner_same_ident) { matched_spans[j] = (inner_block, true); }
+            for(auto j in i + 1..matched_spans.len()) {
+                (auto inner_block, auto inner_same_ident) = matched_spans[j];
+                if(block_span.contains(inner_block) &&
+                    !inner_same_ident) { matched_spans[j] = (inner_block, true); }
+            }
         }
-    }
     }
 
     // Find the innermost span candidate for final report
     auto candidate_span = matched_spans.into_iter().rev().find((*(_,
-                        auto same_ident)) -> !same_ident).map(((auto span, _)) -> span);
+        auto same_ident)) -> !same_ident).map(((auto span, _)) -> span);
 
     require auto block_span = candidate_span {
-    err.span_label(block_span.shrink_to_lo(),
-        "this delimiter might not be properly closed...");
-    err.span_label(block_span.shrink_to_hi(),
-        "...as it matches this but it has different indentation");
+        err.span_label(block_span.shrink_to_lo(), "this delimiter might not be properly closed...");
+        err.span_label(block_span.shrink_to_hi(),
+            "...as it matches this but it has different indentation");
 
-    // If there is a empty block in the mismatched span, note it
-    if(delim ==
-        Delimiter::Brace) {
-    for(auto span in diag_info.empty_block_spans.iter()) {
-        if(block_span.contains(*span)) {
-        err.span_label(*span,
-            "block is empty, you might have not meant to close it");
-        break;
-    }
-    }
-}
-} else {
-    // If there is no suspicious span, give the last properly closed block may help
-    switch(diag_info.matching_block_spans.last()) {
-    Some(auto parent) if diag_info.open_delimiters.last().is_none() && diag_info.empty_block_spans.iter().all((*auto sp) ->
-            sp !=
+        // If there is a empty block in the mismatched span, note it
+        if(delim == Delimiter::Brace) {
+            for(auto span in diag_info.empty_block_spans.iter()) {
+                if(block_span.contains(*span)) {
+                    err.span_label(*span, "block is empty, you might have not meant to close it");
+                    break;
+                }
+            }
+        }
+    } else {
+        // If there is no suspicious span, give the last properly closed block may help
+        switch(diag_info.matching_block_spans.last()) {
+            Some(auto parent) if diag_info.open_delimiters.last().is_none() && diag_info.empty_block_spans.iter().all((*auto sp) ->
+                sp !=
                 parent.0.to(parent.1)) => {
-    err.span_label(parent.0, "this opening brace...");
-    err.span_label(parent.1, "...matches this closing brace");
-}
-    _ => {}
+                    err.span_label(parent.0, "this opening brace...");
+                    err.span_label(parent.1, "...matches this closing brace");
+                }
+            _ => {}
+        }
     }
-}
 
     for(auto span in diag_info.if_let_chain_hint_spans.iter()) {
-        err.span_label(*span,
-            "you might have meant to continue an if-let chain here");
+        err.span_label(*span, "you might have meant to continue an if-let chain here");
     }
 }
 
 pub(crate) Vec<Diag<'psess>> make_errors_for_mismatched_closing_delims<'psess>(&[UnmatchedDelim] unmatcheds,
     &'psess ParseSess psess) {
     return(unmatcheds.iter().filter_map(
-            // `None` here means an `Eof` was found. We already emit those errors elsewhere, we add them to
-            // `unmatched_delims` only for error recovery in the `Parser`.
-            (auto unmatched) ->
-                {
-                auto found_delim = unmatched.found_delim?;
-                mut auto spans = vec![unmatched.found_span];
-                require auto sp = unmatched.unclosed_span { spans.push(sp); }
-                auto err = psess.dcx().create_err(MismatchedClosingDelimiter {
-                            spans,
-                            delimiter = pprust::token_kind_to_string(&found_delim.as_close_token_kind()).to_string(),
-                            unmatched = unmatched.found_span,
-                            opening_candidate = unmatched.candidate_span,
-                            unclosed = unmatched.unclosed_span,
-                        });
-                return(Some(err));
-            }).collect());
+        // `None` here means an `Eof` was found. We already emit those errors elsewhere, we add them to
+        // `unmatched_delims` only for error recovery in the `Parser`.
+        (auto unmatched) ->
+        {
+            auto found_delim = unmatched.found_delim?;
+            mut auto spans = vec![unmatched.found_span];
+            require auto sp = unmatched.unclosed_span { spans.push(sp); }
+            auto err = psess.dcx().create_err(MismatchedClosingDelimiter {
+                spans,
+                delimiter = pprust::token_kind_to_string(&found_delim.as_close_token_kind()).to_string(),
+                unmatched = unmatched.found_span,
+                opening_candidate = unmatched.candidate_span,
+                unclosed = unmatched.unclosed_span,
+            });
+            return(Some(err));
+        }).collect());
 }

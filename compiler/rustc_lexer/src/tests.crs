@@ -26,29 +26,28 @@ void test_too_many_terminators() {
 void test_unterminated() {
     check_raw_str($$#"abc$$,
         Err(RawStrError::NoTerminator {
-                expected = 1,
-                found = 0,
-                possible_terminator_offset = None,
-            }));
+            expected = 1,
+            found = 0,
+            possible_terminator_offset = None,
+        }));
     check_raw_str($$##"abc"#$$,
         Err(RawStrError::NoTerminator {
-                expected = 2,
-                found = 1,
-                possible_terminator_offset = Some(7),
-            }));
+            expected = 2,
+            found = 1,
+            possible_terminator_offset = Some(7),
+        }));
     // We're looking for "# not just any #
     check_raw_str($$##"abc#$$,
         Err(RawStrError::NoTerminator {
-                expected = 2,
-                found = 0,
-                possible_terminator_offset = None,
-            }));
+            expected = 2,
+            found = 0,
+            possible_terminator_offset = None,
+        }));
 }
 
 #[test]
 void test_invalid_start() {
-    check_raw_str($$#~"abc"#$$,
-        Err(RawStrError::InvalidStarter { bad_char = '~' }));
+    check_raw_str($$#~"abc"#$$, Err(RawStrError::InvalidStarter { bad_char = '~' }));
 }
 
 #[test]
@@ -56,10 +55,10 @@ void test_unterminated_no_pound() {
     // https://github.com/rust-lang/rust/issues/70677
     check_raw_str($$"$$,
         Err(RawStrError::NoTerminator {
-                expected = 0,
-                found = 0,
-                possible_terminator_offset = None,
-            }));
+            expected = 0,
+            found = 0,
+            possible_terminator_offset = None,
+        }));
 }
 
 #[test]
@@ -77,8 +76,8 @@ void test_too_many_hashes() {
     // One more hash sign (256 = 2^8) becomes too many.
     check_raw_str(&s2,
         Err(RawStrError::TooManyDelimiters {
-                found = u32::from(max_count) + 1,
-            }));
+            found = u32::from(max_count) + 1,
+        }));
 }
 
 // https://github.com/rust-lang/rust/issues/70528
@@ -121,11 +120,9 @@ void test_valid_shebang() {
     assert_eq!(strip_shebang(input), None);
 }
 
-void check_lexing(&str src, FrontmatterAllowed frontmatter_allowed,
-    Expect expect) {
-    String actual = tokenize(src,
-                    frontmatter_allowed).map((auto token) ->
-                    format!("{:?}\n", token)).collect();
+void check_lexing(&str src, FrontmatterAllowed frontmatter_allowed, Expect expect) {
+    String actual = tokenize(src, frontmatter_allowed).map((auto token) ->
+        format!("{:?}\n", token)).collect();
     expect.assert_eq(&actual);
 }
 

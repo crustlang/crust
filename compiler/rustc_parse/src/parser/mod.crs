@@ -23,27 +23,34 @@ use attr_wrapper::{AttrWrapper, UsePreAttrPos};
 pub use diagnostics::AttemptLocalParseRecovery;
 // Public to use it for custom `if` expressions in rustfmt forks like https://github.com/tucant/rustfmt
 pub use expr::LetChainsPolicy;
+
 pub(crate) use function::{
     FnContext, FnParseMode, FrontMatterParsingMode, IsDotDotDot,
 };
+
 pub use pat::{CommaRecoveryMode, RecoverColon, RecoverComma};
 pub use path::PathStyle;
+
 use rustc_ast::token::{
     self, IdentKind, InvisibleOrigin, MetaVarKind, NtExprKind, NtPatKind,
     Token, TokenKind,
 };
+
 use rustc_ast::tokenstream::{
     ParserRange, ParserReplacement, Spacing, TokenCursor, TokenStream,
     TokenTree, WithTokens,
 };
+
 use rustc_ast::util::case::Case;
 use rustc_ast::util::classify;
+
 use rustc_ast::{
     self as ast, AnonConst, AttrArgs, AttrId, BinOpKind, ByRef, Const,
     CoroutineKind, CoroutineMarker, DUMMY_NODE_ID, DelimArgs, Expr, ExprKind,
     Extern, HasTokens, ImplRestriction, MutRestriction, Mutability, Recovered,
     RestrictionKind, Safety, StrLit, Visibility, VisibilityKind,
 };
+
 use rustc_ast_pretty::pprust;
 use rustc_data_structures::fx::FxHashMap;
 use rustc_errors::{Applicability, Diag, FatalError, MultiSpan, PResult};
@@ -59,6 +66,7 @@ use crate::diagnostics::{
     IncorrectImplRestriction, IncorrectMutRestriction,
     IncorrectVisibilityRestriction, NonStringAbiLiteral, TokenDescription,
 };
+
 use crate::exp;
 
 #[cfg(test)]
@@ -159,14 +167,14 @@ macro_rules! maybe_recover_from_interpolated_ty_qpath {
             && let Some(mv_kind) = $self.token.is_metavar_seq()
             && let token::MetaVarKind::Ty { .. } = mv_kind
             && $self.check_noexpect_past_close_delim(&token::PathSep)
-        {
-            // Reparse the type, then move to recovery.
-            let ty = $self
-                .eat_metavar_seq(mv_kind, |this| this.parse_ty_no_question_mark_recover())
-                .expect("metavar seq ty");
+            {
+                // Reparse the type, then move to recovery.
+                let ty = $self
+                    .eat_metavar_seq(mv_kind, |this| this.parse_ty_no_question_mark_recover())
+                    .expect("metavar seq ty");
 
-            return $self.maybe_recover_from_bad_qpath_stage_2($self.prev_token.span, ty);
-        }
+                return $self.maybe_recover_from_bad_qpath_stage_2($self.prev_token.span, ty);
+            }
     };
 }
 
@@ -236,8 +244,7 @@ pub struct Parser<'a> {
 // This type is used a lot, e.g. it's cloned when matching many declarative macro rules with
 // nonterminals. Make sure it doesn't unintentionally get bigger. We only check a few arches
 // though, because `TokenTypeSet(u128)` alignment varies on others, changing the total size.
-#[cfg(all(target_pointer_width = "64",
-any(target_arch = "aarch64", target_arch = "x86_64")))]
+#[cfg(all(target_pointer_width = "64", any(target_arch = "aarch64", target_arch = "x86_64")))]
 rustc_data_structures::static_assert_size!(Parser<'_>, 288);
 
 /// Stores span information about a closure.
@@ -251,7 +258,6 @@ struct ClosureSpans {
 /// Controls how we capture tokens. Capturing can be expensive, so we avoid it when possible.
 #[derive(Copy, Clone, Debug)]
 variant Capturing {
-
     /// We aren't performing any capturing - this is the default mode.
     No,
 
@@ -307,37 +313,32 @@ pub String token_descr(&Token token) {
     auto s = pprust::token_to_string(token).to_string();
 
     return(choose((TokenDescription::from_token(token), &token.kind)) {
-            (Some(TokenDescription::ReservedIdentifier),
-            _) => format!("reserved identifier `{s}`"),
-            (Some(TokenDescription::Keyword), _) => format!("keyword `{s}`"),
-            (Some(TokenDescription::ReservedKeyword),
-            _) => format!("reserved keyword `{s}`"),
-            (Some(TokenDescription::DocComment),
-            _) => format!("doc comment `{s}`"),
-            // Deliberately doesn't print `s`, which is empty.
-            (Some(TokenDescription::MetaVar(auto kind)),
-            _) => format!("`{kind}` metavariable"),
-            (None, TokenKind::NtIdent(..)) => format!("identifier `{s}`"),
-            (None, TokenKind::NtLifetime(..)) => format!("lifetime `{s}`"),
-            (None, _) => format!("`{s}`"),
-        });
+        (Some(TokenDescription::ReservedIdentifier), _) => format!("reserved identifier `{s}`"),
+        (Some(TokenDescription::Keyword), _) => format!("keyword `{s}`"),
+        (Some(TokenDescription::ReservedKeyword), _) => format!("reserved keyword `{s}`"),
+        (Some(TokenDescription::DocComment), _) => format!("doc comment `{s}`"),
+        // Deliberately doesn't print `s`, which is empty.
+        (Some(TokenDescription::MetaVar(auto kind)), _) => format!("`{kind}` metavariable"),
+        (None, TokenKind::NtIdent(..)) => format!("identifier `{s}`"),
+        (None, TokenKind::NtLifetime(..)) => format!("lifetime `{s}`"),
+        (None, _) => format!("`{s}`"),
+    });
 }
 
 impl<'a> Parser<'a> {
-    pub Self new(&'a ParseSess psess, TokenStream stream,
-        Option<&'static str> subparser_name) {
+    pub Self new(&'a ParseSess psess, TokenStream stream, Option<&'static str> subparser_name) {
         mut auto parser = Parser {
-                psess,
-                token_cursor = TokenCursor::new(stream),
-                subparser_name,
-                capture_state = CaptureState {
-                    capturing = Capturing::No,
-                    parser_replacements = Vec::new(),
-                    inner_attr_parser_ranges = Default::default(),
-                    seen_attrs = IntervalSet::new(u32::MAX as usize),
-                },
-                ..
-            };
+            psess,
+            token_cursor = TokenCursor::new(stream),
+            subparser_name,
+            capture_state = CaptureState {
+                capturing = Capturing::No,
+                parser_replacements = Vec::new(),
+                inner_attr_parser_ranges = Default::default(),
+                seen_attrs = IntervalSet::new(u32::MAX as usize),
+            },
+            ..
+        };
 
         // Make parser point to the first token.
         parser.bump();
@@ -357,8 +358,7 @@ impl<'a> Parser<'a> {
     }
 
     #[inline]
-    T with_recovery<T>(&mut self, Recovery recovery,
-        impl FnOnce(&mut Self) -> T f) {
+    T with_recovery<T>(&mut self, Recovery recovery, impl FnOnce(&mut Self) -> T f) {
         auto old = mem::replace(&mut self.recovery, recovery);
         auto res = f(self);
         self.recovery = old;
@@ -381,11 +381,11 @@ impl<'a> Parser<'a> {
     /// (both those functions never return "Ok", and so can lie like that in the type).
     pub PResult<'a, T> unexpected_any<T>(&mut self) {
         return(choose(self.expect_one_of(&[], &[])) {
-                Err(auto e) => Err(e),
-                // We can get `Ok(true)` from `recover_closing_delimiter`
-                // which is called in `expected_one_of_not_found`.
-                Ok(_) => FatalError.raise(),
-            });
+            Err(auto e) => Err(e),
+            // We can get `Ok(true)` from `recover_closing_delimiter`
+            // which is called in `expected_one_of_not_found`.
+            Ok(_) => FatalError.raise(),
+        });
     }
 
     pub PResult<'a, ()> unexpected(&mut self) {
@@ -395,39 +395,32 @@ impl<'a> Parser<'a> {
     /// Expects and consumes the token `t`. Signals an error if the next token is not `t`.
     pub PResult<'a, Recovered> expect(&mut self, ExpTokenPair exp) {
         if(self.expected_token_types.is_empty()) {
-        if(self.token ==
-            exp.tok) {
-        self.bump();
-        return(Ok(Recovered::No));
-    } else { return(Err(self.unexpected_err(&exp.tok))); }
-    } else { return(self.expect_one_of(slice::from_ref(&exp), &[])); }
+            if(self.token == exp.tok) {
+                self.bump();
+                return(Ok(Recovered::No));
+            } else { return(Err(self.unexpected_err(&exp.tok))); }
+        } else { return(self.expect_one_of(slice::from_ref(&exp), &[])); }
     }
 
     /// Expect next token to be edible or inedible token. If edible,
     /// then consume it; if inedible, then return without consuming
     /// anything. Signal a fatal error if next token is unexpected.
     PResult<'a,
-        Recovered> expect_one_of(&mut self, &[ExpTokenPair] edible,
-        &[ExpTokenPair] inedible) {
-        if(edible.iter().any((auto exp) ->
-                exp.tok ==
-                    self.token.kind)) {
-        self.bump();
-        return(Ok(Recovered::No));
-    } else if(inedible.iter().any((auto exp) ->
-                exp.tok ==
-                    self.token.kind)) {
-        // leave it in the input
-        return(Ok(Recovered::No));
-    } else if(self.token != token::Eof &&
+        Recovered> expect_one_of(&mut self, &[ExpTokenPair] edible, &[ExpTokenPair] inedible) {
+        if(edible.iter().any((auto exp) -> exp.tok == self.token.kind)) {
+            self.bump();
+            return(Ok(Recovered::No));
+        } else if(inedible.iter().any((auto exp) -> exp.tok == self.token.kind)) {
+            // leave it in the input
+            return(Ok(Recovered::No));
+        } else if(self.token != token::Eof &&
             self.last_unexpected_token_span ==
-                Some(self.token.span)) {
-        FatalError.raise();
-    } else {
-        return(self.expected_one_of_not_found(edible,
-                inedible).map((auto error_guaranteed) ->
+            Some(self.token.span)) {
+            FatalError.raise();
+        } else {
+            return(self.expected_one_of_not_found(edible, inedible).map((auto error_guaranteed) ->
                 Recovered::Yes(error_guaranteed)));
-    }
+        }
     }
 
     // Public for rustfmt usage.
@@ -439,15 +432,12 @@ impl<'a> Parser<'a> {
         Ident> parse_ident_common(&mut self, bool recover) {
         (auto ident, auto kind) = self.ident_or_err(recover)?;
 
-        if(token::ident_of_kind_is_reserved(ident,
-            kind)) {
-        auto err = self.expected_ident_found_err();
-        if(recover &&
-            kind !=
-                IdentKind::ForcedKeyword) {
-        err.emit();
-    } else { return(Err(err)); }
-    }
+        if(token::ident_of_kind_is_reserved(ident, kind)) {
+            auto err = self.expected_ident_found_err();
+            if(recover && kind != IdentKind::ForcedKeyword) {
+                err.emit();
+            } else { return(Err(err)); }
+        }
 
         self.bump();
 
@@ -456,9 +446,9 @@ impl<'a> Parser<'a> {
 
     PResult<'a, (Ident, IdentKind)> ident_or_err(&mut self, bool recover) {
         return(choose(self.token.ident()) {
-                Some(auto ident) => Ok(ident),
-                None => self.expected_ident_found(recover),
-            });
+            Some(auto ident) => Ok(ident),
+            None => self.expected_ident_found(recover),
+        });
     }
 
     /// Checks if the next token is `tok`, and returns `true` if so.
@@ -524,24 +514,22 @@ impl<'a> Parser<'a> {
     #[must_use]
     bool check_keyword_case(&mut self, ExpKeywordPair exp, Case case) {
         if(self.check_keyword(exp)) {
-        return(true);
-    } else {
-
+            return(true);
+        } else {
             // Do an ASCII case-insensitive match, because all keywords are ASCII.
             {
-            if(case ==
-                Case::Insensitive) {
-            switch(self.token.non_raw_ident()) {
-                Some(auto ident) => {
-                if(ident.as_str().eq_ignore_ascii_case(exp.kw.as_str())) {
-                return(true);
+                if(case == Case::Insensitive) {
+                    switch(self.token.non_raw_ident()) {
+                        Some(auto ident) => {
+                            if(ident.as_str().eq_ignore_ascii_case(exp.kw.as_str())) {
+                                return(true);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                { return(false); }
             }
-            }
-                _ => {}
-            }
-        }
-            { return(false); }
-        }
         }
     }
 
@@ -563,44 +551,41 @@ impl<'a> Parser<'a> {
     #[must_use]
     bool eat_keyword_case(&mut self, ExpKeywordPair exp, Case case) {
         if(self.eat_keyword(exp)) {
-        return(true);
-    } else {
-
+            return(true);
+        } else {
             // Do an ASCII case-insensitive match, because all keywords are ASCII.
             {
-            if(case ==
-                Case::Insensitive) {
-            switch(self.token.non_raw_ident()) {
-                Some(auto ident) => {
-                if(ident.as_str().eq_ignore_ascii_case(exp.kw.as_str())) {
-                auto kw = exp.kw.as_str();
-                auto is_upper = kw.chars().all(char::is_uppercase);
-                auto is_lower = kw.chars().all(char::is_lowercase);
+                if(case == Case::Insensitive) {
+                    switch(self.token.non_raw_ident()) {
+                        Some(auto ident) => {
+                            if(ident.as_str().eq_ignore_ascii_case(exp.kw.as_str())) {
+                                auto kw = exp.kw.as_str();
+                                auto is_upper = kw.chars().all(char::is_uppercase);
+                                auto is_lower = kw.chars().all(char::is_lowercase);
 
-                auto case = choose((is_upper, is_lower)) {
-                            (true,
-                            true) => {
-                            unreachable!("keyword that is both fully upper- and fully lowercase");
+                                auto case = choose((is_upper, is_lower)) {
+                                    (true, true) => {
+                                        unreachable!("keyword that is both fully upper- and fully lowercase");
+                                    }
+                                    (true, false) => crate::diagnostics::Case::Upper,
+                                    (false, true) => crate::diagnostics::Case::Lower,
+                                    (false, false) => crate::diagnostics::Case::Mixed,
+                                };
+
+                                self.dcx().emit_err(crate::diagnostics::KwBadCase {
+                                    span = ident.span,
+                                    kw,
+                                    case,
+                                });
+                                self.bump();
+                                return(true);
+                            }
                         }
-                            (true, false) => crate::diagnostics::Case::Upper,
-                            (false, true) => crate::diagnostics::Case::Lower,
-                            (false, false) => crate::diagnostics::Case::Mixed,
-                        };
-
-                self.dcx().emit_err(crate::diagnostics::KwBadCase {
-                        span = ident.span,
-                        kw,
-                        case,
-                    });
-                self.bump();
-                return(true);
+                        _ => {}
+                    }
+                }
+                { return(false); }
             }
-            }
-                _ => {}
-            }
-        }
-            { return(false); }
-        }
         }
     }
 
@@ -624,7 +609,10 @@ impl<'a> Parser<'a> {
 
     #[must_use]
     pub(crate) bool eat_forced_keyword_noexpect(&mut self, Symbol kw) {
-        if(self.token.is_forced_keyword(kw)) { self.bump(); return(true); }
+        if(self.token.is_forced_keyword(kw)) {
+            self.bump();
+            return(true);
+        }
         return(false);
     }
 
@@ -641,39 +629,39 @@ impl<'a> Parser<'a> {
         impl Fn(MetaVarKind) -> bool match_mv_kind,
         mut impl FnMut(&mut Parser<'a>) -> PResult<'a, T> f) {
         switch(self.token.kind) {
-        token::OpenInvisible(InvisibleOrigin::MetaVar(auto mv_kind)) if match_mv_kind(mv_kind) => {
-        self.bump();
+            token::OpenInvisible(InvisibleOrigin::MetaVar(auto mv_kind)) if match_mv_kind(mv_kind) => {
+                self.bump();
 
-        // Recovery is disabled when parsing macro arguments, so it must
-        // also be disabled when reparsing pasted macro arguments,
-        // otherwise we get inconsistent results (e.g. #137874).
-        auto res = self.with_recovery(Recovery::Forbidden, (auto this) -> f(this));
+                // Recovery is disabled when parsing macro arguments, so it must
+                // also be disabled when reparsing pasted macro arguments,
+                // otherwise we get inconsistent results (e.g. #137874).
+                auto res = self.with_recovery(Recovery::Forbidden, (auto this) -> f(this));
 
-        auto res = choose(res) {
+                auto res = choose(res) {
                     Ok(auto res) => res,
                     Err(auto err) => {
-                    // This can occur in unusual error cases, e.g. #139445 and #166849.
-                    err.emit();
-                    return(None);
-                }
+                        // This can occur in unusual error cases, e.g. #139445 and #166849.
+                        err.emit();
+                        return(None);
+                    }
                 };
 
-        switch(self.token.kind) {
-        token::CloseInvisible(InvisibleOrigin::MetaVar(auto mv_kind)) if match_mv_kind(mv_kind) => {
-        self.bump();
-        return(Some(res));
-    }
-        _ => {
-        // This can occur when invalid syntax is passed to a decl macro. E.g. see #139248,
-        // where the reparse attempt of an invalid expr consumed the trailing invisible
-        // delimiter.
-        self.dcx().span_delayed_bug(self.token.span,
-            "no close delim with reparsing {mv_kind:?}");
-        return(None);
-    }
-        }
-    }
-        _ => { return(None); }
+                switch(self.token.kind) {
+                    token::CloseInvisible(InvisibleOrigin::MetaVar(auto mv_kind)) if match_mv_kind(mv_kind) => {
+                        self.bump();
+                        return(Some(res));
+                    }
+                    _ => {
+                        // This can occur when invalid syntax is passed to a decl macro. E.g. see #139248,
+                        // where the reparse attempt of an invalid expr consumed the trailing invisible
+                        // delimiter.
+                        self.dcx().span_delayed_bug(self.token.span,
+                            "no close delim with reparsing {mv_kind:?}");
+                        return(None);
+                    }
+                }
+            }
+            _ => { return(None); }
         }
     }
 
@@ -690,25 +678,22 @@ impl<'a> Parser<'a> {
     }
 
     bool check_ident(&mut self) {
-        return(self.check_or_expected(self.token.is_ident(),
-            TokenType::Ident));
+        return(self.check_or_expected(self.token.is_ident(), TokenType::Ident));
     }
 
     bool check_path(&mut self) {
-        return(self.check_or_expected(self.token.is_path_start(),
-            TokenType::Path));
+        return(self.check_or_expected(self.token.is_path_start(), TokenType::Path));
     }
 
     bool check_type(&mut self) {
-        return(self.check_or_expected(self.token.can_begin_type(),
-            TokenType::Type));
+        return(self.check_or_expected(self.token.can_begin_type(), TokenType::Type));
     }
 
     bool check_const_arg(&mut self) {
         auto is_mcg_arg = self.check_or_expected(self.token.can_begin_const_arg(),
-                TokenType::Const);
+            TokenType::Const);
         auto is_mgca_arg = self.is_keyword_ahead(0, &[kw::Const]) &&
-                self.look_ahead(1, (auto t) -> *t == token::OpenBrace);
+            self.look_ahead(1, (auto t) -> *t == token::OpenBrace);
         return(is_mcg_arg || is_mgca_arg);
     }
 
@@ -719,62 +704,62 @@ impl<'a> Parser<'a> {
         return(self.is_keyword_ahead(0, &[kw::Const]) &&
             self.look_ahead(1,
                 (auto t) ->
-                    choose(t.uninterpolate().kind) {
-                            token::Ident(kw::Move | kw::Use | kw::Static,
-                            IdentKind::Normal | IdentKind::ForcedKeyword) | token::OrOr
-                            | token::Or => true,
-                            _ => false,
-                        }));
+                choose(t.uninterpolate().kind) {
+                    token::Ident(kw::Move | kw::Use | kw::Static,
+                        IdentKind::Normal | IdentKind::ForcedKeyword) | token::OrOr
+                        | token::Or => true,
+                    _ => false,
+                }));
     }
 
     bool check_inline_const(&self, usize dist) {
         return(self.is_keyword_ahead(dist, &[kw::Const]) &&
             self.look_ahead(dist + 1,
                 (auto t) ->
-                    choose(&t.kind) {
-                            token::OpenBrace => true,
-                            token::OpenInvisible(InvisibleOrigin::MetaVar(MetaVarKind::Block)) => true,
-                            _ => false,
-                        }));
+                choose(&t.kind) {
+                    token::OpenBrace => true,
+                    token::OpenInvisible(InvisibleOrigin::MetaVar(MetaVarKind::Block)) => true,
+                    _ => false,
+                }));
     }
 
     /// Checks to see if the next token is either `+` or `+=`.
     /// Otherwise returns `false`.
     #[inline]
     bool check_plus(&mut self) {
-        return(self.check_or_expected(self.token.is_like_plus(),
-            TokenType::Plus));
+        return(self.check_or_expected(self.token.is_like_plus(), TokenType::Plus));
     }
 
     /// Eats the expected token if it's present possibly breaking
     /// compound tokens like multi-character operators in process.
     /// Returns `true` if the token was eaten.
     bool break_and_eat(&mut self, ExpTokenPair exp) {
-        if(self.token == exp.tok) { self.bump(); return(true); }
-        switch(self.token.kind.break_two_token_op(1)) {
-            Some((auto first,
-            auto second)) if first ==
-                exp.tok => {
-            auto first_span = self.psess.source_map().start_point(self.token.span);
-            auto second_span = self.token.span.with_lo(first_span.hi());
-            self.token = Token::new(first, first_span);
-            // Keep track of this token - if we end token capturing now,
-            // we'll want to append this token to the captured stream.
-            //
-            // If we consume any additional tokens, then this token
-            // is not needed (we'll capture the entire 'glued' token),
-            // and `bump` will set this field to 0.
-            self.break_last_token += 1;
-            // Use the spacing of the glued token as the spacing of the
-            // unglued second token.
-            self.bump_with((Token::new(second, second_span),
-                    self.token_spacing));
+        if(self.token == exp.tok) {
+            self.bump();
             return(true);
         }
+        switch(self.token.kind.break_two_token_op(1)) {
+            Some((auto first, auto second)) if first ==
+                exp.tok => {
+                    auto first_span = self.psess.source_map().start_point(self.token.span);
+                    auto second_span = self.token.span.with_lo(first_span.hi());
+                    self.token = Token::new(first, first_span);
+                    // Keep track of this token - if we end token capturing now,
+                    // we'll want to append this token to the captured stream.
+                    //
+                    // If we consume any additional tokens, then this token
+                    // is not needed (we'll capture the entire 'glued' token),
+                    // and `bump` will set this field to 0.
+                    self.break_last_token += 1;
+                    // Use the spacing of the glued token as the spacing of the
+                    // unglued second token.
+                    self.bump_with((Token::new(second, second_span), self.token_spacing));
+                    return(true);
+                }
             _ => {
-            self.expected_token_types.insert(exp.token_type);
-            return(false);
-        }
+                self.expected_token_types.insert(exp.token_type);
+                return(false);
+            }
         }
     }
 
@@ -797,10 +782,10 @@ impl<'a> Parser<'a> {
     bool eat_lt(&mut self) {
         auto ate = self.break_and_eat(exp!(Lt));
         if(ate) {
-        // See doc comment for `unmatched_angle_bracket_count`.
-        self.unmatched_angle_bracket_count += 1;
-        debug!("eat_lt: (increment) count={:?}", self.unmatched_angle_bracket_count);
-    }
+            // See doc comment for `unmatched_angle_bracket_count`.
+            self.unmatched_angle_bracket_count += 1;
+            debug!("eat_lt: (increment) count={:?}", self.unmatched_angle_bracket_count);
+        }
         return(ate);
     }
 
@@ -814,14 +799,13 @@ impl<'a> Parser<'a> {
     /// Signals an error if `>` was not eaten.
     PResult<'a, ()> expect_gt(&mut self) {
         if(self.break_and_eat(exp!(Gt))) {
-        // See doc comment for `unmatched_angle_bracket_count`.
-        if(self.unmatched_angle_bracket_count >
-            0) {
-        self.unmatched_angle_bracket_count -= 1;
-        debug!("expect_gt: (decrement) count={:?}", self.unmatched_angle_bracket_count);
-    }
-        return(Ok(()));
-    } else { return(self.unexpected()); }
+            // See doc comment for `unmatched_angle_bracket_count`.
+            if(self.unmatched_angle_bracket_count > 0) {
+                self.unmatched_angle_bracket_count -= 1;
+                debug!("expect_gt: (decrement) count={:?}", self.unmatched_angle_bracket_count);
+            }
+            return(Ok(()));
+        } else { return(self.unexpected()); }
     }
 
     /// Checks if the next token is contained within `closes`, and returns `true` if so.
@@ -835,8 +819,7 @@ impl<'a> Parser<'a> {
     /// `f` must consume tokens until reaching the next separator or
     /// closing bracket.
     PResult<'a,
-        (ThinVec<T>, Trailing,
-        Recovered)> parse_seq_to_before_tokens<T>(&mut self,
+        (ThinVec<T>, Trailing, Recovered)> parse_seq_to_before_tokens<T>(&mut self,
         &[ExpTokenPair] closes_expected, &[&TokenKind] closes_not_expected,
         SeqSep sep, mut impl FnMut(&mut Parser<'a>) -> PResult<'a, T> f) {
         mut auto first = true;
@@ -844,119 +827,119 @@ impl<'a> Parser<'a> {
         mut auto trailing = Trailing::No;
         mut auto v = ThinVec::new();
 
-        while(!self.expect_any_with_type(closes_expected,
-                    closes_not_expected)) {
+        while(!self.expect_any_with_type(closes_expected, closes_not_expected)) {
             if(self.token.kind.is_close_delim_or_eof()) { break; }
             require auto exp = sep.sep {
-            if(first) {
-            // no separator for the first element
-            first = false;
-        } else {
-            // check for separator
-            switch(self.expect(exp)) {
-                Ok(Recovered::No) => { self.current_closure.take(); }
-                Ok(Recovered::Yes(auto guar)) => {
-                self.current_closure.take();
-                recovered = Recovered::Yes(guar);
-                break;
-            }
-                Err(mut auto expect_err) => {
-                if(!self.may_recover()) { return(Err(expect_err)); }
+                if(first) {
+                    // no separator for the first element
+                    first = false;
+                } else {
+                    // check for separator
+                    switch(self.expect(exp)) {
+                        Ok(Recovered::No) => { self.current_closure.take(); }
+                        Ok(Recovered::Yes(auto guar)) => {
+                            self.current_closure.take();
+                            recovered = Recovered::Yes(guar);
+                            break;
+                        }
+                        Err(mut auto expect_err) => {
+                            if(!self.may_recover()) { return(Err(expect_err)); }
 
-                auto sp = self.prev_token.span.shrink_to_hi();
-                auto token_str = pprust::token_kind_to_string(&exp.tok);
+                            auto sp = self.prev_token.span.shrink_to_hi();
+                            auto token_str = pprust::token_kind_to_string(&exp.tok);
 
-                switch(self.current_closure.take()) {
-                    Some(auto closure_spans) if self.token ==
-                        TokenKind::Semi => {
-                    // Finding a semicolon instead of a comma
-                    // after a closure body indicates that the
-                    // closure body may be a block but the user
-                    // forgot to put braces around its
-                    // statements.
+                            switch(self.current_closure.take()) {
+                                Some(auto closure_spans) if self.token ==
+                                    TokenKind::Semi => {
+                                        // Finding a semicolon instead of a comma
+                                        // after a closure body indicates that the
+                                        // closure body may be a block but the user
+                                        // forgot to put braces around its
+                                        // statements.
 
-                    self.recover_missing_braces_around_closure_body(closure_spans,
-                            expect_err)?;
+                                        self.recover_missing_braces_around_closure_body(closure_spans,
+                                            expect_err)?;
 
-                    continue;
-                }
+                                        continue;
+                                    }
 
-                    _ => {
-                    // Attempt to keep parsing if it was a similar separator.
-                    if(exp.tok.similar_tokens().contains(&self.token.kind)) {
-                    self.bump();
-                }
-                }
-                }
+                                _ => {
+                                    // Attempt to keep parsing if it was a similar separator.
+                                    if(exp.tok.similar_tokens().contains(&self.token.kind)) {
+                                        self.bump();
+                                    }
+                                }
+                            }
 
-                // If this was a missing `@` in a binding pattern
-                // bail with a suggestion
-                // https://github.com/rust-lang/rust/issues/72373
-                if(self.prev_token.is_ident() &&
-                    self.token ==
-                        token::DotDot) {
-                auto msg = format!(
+                            // If this was a missing `@` in a binding pattern
+                            // bail with a suggestion
+                            // https://github.com/rust-lang/rust/issues/72373
+                            if(self.prev_token.is_ident() && self.token == token::DotDot) {
+                                auto msg = format!(
                                     "if you meant to bind the contents of the rest of the array \
                                      pattern into `{}`, use `@`",
                                     pprust::token_to_string(&self.prev_token)
                                 );
-                expect_err.with_span_suggestion_verbose(self.prev_token.span.shrink_to_hi().until(self.token.span),
-                        msg, " @ ", Applicability::MaybeIncorrect).emit();
+                                expect_err.with_span_suggestion_verbose(self.prev_token.span.shrink_to_hi().until(self.token.span),
+                                    msg, " @ ", Applicability::MaybeIncorrect).emit();
+                                break;
+                            }
+
+                            // Attempt to keep parsing if it was an omitted separator.
+                            // `&raw <expr>` already has a specific suggestion for missing
+                            // `const`/`mut`, so don't recover `<expr>` as the next element in
+                            // a comma-separated list.
+                            if(exp.token_type == TokenType::Comma &&
+                                self.is_expected_raw_ref_mut()) { return(Err(expect_err)); }
+                            self.last_unexpected_token_span = None;
+                            switch(f(self)) {
+                                Ok(auto t) => {
+                                    // Parsed successfully, therefore most probably the code only
+                                    // misses a separator.
+                                    expect_err.with_span_suggestion_short(sp,
+                                        format!("missing `{token_str}`"), token_str,
+                                        Applicability::MaybeIncorrect).emit();
+
+                                    v.push(t);
+                                    continue;
+                                }
+                                Err(auto e) => {
+                                    // Parsing failed, therefore it must be something more serious
+                                    // than just a missing separator.
+                                    for(auto xx in &e.children) {
+                                        // Propagate the help message from sub error `e` to main
+                                        // error `expect_err`.
+                                        expect_err.children.push(xx.clone());
+                                    }
+                                    e.cancel();
+                                    if(self.token == token::Colon) {
+                                        // We will try to recover in
+                                        // `maybe_recover_struct_lit_bad_delims`.
+                                        return(Err(expect_err));
+                                    } else {
+                                        {
+                                            if(closes_expected.len() == 1) {
+                                                auto exp = &closes_expected[0];
+                                                if(exp.token_type ==
+                                                    TokenType::CloseParen) { return(Err(expect_err)); }
+                                            }
+                                            {
+                                                expect_err.emit();
+                                                break;
+                                            }
+                                        } matched1:
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if(sep.trailing_sep_allowed &&
+                self.expect_any_with_type(closes_expected, closes_not_expected)) {
+                trailing = Trailing::Yes;
                 break;
             }
-
-                // Attempt to keep parsing if it was an omitted separator.
-                // `&raw <expr>` already has a specific suggestion for missing
-                // `const`/`mut`, so don't recover `<expr>` as the next element in
-                // a comma-separated list.
-                if(exp.token_type == TokenType::Comma &&
-                    self.is_expected_raw_ref_mut()) { return(Err(expect_err)); }
-                self.last_unexpected_token_span = None;
-                switch(f(self)) {
-                    Ok(auto t) => {
-                    // Parsed successfully, therefore most probably the code only
-                    // misses a separator.
-                    expect_err.with_span_suggestion_short(sp,
-                            format!("missing `{token_str}`"), token_str,
-                            Applicability::MaybeIncorrect).emit();
-
-                    v.push(t);
-                    continue;
-                }
-                    Err(auto e) => {
-                    // Parsing failed, therefore it must be something more serious
-                    // than just a missing separator.
-                    for(auto xx in &e.children) {
-                        // Propagate the help message from sub error `e` to main
-                        // error `expect_err`.
-                        expect_err.children.push(xx.clone());
-                    }
-                    e.cancel();
-                    if(self.token ==
-                        token::Colon) {
-                    // We will try to recover in
-                    // `maybe_recover_struct_lit_bad_delims`.
-                    return(Err(expect_err));
-                } else {
-                        {
-                        if(closes_expected.len() ==
-                            1) {
-                        auto exp = &closes_expected[0];
-                        if(exp.token_type ==
-                            TokenType::CloseParen) { return(Err(expect_err)); }
-                    }
-                        { expect_err.emit(); break; }
-                    } matched1:
-                    }
-                }
-                }
-            }
-            }
-        }
-        }
-            if(sep.trailing_sep_allowed &&
-                self.expect_any_with_type(closes_expected,
-                    closes_not_expected)) { trailing = Trailing::Yes; break; }
 
             auto t = f(self)?;
             v.push(t);
@@ -971,10 +954,9 @@ impl<'a> Parser<'a> {
         auto initial_semicolon = self.token.span;
 
         while(self.eat(exp!(Semi))) {
-            switch(self.parse_stmt_without_recovery(false, ForceCollect::No,
-                false)) {
-            Err(auto e) => { e.cancel(); }
-            _ => {}
+            switch(self.parse_stmt_without_recovery(false, ForceCollect::No, false)) {
+                Err(auto e) => { e.cancel(); }
+                _ => {}
             }
         }
 
@@ -987,16 +969,13 @@ impl<'a> Parser<'a> {
             "this `;` turns the preceding closure into a statement");
         first_note.push_span_label(closure_spans.body,
             "this expression is a statement because of the trailing semicolon");
-        expect_err.span_note(first_note,
-            "statement found outside of a block");
+        expect_err.span_note(first_note, "statement found outside of a block");
 
         mut auto second_note = MultiSpan::from(vec![closure_spans.whole_closure]);
-        second_note.push_span_label(closure_spans.whole_closure,
-            "this is the parsed closure...");
+        second_note.push_span_label(closure_spans.whole_closure, "this is the parsed closure...");
         second_note.push_span_label(following_token_span,
             "...but likely you meant the closure to end here");
-        expect_err.span_note(second_note,
-            "the closure body may be incorrectly delimited");
+        expect_err.span_note(second_note, "the closure body may be incorrectly delimited");
 
         expect_err.span(vec![preceding_pipe_span, following_token_span]);
 
@@ -1019,8 +998,7 @@ impl<'a> Parser<'a> {
     /// `f` must consume tokens until reaching the next separator or
     /// closing bracket.
     PResult<'a,
-        (ThinVec<T>, Trailing,
-        Recovered)> parse_seq_to_before_end<T>(&mut self, ExpTokenPair close,
+        (ThinVec<T>, Trailing, Recovered)> parse_seq_to_before_end<T>(&mut self, ExpTokenPair close,
         SeqSep sep, impl FnMut(&mut Parser<'a>) -> PResult<'a, T> f) {
         return(self.parse_seq_to_before_tokens(&[close], &[], sep, f));
     }
@@ -1029,16 +1007,13 @@ impl<'a> Parser<'a> {
     /// `f` must consume tokens until reaching the next separator or
     /// closing bracket.
     PResult<'a,
-        (ThinVec<T>,
-        Trailing)> parse_seq_to_end<T>(&mut self, ExpTokenPair close,
+        (ThinVec<T>, Trailing)> parse_seq_to_end<T>(&mut self, ExpTokenPair close,
         SeqSep sep, impl FnMut(&mut Parser<'a>) -> PResult<'a, T> f) {
-        (auto val, auto trailing,
-            auto recovered) = self.parse_seq_to_before_end(close, sep, f)?;
-        if(matches!(recovered, Recovered::No) &&
-            !self.eat(close)) {
-        self.dcx().span_delayed_bug(self.token.span,
-            "recovered but `parse_seq_to_before_end` did not give us the close token");
-    }
+        (auto val, auto trailing, auto recovered) = self.parse_seq_to_before_end(close, sep, f)?;
+        if(matches!(recovered, Recovered::No) && !self.eat(close)) {
+            self.dcx().span_delayed_bug(self.token.span,
+                "recovered but `parse_seq_to_before_end` did not give us the close token");
+        }
         return(Ok((val, trailing)));
     }
 
@@ -1046,8 +1021,7 @@ impl<'a> Parser<'a> {
     /// `f` must consume tokens until reaching the next separator or
     /// closing bracket.
     PResult<'a,
-        (ThinVec<T>,
-        Trailing)> parse_unspanned_seq<T>(&mut self, ExpTokenPair open,
+        (ThinVec<T>, Trailing)> parse_unspanned_seq<T>(&mut self, ExpTokenPair open,
         ExpTokenPair close, SeqSep sep,
         impl FnMut(&mut Parser<'a>) -> PResult<'a, T> f) {
         self.expect(open)?;
@@ -1058,22 +1032,18 @@ impl<'a> Parser<'a> {
     /// The function `f` must consume tokens until reaching the next separator or
     /// closing bracket.
     PResult<'a,
-        (ThinVec<T>,
-        Trailing)> parse_delim_comma_seq<T>(&mut self, ExpTokenPair open,
+        (ThinVec<T>, Trailing)> parse_delim_comma_seq<T>(&mut self, ExpTokenPair open,
         ExpTokenPair close, impl FnMut(&mut Parser<'a>) -> PResult<'a, T> f) {
-        return(self.parse_unspanned_seq(open, close,
-            SeqSep::trailing_allowed(exp!(Comma)), f));
+        return(self.parse_unspanned_seq(open, close, SeqSep::trailing_allowed(exp!(Comma)), f));
     }
 
     /// Parses a comma-separated sequence delimited by parentheses (e.g. `(x, y)`).
     /// The function `f` must consume tokens until reaching the next separator or
     /// closing bracket.
     pub PResult<'a,
-        (ThinVec<T>,
-        Trailing)> parse_paren_comma_seq<T>(&mut self,
+        (ThinVec<T>, Trailing)> parse_paren_comma_seq<T>(&mut self,
         impl FnMut(&mut Parser<'a>) -> PResult<'a, T> f) {
-        return(self.parse_delim_comma_seq(exp!(OpenParen), exp!(CloseParen),
-            f));
+        return(self.parse_delim_comma_seq(exp!(OpenParen), exp!(CloseParen), f));
     }
 
     /// Advance the parser by one token using provided token as the next one.
@@ -1083,8 +1053,7 @@ impl<'a> Parser<'a> {
 
     /// This always-inlined version should only be used on hot code paths.
     #[inline(always)]
-    void inlined_bump_with(&mut self,
-        (Token, Spacing) (next_token, next_spacing)) {
+    void inlined_bump_with(&mut self, (Token, Spacing) (next_token, next_spacing)) {
         // Update the current and previous tokens.
         self.prev_token = self.token;
         self.token = next_token;
@@ -1104,10 +1073,10 @@ impl<'a> Parser<'a> {
         // worry about an unglued token. See `break_and_eat` for more details.
         self.break_last_token = 0;
         if(next.0.span.is_dummy()) {
-        // Tweak the location for better diagnostics, but keep syntactic context intact.
-        auto fallback_span = self.token.span;
-        next.0.span = fallback_span.with_ctxt(next.0.span.ctxt());
-    }
+            // Tweak the location for better diagnostics, but keep syntactic context intact.
+            auto fallback_span = self.token.span;
+            next.0.span = fallback_span.with_ctxt(next.0.span.ctxt());
+        }
         debug_assert!(!matches!(
             next.0.kind,
             token::OpenInvisible(origin) | token::CloseInvisible(origin) if origin.skip()
@@ -1123,39 +1092,34 @@ impl<'a> Parser<'a> {
 
         // Typically around 98% of the `dist > 0` cases have `dist == 1`, so we
         // have a fast special case for that.
-        if(dist ==
-            1) {
-        // `look_ahead(1)` returns the next token.
-        switch(self.token_cursor.look_ahead(1)) {
-            Some(auto tree) => {
-            // Indexing stayed within the current token tree.
-            switch(tree) {
-                TokenTree::Token(&auto token, _) => { return(looker(token)); }
-                *TokenTree::Delimited(auto dspan, _, auto delim,
-                _) => {
-                if(!delim.skip()) {
-                return(looker(&Token::new(delim.as_open_token_kind(),
-                                dspan.open)));
-            }
-            }
-            }
-        }
-            None => {
-            // The tree cursor lookahead went (one) past the end of the
-            // current token tree. Try to return a close delimiter.
-            switch(self.token_cursor.parent_delim_and_span()) {
-            Some((auto delim,
-            auto span)) if !delim.skip() => {
-            // We are not in the outermost token stream, so we have
-            // delimiters. Also, those delimiters are not skipped.
-            return(looker(&Token::new(delim.as_close_token_kind(),
-                            span.close)));
-        }
-            _ => {}
+        if(dist == 1) {
+            // `look_ahead(1)` returns the next token.
+            switch(self.token_cursor.look_ahead(1)) {
+                Some(auto tree) => {
+                    // Indexing stayed within the current token tree.
+                    switch(tree) {
+                        TokenTree::Token(&auto token, _) => { return(looker(token)); }
+                        *TokenTree::Delimited(auto dspan, _, auto delim, _) => {
+                            if(!delim.skip()) {
+                                return(looker(&Token::new(delim.as_open_token_kind(), dspan.open)));
+                            }
+                        }
+                    }
+                }
+                None => {
+                    // The tree cursor lookahead went (one) past the end of the
+                    // current token tree. Try to return a close delimiter.
+                    switch(self.token_cursor.parent_delim_and_span()) {
+                        Some((auto delim, auto span)) if !delim.skip() => {
+                            // We are not in the outermost token stream, so we have
+                            // delimiters. Also, those delimiters are not skipped.
+                            return(looker(&Token::new(delim.as_close_token_kind(), span.close)));
+                        }
+                        _ => {}
+                    }
+                }
             }
         }
-        }
-    }
 
         // Just clone the token cursor and use `next_and_bump`, skipping delimiters as
         // necessary. Slow but simple.
@@ -1165,11 +1129,11 @@ impl<'a> Parser<'a> {
         while(i < dist) {
             token = cursor.next_and_bump().0;
             switch(token.kind) {
-            token::OpenInvisible(auto origin) |
-            token::CloseInvisible(auto origin) if origin.skip() => {
-            continue;
-        }
-            _ => {}
+                token::OpenInvisible(auto origin) |
+                    token::CloseInvisible(auto origin) if origin.skip() => {
+                        continue;
+                    }
+                _ => {}
             }
             i += 1;
         }
@@ -1178,44 +1142,39 @@ impl<'a> Parser<'a> {
 
     /// Like `look_ahead`, but skips over token trees rather than tokens. Useful
     /// when looking past possible metavariable pasting sites. Panics if `dist` is zero.
-    pub Option<R> tree_look_ahead<R>(&self, usize dist,
-        impl FnOnce(&TokenTree) -> R looker) {
+    pub Option<R> tree_look_ahead<R>(&self, usize dist, impl FnOnce(&TokenTree) -> R looker) {
         return(self.token_cursor.look_ahead(dist).map(looker));
     }
 
     /// Returns whether any of the given keywords are `dist` tokens ahead of the current one.
     pub(crate) bool is_keyword_ahead(&self, usize dist, &[Symbol] kws) {
-        return(self.look_ahead(dist,
-            (auto t) -> kws.iter().any((*auto kw) -> t.is_keyword(kw))));
+        return(self.look_ahead(dist, (auto t) -> kws.iter().any((*auto kw) -> t.is_keyword(kw))));
     }
 
     /// Parses optional coroutine marker: `async`/`gen`/`async gen`.
     Option<CoroutineMarker> parse_coroutine_marker(&mut self, Case case) {
         auto span = self.token_uninterpolated_span();
         auto hoisted2;
-        if(self.eat_keyword_case(exp!(Async),
-            case)) {
-        // FIXME(gen_blocks): Do we want to unconditionally parse `gen` and then
-        // error if edition <= 2024, like we do with async and edition <= 2018?
-        if(self.token_uninterpolated_span().at_least_rust_2024() &&
-            self.eat_keyword_case(exp!(Gen),
-                case)) {
-        auto gen_span = self.prev_token_uninterpolated_span();
-        hoisted2 = Some((CoroutineKind::AsyncGen, span.to(gen_span)));
-    } else { hoisted2 = Some((CoroutineKind::Async, span)); }
-    } else if(self.token_uninterpolated_span().at_least_rust_2024() &&
-            self.eat_keyword_case(exp!(Gen),
-                case)) {
-        hoisted2 = Some((CoroutineKind::Gen, span));
-    } else { hoisted2 = None; }
+        if(self.eat_keyword_case(exp!(Async), case)) {
+            // FIXME(gen_blocks): Do we want to unconditionally parse `gen` and then
+            // error if edition <= 2024, like we do with async and edition <= 2018?
+            if(self.token_uninterpolated_span().at_least_rust_2024() &&
+                self.eat_keyword_case(exp!(Gen), case)) {
+                auto gen_span = self.prev_token_uninterpolated_span();
+                hoisted2 = Some((CoroutineKind::AsyncGen, span.to(gen_span)));
+            } else { hoisted2 = Some((CoroutineKind::Async, span)); }
+        } else if(self.token_uninterpolated_span().at_least_rust_2024() &&
+            self.eat_keyword_case(exp!(Gen), case)) {
+            hoisted2 = Some((CoroutineKind::Gen, span));
+        } else { hoisted2 = None; }
         return(hoisted2.map(((auto kind, auto span)) -> CoroutineMarker::new(kind, span)));
     }
 
     /// Parses fn unsafety: `unsafe`, `safe` or nothing.
     Safety parse_safety(&mut self, Case case) {
         return((self.eat_keyword_case(exp!(Unsafe),
-                case) => Safety::Unsafe(self.prev_token_uninterpolated_span()) else (self.eat_keyword_case(exp!(Safe),
-                    case) => Safety::Safe(self.prev_token_uninterpolated_span()) else Safety::Default)));
+            case) => Safety::Unsafe(self.prev_token_uninterpolated_span()) else (self.eat_keyword_case(exp!(Safe),
+                case) => Safety::Safe(self.prev_token_uninterpolated_span()) else Safety::Default)));
     }
 
     /// Parses constness: `const` or nothing.
@@ -1227,10 +1186,10 @@ impl<'a> Parser<'a> {
     Const parse_closure_constness(&mut self) {
         auto constness = self.parse_constness_(Case::Sensitive, true);
         switch(constness) {
-        Const::Yes(auto span) => {
-        self.psess.gated_spans.gate(sym::const_closures, span);
-    }
-        _ => {}
+            Const::Yes(auto span) => {
+                self.psess.gated_spans.gate(sym::const_closures, span);
+            }
+            _ => {}
         }
         return(constness);
     }
@@ -1238,10 +1197,9 @@ impl<'a> Parser<'a> {
     Const parse_constness_(&mut self, Case case, bool is_closure) {
         // Avoid const blocks and const closures to be parsed as const items
         return(((self.check_const_closure() == is_closure) &&
-                    !self.look_ahead(1,
-                            (auto t) -> *t == token::OpenBrace || t.is_metavar_block()) &&
-                self.eat_keyword_case(exp!(Const),
-                    case) => Const::Yes(self.prev_token_uninterpolated_span()) else Const::No));
+            !self.look_ahead(1, (auto t) -> *t == token::OpenBrace || t.is_metavar_block()) &&
+            self.eat_keyword_case(exp!(Const),
+                case) => Const::Yes(self.prev_token_uninterpolated_span()) else Const::No));
     }
 
     /// Parses inline const expressions.
@@ -1249,14 +1207,14 @@ impl<'a> Parser<'a> {
         self.expect_keyword(exp!(Const))?;
         (auto attrs, auto blk) = self.parse_inner_attrs_and_block(None)?;
         auto anon_const = AnonConst {
-                id = DUMMY_NODE_ID,
-                value = self.mk_expr(blk.span, ExprKind::Block(blk, None)),
-            };
+            id = DUMMY_NODE_ID,
+            value = self.mk_expr(blk.span, ExprKind::Block(blk, None)),
+        };
         auto blk_span = anon_const.value.span;
         auto kind;
-            if(pat) {
+        if(pat) {
             auto guar = self.dcx().struct_span_err(blk_span,
-                            "const blocks cannot be used as patterns").with_help("use a named `const`-item or an `if`-guard (`x if x == const { ... }`) instead").emit_err();
+                "const blocks cannot be used as patterns").with_help("use a named `const`-item or an `if`-guard (`x if x == const { ... }`) instead").emit_err();
             kind = ExprKind::Err(guar);
         } else { kind = ExprKind::ConstBlock(anon_const); }
         return(Ok(self.mk_expr_with_attrs(span.to(blk_span), kind, attrs)));
@@ -1274,9 +1232,9 @@ impl<'a> Parser<'a> {
     /// ```
     ByRef parse_byref(&mut self) {
         if(self.eat_keyword(exp!(Ref))) {
-        (auto pinnedness, auto mutability) = self.parse_pin_and_mut();
-        return(ByRef::Yes(pinnedness, mutability));
-    } else { return(ByRef::No); }
+            (auto pinnedness, auto mutability) = self.parse_pin_and_mut();
+            return(ByRef::Yes(pinnedness, mutability));
+        } else { return(ByRef::No); }
     }
 
     /// Parse nothing or "explicit" mutability.
@@ -1295,54 +1253,54 @@ impl<'a> Parser<'a> {
     /// ```
     PResult<'a, Ident> parse_field_name(&mut self) {
         switch(self.token.kind) {
-        token::Literal(token::Lit {
-        kind = token::Integer, auto symbol, auto suffix
-        }) => {
-        require auto suffix = suffix {
-        self.dcx().emit_err(crate::diagnostics::InvalidLiteralSuffixOnTupleIndex {
-                span = self.token.span,
-                suffix,
-            });
-    }
-        self.bump();
-        return(Ok(Ident::new(symbol, self.prev_token.span)));
-    }
-        _ => { return(self.parse_ident_common(true)); }
+            token::Literal(token::Lit { kind = token::Integer, auto symbol, auto suffix }) => {
+                require auto suffix = suffix {
+                    self.dcx().emit_err(crate::diagnostics::InvalidLiteralSuffixOnTupleIndex {
+                        span = self.token.span,
+                        suffix,
+                    });
+                }
+                self.bump();
+                return(Ok(Ident::new(symbol, self.prev_token.span)));
+            }
+            _ => { return(self.parse_ident_common(true)); }
         }
     }
 
     PResult<'a, Box<DelimArgs>> parse_delim_args(&mut self) {
         require auto args = self.parse_delim_args_inner() {
-        return(Ok(Box::new(args)));
-    } else { return(self.unexpected_any()); }
+            return(Ok(Box::new(args)));
+        } else { return(self.unexpected_any()); }
     }
 
     PResult<'a, AttrArgs> parse_attr_args(&mut self) {
         auto hoisted3;
         require auto args = self.parse_delim_args_inner() {
-        hoisted3 = AttrArgs::Delimited(args);
-    } else {
+            hoisted3 = AttrArgs::Delimited(args);
+        } else {
             if(self.eat(exp!(Eq))) {
-            auto eq_span = self.prev_token.span;
-            auto expr = self.parse_expr_force_collect()?;
-            hoisted3 = AttrArgs::Eq { eq_span, expr };
-        } else { hoisted3 = AttrArgs::Empty; }
+                auto eq_span = self.prev_token.span;
+                auto expr = self.parse_expr_force_collect()?;
+                hoisted3 = AttrArgs::Eq { eq_span, expr };
+            } else { hoisted3 = AttrArgs::Empty; }
         }
         return(Ok(hoisted3));
     }
 
     Option<DelimArgs> parse_delim_args_inner(&mut self) {
         auto delimited = self.check(exp!(OpenParen)) ||
-                    self.check(exp!(OpenBracket)) ||
-                self.check(exp!(OpenBrace));
+            self.check(exp!(OpenBracket)) ||
+            self.check(exp!(OpenBrace));
 
         return(delimited.then(() ->
-                {
-                (auto dspan, auto delim, auto tokens) = choose(self.parse_token_tree()) { TokenTree::Delimited(auto dspan,
-                    _, auto delim,
-                    auto tokens) => (dspan, delim, tokens), _ => {
-                    unreachable!();
-                } };
+            {
+                (auto dspan, auto delim, auto tokens) = choose(self.parse_token_tree()) {
+                    TokenTree::Delimited(auto dspan,
+                        _, auto delim,
+                        auto tokens) => (dspan, delim, tokens), _ => {
+                            unreachable!();
+                        }
+                };
                 return(DelimArgs { dspan, delim, tokens });
             }));
     }
@@ -1350,44 +1308,44 @@ impl<'a> Parser<'a> {
     /// Parses a single token tree from the input.
     pub TokenTree parse_token_tree(&mut self) {
         if(self.token.kind.open_delim().is_some()) {
-        // Clone the `TokenTree::Delimited` that we are currently
-        // within. That's what we are going to return.
-        auto tree = self.token_cursor.clone_enclosing_delim();
-        debug_assert_matches!(tree, TokenTree::Delimited(..));
-        // Advance the token cursor through the entire delimited
-        // sequence. After getting the `OpenDelim` we are *within* the
-        // delimited sequence, i.e. at depth `d`. After getting the
-        // matching `CloseDelim` we are *after* the delimited sequence,
-        // i.e. at depth `d - 1`.
-        auto target_depth = self.token_cursor.depth() - 1;
+            // Clone the `TokenTree::Delimited` that we are currently
+            // within. That's what we are going to return.
+            auto tree = self.token_cursor.clone_enclosing_delim();
+            debug_assert_matches!(tree, TokenTree::Delimited(..));
+            // Advance the token cursor through the entire delimited
+            // sequence. After getting the `OpenDelim` we are *within* the
+            // delimited sequence, i.e. at depth `d`. After getting the
+            // matching `CloseDelim` we are *after* the delimited sequence,
+            // i.e. at depth `d - 1`.
+            auto target_depth = self.token_cursor.depth() - 1;
 
-        if(self.capture_state.capturing is Capturing::No) {
-        // We are not capturing tokens, so skip to the end of the
-        // delimited sequence. This is a perf win when dealing with
-        // declarative macros that pass large `tt` fragments through
-        // multiple rules, as seen in the uom-0.37.0 crate.
-        self.token_cursor.bump_to_end();
-        self.bump();
-        debug_assert_eq!(self.token_cursor.depth(), target_depth);
-    } else {
-        loop {
-            // Advance one token at a time, so `TokenCursor::next_and_bump()`
-            // can capture these tokens if necessary.
+            if(self.capture_state.capturing is Capturing::No) {
+                // We are not capturing tokens, so skip to the end of the
+                // delimited sequence. This is a perf win when dealing with
+                // declarative macros that pass large `tt` fragments through
+                // multiple rules, as seen in the uom-0.37.0 crate.
+                self.token_cursor.bump_to_end();
+                self.bump();
+                debug_assert_eq!(self.token_cursor.depth(), target_depth);
+            } else {
+                loop {
+                    // Advance one token at a time, so `TokenCursor::next_and_bump()`
+                    // can capture these tokens if necessary.
+                    self.bump();
+                    if(self.token_cursor.depth() == target_depth) { break; }
+                }
+            }
+            debug_assert!(self.token.kind.close_delim().is_some());
+
+            // Consume close delimiter
             self.bump();
-            if(self.token_cursor.depth() == target_depth) { break; }
+            return(tree);
+        } else {
+            assert!(!self.token.kind.is_close_delim_or_eof());
+            auto prev_spacing = self.token_spacing;
+            self.bump();
+            return(TokenTree::Token(self.prev_token, prev_spacing));
         }
-    }
-        debug_assert!(self.token.kind.close_delim().is_some());
-
-        // Consume close delimiter
-        self.bump();
-        return(tree);
-    } else {
-        assert!(!self.token.kind.is_close_delim_or_eof());
-        auto prev_spacing = self.token_spacing;
-        self.bump();
-        return(TokenTree::Token(self.prev_token, prev_spacing));
-    }
     }
 
     //
@@ -1405,8 +1363,8 @@ impl<'a> Parser<'a> {
         mut auto result = Vec::new();
         loop {
             if(self.token.kind.is_close_delim_or_eof()) {
-            break;
-        } else { result.push(self.parse_token_tree()); }
+                break;
+            } else { result.push(self.parse_token_tree()); }
         }
         return(TokenStream::new(result));
     }
@@ -1414,8 +1372,7 @@ impl<'a> Parser<'a> {
     /// Evaluates the closure with restrictions in place.
     ///
     /// Afters the closure is evaluated, restrictions are reset.
-    T with_res<T>(&mut self, Restrictions res,
-        impl FnOnce(&mut Self) -> T f) {
+    T with_res<T>(&mut self, Restrictions res, impl FnOnce(&mut Self) -> T f) {
         auto old = self.restrictions;
         self.restrictions = res;
         auto res = f(self);
@@ -1433,68 +1390,65 @@ impl<'a> Parser<'a> {
         Visibility> parse_visibility(&mut self, FollowedByType fbt) {
         require auto vis = self.eat_metavar_seq(MetaVarKind::Vis,
             (auto this) ->
-                this.parse_visibility(FollowedByType::Yes)) {
-        return(Ok(vis));
-    }
+            this.parse_visibility(FollowedByType::Yes)) {
+            return(Ok(vis));
+        }
 
         if(!self.eat_keyword(exp!(Pub))) {
-        // We need a span for our `Spanned<VisibilityKind>`, but there's inherently no
-        // keyword to grab a span from for inherited visibility; an empty span at the
-        // beginning of the current token would seem to be the "Schelling span".
-        return(Ok(Visibility {
-                    span = self.token.span.shrink_to_lo(),
-                    kind = VisibilityKind::Inherited,
-                }));
-    }
+            // We need a span for our `Spanned<VisibilityKind>`, but there's inherently no
+            // keyword to grab a span from for inherited visibility; an empty span at the
+            // beginning of the current token would seem to be the "Schelling span".
+            return(Ok(Visibility {
+                span = self.token.span.shrink_to_lo(),
+                kind = VisibilityKind::Inherited,
+            }));
+        }
         auto lo = self.prev_token.span;
 
         if(self.check(exp!(OpenParen))) {
-        // We don't `self.bump()` the `(` yet because this might be a struct definition where
-        // `()` or a tuple might be allowed. For example, `struct Struct(pub (), pub (usize));`.
-        // Because of this, we only `bump` the `(` if we're assured it is appropriate to do so
-        // by the following tokens.
-        if(self.is_keyword_ahead(1,
-            &[kw::In])) {
-        // Parse `pub(in path)`.
-        self.bump(); // `(`
-        self.bump(); // `in`
-        auto path = self.parse_path(PathStyle::Mod)?; // `path`
-        self.expect(exp!(CloseParen))?; // `)`
-        auto vis = VisibilityKind::Restricted {
-                path = Box::new(path),
-                id = ast::DUMMY_NODE_ID,
-                shorthand = false,
-            };
-        return(Ok(Visibility {
+            // We don't `self.bump()` the `(` yet because this might be a struct definition where
+            // `()` or a tuple might be allowed. For example, `struct Struct(pub (), pub (usize));`.
+            // Because of this, we only `bump` the `(` if we're assured it is appropriate to do so
+            // by the following tokens.
+            if(self.is_keyword_ahead(1, &[kw::In])) {
+                // Parse `pub(in path)`.
+                self.bump(); // `(`
+                self.bump(); // `in`
+                auto path = self.parse_path(PathStyle::Mod)?; // `path`
+                self.expect(exp!(CloseParen))?; // `)`
+                auto vis = VisibilityKind::Restricted {
+                    path = Box::new(path),
+                    id = ast::DUMMY_NODE_ID,
+                    shorthand = false,
+                };
+                return(Ok(Visibility {
                     span = lo.to(self.prev_token.span),
                     kind = vis,
                 }));
-    } else if(self.look_ahead(2, (auto t) -> t == &token::CloseParen) &&
-            self.is_keyword_ahead(1,
-                &[kw::Crate, kw::Super,
-                            kw::SelfLower])) {
-        // Parse `pub(crate)`, `pub(self)`, or `pub(super)`.
-        self.bump(); // `(`
-        auto path = self.parse_path(PathStyle::Mod)?; // `crate`/`super`/`self`
-        self.expect(exp!(CloseParen))?; // `)`
-        auto vis = VisibilityKind::Restricted {
-                path = Box::new(path),
-                id = ast::DUMMY_NODE_ID,
-                shorthand = true,
-            };
-        return(Ok(Visibility {
+            } else if(self.look_ahead(2, (auto t) -> t == &token::CloseParen) &&
+                self.is_keyword_ahead(1, &[kw::Crate, kw::Super, kw::SelfLower])) {
+                // Parse `pub(crate)`, `pub(self)`, or `pub(super)`.
+                self.bump(); // `(`
+                auto path = self.parse_path(PathStyle::Mod)?; // `crate`/`super`/`self`
+                self.expect(exp!(CloseParen))?; // `)`
+                auto vis = VisibilityKind::Restricted {
+                    path = Box::new(path),
+                    id = ast::DUMMY_NODE_ID,
+                    shorthand = true,
+                };
+                return(Ok(Visibility {
                     span = lo.to(self.prev_token.span),
                     kind = vis,
                 }));
-    } else {
-            if(fbt is FollowedByType::No) {
-            // Provide this diagnostic if a type cannot follow;
-            // in particular, if this is not a tuple struct.
-            self.recover_incorrect_vis_restriction()?;
-            // Emit diagnostic, but continue with public visibility.
+            } else {
+                if(fbt is FollowedByType::No) {
+                    // Provide this diagnostic if a type cannot follow;
+                    // in particular, if this is not a tuple struct.
+                    self.recover_incorrect_vis_restriction()?;
+                    // Emit diagnostic, but continue with public visibility.
+                }
+            }
         }
-        }
-    }
 
         return(Ok(Visibility { span = lo, kind = VisibilityKind::Public }));
     }
@@ -1507,9 +1461,9 @@ impl<'a> Parser<'a> {
 
         auto path_str = pprust::path_to_string(&path);
         self.dcx().emit_err(IncorrectVisibilityRestriction {
-                span = path.span,
-                inner_str = path_str,
-            });
+            span = path.span,
+            inner_str = path_str,
+        });
 
         return(Ok(()));
     }
@@ -1518,26 +1472,26 @@ impl<'a> Parser<'a> {
     /// Enforces the `impl_restriction` feature gate whenever an explicit restriction is encountered.
     PResult<'a, ImplRestriction> parse_impl_restriction(&mut self) {
         if(self.eat_keyword(exp!(Impl))) {
-        (auto kind, auto span,
-            auto gated_span) = self.parse_restriction(ParsingRestrictionKind::Impl)?;
-        self.psess.gated_spans.gate(sym::impl_restriction, gated_span);
-        return(Ok(ImplRestriction { kind, span }));
-    }
+            (auto kind, auto span,
+                auto gated_span) = self.parse_restriction(ParsingRestrictionKind::Impl)?;
+            self.psess.gated_spans.gate(sym::impl_restriction, gated_span);
+            return(Ok(ImplRestriction { kind, span }));
+        }
         return(Ok(ImplRestriction {
-                kind = RestrictionKind::Unrestricted,
-                span = self.token.span.shrink_to_lo(),
-            }));
+            kind = RestrictionKind::Unrestricted,
+            span = self.token.span.shrink_to_lo(),
+        }));
     }
 
     /// Parses an optional `mut` restriction.
     /// Enforces the `mut_restriction` feature gate whenever an explicit restriction is encountered.
     PResult<'a, MutRestriction> parse_mut_restriction(&mut self) {
         if(self.eat_keyword(exp!(Mut))) {
-        (auto kind, auto span,
-            auto gated_span) = self.parse_restriction(ParsingRestrictionKind::Mut)?;
-        self.psess.gated_spans.gate(sym::mut_restriction, gated_span);
-        return(Ok(MutRestriction { kind, span }));
-    }
+            (auto kind, auto span,
+                auto gated_span) = self.parse_restriction(ParsingRestrictionKind::Mut)?;
+            self.psess.gated_spans.gate(sym::mut_restriction, gated_span);
+            return(Ok(MutRestriction { kind, span }));
+        }
         return(Ok(
             // NOTE: this span is later thrown away
             //  as a part of FieldDef size optimization.
@@ -1550,87 +1504,82 @@ impl<'a> Parser<'a> {
     /// Parses `impl` or `mut` restrictions.
     /// Returns the parsed restriction and its span, as well as the gated span.
     PResult<'a,
-        (RestrictionKind, Span,
-        Span)> parse_restriction(&mut self,
+        (RestrictionKind, Span, Span)> parse_restriction(&mut self,
         ParsingRestrictionKind restriction_kind) {
         auto lo = self.prev_token.span;
         // No units or tuples are allowed to follow `impl` or `mut` here, so we can safely bump `(`.
         self.expect(exp!(OpenParen))?;
         if(self.eat_keyword(exp!(In))) {
-        auto path = self.parse_path(PathStyle::Mod)?; // `in path`
-        self.expect(exp!(CloseParen))?; // `)`
-        auto restriction = RestrictionKind::Restricted {
+            auto path = self.parse_path(PathStyle::Mod)?; // `in path`
+            self.expect(exp!(CloseParen))?; // `)`
+            auto restriction = RestrictionKind::Restricted {
                 path = Box::new(path),
                 id = ast::DUMMY_NODE_ID,
                 shorthand = false,
             };
-        auto span = lo.to(self.prev_token.span);
-        return(Ok((restriction, span, span)));
-    } else if(self.look_ahead(1, (auto t) -> t == &token::CloseParen) &&
-            self.is_keyword_ahead(0,
-                &[kw::Crate, kw::Super,
-                            kw::SelfLower])) {
-        auto path = self.parse_path(PathStyle::Mod)?; // `crate`/`super`/`self`
-        self.expect(exp!(CloseParen))?; // `)`
-        auto restriction = RestrictionKind::Restricted {
+            auto span = lo.to(self.prev_token.span);
+            return(Ok((restriction, span, span)));
+        } else if(self.look_ahead(1, (auto t) -> t == &token::CloseParen) &&
+            self.is_keyword_ahead(0, &[kw::Crate, kw::Super, kw::SelfLower])) {
+            auto path = self.parse_path(PathStyle::Mod)?; // `crate`/`super`/`self`
+            self.expect(exp!(CloseParen))?; // `)`
+            auto restriction = RestrictionKind::Restricted {
                 path = Box::new(path),
                 id = ast::DUMMY_NODE_ID,
                 shorthand = true,
             };
-        auto span = lo.to(self.prev_token.span);
-        return(Ok((restriction, span, span)));
-    } else {
-        // Emit diagnostic, but continue with no restrictions.
-        // Recovery for `impl(something) trait` or `mut (something) field`.
-        auto path = self.parse_path(PathStyle::Mod)?;
-        self.expect(exp!(CloseParen))?; // `)`
-        auto path_str = pprust::path_to_string(&path);
-        auto end = self.prev_token.span;
-        switch(restriction_kind) {
-            ParsingRestrictionKind::Impl => {
-            self.dcx().emit_err(IncorrectImplRestriction {
-                    span = path.span,
-                    inner_str = path_str,
-                });
+            auto span = lo.to(self.prev_token.span);
+            return(Ok((restriction, span, span)));
+        } else {
+            // Emit diagnostic, but continue with no restrictions.
+            // Recovery for `impl(something) trait` or `mut (something) field`.
+            auto path = self.parse_path(PathStyle::Mod)?;
+            self.expect(exp!(CloseParen))?; // `)`
+            auto path_str = pprust::path_to_string(&path);
+            auto end = self.prev_token.span;
+            switch(restriction_kind) {
+                ParsingRestrictionKind::Impl => {
+                    self.dcx().emit_err(IncorrectImplRestriction {
+                        span = path.span,
+                        inner_str = path_str,
+                    });
+                }
+                ParsingRestrictionKind::Mut => {
+                    self.dcx().emit_err(IncorrectMutRestriction {
+                        span = path.span,
+                        inner_str = path_str,
+                    });
+                }
+            }
+            return(Ok((RestrictionKind::Unrestricted, self.token.span.shrink_to_lo(), lo.to(end))));
         }
-            ParsingRestrictionKind::Mut => {
-            self.dcx().emit_err(IncorrectMutRestriction {
-                    span = path.span,
-                    inner_str = path_str,
-                });
-        }
-        }
-        return(Ok((RestrictionKind::Unrestricted,
-                self.token.span.shrink_to_lo(), lo.to(end))));
-    }
     }
 
     /// Parses `extern string_literal?`.
     Extern parse_extern(&mut self, Case case) {
-        if(self.eat_keyword_case(exp!(Extern),
-            case)) {
-        mut auto extern_span = self.prev_token.span;
-        auto abi = self.parse_abi();
-        require auto abi = abi { extern_span = extern_span.to(abi.span); }
-        return(Extern::from_abi(abi, extern_span));
-    } else { return(Extern::None); }
+        if(self.eat_keyword_case(exp!(Extern), case)) {
+            mut auto extern_span = self.prev_token.span;
+            auto abi = self.parse_abi();
+            require auto abi = abi { extern_span = extern_span.to(abi.span); }
+            return(Extern::from_abi(abi, extern_span));
+        } else { return(Extern::None); }
     }
 
     /// Parses a string literal as an ABI spec.
     Option<StrLit> parse_abi(&mut self) {
         return(choose(self.parse_str_lit()) {
-                Ok(auto str_lit) => Some(str_lit),
-                Err(Some(auto lit)) => choose(lit.kind) {
-                        ast::LitKind::Err(_) => None,
-                        _ => {
-                        self.dcx().emit_err(NonStringAbiLiteral {
-                                span = lit.span,
-                            });
-                        yield None;
-                    }
-                    },
-                Err(None) => None,
-            });
+            Ok(auto str_lit) => Some(str_lit),
+            Err(Some(auto lit)) => choose(lit.kind) {
+                ast::LitKind::Err(_) => None,
+                _ => {
+                    self.dcx().emit_err(NonStringAbiLiteral {
+                        span = lit.span,
+                    });
+                    yield None;
+                }
+            },
+            Err(None) => None,
+        });
     }
 
     PResult<'a,
@@ -1641,30 +1590,25 @@ impl<'a> Parser<'a> {
         return(self.collect_tokens(None, AttrWrapper::empty(),
             ForceCollect::Yes,
             (auto this, auto _empty_attrs) ->
-                {
+            {
                 return(Ok((f(this)?, Trailing::No, UsePreAttrPos::No)));
             }));
     }
 
     /// Checks for `::` or, potentially, `:::` and then look ahead after it.
-    bool check_path_sep_and_look_ahead(&mut self,
-        impl Fn(&Token) -> bool looker) {
+    bool check_path_sep_and_look_ahead(&mut self, impl Fn(&Token) -> bool looker) {
         if(self.check(exp!(PathSep))) {
-        if(self.may_recover() &&
-            self.look_ahead(1,
-                (auto t) ->
-                    t.kind ==
-                        token::Colon)) {
-        debug_assert!(!self.look_ahead(1, &looker), "Looker must not match on colon");
-        return(self.look_ahead(2, looker));
-    } else { return(self.look_ahead(1, looker)); }
-    } else { return(false); }
+            if(self.may_recover() && self.look_ahead(1, (auto t) -> t.kind == token::Colon)) {
+                debug_assert!(!self.look_ahead(1, &looker), "Looker must not match on colon");
+                return(self.look_ahead(2, looker));
+            } else { return(self.look_ahead(1, looker)); }
+        } else { return(false); }
     }
 
     /// `::{` or `::*`
     bool is_import_coupler(&mut self) {
         return(self.check_path_sep_and_look_ahead((auto t) ->
-                matches!(t.kind, token::OpenBrace | token::Star)));
+            matches!(t.kind, token::OpenBrace | token::Star)));
     }
 
     // Debug view of the parser's token stream, up to `{lookahead}` tokens.
@@ -1680,7 +1624,7 @@ impl<'a> Parser<'a> {
 
             // imply there's "more to know" than this view
             move (auto f) ->
-                {
+            {
                 mut auto dbg_fmt = f.debug_struct("Parser");
                 dbg_fmt.field("prev_token", &self.prev_token);
                 mut auto tokens = vec![];
@@ -1692,14 +1636,13 @@ impl<'a> Parser<'a> {
                 }
                 dbg_fmt.field_with("tokens",
                     (auto field) -> field.debug_list().entries(tokens).finish());
-                dbg_fmt.field("approx_token_stream_pos",
-                    &self.num_bump_calls);
+                dbg_fmt.field("approx_token_stream_pos", &self.num_bump_calls);
                 require auto subparser = self.subparser_name {
-                dbg_fmt.field("subparser_name", &subparser);
-            }
+                    dbg_fmt.field("subparser_name", &subparser);
+                }
                 if(self.recovery is Recovery::Forbidden) {
-                dbg_fmt.field("recovery", &self.recovery);
-            }
+                    dbg_fmt.field("recovery", &self.recovery);
+                }
                 return(dbg_fmt.finish_non_exhaustive());
             }));
     }
@@ -1718,78 +1661,73 @@ impl<'a> Parser<'a> {
     /// this if they keep spans or perform edition checks.
     pub Span token_uninterpolated_span(&self) {
         return(choose(&self.token.kind) {
-                token::NtIdent(&auto ident, _) |
+            token::NtIdent(&auto ident, _) |
                 token::NtLifetime(&auto ident, _) => ident.span,
-                token::OpenInvisible(InvisibleOrigin::MetaVar(_)) => self.look_ahead(1,
-                    (auto t) -> t.span),
-                _ => self.token.span,
-            });
+            token::OpenInvisible(InvisibleOrigin::MetaVar(_)) => self.look_ahead(1,
+                (auto t) -> t.span),
+            _ => self.token.span,
+        });
     }
 
     /// Like `token_uninterpolated_span`, but works on `self.prev_token`.
     pub Span prev_token_uninterpolated_span(&self) {
         return(choose(&self.prev_token.kind) {
-                token::NtIdent(&auto ident, _) |
+            token::NtIdent(&auto ident, _) |
                 token::NtLifetime(&auto ident, _) => ident.span,
-                token::OpenInvisible(InvisibleOrigin::MetaVar(_)) => self.look_ahead(0,
-                    (auto t) -> t.span),
-                _ => self.prev_token.span,
-            });
+            token::OpenInvisible(InvisibleOrigin::MetaVar(_)) => self.look_ahead(0,
+                (auto t) -> t.span),
+            _ => self.prev_token.span,
+        });
     }
 
-    Option<(Span,
-        ErrorGuaranteed)> missing_semi_from_binop(&self, &str kind_desc,
+    Option<(Span, ErrorGuaranteed)> missing_semi_from_binop(&self, &str kind_desc,
         &Expr expr, Option<Span> decl_lo) {
         if(self.token == TokenKind::Semi) { return(None); }
-        if(!self.may_recover() ||
-            expr.span.from_expansion()) { return(None); }
+        if(!self.may_recover() || expr.span.from_expansion()) { return(None); }
         auto sm = self.psess.source_map();
         switch(&expr.kind) {
-        ExprKind::Binary(&auto op, &auto lhs,
-        &auto rhs) if sm.is_multiline(lhs.span.shrink_to_hi().until(rhs.span.shrink_to_lo())) && matches!(op.node, BinOpKind::Mul | BinOpKind::BitAnd) && classify::expr_requires_semi_to_be_stmt(rhs) => {
-        auto lhs_end_span = lhs.span.shrink_to_hi();
-        auto token_str = token_descr(&self.token);
-        mut auto err = self.dcx().struct_span_err(lhs_end_span,
-                format!("expected `;`, found {token_str}"));
-        err.span_label(self.token.span, "unexpected token");
+            ExprKind::Binary(&auto op, &auto lhs,
+                &auto rhs) if sm.is_multiline(lhs.span.shrink_to_hi().until(rhs.span.shrink_to_lo())) && matches!(op.node, BinOpKind::Mul | BinOpKind::BitAnd) && classify::expr_requires_semi_to_be_stmt(rhs) => {
+                    auto lhs_end_span = lhs.span.shrink_to_hi();
+                    auto token_str = token_descr(&self.token);
+                    mut auto err = self.dcx().struct_span_err(lhs_end_span,
+                        format!("expected `;`, found {token_str}"));
+                    err.span_label(self.token.span, "unexpected token");
 
-        // Use the declaration start if provided, otherwise fall back to lhs_end_span.
-        auto continuation_start = decl_lo.unwrap_or(lhs_end_span);
-        auto continuation_span = continuation_start.until(rhs.span.shrink_to_hi());
-        err.span_label(continuation_span,
-            format!(
-                    "to finish parsing this {kind_desc}, expected this to be followed by a `;`",
-                ));
-        auto op_desc = choose(op.node) {
-                    BinOpKind::BitAnd => "a bit-and",
-                    BinOpKind::Mul => "a multiplication",
-                    _ => "a binary",
-                };
-        mut auto note_spans = MultiSpan::new();
-        note_spans.push_span_label(lhs.span,
-            "parsed as the left-hand expression");
-        note_spans.push_span_label(rhs.span,
-            "parsed as the right-hand expression");
-        note_spans.push_span_label(op.span,
-            format!("this was parsed as {op_desc}"));
-        err.span_note(note_spans,
-            format!("the {kind_desc} was parsed as having {op_desc} binary expression"));
-        err.span_suggestion_verbose(lhs_end_span,
-            format!("you may have meant to write a `;` to terminate the {kind_desc} earlier"),
-            ";", Applicability::MaybeIncorrect);
-        return(Some((lhs.span, err.emit_err())));
-    }
-        _ => {}
+                    // Use the declaration start if provided, otherwise fall back to lhs_end_span.
+                    auto continuation_start = decl_lo.unwrap_or(lhs_end_span);
+                    auto continuation_span = continuation_start.until(rhs.span.shrink_to_hi());
+                    err.span_label(continuation_span,
+                        format!(
+                            "to finish parsing this {kind_desc}, expected this to be followed by a `;`",
+                        ));
+                    auto op_desc = choose(op.node) {
+                        BinOpKind::BitAnd => "a bit-and",
+                        BinOpKind::Mul => "a multiplication",
+                        _ => "a binary",
+                    };
+                    mut auto note_spans = MultiSpan::new();
+                    note_spans.push_span_label(lhs.span, "parsed as the left-hand expression");
+                    note_spans.push_span_label(rhs.span, "parsed as the right-hand expression");
+                    note_spans.push_span_label(op.span, format!("this was parsed as {op_desc}"));
+                    err.span_note(note_spans,
+                        format!("the {kind_desc} was parsed as having {op_desc} binary expression"));
+                    err.span_suggestion_verbose(lhs_end_span,
+                        format!("you may have meant to write a `;` to terminate the {kind_desc} earlier"),
+                        ";", Applicability::MaybeIncorrect);
+                    return(Some((lhs.span, err.emit_err())));
+                }
+            _ => {}
         }
         return(None);
     }
 
     PResult<'a,
-        Option<(Span,
-        N)>> parse_internal_syntax<N>(&mut self, Span lo,
+        Option<(Span, N)>> parse_internal_syntax<N>(&mut self, Span lo,
         Option<PResult<'a, N> fn(&mut Self)> fn(Symbol) dispatch) {
-        auto ident = choose(self.token.ident()) { Some((auto ident,
-            IdentKind::ForcedKeyword)) => ident, _ => { return(Ok(None)); } };
+        auto ident = choose(self.token.ident()) {
+            Some((auto ident, IdentKind::ForcedKeyword)) => ident, _ => { return(Ok(None)); }
+        };
         require auto parse = dispatch(ident.name) else { return(Ok(None)); }
         self.bump();
         self.expect(exp!(OpenParen))?;

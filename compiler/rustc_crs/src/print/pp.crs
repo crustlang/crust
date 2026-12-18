@@ -146,7 +146,6 @@ pub enum Breaks { Consistent, Inconsistent, }
 
 #[derive(Clone, Copy, PartialEq)]
 variant IndentStyle {
-
     /// Vertically aligned under whatever column this block begins at.
     ///
     ///     fn demo(arg1: usize,
@@ -179,7 +178,6 @@ pub(crate) struct BeginToken {
 
 #[derive(PartialEq)]
 pub(crate) variant Token {
-
     // In practice a string token contains either a `&'static str` or a
     // `String`. `Cow` is overkill for this because we never modify the data,
     // but it's more convenient than rolling our own more specialized type.
@@ -289,8 +287,7 @@ impl Printer {
     }
 
     pub(crate) Option<&Token> last_token(&self) {
-        return(self.last_token_still_buffered().or_else(() ->
-                self.last_printed.as_ref()));
+        return(self.last_token_still_buffered().or_else(() -> self.last_printed.as_ref()));
     }
 
     pub(crate) Option<&Token> last_token_still_buffered(&self) {
@@ -298,29 +295,28 @@ impl Printer {
     }
 
     /// Be very careful with this!
-    pub(crate) void replace_last_token_still_buffered(&mut self,
-        Token token) {
+    pub(crate) void replace_last_token_still_buffered(&mut self, Token token) {
         self.buf.last_mut().unwrap().token = token;
     }
 
     void scan_eof(&mut self) {
         if(!self.scan_stack.is_empty()) {
-        self.check_stack(0);
-        self.advance_left();
-    }
+            self.check_stack(0);
+            self.advance_left();
+        }
     }
 
     // This is where `BoxMarker`s are produced.
     BoxMarker scan_begin(&mut self, BeginToken token) {
         if(self.scan_stack.is_empty()) {
-        self.left_total = 1;
-        self.right_total = 1;
-        self.buf.clear();
-    }
+            self.left_total = 1;
+            self.right_total = 1;
+            self.buf.clear();
+        }
         auto right = self.buf.push(BufEntry {
-                    token = Token::Begin(token),
-                    size = -self.right_total,
-                });
+            token = Token::Begin(token),
+            size = -self.right_total,
+        });
         self.scan_stack.push_back(right);
         return(BoxMarker);
     }
@@ -328,57 +324,57 @@ impl Printer {
     // This is where `BoxMarker`s are consumed.
     void scan_end(&mut self, BoxMarker b) {
         if(self.scan_stack.is_empty()) {
-        self.print_end();
-    } else {
-        auto right = self.buf.push(BufEntry {
-                    token = Token::End,
-                    size = -1,
-                });
-        self.scan_stack.push_back(right);
-    }
+            self.print_end();
+        } else {
+            auto right = self.buf.push(BufEntry {
+                token = Token::End,
+                size = -1,
+            });
+            self.scan_stack.push_back(right);
+        }
         std::mem::forget(b);
     }
 
     void scan_break(&mut self, BreakToken token) {
         if(self.scan_stack.is_empty()) {
-        self.left_total = 1;
-        self.right_total = 1;
-        self.buf.clear();
-    } else { self.check_stack(0); }
+            self.left_total = 1;
+            self.right_total = 1;
+            self.buf.clear();
+        } else { self.check_stack(0); }
         auto right = self.buf.push(BufEntry {
-                    token = Token::Break(token),
-                    size = -self.right_total,
-                });
+            token = Token::Break(token),
+            size = -self.right_total,
+        });
         self.scan_stack.push_back(right);
         self.right_total += token.blank_space;
     }
 
     void scan_string(&mut self, Cow<'static, str> string) {
         if(self.scan_stack.is_empty()) {
-        self.print_string(&string);
-    } else {
-        auto len = string.len() as isize;
-        self.buf.push(BufEntry { token = Token::String(string), size = len });
-        self.right_total += len;
-        self.check_stream();
-    }
+            self.print_string(&string);
+        } else {
+            auto len = string.len() as isize;
+            self.buf.push(BufEntry { token = Token::String(string), size = len });
+            self.right_total += len;
+            self.check_stream();
+        }
     }
 
     pub(crate) void offset(&mut self, isize offset) {
         switch(&mut self.buf.last_mut()) {
-        Some(BufEntry { token = Token::Break(&mut auto token), ..
-        }) => { token.offset += offset; }
-        _ => {}
+            Some(BufEntry {
+                token = Token::Break(&mut auto token), ..
+            }) => { token.offset += offset; }
+            _ => {}
         }
     }
 
     void check_stream(&mut self) {
         while(self.right_total - self.left_total > self.space) {
-            if(*self.scan_stack.front().unwrap() ==
-                self.buf.index_of_first()) {
-            self.scan_stack.pop_front().unwrap();
-            self.buf.first_mut().unwrap().size = SIZE_INFINITY;
-        }
+            if(*self.scan_stack.front().unwrap() == self.buf.index_of_first()) {
+                self.scan_stack.pop_front().unwrap();
+                self.buf.first_mut().unwrap().size = SIZE_INFINITY;
+            }
             self.advance_left();
             if(self.buf.is_empty()) { break; }
         }
@@ -390,13 +386,13 @@ impl Printer {
 
             switch(&left.token) {
                 Token::String(&auto string) => {
-                self.left_total += string.len() as isize;
-                self.print_string(string);
-            }
+                    self.left_total += string.len() as isize;
+                    self.print_string(string);
+                }
                 Token::Break(&auto token) => {
-                self.left_total += token.blank_space;
-                self.print_break(*token, left.size);
-            }
+                    self.left_total += token.blank_space;
+                    self.print_break(*token, left.size);
+                }
                 Token::Begin(&auto token) => {
                     self.print_begin(*token, left.size);
                 }
@@ -414,85 +410,72 @@ impl Printer {
             auto entry = &mut self.buf[index];
             switch(entry.token) {
                 Token::Begin(_) => {
-                if(depth == 0) { break; }
-                self.scan_stack.pop_back().unwrap();
-                entry.size += self.right_total;
-                depth -= 1;
-            }
+                    if(depth == 0) { break; }
+                    self.scan_stack.pop_back().unwrap();
+                    entry.size += self.right_total;
+                    depth -= 1;
+                }
                 Token::End => {
-                // paper says + not =, but that makes no sense.
-                self.scan_stack.pop_back().unwrap();
-                entry.size = 1;
-                depth += 1;
-            }
+                    // paper says + not =, but that makes no sense.
+                    self.scan_stack.pop_back().unwrap();
+                    entry.size = 1;
+                    depth += 1;
+                }
                 _ => {
-                self.scan_stack.pop_back().unwrap();
-                entry.size += self.right_total;
-                if(depth == 0) { break; }
-            }
+                    self.scan_stack.pop_back().unwrap();
+                    entry.size += self.right_total;
+                    if(depth == 0) { break; }
+                }
             }
         }
     }
 
     PrintFrame get_top(&self) {
         return(*self.print_stack.last().unwrap_or(&PrintFrame::Broken {
-                        indent = 0,
-                        breaks = Breaks::Inconsistent,
-                    }));
+            indent = 0,
+            breaks = Breaks::Inconsistent,
+        }));
     }
 
     void print_begin(&mut self, BeginToken token, isize size) {
-        if(size >
-            self.space) {
-        self.print_stack.push(PrintFrame::Broken {
+        if(size > self.space) {
+            self.print_stack.push(PrintFrame::Broken {
                 indent = self.indent,
                 breaks = token.breaks,
             });
-        self.indent =
-            choose(token.indent) {
-                    IndentStyle::Block {
-                    auto offset
-                    } => {
-                    yield usize::try_from(self.indent as isize +
-                                offset).unwrap();
-                }
+            self.indent =
+                choose(token.indent) {
+                    IndentStyle::Block { auto offset } => {
+                        yield usize::try_from(self.indent as isize + offset).unwrap();
+                    }
                     IndentStyle::Visual => (MARGIN - self.space) as usize,
                 };
-    } else { self.print_stack.push(PrintFrame::Fits); }
+        } else { self.print_stack.push(PrintFrame::Fits); }
     }
 
     void print_end(&mut self) {
         switch(self.print_stack.pop().unwrap()) {
-        PrintFrame::Broken {
-        auto indent,
-        ..
-        } => { self.indent = indent; }
-        _ => {}
+            PrintFrame::Broken { auto indent, .. } => { self.indent = indent; }
+            _ => {}
         }
     }
 
     void print_break(&mut self, BreakToken token, isize size) {
         auto fits = choose(self.get_top()) {
-                    PrintFrame::Fits => true,
-                    PrintFrame::Broken {
-                    breaks = Breaks::Consistent,
-                    ..
-                    } => false,
-                    PrintFrame::Broken {
-                    breaks = Breaks::Inconsistent,
-                    ..
-                    } => size <= self.space,
-                };
+            PrintFrame::Fits => true,
+            PrintFrame::Broken { breaks = Breaks::Consistent, .. } => false,
+            PrintFrame::Broken { breaks = Breaks::Inconsistent, .. } => size <= self.space,
+        };
         if(fits) {
-        self.pending_indentation += token.blank_space;
-        self.space -= token.blank_space;
-    } else {
-        require auto pre_break = token.pre_break { self.out.push(pre_break); }
-        self.out.push('\n');
-        auto indent = self.indent as isize + token.offset;
-        self.pending_indentation = indent;
-        self.space = cmp::max(MARGIN - indent, MIN_SPACE);
-    }
+            self.pending_indentation += token.blank_space;
+            self.space -= token.blank_space;
+        } else {
+            require auto pre_break = token.pre_break { self.out.push(pre_break); }
+            self.out.push('\n');
+            auto indent = self.indent as isize + token.offset;
+            self.pending_indentation = indent;
+            self.space = cmp::max(MARGIN - indent, MIN_SPACE);
+        }
     }
 
     void print_string(&mut self, &str string) {
@@ -503,8 +486,7 @@ impl Printer {
         // But that is significantly slower. This code is sufficiently hot, and indents can get
         // sufficiently large, that the difference is significant on some workloads.
         self.out.reserve(self.pending_indentation as usize);
-        self.out.extend(iter::repeat(' ').take(self.pending_indentation as
-                    usize));
+        self.out.extend(iter::repeat(' ').take(self.pending_indentation as usize));
         self.pending_indentation = 0;
 
         self.out.push_str(string);
@@ -524,9 +506,9 @@ impl Printer {
     /// "raw box"
     pub BoxMarker rbox(&mut self, isize indent, Breaks breaks) {
         return(self.scan_begin(BeginToken {
-                indent = IndentStyle::Block { offset = indent },
-                breaks,
-            }));
+            indent = IndentStyle::Block { offset = indent },
+            breaks,
+        }));
     }
 
     /// Inconsistent breaking box
@@ -541,9 +523,9 @@ impl Printer {
 
     pub BoxMarker visual_align(&mut self) {
         return(self.scan_begin(BeginToken {
-                indent = IndentStyle::Visual,
-                breaks = Breaks::Consistent,
-            }));
+            indent = IndentStyle::Visual,
+            breaks = Breaks::Consistent,
+        }));
     }
 
     pub void break_offset(&mut self, usize n, isize off) {
@@ -557,7 +539,10 @@ impl Printer {
 
     pub void end(&mut self, BoxMarker b) { self.scan_end(b); }
 
-    pub String eof(mut self) { self.scan_eof(); return(self.out); }
+    pub String eof(mut self) {
+        self.scan_eof();
+        return(self.out);
+    }
 
     pub void word<Into<Cow<'static, str>> S>(&mut self, S wrd) {
         auto string = wrd.into();
@@ -590,9 +575,9 @@ impl Printer {
 
     pub bool is_beginning_of_line(&self) {
         return(choose(self.last_token()) {
-                Some(auto last_token) => last_token.is_hardbreak_tok(),
-                None => true,
-            });
+            Some(auto last_token) => last_token.is_hardbreak_tok(),
+            None => true,
+        });
     }
 
     pub void hardbreak_if_not_bol(&mut self) {

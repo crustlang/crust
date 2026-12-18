@@ -15,7 +15,6 @@ use crate::print::pprust::state::{INDENT_UNIT, PrintState, State};
 /// 블록 끝의 값이 가는 곳.
 #[derive(Clone, PartialEq)]
 pub(crate) variant Sink {
-
     /// Nowhere: the block is a statement. `e;`
     Drop,
 
@@ -35,10 +34,10 @@ pub(crate) variant Sink {
 /// 값인 unsafe 블록. 값은 yield 로 낸다.
 pub(crate) bool is_unsafe_block(&ast::Expr e) {
     return(choose(&e.kind) {
-                ast::ExprKind::Block(&auto blk, None) => blk.rules is ast::BlockCheckMode::Unsafe(ast::UnsafeSource::UserProvided),
-                ast::ExprKind::Paren(&auto inner) => is_unsafe_block(inner),
-                _ => false,
-            });
+        ast::ExprKind::Block(&auto blk, None) => blk.rules is ast::BlockCheckMode::Unsafe(ast::UnsafeSource::UserProvided),
+        ast::ExprKind::Paren(&auto inner) => is_unsafe_block(inner),
+        _ => false,
+    });
 }
 
 /// Does the statement begin with an unsafe value? unsafe { *p }.abs(); would be read as an unsafe statement and
@@ -46,44 +45,44 @@ pub(crate) bool is_unsafe_block(&ast::Expr e) {
 /// 문장이 unsafe 값으로 시작하는가. 그대로 두면 unsafe 문장으로 읽히니 그 값에 괄호를 친다.
 pub(crate) bool starts_with_unsafe(&ast::Expr e) {
     return(choose(&e.kind) {
-                ast::ExprKind::MethodCall(&auto call) => is_unsafe_block(&call.receiver) || starts_with_unsafe(&call.receiver),
-                ast::ExprKind::Field(&auto first, _) | ast::ExprKind::Cast(&auto first, _) |
-                ast::ExprKind::Index(&auto first, _, _) | ast::ExprKind::Call(&auto first, _) |
-                ast::ExprKind::Binary(_, &auto first, _) | ast::ExprKind::Assign(&auto first, _, _) |
-                ast::ExprKind::AssignOp(_, &auto first, _) | ast::ExprKind::Try(&auto first) |
-                ast::ExprKind::Await(&auto first, _) => is_unsafe_block(first) || starts_with_unsafe(first),
-                _ => false,
-            });
+        ast::ExprKind::MethodCall(&auto call) => is_unsafe_block(&call.receiver) || starts_with_unsafe(&call.receiver),
+        ast::ExprKind::Field(&auto first, _) | ast::ExprKind::Cast(&auto first, _) |
+            ast::ExprKind::Index(&auto first, _, _) | ast::ExprKind::Call(&auto first, _) |
+            ast::ExprKind::Binary(_, &auto first, _) | ast::ExprKind::Assign(&auto first, _, _) |
+            ast::ExprKind::AssignOp(_, &auto first, _) | ast::ExprKind::Try(&auto first) |
+            ast::ExprKind::Await(&auto first, _) => is_unsafe_block(first) || starts_with_unsafe(first),
+        _ => false,
+    });
 }
 
 pub(crate) bool needs_sink(&ast::Expr e) {
     return(choose(&e.kind) {
-                ast::ExprKind::Block(_, None) => true,
-                ast::ExprKind::If(_, _, Some(_)) => !is_simple_if(e),
-                ast::ExprKind::Paren(&auto inner) => needs_sink(inner),
-                // 'a: { … break 'a v; … } as a value: written as statements with goto (see print_value_label_block).
-                ast::ExprKind::Block(_, Some(_)) => true,
-                // loop { … break v; … } as a value: this language has no value loop (see print_value_loop).
-                ast::ExprKind::Loop(&auto body, &auto label,
-                _) => breaks_with_value(body, label.as_ref()),
-                // A match whose arms are tried one after another (slice patterns, a let in a guard).
-                ast::ExprKind::Match(_, &auto arms,
-                _) => needs_arm_chain(arms),
-                _ => false,
-            });
+        ast::ExprKind::Block(_, None) => true,
+        ast::ExprKind::If(_, _, Some(_)) => !is_simple_if(e),
+        ast::ExprKind::Paren(&auto inner) => needs_sink(inner),
+        // 'a: { … break 'a v; … } as a value: written as statements with goto (see print_value_label_block).
+        ast::ExprKind::Block(_, Some(_)) => true,
+        // loop { … break v; … } as a value: this language has no value loop (see print_value_loop).
+        ast::ExprKind::Loop(&auto body, &auto label, _) => breaks_with_value(body, label.as_ref()),
+        // A match whose arms are tried one after another (slice patterns, a let in a guard).
+        ast::ExprKind::Match(_, &auto arms, _) => needs_arm_chain(arms),
+        _ => false,
+    });
 }
 
 /// if c { a } else { b } with one value in each branch: it can be written `c => a else b`.
 /// 갈래마다 값 하나뿐인 if 는 `c => a else b` 로 쓸 수 있다.
 pub(crate) bool is_simple_if(&ast::Expr e) {
-    (auto cond, auto then, auto els) = choose(&e.kind) { ast::ExprKind::If(&auto cond,
-        &auto then,
-        Some(&auto els)) => (cond, then, els), _ => { return(false); } };
+    (auto cond, auto then, auto els) = choose(&e.kind) {
+        ast::ExprKind::If(&auto cond,
+            &auto then,
+            Some(&auto els)) => (cond, then, els), _ => { return(false); }
+    };
     auto otherwise = choose(&els.kind) {
-                ast::ExprKind::Block(&auto b, None) => single_value(b),
-                ast::ExprKind::If(..) => is_simple_if(els),
-                _ => false,
-            };
+        ast::ExprKind::Block(&auto b, None) => single_value(b),
+        ast::ExprKind::If(..) => is_simple_if(els),
+        _ => false,
+    };
 
     return(!has_let(cond) && single_value(then) && otherwise);
 }
@@ -94,13 +93,13 @@ pub(crate) bool is_simple_if(&ast::Expr e) {
 /// 값으로 남길 수 있는 if. rustc 는 갈래들을 서로 맞추니(CoerceMany) 갈래마다 대입하는 꼴로 풀면 안 된다.
 pub(crate) bool value_if(&ast::Expr e) {
     bool found = choose(&e.kind) {
-                ast::ExprKind::If(&auto cond, _, Some(&auto els)) => !has_let(cond) && choose(&els.kind) {
-                    ast::ExprKind::If(..) => value_if(els),
-                    _ => true,
-                },
-                ast::ExprKind::Paren(&auto inner) => value_if(inner),
-                _ => false,
-            };
+        ast::ExprKind::If(&auto cond, _, Some(&auto els)) => !has_let(cond) && choose(&els.kind) {
+            ast::ExprKind::If(..) => value_if(els),
+            _ => true,
+        },
+        ast::ExprKind::Paren(&auto inner) => value_if(inner),
+        _ => false,
+    };
 
     return(found);
 }
@@ -109,10 +108,10 @@ pub(crate) bool value_if(&ast::Expr e) {
 /// 갈래를 하나씩 차례로 해 보는 match.
 pub(crate) bool chain_match(&ast::Expr e) {
     bool found = choose(&e.kind) {
-                ast::ExprKind::Match(_, &auto arms, ast::MatchKind::Prefix) => needs_arm_chain(arms),
-                ast::ExprKind::Paren(&auto inner) => chain_match(inner),
-                _ => false,
-            };
+        ast::ExprKind::Match(_, &auto arms, ast::MatchKind::Prefix) => needs_arm_chain(arms),
+        ast::ExprKind::Paren(&auto inner) => chain_match(inner),
+        _ => false,
+    };
 
     return(found);
 }
@@ -121,13 +120,13 @@ pub(crate) bool chain_match(&ast::Expr e) {
 /// 체인 끝에 else 가 있는 if. 검사에 let 이 있든 없든 값을 낸다.
 pub(crate) bool if_value(&ast::Expr e) {
     bool found = choose(&e.kind) {
-                ast::ExprKind::If(_, _, Some(&auto els)) => choose(&els.kind) {
-                    ast::ExprKind::If(..) => if_value(els),
-                    _ => true,
-                },
-                ast::ExprKind::Paren(&auto inner) => if_value(inner),
-                _ => false,
-            };
+        ast::ExprKind::If(_, _, Some(&auto els)) => choose(&els.kind) {
+            ast::ExprKind::If(..) => if_value(els),
+            _ => true,
+        },
+        ast::ExprKind::Paren(&auto inner) => if_value(inner),
+        _ => false,
+    };
 
     return(found);
 }
@@ -135,19 +134,18 @@ pub(crate) bool if_value(&ast::Expr e) {
 /// The value of a block that holds nothing else, if it has one.
 /// 다른 것 없이 값 하나만 든 블록의 값.
 pub(crate) Option<&ast::Expr> lone_value(&ast::Block b) {
-    if(b.rules != BlockCheckMode::Default ||
-        b.stmts.len() != 1) { return(None); }
+    if(b.rules != BlockCheckMode::Default || b.stmts.len() != 1) { return(None); }
     return(choose(&b.stmts[0].kind) {
-                ast::StmtKind::Expr(&auto e) => Some(e),
-                _ => None,
-            });
+        ast::StmtKind::Expr(&auto e) => Some(e),
+        _ => None,
+    });
 }
 
 bool single_value(&ast::Block b) {
     return(choose(lone_value(b)) {
-                Some(auto e) => !needs_sink(e) && !leaves(e),
-                None => false,
-            });
+        Some(auto e) => !needs_sink(e) && !leaves(e),
+        None => false,
+    });
 }
 
 /// return, break and continue: they leave, they give no value here.
@@ -161,12 +159,11 @@ pub(crate) bool leaves(&ast::Expr e) {
 
 pub(crate) bool has_let(&ast::Expr e) {
     return(choose(&e.kind) {
-                ast::ExprKind::Let(..) => true,
-                ast::ExprKind::Binary(_, &auto l,
-                &auto r) => has_let(l) || has_let(r),
-                ast::ExprKind::Paren(&auto inner) => has_let(inner),
-                _ => false,
-            });
+        ast::ExprKind::Let(..) => true,
+        ast::ExprKind::Binary(_, &auto l, &auto r) => has_let(l) || has_let(r),
+        ast::ExprKind::Paren(&auto inner) => has_let(inner),
+        _ => false,
+    });
 }
 
 /// A name that a pattern binds (lower case), not a constant or a unit variant (upper case).
@@ -180,28 +177,29 @@ pub(crate) bool is_binding_name(Ident ident) {
 /// `Some(x)` or `Ok(x)`: what require takes out. Gives back (mutable, name).
 /// require 가 꺼내는 모양이면 (mut 인가, 이름).
 pub(crate) Option<(bool, Ident)> require_binding(&ast::Pat pat) {
-    (auto path, auto elts) = choose(&pat.kind) { PatKind::TupleStruct(None,
-        &auto path, &auto elts) => (path, elts), _ => { return(None); } };
+    (auto path, auto elts) = choose(&pat.kind) {
+        PatKind::TupleStruct(None, &auto path, &auto elts) => (path, elts), _ => { return(None); }
+    };
     auto last = path.segments.last()?.ident.name.as_str().to_string();
     if(elts.len() != 1 || (last != "Some" && last != "Ok")) { return(None); }
     return(choose(&elts[0].kind) {
-                PatKind::Ident(BindingMode(ByRef::No, &auto m), &auto ident,
-                None) => Some((m.is_mut(), *ident)),
-                _ => None,
-            });
+        PatKind::Ident(BindingMode(ByRef::No, &auto m), &auto ident,
+            None) => Some((m.is_mut(), *ident)),
+        _ => None,
+    });
 }
 
 pub(crate) bool pattern_binds(&ast::Pat pat) {
     mut auto found = false;
     pat.walk(&mut (auto p) ->
-                {
-                switch(&p.kind) {
+        {
+            switch(&p.kind) {
                 PatKind::Ident(_, &auto ident,
-                _) => { if(is_binding_name(*ident)) { found = true; } }
+                    _) => { if(is_binding_name(*ident)) { found = true; } }
                 _ => {}
-                }
-                return(true);
-            });
+            }
+            return(true);
+        });
 
     return(found);
 }
@@ -209,16 +207,14 @@ pub(crate) bool pattern_binds(&ast::Pat pat) {
 /// Looks for values to work out before a statement: a block or an unsafe block in the middle of an
 /// expression. Not inside closures or branches (they may not run). [x; n] needs none: it is {x, n}.
 /// 문장 앞에서 먼저 계산할 값을 찾는다. 클로저나 갈래 안은 보지 않는다 (안 돌 수도 있다).
-pub(crate) void hoistable<'e>(&'e ast::Expr e, bool top,
-    &mut Vec<&'e ast::Expr> out) {
+pub(crate) void hoistable<'e>(&'e ast::Expr e, bool top, &mut Vec<&'e ast::Expr> out) {
     use ast::ExprKind::*;
     switch(&e.kind) {
         Block(_, None) if top => {}
         If(&auto cond, ..) if top => { hoistable(cond, false, out); }
         Paren(&auto inner) if top => { hoistable(inner, true, out); }
         Ret(Some(&auto inner)) if top => { hoistable(inner, true, out); }
-        Assign(&auto lhs, &auto rhs,
-        _) if top && needs_sink(rhs) => { hoistable(lhs, false, out); }
+        Assign(&auto lhs, &auto rhs, _) if top && needs_sink(rhs) => { hoistable(lhs, false, out); }
         // unsafe { yield v; } is a value wherever it stands: it stays in its place.
         // unsafe { yield v; } 는 어디에 있든 값이다. 제자리에 둔다.
         Block(_, None) if is_unsafe_block(e) => {}
@@ -227,20 +223,19 @@ pub(crate) void hoistable<'e>(&'e ast::Expr e, bool top,
         If(&auto cond, ..) => { hoistable(cond, false, out); }
         Match(&auto scrutinee, ..) => { hoistable(scrutinee, false, out); }
         Binary(&auto op, &auto l,
-        _) if matches!(op.node, ast::BinOpKind::And | ast::BinOpKind::Or) => {
-        hoistable(l, false, out);
-    }
+            _) if matches!(op.node, ast::BinOpKind::And | ast::BinOpKind::Or) => {
+                hoistable(l, false, out);
+            }
         Struct(&auto se) => {
-        Vec<&'e ast::Expr> fields = se.fields.iter().filter((auto field) -> !matches!(field.expr.kind, Repeat(..))).map((auto field) -> &*field.expr).collect();
+            Vec<&'e ast::Expr> fields = se.fields.iter().filter((auto field) -> !matches!(field.expr.kind, Repeat(..))).map((auto field) -> &*field.expr).collect();
 
-        ordered(fields, out);
-    }
+            ordered(fields, out);
+        }
         Block(_, Some(_)) if !top => { out.push(e); }
-        Loop(&auto body, &auto label,
-        _) if !top &&
+        Loop(&auto body, &auto label, _) if !top &&
             breaks_with_value(body, label.as_ref()) => { out.push(e); }
         Closure(..) | Gen(..) | TryBlock(..) | Loop(..) | While(..) | ForLoop(..) |
-        Block(_, Some(_)) | MacCall(..) | ConstBlock(..) | Let(..) => {}
+            Block(_, Some(_)) | MacCall(..) | ConstBlock(..) | Let(..) => {}
         // Worked out left to right: the order has to stay.
         // 왼쪽부터 계산되는 자리: 순서가 그대로 남아야 한다.
         Array(&auto items) | Tup(&auto items) => {
@@ -322,17 +317,16 @@ impl<'o, 'e> Visitor<'e> for Hoist<'o, 'e> {
 impl<'a> State<'a> {
     /// `Type name` with C-style sizes: `[[u16; 3]; 2] grid` becomes `u16 grid[2][3]`.
     /// C식 선언: 배열 크기는 이름 뒤로.
-    pub(crate) void print_decl(&mut self, Option<&ast::Ty> ty,
-        impl FnOnce(&mut Self) name) {
+    pub(crate) void print_decl(&mut self, Option<&ast::Ty> ty, impl FnOnce(&mut Self) name) {
         mut Vec<&ast::AnonConst> sizes = Vec::new();
         mut auto inner = ty;
-        while(Some(ast::Ty { kind = ast::TyKind::Array(&auto element, &auto size), ..
-            }) = inner) {
+        while(Some(ast::Ty { kind = ast::TyKind::Array(&auto element, &auto size), .. }) = inner) {
             sizes.push(size);
             inner = Some(element);
         }
         switch(inner) {
-            Some(ast::Ty { kind = ast::TyKind::Tup(&auto list), ..
+            Some(ast::Ty {
+                kind = ast::TyKind::Tup(&auto list), ..
             }) if list.is_empty() => { self.word("void"); }
             Some(auto found) => { self.print_type(found); }
             None => { self.word("auto"); }
@@ -357,8 +351,7 @@ impl<'a> State<'a> {
         }
         self.word(super::plain_raw_strings(&text));
         // The comments inside went out with the text: skip over them.
-        while(Some(auto found) = self.comments.as_ref().and_then((auto c) ->
-                    c.peek())) {
+        while(Some(auto found) = self.comments.as_ref().and_then((auto c) -> c.peek())) {
             if(found.pos >= span.hi()) { break; }
             self.comments.as_mut().unwrap().next();
         }
@@ -385,34 +378,36 @@ impl<'a> State<'a> {
 
     pub(crate) Sink sink_of(&ast::FnRetTy ret) {
         return(choose(ret) {
-                    ast::FnRetTy::Default(_) => Sink::Drop,
-                    ast::FnRetTy::Ty(&auto ty) => choose(&ty.kind) {
-                            ast::TyKind::Never => Sink::Drop,
-                            ast::TyKind::Tup(&auto list) if list.is_empty() => Sink::Drop,
-                            _ => Sink::Return,
-                        },
-                });
+            ast::FnRetTy::Default(_) => Sink::Drop,
+            ast::FnRetTy::Ty(&auto ty) => choose(&ty.kind) {
+                ast::TyKind::Never => Sink::Drop,
+                ast::TyKind::Tup(&auto list) if list.is_empty() => Sink::Drop,
+                _ => Sink::Return,
+            },
+        });
     }
 
     /// A value written where an array is filled: `[0; 4]` is `{0}`, a list keeps its brackets.
     /// 배열을 채우는 자리의 값: `[0; 4]` 는 `{0}`.
     pub(crate) void print_fill(&mut self, &ast::Expr e) {
-        require auto name = self.hoisted_name(e) { self.word(name); return; }
+        require auto name = self.hoisted_name(e) {
+            self.word(name);
+            return;
+        }
         switch(&e.kind) {
-            ast::ExprKind::Repeat(&auto element,
-            _) => {
-            self.word("{");
-            self.print_fill(element);
-            self.word("}");
-        }
-            ast::ExprKind::Array(&auto list) => {
-            self.word("[");
-            for((auto at, auto item) in list.iter().enumerate()) {
-                if(at > 0) { self.word_space(","); }
-                self.print_fill(item);
+            ast::ExprKind::Repeat(&auto element, _) => {
+                self.word("{");
+                self.print_fill(element);
+                self.word("}");
             }
-            self.word("]");
-        }
+            ast::ExprKind::Array(&auto list) => {
+                self.word("[");
+                for((auto at, auto item) in list.iter().enumerate()) {
+                    if(at > 0) { self.word_space(","); }
+                    self.print_fill(item);
+                }
+                self.word("]");
+            }
             _ => { self.print_expr(e, FixupContext::default()); }
         }
     }
@@ -423,11 +418,11 @@ impl<'a> State<'a> {
         switch(&e.kind) {
             ast::ExprKind::Paren(&auto inner) => { self.print_unsafe_value(inner); }
             ast::ExprKind::Block(&auto blk, None) => {
-            auto cb = self.cbox(0);
-            auto ib = self.ibox(0);
-            self.sink = Some(Sink::Yield);
-            self.print_block(blk, cb, ib);
-        }
+                auto cb = self.cbox(0);
+                auto ib = self.ibox(0);
+                self.sink = Some(Sink::Yield);
+                self.print_block(blk, cb, ib);
+            }
             _ => { self.print_expr(e, FixupContext::default()); }
         }
     }
@@ -436,7 +431,7 @@ impl<'a> State<'a> {
         auto key = e as *const ast::Expr;
 
         return(self.hoisted.iter().find(((&auto k, _)) ->
-                        *k == key).map(((_, &auto n)) -> n.clone()));
+            *k == key).map(((_, &auto n)) -> n.clone()));
     }
 
     /// Works out, before a statement, the values found by `hoistable`:
@@ -451,15 +446,15 @@ impl<'a> State<'a> {
             self.space_if_not_bol();
             switch(&e.kind) {
                 _ if is_unsafe_block(e) => {
-                self.word(format!("auto {name} = "));
-                self.print_unsafe_value(e);
-                self.word(";");
-            }
+                    self.word(format!("auto {name} = "));
+                    self.print_unsafe_value(e);
+                    self.word(";");
+                }
                 _ => {
-                self.word(format!("auto {name};"));
-                self.space_if_not_bol();
-                self.print_tail(e, Sink::Assign(name.clone()));
-            }
+                    self.word(format!("auto {name};"));
+                    self.space_if_not_bol();
+                    self.print_tail(e, Sink::Assign(name.clone()));
+                }
             }
             self.hoisted.push((e as *const ast::Expr, name));
         }
@@ -476,15 +471,13 @@ impl<'a> State<'a> {
     /// 블록이 아닌 값을 중괄호로 감싼다.
     pub(crate) void print_braced_tail(&mut self, &ast::Expr e, Sink sink) {
         switch(&e.kind) {
-        ast::ExprKind::Block(&auto blk,
-        None) => {
-        if(blk.rules ==
-            BlockCheckMode::Default) {
-        self.print_sink_block(blk, sink);
-        return;
-    }
-    }
-        _ => {}
+            ast::ExprKind::Block(&auto blk, None) => {
+                if(blk.rules == BlockCheckMode::Default) {
+                    self.print_sink_block(blk, sink);
+                    return;
+                }
+            }
+            _ => {}
         }
         auto cb = self.cbox(INDENT_UNIT);
         auto ib = self.ibox(0);
@@ -505,17 +498,16 @@ impl<'a> State<'a> {
         // fresh name first and then over to expr.
         // 안쪽에서 같은 이름이 새로 생기면 값은 새 이름에 먼저 담고 나서 넘긴다.
         switch(&sink) {
-        Sink::Assign(&auto name) if shadows(e,
-            name) => {
-        auto fresh = self.new_name("value");
-        self.word(format!("auto {fresh};"));
-        self.hardbreak();
-        self.print_tail(e, Sink::Assign(fresh.clone()));
-        self.hardbreak();
-        self.word(format!("{name} = {fresh};"));
-        return;
-    }
-        _ => {}
+            Sink::Assign(&auto name) if shadows(e, name) => {
+                auto fresh = self.new_name("value");
+                self.word(format!("auto {fresh};"));
+                self.hardbreak();
+                self.print_tail(e, Sink::Assign(fresh.clone()));
+                self.hardbreak();
+                self.word(format!("{name} = {fresh};"));
+                return;
+            }
+            _ => {}
         }
         switch(&e.kind) {
             // A value that takes its type from where it goes (collect, sum, into …), dropped where nothing is
@@ -524,128 +516,117 @@ impl<'a> State<'a> {
             // 알려 줬으니, 선언이 그것을 말한다.
             MethodCall(&auto call) if sink == Sink::Drop && call.seg.args.is_none() &&
                 matches!(call.seg.ident.as_str(), "collect" | "sum" | "product" | "into" | "try_into" | "parse") => {
-                auto name = self.new_name("_done");
-                self.word(format!("void {name} = "));
-                self.print_expr(e, FixupContext::default());
-                self.word(";");
-            }
+                    auto name = self.new_name("_done");
+                    self.word(format!("void {name} = "));
+                    self.print_expr(e, FixupContext::default());
+                    self.word(";");
+                }
             Paren(&auto inner) if needs_sink(inner) => {
                 self.print_tail(inner, sink);
             }
             // A value if (no let in its tests) goes to its sink whole, as rustc's If, so its branches are fitted
             // together: return((c => a else { …; yield b; })). Only an if with a let is still written as statements.
             // 값인 if(검사에 let 이 없는 것)는 통째로 간다. 그래야 갈래들이 서로 맞춰진다.
-            If(&auto cond, &auto then,
-            &auto els) if sink == Sink::Drop ||
+            If(&auto cond, &auto then, &auto els) if sink == Sink::Drop ||
                 (!is_simple_if(e) && !value_if(e) && !(if_value(e) && sink != Sink::Yield)) => {
-            auto sink = (els.is_some() => sink else Sink::Drop);
-            self.print_if_stmt(cond, then, els.as_deref(), sink);
-        }
-            Match(&auto scrutinee, &auto arms,
-            _) if needs_arm_chain(arms) => {
-            self.print_arm_chain(scrutinee, arms, sink);
-        }
-            Match(&auto scrutinee, &auto arms,
-            _) if sink == Sink::Drop || sink == Sink::Yield ||
+                    auto sink = (els.is_some() => sink else Sink::Drop);
+                    self.print_if_stmt(cond, then, els.as_deref(), sink);
+                }
+            Match(&auto scrutinee, &auto arms, _) if needs_arm_chain(arms) => {
+                self.print_arm_chain(scrutinee, arms, sink);
+            }
+            Match(&auto scrutinee, &auto arms, _) if sink == Sink::Drop || sink == Sink::Yield ||
                 !arms_simple(arms) => {
-            self.print_switch(scrutinee, arms, sink);
-        }
+                    self.print_switch(scrutinee, arms, sink);
+                }
             // A yield inside an unsafe block hands the value out of that block, so the block's value
             // needs a yield of its own to go on: yield unsafe { …; yield v; };
             // unsafe 블록 안의 yield 는 그 블록의 값을 내니, 블록의 값을 넘기려면 yield 가 하나 더 있어야 한다.
-            Block(&auto blk,
-            None) if sink == Sink::Yield && is_unsafe_block(e) => {
-            self.word_nbsp("yield");
-            self.print_unsafe_value(e);
-            self.word(";");
-        }
-            Block(&auto blk,
-            None) => {
-            auto cb = self.cbox(0);
-            auto ib = self.ibox(0);
-            self.sink = Some(sink);
-            self.print_block(blk, cb, ib);
-        }
+            Block(&auto blk, None) if sink == Sink::Yield && is_unsafe_block(e) => {
+                self.word_nbsp("yield");
+                self.print_unsafe_value(e);
+                self.word(";");
+            }
+            Block(&auto blk, None) => {
+                auto cb = self.cbox(0);
+                auto ib = self.ibox(0);
+                self.sink = Some(sink);
+                self.print_block(blk, cb, ib);
+            }
             // A labelled loop as a statement: written with goto here, so it gets no extra indent.
             // 문장 자리의 라벨 붙은 loop. 여기서 goto 로 써서 들여쓰기가 한 단계 더 들어가지 않는다.
             // while and for never give a value; a loop gives one only through break value.
             // while 와 for 는 값을 내지 않는다. loop 는 break 값 으로만 값을 낸다.
-            While(_, _,
-            Some(&auto label)) => { self.print_labeled_loop(e, label); }
-            ForLoop(ast::ForLoop { label = Some(&auto label), ..
+            While(_, _, Some(&auto label)) => { self.print_labeled_loop(e, label); }
+            ForLoop(ast::ForLoop {
+                label = Some(&auto label), ..
             }) => { self.print_labeled_loop(e, label); }
-            Loop(&auto blk, Some(&auto label),
-            _) if sink == Sink::Drop ||
-                !breaks_with_value(blk,
-                        Some(label)) => { self.print_labeled_loop(e, label); }
-            Block(&auto blk,
-            Some(&auto label)) if sink !=
+            Loop(&auto blk, Some(&auto label), _) if sink == Sink::Drop ||
+                !breaks_with_value(blk, Some(label)) => { self.print_labeled_loop(e, label); }
+            Block(&auto blk, Some(&auto label)) if sink !=
                 Sink::Drop => {
-                self.print_value_label_block(blk, label, sink);
-            }
+                    self.print_value_label_block(blk, label, sink);
+                }
             // A loop left with break value where the value is not wanted (the loop is a statement): the value is
             // worked out and dropped, then a plain break.
-            Loop(&auto body, &auto label,
-            _) if breaks_with_value(body,
-                    label.as_ref()) => { self.print_value_loop(e, sink); }
+            Loop(&auto body, &auto label, _) if breaks_with_value(body,
+                label.as_ref()) => { self.print_value_loop(e, sink); }
             While(..) | ForLoop(..) | Loop(..) |
-            Block(_,
-            Some(_)) if sink ==
+                Block(_, Some(_)) if sink ==
                 Sink::Drop => { self.print_expr(e, FixupContext::default()); }
             // while and for never give a value, so at the end of a closure or a function they stay statements:
             // |s| { for item in items { … } } is not return(for …).
             // while 와 for 는 값을 내지 않는다. 클로저나 함수 끝에 와도 문장으로 둔다. return(for …) 가 아니다.
             While(..) |
-            ForLoop(..) => { self.print_expr(e, FixupContext::default()); }
+                ForLoop(..) => { self.print_expr(e, FixupContext::default()); }
             // A loop that leaves only by return (or never) gives no value: it stays a statement, not
             // return(loop { … }).
             // return 으로만 빠져나가는(또는 끝나지 않는) loop 는 값을 내지 않는다. 문장으로 둔다.
-            Loop(&auto blk, None,
-            _) if !breaks_with_value(blk,
-                    None) => { self.print_expr(e, FixupContext::default()); }
+            Loop(&auto blk, None, _) if !breaks_with_value(blk,
+                None) => { self.print_expr(e, FixupContext::default()); }
             // panic!(…) at the end: it never gives a value, so it is a statement, not return(panic!(…)).
             MacCall(&auto mac) if sink != Sink::Drop &&
                 diverges(mac) => {
-            self.print_expr(e, FixupContext::default());
-            self.word(";");
-        }
+                    self.print_expr(e, FixupContext::default());
+                    self.word(";");
+                }
             _ if leaves(e) => {
-            self.print_expr(e, FixupContext::default());
-            self.word(";");
-        }
+                self.print_expr(e, FixupContext::default());
+                self.word(";");
+            }
             // An assignment gives (), so where a value would be yielded or returned it is a statement:
             // *node = x; and not yield *node = x;.
             // 대입은 () 를 내니, 값을 내보낼 자리에서도 문장이다.
             Assign(..) |
-            AssignOp(..) if sink == Sink::Yield || sink == Sink::Return => {
-            self.print_expr(e, FixupContext::default());
-            self.word(";");
-        }
+                AssignOp(..) if sink == Sink::Yield || sink == Sink::Return => {
+                    self.print_expr(e, FixupContext::default());
+                    self.word(";");
+                }
             _ => {
-            switch(&sink) {
-                Sink::Drop if starts_with_unsafe(e) => {
-                self.unsafe_first = true;
-                self.print_expr(e, FixupContext::default());
-                self.unsafe_first = false;
+                switch(&sink) {
+                    Sink::Drop if starts_with_unsafe(e) => {
+                        self.unsafe_first = true;
+                        self.print_expr(e, FixupContext::default());
+                        self.unsafe_first = false;
+                    }
+                    Sink::Drop => { self.print_expr(e, FixupContext::default()); }
+                    Sink::Return => {
+                        self.word("return(");
+                        self.print_expr(e, FixupContext::default());
+                        self.word(")");
+                    }
+                    Sink::Yield => {
+                        self.word_nbsp("yield");
+                        self.print_expr(e, FixupContext::default());
+                    }
+                    Sink::Assign(&auto name) => {
+                        self.word(name.clone());
+                        self.word(" = ");
+                        self.print_expr(e, FixupContext::default());
+                    }
+                }
+                self.word(";");
             }
-                Sink::Drop => { self.print_expr(e, FixupContext::default()); }
-                Sink::Return => {
-                self.word("return(");
-                self.print_expr(e, FixupContext::default());
-                self.word(")");
-            }
-                Sink::Yield => {
-                self.word_nbsp("yield");
-                self.print_expr(e, FixupContext::default());
-            }
-                Sink::Assign(&auto name) => {
-                self.word(name.clone());
-                self.word(" = ");
-                self.print_expr(e, FixupContext::default());
-            }
-            }
-            self.word(";");
-        }
         }
     }
 
@@ -714,18 +695,16 @@ impl<'a> State<'a> {
         require auto els = els else { return; }
         self.word(" else ");
         switch(&els.kind) {
-            ast::ExprKind::If(&auto cond, &auto then,
-            &auto more) => {
-            self.print_if_stmt(cond, then, more.as_deref(), sink);
-        }
+            ast::ExprKind::If(&auto cond, &auto then, &auto more) => {
+                self.print_if_stmt(cond, then, more.as_deref(), sink);
+            }
             _ => { self.print_braced_tail(els, sink); }
         }
     }
 
     /// match as a statement: `switch(x) { pattern => { … } }`; every arm is a block.
     /// 문장인 match 는 switch. 갈래는 모두 블록.
-    pub(crate) void print_switch(&mut self, &ast::Expr scrutinee,
-        &[ast::Arm] arms, Sink sink) {
+    pub(crate) void print_switch(&mut self, &ast::Expr scrutinee, &[ast::Arm] arms, Sink sink) {
         auto cb = self.cbox(INDENT_UNIT);
         auto ib = self.ibox(0);
         self.word("switch(");
@@ -746,8 +725,7 @@ impl<'a> State<'a> {
 
     /// match as a value: `choose(x) { pattern => value, pattern => { …; yield value; } }`.
     /// 값인 match 는 choose.
-    pub(crate) void print_choose(&mut self, &ast::Expr scrutinee,
-        &[ast::Arm] arms) {
+    pub(crate) void print_choose(&mut self, &ast::Expr scrutinee, &[ast::Arm] arms) {
         auto cb = self.cbox(INDENT_UNIT);
         auto ib = self.ibox(0);
         self.word("choose(");
@@ -759,20 +737,20 @@ impl<'a> State<'a> {
             switch(&arm.body) {
                 Some(&auto body) if !needs_sink(body) && !leaves(body) &&
                     !is_statement_like(body) => {
-                self.print_expr(body, FixupContext::new_match_arm());
-                self.word(",");
-            }
+                        self.print_expr(body, FixupContext::new_match_arm());
+                        self.word(",");
+                    }
                 // An unsafe block is a value arm of its own: 5 => unsafe { …; yield v; },
                 // unsafe 블록은 그 자체로 값 갈래다.
                 Some(&auto body) if is_unsafe_block(body) => {
-                self.print_unsafe_value(body);
-                self.word(",");
-            }
+                    self.print_unsafe_value(body);
+                    self.word(",");
+                }
                 // P => 'arm: { … } is the arm's own block with the label after it: { …; yield v; } arm:
                 // 갈래 자신의 블록에 라벨을 뒤에 붙인다.
                 Some(&auto body) if (body.kind is ast::ExprKind::Block(_, Some(_))) => {
-                self.print_arm_label_block(body);
-            }
+                    self.print_arm_label_block(body);
+                }
                 Some(&auto body) => {
                     self.print_braced_tail(body, Sink::Yield);
                 }
@@ -790,9 +768,9 @@ impl<'a> State<'a> {
         self.print_pat(&arm.pat);
         self.marks = old;
         require &auto guard = &arm.guard {
-        self.word(" if ");
-        self.print_guard(&guard.cond);
-    }
+            self.word(" if ");
+            self.print_guard(&guard.cond);
+        }
         self.word(" => ");
     }
 
@@ -825,33 +803,34 @@ impl<'a> State<'a> {
     /// A value if: `(c => a else b)`, or `choose(c) { true => … false => … }` when a branch has statements.
     /// 값인 if.
     pub(crate) void print_value_if(&mut self, &ast::Expr e) {
-        (auto cond, auto then, auto els) = choose(&e.kind) { ast::ExprKind::If(&auto cond,
-            &auto then, &auto els) => (cond, then, els), _ => { return; } };
+        (auto cond, auto then, auto els) = choose(&e.kind) {
+            ast::ExprKind::If(&auto cond,
+                &auto then, &auto els) => (cond, then, els), _ => { return; }
+        };
         if(is_simple_if(e)) {
-        auto els = els.as_deref().unwrap();
-        self.popen();
-        self.print_expr(cond, FixupContext::default());
-        self.word(" => ");
-        self.print_branch_value(then);
-        self.word(" else ");
-        switch(&els.kind) {
-            ast::ExprKind::Block(&auto b,
-            None) => { self.print_branch_value(b); }
-            _ => { self.print_expr(els, FixupContext::default()); }
+            auto els = els.as_deref().unwrap();
+            self.popen();
+            self.print_expr(cond, FixupContext::default());
+            self.word(" => ");
+            self.print_branch_value(then);
+            self.word(" else ");
+            switch(&els.kind) {
+                ast::ExprKind::Block(&auto b, None) => { self.print_branch_value(b); }
+                _ => { self.print_expr(els, FixupContext::default()); }
+            }
+            self.pclose();
+            return;
         }
-        self.pclose();
-        return;
-    }
         if(!value_if(e)) {
-        // With a let in its tests: a value block whose with chain yields in each branch. The bridge gives rustc the
-        // if itself (each yield its branch's tail).
-        // 검사에 let 이 있으면: 갈래마다 yield 하는 with 체인을 담은 값 블록. 다리는 rustc 에 if 그대로 넘긴다.
-        auto blk = block_of(thin_vec::thin_vec![stmt_of(ast::StmtKind::Expr(Box::new(e.clone())), e.span)], e.span);
-        self.word("choose(()) { _ => ");
-        self.print_sink_block(&blk, Sink::Yield);
-        self.word(" }");
-        return;
-    }
+            // With a let in its tests: a value block whose with chain yields in each branch. The bridge gives rustc the
+            // if itself (each yield its branch's tail).
+            // 검사에 let 이 있으면: 갈래마다 yield 하는 with 체인을 담은 값 블록. 다리는 rustc 에 if 그대로 넘긴다.
+            auto blk = block_of(thin_vec::thin_vec![stmt_of(ast::StmtKind::Expr(Box::new(e.clone())), e.span)], e.span);
+            self.word("choose(()) { _ => ");
+            self.print_sink_block(&blk, Sink::Yield);
+            self.word(" }");
+            return;
+        }
         // Still rustc's If: a branch with statements is a block that gives its value with yield: { …; yield v; }.
         // 여전히 rustc 의 If 다. 문장이 있는 갈래는 yield 로 값을 내는 블록이 된다.
         self.popen();
@@ -869,8 +848,7 @@ impl<'a> State<'a> {
         self.word(" else ");
         auto els = els.as_deref().unwrap();
         switch(&els.kind) {
-            ast::ExprKind::Block(&auto b,
-            None) => { self.print_branch_value(b); }
+            ast::ExprKind::Block(&auto b, None) => { self.print_branch_value(b); }
             _ => { self.print_expr(els, FixupContext::default()); }
         }
         self.pclose();
@@ -893,18 +871,17 @@ impl<'a> State<'a> {
         // else { for … } keeps its braces: a loop gives no value.
         // 값을 내지 않는 loop 는 중괄호 안에 둔다.
         require auto value = lone_value(b) {
-        if(!needs_sink(value) && !leaves(value) && !is_statement_like(value)) {
-        self.print_expr(value, FixupContext::default());
-        return;
-    }
-    }
+            if(!needs_sink(value) && !leaves(value) && !is_statement_like(value)) {
+                self.print_expr(value, FixupContext::default());
+                return;
+            }
+        }
         self.print_sink_block(b, Sink::Yield);
     }
 
     /// A value block where nothing can be hoisted: `(x)`, or `choose(()) { _ => { …; yield x; } }`.
     /// 앞으로 뺄 수 없는 자리의 값 블록.
-    pub(crate) void print_value_block(&mut self, &ast::Expr e,
-        &ast::Block blk) {
+    pub(crate) void print_value_block(&mut self, &ast::Expr e, &ast::Block blk) {
         // if(unsafe { yield code(x); } < 0): the unsafe block hands its value out by itself.
         // unsafe 블록은 스스로 값을 낸다.
         if(is_unsafe_block(e)) {
@@ -918,13 +895,13 @@ impl<'a> State<'a> {
             return;
         }
         require auto value = lone_value(blk) {
-        if(!needs_sink(value)) {
-        self.popen();
-        self.print_expr(value, FixupContext::default());
-        self.pclose();
-        return;
-    }
-    }
+            if(!needs_sink(value)) {
+                self.popen();
+                self.print_expr(value, FixupContext::default());
+                self.pclose();
+                return;
+            }
+        }
         // The block is written once, its last value given with yield: choose(()) { _ => { …; yield v; } }.
         // 블록은 한 번만 쓰고, 마지막 값은 yield 로 낸다.
         self.word("choose(()) { _ => ");
@@ -938,28 +915,26 @@ impl<'a> State<'a> {
         if(self.print_all_kinds(loc)) { return; }
         auto init = loc.kind.init_else_opt();
         switch(init) {
-        Some((auto init,
-        Some(auto els))) => {
-        switch(require_binding(&loc.pat)) {
-        Some((auto mutable,
-        auto name)) => {
-        self.word("require ");
-        if(mutable) { self.word_nbsp("mut"); }
-        // The type of what is inside, when the let names it: Option<Ty<'tcx>> gives Ty<'tcx>.
-        // let 이 타입을 적었으면 안에 든 것의 타입: Option<Ty<'tcx>> 이면 Ty<'tcx>.
-        self.print_decl(inside_type(loc.ty.as_deref()), (auto s) -> s.print_ident(name));
-        self.word(" = ");
-        self.print_expr(init, FixupContext::default());
-        self.word(" else ");
-        self.print_sink_block(els, Sink::Drop);
-        return;
-    }
-        _ => {}
-        }
-        self.print_let_else_choose(&loc.pat, init, els);
-        return;
-    }
-        _ => {}
+            Some((auto init, Some(auto els))) => {
+                switch(require_binding(&loc.pat)) {
+                    Some((auto mutable, auto name)) => {
+                        self.word("require ");
+                        if(mutable) { self.word_nbsp("mut"); }
+                        // The type of what is inside, when the let names it: Option<Ty<'tcx>> gives Ty<'tcx>.
+                        // let 이 타입을 적었으면 안에 든 것의 타입: Option<Ty<'tcx>> 이면 Ty<'tcx>.
+                        self.print_decl(inside_type(loc.ty.as_deref()), (auto s) -> s.print_ident(name));
+                        self.word(" = ");
+                        self.print_expr(init, FixupContext::default());
+                        self.word(" else ");
+                        self.print_sink_block(els, Sink::Drop);
+                        return;
+                    }
+                    _ => {}
+                }
+                self.print_let_else_choose(&loc.pat, init, els);
+                return;
+            }
+            _ => {}
         }
         auto value = init.map(((auto e, _)) -> e);
         // (auto a, auto b) = match … { … }: a value that needs statements goes into a name of its own first,
@@ -967,8 +942,8 @@ impl<'a> State<'a> {
         // 문장이 필요한 값은 먼저 이름 하나에 받고, 패턴은 그 이름을 나눈다.
         auto held;
         auto value = choose(value) {
-                    Some(auto v) if needs_sink(v) &&
-                        !matches!(loc.pat.kind, PatKind::Ident(..)) => {
+            Some(auto v) if needs_sink(v) &&
+                !matches!(loc.pat.kind, PatKind::Ident(..)) => {
                     auto temp = self.new_name("hoisted");
                     self.word(format!("auto {temp};"));
                     self.space_if_not_bol();
@@ -977,8 +952,8 @@ impl<'a> State<'a> {
                     held = name_expr(&temp, v.span);
                     yield Some(&held);
                 }
-                    auto other => other,
-                };
+            auto other => other,
+        };
         switch(&loc.pat.kind) {
             // let _: Vec<i32> = v.collect();  →  Vec<i32> _ = v.collect();  the type says what to make. Every type is
             // kept, also one the crust parser cannot read yet (Token![trait]): dropped, it would leave inference to
@@ -986,143 +961,140 @@ impl<'a> State<'a> {
             // 타입이 무엇을 만들지 말한다. crust 파서가 아직 못 읽는 타입(Token![trait])도 남긴다. 빼면 추론이 다른 타입을
             // 골라 아무 말 없이 뜻이 바뀐다.
             PatKind::Wild if loc.ty.is_some() => {
-            self.print_type(loc.ty.as_deref().unwrap());
-            self.word(" _");
-            self.print_let_value(value);
-        }
-            PatKind::Ident(BindingMode(ByRef::No, &auto m), &auto ident,
-            None) => {
-            // let ptr = unsafe { …ptr… }: the old ptr is used inside, so the value is worked out
-            // in a name of its own first, and the new ptr is made from it.
-            require auto v = value {
-            if(needs_sink(v) && !is_unsafe_block(v) && !if_value(v) && !chain_match(v) &&
-                self.mentions(v,
-                    ident.name.as_str())) {
-            self.hoist_count += 1;
-            auto temp = format!("hoisted{}", self.hoist_count);
-            self.word(format!("auto {temp};"));
-            self.space_if_not_bol();
-            self.print_tail(v, Sink::Assign(temp.clone()));
-            self.space_if_not_bol();
-            if(m.is_mut()) { self.word_nbsp("mut"); }
-            self.print_decl(loc.ty.as_deref(), (auto s) -> s.print_ident(*ident));
-            self.word(format!(" = {temp};"));
-            return;
-        }
-        }
-            if(m.is_mut()) { self.word_nbsp("mut"); }
-            auto repeat = matches!(value.map(|v| &v.kind), Some(ast::ExprKind::Repeat(..)));
-            switch((loc.ty.as_deref(), value.map((auto v) -> &v.kind))) {
-                (None,
-                Some(ast::ExprKind::Repeat(..))) => {
-                self.word("auto ");
-                self.print_ident(*ident);
-                // [[1u8; 2]; 3] writes every size, auto grid[3][2], so the inner fill knows its length too.
-                // 안쪽 채우기도 길이를 알도록 크기를 모두 적는다.
-                mut Option<&ast::Expr> at = value;
-                while(Some(ast::ExprKind::Repeat(&auto inner, &auto size)) = at.map((auto e) -> &e.kind)) {
-                    self.word("[");
-                    self.print_expr(&size.value, FixupContext::default());
-                    self.word("]");
-                    at = Some(&**inner);
+                self.print_type(loc.ty.as_deref().unwrap());
+                self.word(" _");
+                self.print_let_value(value);
+            }
+            PatKind::Ident(BindingMode(ByRef::No, &auto m), &auto ident, None) => {
+                // let ptr = unsafe { …ptr… }: the old ptr is used inside, so the value is worked out
+                // in a name of its own first, and the new ptr is made from it.
+                require auto v = value {
+                    if(needs_sink(v) && !is_unsafe_block(v) && !if_value(v) && !chain_match(v) &&
+                        self.mentions(v, ident.name.as_str())) {
+                        self.hoist_count += 1;
+                        auto temp = format!("hoisted{}", self.hoist_count);
+                        self.word(format!("auto {temp};"));
+                        self.space_if_not_bol();
+                        self.print_tail(v, Sink::Assign(temp.clone()));
+                        self.space_if_not_bol();
+                        if(m.is_mut()) { self.word_nbsp("mut"); }
+                        self.print_decl(loc.ty.as_deref(), (auto s) -> s.print_ident(*ident));
+                        self.word(format!(" = {temp};"));
+                        return;
+                    }
+                }
+                if(m.is_mut()) { self.word_nbsp("mut"); }
+                auto repeat = matches!(value.map(|v| &v.kind), Some(ast::ExprKind::Repeat(..)));
+                switch((loc.ty.as_deref(), value.map((auto v) -> &v.kind))) {
+                    (None, Some(ast::ExprKind::Repeat(..))) => {
+                        self.word("auto ");
+                        self.print_ident(*ident);
+                        // [[1u8; 2]; 3] writes every size, auto grid[3][2], so the inner fill knows its length too.
+                        // 안쪽 채우기도 길이를 알도록 크기를 모두 적는다.
+                        mut Option<&ast::Expr> at = value;
+                        while(Some(ast::ExprKind::Repeat(&auto inner, &auto size)) = at.map((auto e) -> &e.kind)) {
+                            self.word("[");
+                            self.print_expr(&size.value, FixupContext::default());
+                            self.word("]");
+                            at = Some(&**inner);
+                        }
+                    }
+                    (auto ty, _) => { self.print_decl(ty, (auto s) -> s.print_ident(*ident)); }
+                }
+                auto array = repeat ||
+                    matches!(loc.ty.as_deref().map(|t| &t.kind), Some(ast::TyKind::Array(..)));
+                switch(value) {
+                    None => { self.word(";"); }
+                    Some(auto v) if is_unsafe_block(v) => {
+                        self.word(" = ");
+                        self.print_unsafe_value(v);
+                        self.word(";");
+                    }
+                    Some(auto v) if if_value(v) => {
+                        self.word(" = ");
+                        self.print_value_if(v);
+                        self.word(";");
+                    }
+                    Some(auto v) if chain_match(v) => {
+                        self.word(" = ");
+                        self.print_value_chain(v);
+                        self.word(";");
+                    }
+                    Some(auto v) if needs_sink(v) => {
+                        self.word(";");
+                        self.space_if_not_bol();
+                        self.print_tail(v, Sink::Assign(ident.name.to_string()));
+                    }
+                    Some(auto v) => {
+                        self.word(" = ");
+                        if(array) {
+                            self.print_fill(v);
+                        } else { self.print_expr(v, FixupContext::default()); }
+                        self.word(";");
+                    }
                 }
             }
-                (auto ty,
-                _) => { self.print_decl(ty, (auto s) -> s.print_ident(*ident)); }
-            }
-            auto array = repeat ||
-                    matches!(loc.ty.as_deref().map(|t| &t.kind), Some(ast::TyKind::Array(..)));
-            switch(value) {
-                None => { self.word(";"); }
-                Some(auto v) if is_unsafe_block(v) => {
-                self.word(" = ");
-                self.print_unsafe_value(v);
-                self.word(";");
-            }
-                Some(auto v) if if_value(v) => {
-                self.word(" = ");
-                self.print_value_if(v);
-                self.word(";");
-            }
-                Some(auto v) if chain_match(v) => {
-                self.word(" = ");
-                self.print_value_chain(v);
-                self.word(";");
-            }
-                Some(auto v) if needs_sink(v) => {
-                self.word(";");
-                self.space_if_not_bol();
-                self.print_tail(v, Sink::Assign(ident.name.to_string()));
-            }
-                Some(auto v) => {
-                self.word(" = ");
-                if(array) {
-                self.print_fill(v);
-            } else { self.print_expr(v, FixupContext::default()); }
-                self.word(";");
-            }
-            }
-        }
             // let (mut path, path_span); : names made now and given values later, one by one. Each is
             // declared on its own: mut auto path; auto path_span;
             // 지금 만들고 값은 나중에 하나씩 받는 이름들. 하나씩 따로 선언한다.
             PatKind::Tuple(&auto pats) if value.is_none() &&
                 pats.iter().all((auto pat) ->
-                        matches!(&pat.kind, PatKind::Ident(BindingMode(ByRef::No, _), ident, None) if is_binding_name(*ident))) => {
-            auto types = choose(loc.ty.as_deref().map((auto t) -> &t.kind)) {
-                        Some(ast::TyKind::Tup(&auto list)) if list.len() ==
-                            pats.len() => Some(list),
-                        _ => None,
-                    };
-            for((auto at, auto pat) in pats.iter().enumerate()) {
-                (auto m, auto ident) = choose(&pat.kind) { PatKind::Ident(BindingMode(_,
-                    &auto m), &auto ident, _) => (m, ident), _ => { continue; } };
-                if(at > 0) { self.space_if_not_bol(); }
-                if(m.is_mut()) { self.word_nbsp("mut"); }
-                self.print_decl(types.map((auto list) -> &*list[at]),
-                    (auto s) -> s.print_ident(*ident));
-                self.word(";");
-            }
-        }
+                    matches!(&pat.kind, PatKind::Ident(BindingMode(ByRef::No, _), ident, None) if is_binding_name(*ident))) => {
+                        auto types = choose(loc.ty.as_deref().map((auto t) -> &t.kind)) {
+                            Some(ast::TyKind::Tup(&auto list)) if list.len() ==
+                                pats.len() => Some(list),
+                            _ => None,
+                        };
+                        for((auto at, auto pat) in pats.iter().enumerate()) {
+                            (auto m, auto ident) = choose(&pat.kind) {
+                                PatKind::Ident(BindingMode(_,
+                                    &auto m), &auto ident, _) => (m, ident), _ => { continue; }
+                            };
+                            if(at > 0) { self.space_if_not_bol(); }
+                            if(m.is_mut()) { self.word_nbsp("mut"); }
+                            self.print_decl(types.map((auto list) -> &*list[at]),
+                                (auto s) -> s.print_ident(*ident));
+                            self.word(";");
+                        }
+                    }
             PatKind::Tuple(&auto pats) => {
-            auto types = choose(loc.ty.as_deref().map((auto t) -> &t.kind)) {
-                        Some(ast::TyKind::Tup(&auto list)) if list.len() ==
-                            pats.len() => Some(list),
-                        _ => None,
-                    };
-            if(types.is_none() && loc.ty.is_some() && value.is_some()) {
-                self.print_typed_pattern(loc, value);
-                return;
+                auto types = choose(loc.ty.as_deref().map((auto t) -> &t.kind)) {
+                    Some(ast::TyKind::Tup(&auto list)) if list.len() ==
+                        pats.len() => Some(list),
+                    _ => None,
+                };
+                if(types.is_none() && loc.ty.is_some() && value.is_some()) {
+                    self.print_typed_pattern(loc, value);
+                    return;
+                }
+                self.popen();
+                for((auto at, auto pat) in pats.iter().enumerate()) {
+                    if(at > 0) { self.word_space(","); }
+                    switch((&pat.kind, types)) {
+                        (PatKind::Ident(BindingMode(ByRef::No, &auto m), &auto ident, None),
+                            Some(auto list)) => {
+                                if(m.is_mut()) { self.word_nbsp("mut"); }
+                                self.print_decl(Some(&list[at]), (auto s) -> s.print_ident(*ident));
+                            }
+                        _ => {
+                            auto old = std::mem::replace(&mut self.marks, true);
+                            self.print_pat(pat);
+                            self.marks = old;
+                        }
+                    }
+                }
+                self.pclose();
+                self.print_let_value(value);
             }
-            self.popen();
-            for((auto at, auto pat) in pats.iter().enumerate()) {
-                if(at > 0) { self.word_space(","); }
-                switch((&pat.kind, types)) {
-                    (PatKind::Ident(BindingMode(ByRef::No, &auto m), &auto ident,
-                    None),
-                    Some(auto list)) => {
-                    if(m.is_mut()) { self.word_nbsp("mut"); }
-                    self.print_decl(Some(&list[at]), (auto s) -> s.print_ident(*ident));
-                }
-                    _ => {
-                    auto old = std::mem::replace(&mut self.marks, true);
-                    self.print_pat(pat);
-                    self.marks = old;
-                }
-                }
-            }
-            self.pclose();
-            self.print_let_value(value);
-        }
             // (auto a, auto b) = pair;  Point { auto x, auto y } = p;  every name carries its own mark.
             // 이름마다 제 표시를 단다.
             _ if loc.ty.is_some() && value.is_some() => { self.print_typed_pattern(loc, value); }
             _ => {
-            auto old = std::mem::replace(&mut self.marks, true);
-            self.print_pat(&loc.pat);
-            self.marks = old;
-            self.print_let_value(value);
-        }
+                auto old = std::mem::replace(&mut self.marks, true);
+                self.print_pat(&loc.pat);
+                self.marks = old;
+                self.print_let_value(value);
+            }
         }
     }
 
@@ -1199,20 +1171,20 @@ impl<'a> State<'a> {
             return(true);
         }
         auto word = (Option<char> c) ->
-                c.is_some_and((auto c) -> c.is_alphanumeric() || c == '_');
+            c.is_some_and((auto c) -> c.is_alphanumeric() || c == '_');
 
         return(text.match_indices(name).any(((auto at, _)) ->
-                    {
-                    return(!word(text[..at].chars().last()) &&
-                        !word(text[at + name.len()..].chars().next()));
-                }));
+            {
+                return(!word(text[..at].chars().last()) &&
+                    !word(text[at + name.len()..].chars().next()));
+            }));
     }
 
     void print_let_value(&mut self, Option<&ast::Expr> value) {
         require auto v = value {
-        self.word(" = ");
-        self.print_expr(v, FixupContext::default());
-    }
+            self.word(" = ");
+            self.print_expr(v, FixupContext::default());
+        }
         self.word(";");
     }
 
@@ -1229,31 +1201,29 @@ impl<'a> State<'a> {
         mut Vec<&ast::Expr> found = Vec::new();
         hoistable(body, true, &mut found);
         switch(&body.kind) {
-            ast::ExprKind::Block(&auto blk,
-            None) if blk.rules ==
+            ast::ExprKind::Block(&auto blk, None) if blk.rules ==
                 BlockCheckMode::Default => {
-            self.print_sink_block(blk, Sink::Return);
-        }
-            ast::ExprKind::Block(_,
-            None) => { self.print_braced_tail(body, Sink::Return); }
+                    self.print_sink_block(blk, Sink::Return);
+                }
+            ast::ExprKind::Block(_, None) => { self.print_braced_tail(body, Sink::Return); }
             // |r| r.len += 1: an assignment is a statement here, so it goes in braces with its ;.
             // 대입은 여기서 문장이라 ; 와 함께 중괄호에 넣는다.
             ast::ExprKind::Assign(..) |
-            ast::ExprKind::AssignOp(..) => {
-            self.word("{ ");
-            self.print_expr(body, FixupContext::default());
-            self.word("; }");
-        }
+                ast::ExprKind::AssignOp(..) => {
+                    self.word("{ ");
+                    self.print_expr(body, FixupContext::default());
+                    self.word("; }");
+                }
             _ if !found.is_empty() ||
                 needs_sink(body) => {
-                self.print_braced_tail(body, Sink::Return);
-            }
+                    self.print_braced_tail(body, Sink::Return);
+                }
             // A match whose arms are statements (an assignment, a loop) gives no value: a switch in braces.
             // 갈래가 문장(대입, loop)인 match 는 값을 내지 않는다. 중괄호 안의 switch 로 쓴다.
             ast::ExprKind::Match(_, &auto arms,
-            _) if arms.iter().any((auto arm) -> arm.body.as_deref().is_some_and(is_statement_like)) => {
-            self.print_braced_tail(body, Sink::Drop);
-        }
+                _) if arms.iter().any((auto arm) -> arm.body.as_deref().is_some_and(is_statement_like)) => {
+                    self.print_braced_tail(body, Sink::Drop);
+                }
             _ => { self.print_expr(body, FixupContext::default()); }
         }
     }
@@ -1269,25 +1239,25 @@ impl<'a> State<'a> {
     for(auto part in parts) {
         switch(&part.kind) {
             ast::ExprKind::Let(&auto pat, &auto scrutinee,
-            ..) if rest.is_empty() => { lets.push((&**pat, &**scrutinee)); }
+                ..) if rest.is_empty() => { lets.push((&**pat, &**scrutinee)); }
             _ => { rest.push(part); }
         }
     }
-    if(rest.iter().any((auto p) -> has_let(p)) ||
-        lets.len() >
-            1) {
-    // Too tangled for one switch: left as it is.
-    lets.clear();
-}
+    if(rest.iter().any((auto p) -> has_let(p)) || lets.len() > 1) {
+        // Too tangled for one switch: left as it is.
+        lets.clear();
+    }
 
     return((lets, rest));
 }
 
 pub(crate) void flatten_and<'e>(&'e ast::Expr e, &mut Vec<&'e ast::Expr> out) {
     switch(&e.kind) {
-        ast::ExprKind::Binary(&auto op, &auto l,
-        &auto r) if op.node == ast::BinOpKind::And &&
-            has_let(e) => { flatten_and(l, out); flatten_and(r, out); }
+        ast::ExprKind::Binary(&auto op, &auto l, &auto r) if op.node == ast::BinOpKind::And &&
+            has_let(e) => {
+                flatten_and(l, out);
+                flatten_and(r, out);
+            }
         _ => { out.push(e); }
     }
 }
@@ -1295,18 +1265,18 @@ pub(crate) void flatten_and<'e>(&'e ast::Expr e, &mut Vec<&'e ast::Expr> out) {
 /// panic!, unreachable!, todo!, unimplemented!: they never come back.
 bool diverges(&ast::MacCall mac) {
     auto name = mac.path.segments.last().map((auto s) ->
-                    s.ident.name.as_str().to_string()).unwrap_or_default();
+        s.ident.name.as_str().to_string()).unwrap_or_default();
 
     return(matches!(name.as_str(), "panic" | "unreachable" | "todo" | "unimplemented"));
 }
 
 bool arms_simple(&[ast::Arm] arms) {
     return(arms.iter().all((auto arm) ->
-                choose(&arm.body) {
-                        Some(&auto body) => !needs_sink(body) && !leaves(body) &&
-                            !is_statement_like(body),
-                        None => true,
-                    }));
+        choose(&arm.body) {
+            Some(&auto body) => !needs_sink(body) && !leaves(body) &&
+                !is_statement_like(body),
+            None => true,
+        }));
 }
 
 /// Loops and assignments: they give no value, so in an arm or a branch they are written as statements.
@@ -1337,7 +1307,7 @@ pub(crate) String label_name(&ast::Label label) {
         void visit_expr(&mut self, &'ast ast::Expr e) {
             switch(&e.kind) {
                 ast::ExprKind::Break(Some(&auto found),
-                _) if found.ident.name == self.name => { self.breaks = true; }
+                    _) if found.ident.name == self.name => { self.breaks = true; }
                 ast::ExprKind::Continue(Some(&auto found)) if found.ident.name
                     == self.name => { self.continues = true; }
                 _ => {}
@@ -1346,10 +1316,10 @@ pub(crate) String label_name(&ast::Label label) {
         }
     }
     mut auto uses = Uses {
-            name = label.ident.name,
-            breaks = false,
-            continues = false,
-        };
+        name = label.ident.name,
+        breaks = false,
+        continues = false,
+    };
     uses.visit_expr(e);
     return((uses.breaks, uses.continues));
 }
@@ -1359,42 +1329,42 @@ pub(crate) String label_name(&ast::Label label) {
 ast::Expr block_around(ast::Expr e, Option<ast::Label> label) {
     auto span = e.span;
     auto stmt = ast::Stmt {
-            id = ast::DUMMY_NODE_ID,
-            kind = ast::StmtKind::Expr(Box::new(e)),
-            span,
-        };
+        id = ast::DUMMY_NODE_ID,
+        kind = ast::StmtKind::Expr(Box::new(e)),
+        span,
+    };
     auto block = ast::Block {
-            stmts = thin_vec::thin_vec![stmt],
-            id = ast::DUMMY_NODE_ID,
-            rules = BlockCheckMode::Default,
-            span,
-        };
+        stmts = thin_vec::thin_vec![stmt],
+        id = ast::DUMMY_NODE_ID,
+        rules = BlockCheckMode::Default,
+        span,
+    };
     return(ast::Expr {
-            id = ast::DUMMY_NODE_ID,
-            kind = ast::ExprKind::Block(Box::new(block), label),
-            span,
-            attrs = ast::AttrVec::new(),
-            tokens = None,
-        });
+        id = ast::DUMMY_NODE_ID,
+        kind = ast::ExprKind::Block(Box::new(block), label),
+        span,
+        attrs = ast::AttrVec::new(),
+        tokens = None,
+    });
 }
 
 /// The body of a loop put inside a block labelled name_next: continue 'name jumps to its end.
 /// loop 몸통을 name_next 라벨이 붙은 블록에 넣는다. continue 'name 은 그 끝으로 간다.
 Box<ast::Block> body_in_block(&ast::Block body, &ast::Label label) {
     auto next = ast::Label {
-            ident = Ident::new(rustc_span::Symbol::intern(&format!("{}_next", label.ident.as_str())),
-                label.ident.span),
-        };
+        ident = Ident::new(rustc_span::Symbol::intern(&format!("{}_next", label.ident.as_str())),
+            label.ident.span),
+    };
     auto inner = ast::Expr {
-            id = ast::DUMMY_NODE_ID,
-            kind = ast::ExprKind::Block(Box::new(body.clone()), Some(next)),
-            span = body.span,
-            attrs = ast::AttrVec::new(),
-            tokens = None,
-        };
-    auto block = choose(block_around(inner,
-                None).kind) { ast::ExprKind::Block(auto block,
-        _) => block, _ => { unreachable!(); } };
+        id = ast::DUMMY_NODE_ID,
+        kind = ast::ExprKind::Block(Box::new(body.clone()), Some(next)),
+        span = body.span,
+        attrs = ast::AttrVec::new(),
+        tokens = None,
+    };
+    auto block = choose(block_around(inner, None).kind) {
+        ast::ExprKind::Block(auto block, _) => block, _ => { unreachable!(); }
+    };
     return(block);
 }
 
@@ -1404,25 +1374,22 @@ impl<'a> State<'a> {
     ///   continue 'outer   → the body goes inside { … } outer_next: and the continue is goto outer_next;
     /// 라벨 붙은 loop 를 goto 로 쓴다. break 'outer 는 loop 를 감싼 블록을, continue 'outer 는 몸통을 감싼
     /// 블록을 빠져나간다.
-    pub(crate) void print_labeled_loop(&mut self, &ast::Expr e,
-        &ast::Label label) {
+    pub(crate) void print_labeled_loop(&mut self, &ast::Expr e, &ast::Label label) {
         (auto breaks, auto continues) = label_uses(e, label);
         mut auto plain = e.clone();
         switch(&mut plain.kind) {
             ast::ExprKind::While(_, &mut auto body, &mut auto found) |
-            ast::ExprKind::Loop(&mut auto body, &mut auto found,
-            _) => {
-            *found = None;
-            if(continues) { *body = body_in_block(body, label); }
-        }
+                ast::ExprKind::Loop(&mut auto body, &mut auto found, _) => {
+                    *found = None;
+                    if(continues) { *body = body_in_block(body, label); }
+                }
             ast::ExprKind::ForLoop(&mut auto found) => {
-            found.label = None;
-            if(continues) { found.body = body_in_block(&found.body, label); }
-        }
+                found.label = None;
+                if(continues) { found.body = body_in_block(&found.body, label); }
+            }
             _ => {}
         }
-        auto whole = (breaks => block_around(plain,
-                    Some(label.clone())) else plain);
+        auto whole = (breaks => block_around(plain, Some(label.clone())) else plain);
         self.print_expr(&whole, FixupContext::default());
     }
 }
@@ -1440,31 +1407,30 @@ bool breaks_with_value(&ast::Block body, Option<&ast::Label> label) {
     impl<'ast> Visitor<'ast> for Found {
         void visit_expr(&mut self, &'ast ast::Expr e) {
             switch(&e.kind) {
-                ast::ExprKind::Break(&auto target,
-                Some(_)) => {
-                auto mine = choose(target) {
-                            None => self.depth == 0,
-                            Some(&auto found) => Some(found.ident.name) == self.label,
-                        };
-                if(mine) { self.found = true; }
-                visit::walk_expr(self, e);
-            }
+                ast::ExprKind::Break(&auto target, Some(_)) => {
+                    auto mine = choose(target) {
+                        None => self.depth == 0,
+                        Some(&auto found) => Some(found.ident.name) == self.label,
+                    };
+                    if(mine) { self.found = true; }
+                    visit::walk_expr(self, e);
+                }
                 ast::ExprKind::Loop(..) | ast::ExprKind::While(..) |
-                ast::ExprKind::ForLoop(..) => {
-                self.depth += 1;
-                visit::walk_expr(self, e);
-                self.depth -= 1;
-            }
+                    ast::ExprKind::ForLoop(..) => {
+                        self.depth += 1;
+                        visit::walk_expr(self, e);
+                        self.depth -= 1;
+                    }
                 ast::ExprKind::Closure(..) | ast::ExprKind::Gen(..) => {}
                 _ => { visit::walk_expr(self, e); }
             }
         }
     }
     mut auto found = Found {
-            label = label.map((auto found) -> found.ident.name),
-            depth = 0,
-            found = false,
-        };
+        label = label.map((auto found) -> found.ident.name),
+        depth = 0,
+        found = false,
+    };
     found.visit_block(body);
     return(found.found);
 }
@@ -1475,9 +1441,11 @@ bool breaks_with_value(&ast::Block body, Option<&ast::Label> label) {
 /// None for any other while.
 /// 조건이 let 체인인 while 을, 매번 조건을 시험하는 loop 로. 다른 while 은 None.
 pub(crate) Option<ast::Expr> tangled_while(&ast::Expr expr) {
-    (auto test, auto body, auto label) = choose(&expr.kind) { ast::ExprKind::While(&auto test, &auto body, &auto label) => (test, body, label), _ => {
-        return(None);
-    } };
+    (auto test, auto body, auto label) = choose(&expr.kind) {
+        ast::ExprKind::While(&auto test, &auto body, &auto label) => (test, body, label), _ => {
+            return(None);
+        }
+    };
     mut Vec<&ast::Expr> parts = Vec::new();
     flatten_and(test, &mut parts);
     auto lets = parts.iter().filter((auto part) -> matches!(part.kind, ast::ExprKind::Let(..))).count();
@@ -1490,9 +1458,9 @@ pub(crate) Option<ast::Expr> tangled_while(&ast::Expr expr) {
     auto tried = made(ast::ExprKind::If(test.clone(), block_of(stmts, body.span), None), span);
     auto ended = made(ast::ExprKind::Break(None, None), span);
     auto round = block_of(thin_vec::thin_vec![
-                stmt_of(ast::StmtKind::Semi(Box::new(tried)), span),
-                stmt_of(ast::StmtKind::Semi(Box::new(ended)), span),
-            ], span);
+        stmt_of(ast::StmtKind::Semi(Box::new(tried)), span),
+        stmt_of(ast::StmtKind::Semi(Box::new(ended)), span),
+    ], span);
     return(Some(made(ast::ExprKind::Loop(round, label.clone(), span), span)));
 }
 
@@ -1507,22 +1475,21 @@ pub(crate) bool flat_let_chain(&[&ast::Expr] parts) {
 
 ast::Expr made(ast::ExprKind kind, rustc_span::Span span) {
     return(ast::Expr {
-            id = ast::DUMMY_NODE_ID,
-            kind,
-            span,
-            attrs = ast::AttrVec::new(),
-            tokens = None,
-        });
+        id = ast::DUMMY_NODE_ID,
+        kind,
+        span,
+        attrs = ast::AttrVec::new(),
+        tokens = None,
+    });
 }
 
-Box<ast::Block> block_of(thin_vec::ThinVec<ast::Stmt> stmts,
-    rustc_span::Span span) {
+Box<ast::Block> block_of(thin_vec::ThinVec<ast::Stmt> stmts, rustc_span::Span span) {
     return(Box::new(ast::Block {
-                stmts,
-                id = ast::DUMMY_NODE_ID,
-                rules = BlockCheckMode::Default,
-                span,
-            }));
+        stmts,
+        id = ast::DUMMY_NODE_ID,
+        rules = BlockCheckMode::Default,
+        span,
+    }));
 }
 
 ast::Stmt stmt_of(ast::StmtKind kind, rustc_span::Span span) {
@@ -1534,24 +1501,23 @@ ast::Stmt stmt_of(ast::StmtKind kind, rustc_span::Span span) {
 pub(crate) Vec<(bool, Ident)> pattern_names(&ast::Pat pat) {
     mut auto names = Vec::new();
     pat.walk(&mut (auto p) ->
-                {
-                switch(&p.kind) {
-                PatKind::Ident(BindingMode(_, &auto m), &auto ident,
-                _) => {
-                if(is_binding_name(*ident)) {
-                names.push((m.is_mut(), *ident));
-            }
-            }
+        {
+            switch(&p.kind) {
+                PatKind::Ident(BindingMode(_, &auto m), &auto ident, _) => {
+                    if(is_binding_name(*ident)) {
+                        names.push((m.is_mut(), *ident));
+                    }
+                }
                 // err_ub!(DanglingIntPointer { addr, .. }): the names are inside the macro's tokens
                 PatKind::MacCall(&auto mac) => {
-                mut Vec<Ident> found = Vec::new();
-                macro_names(&mac.args.tokens, &mut found);
-                for(auto ident in found) { names.push((false, ident)); }
-            }
-                _ => {}
+                    mut Vec<Ident> found = Vec::new();
+                    macro_names(&mac.args.tokens, &mut found);
+                    for(auto ident in found) { names.push((false, ident)); }
                 }
-                return(true);
-            });
+                _ => {}
+            }
+            return(true);
+        });
     return(names);
 }
 
@@ -1594,40 +1560,41 @@ impl<'a> State<'a> {
         mut auto names = pattern_names(pat);
         mut auto seen = Vec::new();
         names.retain(((_, &auto ident)) ->
-                {
-                    if(seen.contains(&ident.name)) {
+            {
+                if(seen.contains(&ident.name)) {
                     return(false);
-                } else { seen.push(ident.name); return(true); }
-                });
+                } else {
+                    seen.push(ident.name);
+                    return(true);
+                }
+            });
         if(names.is_empty()) {
-        self.word("switch(");
-        self.print_expr(init, FixupContext::default());
-        self.word(") { ");
-        auto old = std::mem::replace(&mut self.marks, true);
-        self.print_pat(pat);
-        self.marks = old;
-        self.word(" => {} _ => ");
-        self.print_sink_block(els, Sink::Drop);
-        self.word(" }");
-        return;
-    }
+            self.word("switch(");
+            self.print_expr(init, FixupContext::default());
+            self.word(") { ");
+            auto old = std::mem::replace(&mut self.marks, true);
+            self.print_pat(pat);
+            self.marks = old;
+            self.word(" => {} _ => ");
+            self.print_sink_block(els, Sink::Drop);
+            self.word(" }");
+            return;
+        }
         Vec<String> declared = names.iter().map(((&auto mutable, &auto ident)) ->
-                        format!("{}auto {}", if *mutable { "mut " } else { "" }, ident.name)).collect();
+            format!("{}auto {}", if *mutable { "mut " } else { "" }, ident.name)).collect();
         Vec<String> given = names.iter().map(((_, &auto ident)) ->
-                        ident.name.to_string()).collect();
-        if(names.len() ==
-            1) {
-        self.word(format!("{} = choose(", declared[0]));
-    } else { self.word(format!("({}) = choose(", declared.join(", "))); }
+            ident.name.to_string()).collect();
+        if(names.len() == 1) {
+            self.word(format!("{} = choose(", declared[0]));
+        } else { self.word(format!("({}) = choose(", declared.join(", "))); }
         self.print_expr(init, FixupContext::default());
         self.word(") { ");
         auto old = std::mem::replace(&mut self.marks, true);
         self.print_pat(pat);
         self.marks = old;
-        if(names.len() ==
-            1) {
-        self.word(format!(" => {}, _ => ", given[0]));
-    } else { self.word(format!(" => ({}), _ => ", given.join(", "))); }
+        if(names.len() == 1) {
+            self.word(format!(" => {}, _ => ", given[0]));
+        } else { self.word(format!(" => ({}), _ => ", given.join(", "))); }
         // An else that ends in a value ({ outline(|| …) }) gives it with yield: rustc gets it as the tail.
         // 값으로 끝나는 else 는 그 값을 yield 로 낸다. rustc 에는 꼬리로 간다.
         auto tail = matches!(els.stmts.last().map(|s| &s.kind), Some(ast::StmtKind::Expr(_)));
@@ -1655,8 +1622,7 @@ impl<'a> State<'a> {
 
     void owned_part_steps(&mut self, &Part part, &mut Vec<Step> steps) {
         switch(part) {
-            Part::Let(&auto pat,
-            &auto value) => { self.let_steps(pat, value, steps); }
+            Part::Let(&auto pat, &auto value) => { self.let_steps(pat, value, steps); }
             Part::Cond(&auto cond) => { steps.push(Step::Cond(cond.clone())); }
         }
     }
@@ -1664,44 +1630,40 @@ impl<'a> State<'a> {
     /// A match that needs it (slice patterns, or a let in a guard), arm after arm:
     ///   { if(test of arm 1) { … body 1 goto matchedN; } if(test of arm 2) { … } last body } matchedN:
     /// 슬라이스 패턴이나 가드 안의 let 이 있는 match 는 갈래를 차례로 시험한다. 맞은 갈래는 goto 로 끝으로 간다.
-    pub(crate) void print_arm_chain(&mut self, &ast::Expr scrutinee,
-        &[ast::Arm] arms, Sink sink) {
+    pub(crate) void print_arm_chain(&mut self, &ast::Expr scrutinee, &[ast::Arm] arms, Sink sink) {
         auto span = scrutinee.span;
         auto skip = matches!(sink, Sink::Drop | Sink::Assign(_));
-        auto label = (skip => Some(self.new_label("matched",
-                        span)) else None);
+        auto label = (skip => Some(self.new_label("matched", span)) else None);
         // match *boxed { … }: what is held is the box, and the items are taken as values.
         // match *상자 { … } : 붙잡는 것은 상자이고, 원소는 값으로 받는다.
         (auto kept, auto by_value) = behind_deref(scrutinee);
         auto held = (is_place(kept) => None else Some(self.new_name("slice")));
         auto value = choose(&held) {
-                    Some(&auto name) => name_expr(name, span),
-                    None => kept.clone(),
-                };
+            Some(&auto name) => name_expr(name, span),
+            None => kept.clone(),
+        };
         auto value = (by_value => deref_of(value) else value);
         mut thin_vec::ThinVec<ast::Stmt> stmts = thin_vec::ThinVec::new();
         mut auto caught = false;
         for((auto at, auto arm) in arms.iter().enumerate()) {
             require &auto body = &arm.body else { continue; }
             auto block = choose(&body.kind) {
-                        ast::ExprKind::Block(&auto blk, None) => (**blk).clone(),
-                        _ => *block_of(thin_vec::thin_vec![stmt_of(ast::StmtKind::Expr(body.clone()), body.span)],
-                                body.span),
-                    };
+                ast::ExprKind::Block(&auto blk, None) => (**blk).clone(),
+                _ => *block_of(thin_vec::thin_vec![stmt_of(ast::StmtKind::Expr(body.clone()), body.span)],
+                    body.span),
+            };
             auto last = at == arms.len() - 1;
-            if(last && arm.guard.is_none() &&
-                is_catch_all(&arm.pat)) {
-            // The last arm takes what is left; its value goes to the sink right here.
-            // 마지막 갈래는 남은 것을 받는다. 그 값은 여기서 sink 로 간다.
-            if(arm.pat.kind is PatKind::Ident(..)) {
-            stmts.push(let_stmt((*arm.pat).clone(), value.clone(), span));
-        }
-            stmts.extend(sink_into(&block, &sink,
-                                None, self.value_fn).stmts.iter().cloned());
-            settle(&mut stmts);
-            caught = true;
-            break;
-        }
+            if(last && arm.guard.is_none() && is_catch_all(&arm.pat)) {
+                // The last arm takes what is left; its value goes to the sink right here.
+                // 마지막 갈래는 남은 것을 받는다. 그 값은 여기서 sink 로 간다.
+                if(arm.pat.kind is PatKind::Ident(..)) {
+                    stmts.push(let_stmt((*arm.pat).clone(), value.clone(), span));
+                }
+                stmts.extend(sink_into(&block, &sink, None, self.value_fn).stmts.iter().cloned());
+                settle(&mut stmts);
+                caught = true;
+                break;
+            }
             mut auto steps = Vec::new();
             auto names = binding_names(&arm.pat);
             // The names go through a reference first only where cond uses them as bounds.as_slice() or
@@ -1709,83 +1671,79 @@ impl<'a> State<'a> {
             // 이름이 bounds.as_slice() 나 span.lo 처럼만 쓰일 때만 참조를 거쳐 먼저 본다. 그런 쓰임은 참조를
             // 거쳐도 똑같이 읽힌다(n > 5 는 아니다. 그런 n 은 대개 복사되는 값이다).
             auto first = arm.guard.as_ref().is_some_and((auto guard) ->
-                        !names.is_empty() &&
-                            only_reads_through(&guard.cond, &names));
-            mut auto guard = arm.guard.as_ref().map((auto found) ->
-                        found.cond.clone());
+                !names.is_empty() &&
+                only_reads_through(&guard.cond, &names));
+            mut auto guard = arm.guard.as_ref().map((auto found) -> found.cond.clone());
             {
-            if(first) {
-            switch(guard.as_mut()) {
-                Some(auto cond) => {
-                // Ok(expr) if cond: the shape and cond come first, and only then the names are taken, so a
-                // failed cond moves nothing out of the value (the next arm still looks at it, as in Rust).
-                // With no name in cond the shape has none. Else the shape is matched against &value under
-                // names of its own (name_ref), and cond reads them through *.
-                // 모양과 cond 를 먼저 보고 그 다음에 이름을 받는다. cond 가 틀려도 값에서 옮겨 가는 것이
-                // 없다(Rust 와 같다). cond 에 이름이 없으면 모양에도 이름이 없다. 있으면 &값 에 대해
-                // 따로 붙인 이름(이름_ref)으로 받고, cond 는 * 로 읽는다.
-                if(mentions(cond,
-                    &names)) {
-                Vec<rustc_span::Symbol> read = names.iter().copied().filter((auto name) ->
-                                mentions(cond, &[*name])).collect();
-                read_through(cond, &names);
-                auto seen = seen_names(&only_names(&arm.pat, &read));
-                self.pattern_steps(&seen,
-                    &addr_of(value.clone(), false, span), &mut steps);
-            } else {
-                self.pattern_steps(&without_names(&arm.pat), &value, &mut steps);
-            }
-                goto matched3;
-            }
-                _ => {}
-            }
-        }
-            { self.pattern_steps(&arm.pat, &value, &mut steps); }
-        } matched3:
+                if(first) {
+                    switch(guard.as_mut()) {
+                        Some(auto cond) => {
+                            // Ok(expr) if cond: the shape and cond come first, and only then the names are taken, so a
+                            // failed cond moves nothing out of the value (the next arm still looks at it, as in Rust).
+                            // With no name in cond the shape has none. Else the shape is matched against &value under
+                            // names of its own (name_ref), and cond reads them through *.
+                            // 모양과 cond 를 먼저 보고 그 다음에 이름을 받는다. cond 가 틀려도 값에서 옮겨 가는 것이
+                            // 없다(Rust 와 같다). cond 에 이름이 없으면 모양에도 이름이 없다. 있으면 &값 에 대해
+                            // 따로 붙인 이름(이름_ref)으로 받고, cond 는 * 로 읽는다.
+                            if(mentions(cond, &names)) {
+                                Vec<rustc_span::Symbol> read = names.iter().copied().filter((auto name) ->
+                                    mentions(cond, &[*name])).collect();
+                                read_through(cond, &names);
+                                auto seen = seen_names(&only_names(&arm.pat, &read));
+                                self.pattern_steps(&seen,
+                                    &addr_of(value.clone(), false, span), &mut steps);
+                            } else {
+                                self.pattern_steps(&without_names(&arm.pat), &value, &mut steps);
+                            }
+                            goto matched3;
+                        }
+                        _ => {}
+                    }
+                }
+                { self.pattern_steps(&arm.pat, &value, &mut steps); }
+            } matched3:
             require &auto cond = &guard {
-            mut auto parts = Vec::new();
-            flatten_and(cond, &mut parts);
-            for(auto part in parts) { self.part_steps(part, &mut steps); }
-        }
+                mut auto parts = Vec::new();
+                flatten_and(cond, &mut parts);
+                for(auto part in parts) { self.part_steps(part, &mut steps); }
+            }
             if(first) {
-            // The names again, now for the body; those it never reads stay out.
-            // 이제 몸통을 위해 이름을 다시 받는다. 몸통이 읽지 않는 이름은 뺀다.
-            // A name the guard makes again (if let Ok(val) = …) is the guard's in the body: it is not taken here.
-            // 가드가 다시 만드는 이름은 몸통에서 가드의 것이다. 여기서 받지 않는다.
-            Vec<rustc_span::Symbol> made = guard.as_ref().map((auto cond) -> guard_names(cond)).unwrap_or_default();
-            Vec<rustc_span::Symbol> read = names.iter().copied().filter((auto name) ->
-                            block_mentions(&block, *name) && !made.contains(name)).collect();
-            self.pattern_steps(&only_names(&arm.pat, &read), &value, &mut steps);
-        }
+                // The names again, now for the body; those it never reads stay out.
+                // 이제 몸통을 위해 이름을 다시 받는다. 몸통이 읽지 않는 이름은 뺀다.
+                // A name the guard makes again (if let Ok(val) = …) is the guard's in the body: it is not taken here.
+                // 가드가 다시 만드는 이름은 몸통에서 가드의 것이다. 여기서 받지 않는다.
+                Vec<rustc_span::Symbol> made = guard.as_ref().map((auto cond) -> guard_names(cond)).unwrap_or_default();
+                Vec<rustc_span::Symbol> read = names.iter().copied().filter((auto name) ->
+                    block_mentions(&block, *name) && !made.contains(name)).collect();
+                self.pattern_steps(&only_names(&arm.pat, &read), &value, &mut steps);
+            }
             auto inner = sink_into(&block, &sink, label.as_ref(), self.value_fn);
             stmts.extend(nest(steps, inner, span).stmts.iter().cloned());
             settle(&mut stmts);
         }
         if(!caught) {
-        // No arm takes everything: rustc knows the arms cover all, so the end cannot be reached.
-        // 모든 것을 받는 갈래가 없으면 끝에는 올 수 없다.
-        auto none = rustc_span::DUMMY_SP;
-        auto mac = ast::MacCall {
-                path = ast::Path::from_ident(Ident::new(rustc_span::sym::unreachable,
-                        none)),
+            // No arm takes everything: rustc knows the arms cover all, so the end cannot be reached.
+            // 모든 것을 받는 갈래가 없으면 끝에는 올 수 없다.
+            auto none = rustc_span::DUMMY_SP;
+            auto mac = ast::MacCall {
+                path = ast::Path::from_ident(Ident::new(rustc_span::sym::unreachable, none)),
                 args = Box::new(ast::DelimArgs {
-                        dspan = rustc_ast::tokenstream::DelimSpan::from_single(none),
-                        delim = rustc_ast::token::Delimiter::Parenthesis,
-                        tokens = rustc_ast::tokenstream::TokenStream::default(),
-                    }),
+                    dspan = rustc_ast::tokenstream::DelimSpan::from_single(none),
+                    delim = rustc_ast::token::Delimiter::Parenthesis,
+                    tokens = rustc_ast::tokenstream::TokenStream::default(),
+                }),
             };
-        stmts.push(stmt_of(ast::StmtKind::Semi(Box::new(made(ast::ExprKind::MacCall(Box::new(mac)),
-                            none))), none));
-    }
-        auto core = made(ast::ExprKind::Block(block_of(stmts, span), label),
-                span);
+            stmts.push(stmt_of(ast::StmtKind::Semi(Box::new(made(ast::ExprKind::MacCall(Box::new(mac)),
+                none))), none));
+        }
+        auto core = made(ast::ExprKind::Block(block_of(stmts, span), label), span);
         auto whole = choose(held) {
-                    // switch(value) { auto sliceN => { … } }: the value and what it borrows live through the arms,
-                    // as they do for match.
-                    // 값과 그 값이 빌린 임시값이 갈래들 끝까지 산다(match 와 같다).
-                    Some(auto name) => hold(&name, kept.clone(), core, span),
-                    None => core,
-                };
+            // switch(value) { auto sliceN => { … } }: the value and what it borrows live through the arms,
+            // as they do for match.
+            // 값과 그 값이 빌린 임시값이 갈래들 끝까지 산다(match 와 같다).
+            Some(auto name) => hold(&name, kept.clone(), core, span),
+            None => core,
+        };
         self.print_tail(&whole, Sink::Drop);
     }
 
@@ -1797,43 +1755,38 @@ impl<'a> State<'a> {
     ast::Label new_label(&mut self, &str word, rustc_span::Span span) {
         self.hoist_count += 1;
         return(ast::Label {
-                ident = Ident::from_str_and_span(&format!("'{word}{}", self.hoist_count),
-                    span),
-            });
+            ident = Ident::from_str_and_span(&format!("'{word}{}", self.hoist_count), span),
+        });
     }
 
     void part_steps(&mut self, &ast::Expr part, &mut Vec<Step> steps) {
         switch(&part.kind) {
             ast::ExprKind::Let(&auto pat, &auto scrutinee,
-            ..) => { self.let_steps(pat, scrutinee, steps); }
+                ..) => { self.let_steps(pat, scrutinee, steps); }
             _ => { steps.push(Step::Cond(part.clone())); }
         }
     }
 
     /// let pat = scrutinee as a step: a switch.
     /// let 패턴 = 값 을 단계로: switch 다.
-    void let_steps(&mut self, &ast::Pat pat, &ast::Expr scrutinee,
-        &mut Vec<Step> steps) {
+    void let_steps(&mut self, &ast::Pat pat, &ast::Expr scrutinee, &mut Vec<Step> steps) {
         steps.push(Step::Match(Box::new(pat.clone()), scrutinee.clone()));
     }
 
     /// The steps that test `pat` against `value`: a name takes the value, a shape is a switch.
     /// value 를 pat 으로 시험하는 단계들: 이름은 값을 받고, 모양은 switch 다.
-    void pattern_steps(&mut self, &ast::Pat pat, &ast::Expr value,
-        &mut Vec<Step> steps) {
-            if(!is_catch_all(pat) ||
-                matches!(pat.kind, PatKind::Ident(..))) {
+    void pattern_steps(&mut self, &ast::Pat pat, &ast::Expr value, &mut Vec<Step> steps) {
+        if(!is_catch_all(pat) || matches!(pat.kind, PatKind::Ident(..))) {
             switch(&pat.kind) {
                 PatKind::Wild => {}
                 // A name like None or a CONST is a shape to test, not a new name.
                 // None 이나 상수 같은 이름은 새 이름이 아니라 시험할 모양이다.
                 PatKind::Ident(BindingMode(ByRef::No, _), &auto ident,
-                None) if is_binding_name(*ident) => {
-                steps.push(Step::Decl(Box::new(pat.clone()), value.clone()));
-            }
+                    None) if is_binding_name(*ident) => {
+                        steps.push(Step::Decl(Box::new(pat.clone()), value.clone()));
+                    }
                 _ => {
-                    steps.push(Step::Match(Box::new(pat.clone()),
-                            value.clone()));
+                    steps.push(Step::Match(Box::new(pat.clone()), value.clone()));
                 }
             }
         }
@@ -1843,35 +1796,32 @@ impl<'a> State<'a> {
     /// 체인이나 match 의 문장들을 블록으로 찍는다(라벨이 있으면 뒤에 붙인다).
     void print_steps_block(&mut self, thin_vec::ThinVec<ast::Stmt> stmts,
         Sink sink, Option<&ast::Label> label, rustc_span::Span span) {
-        if(label.is_none() &&
-            stmts.len() ==
-                1) {
-        switch(&stmts[0].kind) {
-        ast::StmtKind::Expr(&auto test) |
-        ast::StmtKind::Semi(&auto test) => {
-        self.print_tail(test, sink);
-        return;
-    }
-        _ => {}
+        if(label.is_none() && stmts.len() == 1) {
+            switch(&stmts[0].kind) {
+                ast::StmtKind::Expr(&auto test) |
+                    ast::StmtKind::Semi(&auto test) => {
+                        self.print_tail(test, sink);
+                        return;
+                    }
+                _ => {}
+            }
         }
-    }
         auto whole = block_of(stmts, span);
         auto cb = self.cbox(0);
         auto ib = self.ibox(0);
         self.sink = Some(sink);
         self.print_block(&whole, cb, ib);
         require auto found = label {
-        self.word(" ");
-        self.word(label_name(found));
-        self.word(":");
-    }
+            self.word(" ");
+            self.word(label_name(found));
+            self.word(":");
+        }
     }
 }
 
 /// One step of a chain of tests, as this language writes it.
 /// 이 언어로 쓴 검사 체인의 한 단계.
 variant Step {
-
     /// if(cond) { … }
     Cond(ast::Expr),
 
@@ -1884,104 +1834,98 @@ variant Step {
 
 /// The steps one inside the other, around the innermost block.
 /// 단계들을 안쪽 블록을 감싸며 겹친다.
-Box<ast::Block> nest(Vec<Step> steps, ast::Block inner,
-    rustc_span::Span span) {
+Box<ast::Block> nest(Vec<Step> steps, ast::Block inner, rustc_span::Span span) {
     mut auto body = Box::new(inner);
     for(auto step in steps.into_iter().rev()) {
         body =
             choose(step) {
-                    Step::Cond(auto cond) => {
-                    auto test = made(ast::ExprKind::If(Box::new(cond), body,
-                                None), span);
+                Step::Cond(auto cond) => {
+                    auto test = made(ast::ExprKind::If(Box::new(cond), body, None), span);
                     yield block_of(thin_vec::thin_vec![stmt_of(ast::StmtKind::Expr(Box::new(test)), span)],
                         span);
                 }
-                    Step::Match(auto pat,
-                    auto value) => {
+                Step::Match(auto pat, auto value) => {
                     auto wild = Box::new(ast::Pat {
-                                id = ast::DUMMY_NODE_ID,
-                                kind = PatKind::Wild,
-                                span,
-                            });
+                        id = ast::DUMMY_NODE_ID,
+                        kind = PatKind::Wild,
+                        span,
+                    });
                     auto arm = (Box<ast::Pat> pat, Box<ast::Block> body) ->
-                            ast::Arm {
-                                attrs = ast::AttrVec::new(),
-                                pat,
-                                guard = None,
-                                body = Some(Box::new(made(ast::ExprKind::Block(body, None),
-                                            span))),
-                                span,
-                                id = ast::DUMMY_NODE_ID,
-                                is_placeholder = false,
-                            };
+                        ast::Arm {
+                            attrs = ast::AttrVec::new(),
+                            pat,
+                            guard = None,
+                            body = Some(Box::new(made(ast::ExprKind::Block(body, None), span))),
+                            span,
+                            id = ast::DUMMY_NODE_ID,
+                            is_placeholder = false,
+                        };
                     // auto n takes everything: no `_ => {}` after it (rustc would call that one unreachable).
                     // auto n 은 모든 것을 받으니 뒤에 `_ => {}` 가 필요 없다.
                     auto arms = (is_catch_all(&pat) => thin_vec::thin_vec![arm(pat, body)] else thin_vec::thin_vec![arm(pat, body), arm(wild, block_of(thin_vec::ThinVec::new(), span))]);
                     auto test = made(ast::ExprKind::Match(Box::new(value), arms,
-                                ast::MatchKind::Prefix), span);
+                        ast::MatchKind::Prefix), span);
                     yield block_of(thin_vec::thin_vec![stmt_of(ast::StmtKind::Expr(Box::new(test)), span)],
                         span);
                 }
-                    Step::Decl(auto pat,
-                    auto value) => {
+                Step::Decl(auto pat, auto value) => {
                     mut auto stmts = thin_vec::thin_vec![let_stmt(*pat, value, span)];
                     stmts.extend(body.stmts.iter().cloned());
                     yield block_of(stmts, span);
                 }
-                };
+            };
     }
     return(body);
 }
 
 /// The matched block: its last value goes to the sink, then goto over the rest when there is a label.
 /// 맞았을 때의 블록. 마지막 값은 sink 로 가고, 라벨이 있으면 goto 로 나머지를 건너뛴다.
-ast::Block sink_into(&ast::Block then, &Sink sink,
-    Option<&ast::Label> label, bool value_fn) {
+ast::Block sink_into(&ast::Block then, &Sink sink, Option<&ast::Label> label, bool value_fn) {
     auto span = then.span;
     mut auto inner = then.clone();
     require auto last = inner.stmts.last_mut() {
-    switch(&last.kind) {
-    ast::StmtKind::Expr(&auto tail) => {
-    auto value = tail.clone();
-    // return x as the last value leaves: nothing goes to the sink (no `y = return x`).
-    // 마지막 값이 return 처럼 떠나면 sink 로 갈 것이 없다.
-    auto gone = leaves(&value) ||
-            matches!(&value.kind, ast::ExprKind::MacCall(mac) if diverges(mac));
-    auto kind = choose(sink) {
-                _ if gone => Some(value.kind.clone()),
-                Sink::Return => Some(ast::ExprKind::Ret(Some(value))),
-                Sink::Assign(&auto name) => Some(ast::ExprKind::Assign(Box::new(name_expr(name,
-                                span)), value, span)),
-                // yield value; : the value of the choose arm this stands in.
-                Sink::Yield => Some(ast::ExprKind::Yield(ast::YieldKind::Prefix(Some(value)))),
-                Sink::Drop => None,
-            };
-    require auto kind = kind {
-    last.kind = ast::StmtKind::Semi(Box::new(made(kind, span)));
-}
-}
-    _ => {}
+        switch(&last.kind) {
+            ast::StmtKind::Expr(&auto tail) => {
+                auto value = tail.clone();
+                // return x as the last value leaves: nothing goes to the sink (no `y = return x`).
+                // 마지막 값이 return 처럼 떠나면 sink 로 갈 것이 없다.
+                auto gone = leaves(&value) ||
+                    matches!(&value.kind, ast::ExprKind::MacCall(mac) if diverges(mac));
+                auto kind = choose(sink) {
+                    _ if gone => Some(value.kind.clone()),
+                    Sink::Return => Some(ast::ExprKind::Ret(Some(value))),
+                    Sink::Assign(&auto name) => Some(ast::ExprKind::Assign(Box::new(name_expr(name,
+                        span)), value, span)),
+                    // yield value; : the value of the choose arm this stands in.
+                    Sink::Yield => Some(ast::ExprKind::Yield(ast::YieldKind::Prefix(Some(value)))),
+                    Sink::Drop => None,
+                };
+                require auto kind = kind {
+                    last.kind = ast::StmtKind::Semi(Box::new(made(kind, span)));
+                }
+            }
+            _ => {}
+        }
     }
-}
     auto gone = inner.stmts.last().is_some_and((auto last) ->
-                choose(&last.kind) {
-                        ast::StmtKind::Expr(&auto e) |
-                        ast::StmtKind::Semi(&auto e) => leaves(e) ||
-                            matches!(&e.kind, ast::ExprKind::MacCall(mac) if diverges(mac)),
-                        _ => false,
-                    });
+        choose(&last.kind) {
+            ast::StmtKind::Expr(&auto e) |
+                ast::StmtKind::Semi(&auto e) => leaves(e) ||
+                matches!(&e.kind, ast::ExprKind::MacCall(mac) if diverges(mac)),
+            _ => false,
+        });
     switch(label) {
-    Some(auto found) if !gone => {
-    inner.stmts.push(stmt_of(ast::StmtKind::Semi(Box::new(made(ast::ExprKind::Break(Some(found.clone()),
-                            None), span))), span));
-}
-    // A matched body with no value at its end ({} or one ending in ;) must still leave when the value goes
-    // out by return: else the arms after it would run too.
-    // 끝에 값이 없는 몸통({} 나 ; 로 끝나는 것)도 return 으로 보내는 자리면 떠나야 한다. 아니면 뒤 갈래까지 돈다.
-    None if !gone && *sink == Sink::Return && !value_fn => {
-        inner.stmts.push(stmt_of(ast::StmtKind::Semi(Box::new(made(ast::ExprKind::Ret(None), span))), span));
-    }
-    _ => {}
+        Some(auto found) if !gone => {
+            inner.stmts.push(stmt_of(ast::StmtKind::Semi(Box::new(made(ast::ExprKind::Break(Some(found.clone()),
+                None), span))), span));
+        }
+        // A matched body with no value at its end ({} or one ending in ;) must still leave when the value goes
+        // out by return: else the arms after it would run too.
+        // 끝에 값이 없는 몸통({} 나 ; 로 끝나는 것)도 return 으로 보내는 자리면 떠나야 한다. 아니면 뒤 갈래까지 돈다.
+        None if !gone && *sink == Sink::Return && !value_fn => {
+            inner.stmts.push(stmt_of(ast::StmtKind::Semi(Box::new(made(ast::ExprKind::Ret(None), span))), span));
+        }
+        _ => {}
     }
     return(inner);
 }
@@ -1990,36 +1934,34 @@ ast::Block sink_into(&ast::Block then, &Sink sink,
 /// 블록 중간의 마지막 문장은 ; 를 받는다.
 void settle(&mut thin_vec::ThinVec<ast::Stmt> stmts) {
     require auto last = stmts.last_mut() {
-    switch(&last.kind) {
-    ast::StmtKind::Expr(&auto e) => {
-    last.kind = ast::StmtKind::Semi(e.clone());
-}
-    _ => {}
+        switch(&last.kind) {
+            ast::StmtKind::Expr(&auto e) => {
+                last.kind = ast::StmtKind::Semi(e.clone());
+            }
+            _ => {}
+        }
     }
-}
 }
 
 bool is_catch_all(&ast::Pat pat) {
     return(choose(&pat.kind) {
-                PatKind::Wild => true,
-                PatKind::Ident(_, &auto ident,
-                None) => is_binding_name(*ident),
-                // x0 @ xn: both names take everything.
-                PatKind::Ident(_, &auto ident,
-                Some(&auto sub)) => is_binding_name(*ident) &&
-                    is_catch_all(sub),
-                _ => false,
-            });
+        PatKind::Wild => true,
+        PatKind::Ident(_, &auto ident, None) => is_binding_name(*ident),
+        // x0 @ xn: both names take everything.
+        PatKind::Ident(_, &auto ident, Some(&auto sub)) => is_binding_name(*ident) &&
+            is_catch_all(sub),
+        _ => false,
+    });
 }
 
 /// A path or fields of one: cheap to read again, and nothing happens when it is read.
 /// 경로나 그 필드. 다시 읽어도 싸고, 읽는다고 무슨 일이 일어나지 않는다.
 bool is_place(&ast::Expr e) {
     return(choose(&e.kind) {
-                ast::ExprKind::Path(..) => true,
-                ast::ExprKind::Field(&auto base, _) => is_place(base),
-                _ => false,
-            });
+        ast::ExprKind::Path(..) => true,
+        ast::ExprKind::Field(&auto base, _) => is_place(base),
+        _ => false,
+    });
 }
 
 /// What an Option<T> or a Result<T, E> holds: T. None for any other type.
@@ -2077,63 +2019,60 @@ pub(crate) bool needs_arm_chain(&[ast::Arm] arms) {
     // A guard that is a flat chain of lets and tests is written as items, if (P = v, c): no chain is needed.
     // let 과 조건이 평평하게 이어진 가드는 항목으로 쓰니 사슬이 필요 없다.
     return(arms.iter().any((auto arm) ->
-                    arm.guard.as_ref().is_some_and((auto guard) ->
-                            has_let(&guard.cond) && !guard_is_flat(&guard.cond))));
+        arm.guard.as_ref().is_some_and((auto guard) ->
+            has_let(&guard.cond) && !guard_is_flat(&guard.cond))));
 }
 
 ast::Expr name_expr(&str name, rustc_span::Span span) {
     return(made(ast::ExprKind::Path(None,
-                ast::Path::from_ident(Ident::from_str_and_span(name, span))),
-            span));
+        ast::Path::from_ident(Ident::from_str_and_span(name, span))),
+        span));
 }
 
 ast::Pat name_pat(&str name, rustc_span::Span span) {
     return(ast::Pat {
-            id = ast::DUMMY_NODE_ID,
-            kind = PatKind::Ident(BindingMode::NONE,
-                Ident::from_str_and_span(name, span), None),
-            span,
-        });
+        id = ast::DUMMY_NODE_ID,
+        kind = PatKind::Ident(BindingMode::NONE, Ident::from_str_and_span(name, span), None),
+        span,
+    });
 }
 
 ast::Stmt let_stmt(ast::Pat pat, ast::Expr value, rustc_span::Span span) {
     auto local = ast::Local {
-            id = ast::DUMMY_NODE_ID,
-            super_ = None,
-            pat = Box::new(pat),
-            ty = None,
-            kind = ast::LocalKind::Init(Box::new(value)),
-            span,
-            colon_sp = None,
-            attrs = ast::AttrVec::new(),
-            tokens = None,
-        };
+        id = ast::DUMMY_NODE_ID,
+        super_ = None,
+        pat = Box::new(pat),
+        ty = None,
+        kind = ast::LocalKind::Init(Box::new(value)),
+        span,
+        colon_sp = None,
+        attrs = ast::AttrVec::new(),
+        tokens = None,
+    };
     return(stmt_of(ast::StmtKind::Let(Box::new(local)), span));
 }
 
 ast::Expr addr_of(ast::Expr e, bool mutable, rustc_span::Span span) {
     auto m = (mutable => ast::Mutability::Mut else ast::Mutability::Not);
-    return(made(ast::ExprKind::AddrOf(ast::BorrowKind::Ref, m, Box::new(e)),
-            span));
+    return(made(ast::ExprKind::AddrOf(ast::BorrowKind::Ref, m, Box::new(e)), span));
 }
 
 /// switch(value) { auto name => body }: a name for a value whose borrowed temporaries must live on.
 /// 빌린 임시값이 살아 있어야 하는 값에 이름을 붙인다.
-ast::Expr hold(&str name, ast::Expr value, ast::Expr body,
-    rustc_span::Span span) {
+ast::Expr hold(&str name, ast::Expr value, ast::Expr body, rustc_span::Span span) {
     auto body = (matches!(body.kind, ast::ExprKind::Block(_, None)) => body else made(ast::ExprKind::Block(block_of(thin_vec::thin_vec![stmt_of(ast::StmtKind::Expr(Box::new(body)), span)],
-                        span), None), span));
+        span), None), span));
     auto arm = ast::Arm {
-            attrs = ast::AttrVec::new(),
-            pat = Box::new(name_pat(name, span)),
-            guard = None,
-            body = Some(Box::new(body)),
-            span,
-            id = ast::DUMMY_NODE_ID,
-            is_placeholder = false,
-        };
+        attrs = ast::AttrVec::new(),
+        pat = Box::new(name_pat(name, span)),
+        guard = None,
+        body = Some(Box::new(body)),
+        span,
+        id = ast::DUMMY_NODE_ID,
+        is_placeholder = false,
+    };
     return(made(ast::ExprKind::Match(Box::new(value),
-                thin_vec::thin_vec![arm], ast::MatchKind::Prefix), span));
+        thin_vec::thin_vec![arm], ast::MatchKind::Prefix), span));
 }
 
 /// The words of CRust that a Rust name may be spelled like, where the name would read as the word:
@@ -2141,7 +2080,7 @@ ast::Expr hold(&str name, ast::Expr value, ast::Expr body,
 /// Rust 이름이 같은 글자를 가질 수 있는 CRust 낱말들. Rust 자신의 키워드는 rustc 가 이미 r# 을 붙인다.
 pub(crate) bool is_crs_keyword(Ident ident) {
     return(matches!(ident.name.as_str(), "switch" | "choose" | "require" | "with" | "goto" | "void" |
-                "variant" | "typedef" | "auto" | "noreturn"));
+        "variant" | "typedef" | "auto" | "noreturn"));
 }
 
 /// One part of a let chain, owned: a let with its pattern, or a plain condition.
@@ -2183,12 +2122,10 @@ impl<'a> State<'a> {
 
     /// break 'a v when 'a: { … } gives a value: the value goes where the block's value goes.
     /// 값을 내는 라벨 블록으로 가는 break 'a v.
-    pub(crate) bool print_value_break(&mut self, &ast::Label label,
-        &ast::Expr value) {
+    pub(crate) bool print_value_break(&mut self, &ast::Label label, &ast::Expr value) {
         auto sink = choose(self.label_sinks.iter().rev().find(((&auto name, _)) ->
-                        *name ==
-                            label.ident.name).cloned()) { Some((_,
-            auto sink)) => sink, _ => { return(false); } };
+            *name ==
+            label.ident.name).cloned()) { Some((_, auto sink)) => sink, _ => { return(false); } };
         // The block is a choose arm's own: goto arm(value) leaves it from inside any value block.
         // 갈래 자신의 블록이다. goto arm(값) 은 안쪽의 어느 값 블록에서든 그 블록을 나간다.
         if(self.arm_labels.contains(&label.ident.name)) {
@@ -2199,23 +2136,23 @@ impl<'a> State<'a> {
         }
         switch(sink) {
             Sink::Assign(auto name) => {
-            self.word(format!("{name} = "));
-            self.print_expr(value, FixupContext::default());
-            self.word(format!("; goto {}", label_name(label)));
-        }
+                self.word(format!("{name} = "));
+                self.print_expr(value, FixupContext::default());
+                self.word(format!("; goto {}", label_name(label)));
+            }
             Sink::Return => {
-            self.word("return(");
-            self.print_expr(value, FixupContext::default());
-            self.word(")");
-        }
+                self.word("return(");
+                self.print_expr(value, FixupContext::default());
+                self.word(")");
+            }
             Sink::Yield => {
-            self.word_nbsp("yield");
-            self.print_expr(value, FixupContext::default());
-        }
+                self.word_nbsp("yield");
+                self.print_expr(value, FixupContext::default());
+            }
             Sink::Drop => {
-            self.print_expr(value, FixupContext::default());
-            self.word(format!("; goto {}", label_name(label)));
-        }
+                self.print_expr(value, FixupContext::default());
+                self.word(format!("; goto {}", label_name(label)));
+            }
         }
         return(true);
     }
@@ -2228,17 +2165,16 @@ impl<'a> State<'a> {
     pub(crate) void print_value_loop(&mut self, &ast::Expr e, Sink sink) {
         mut auto plain = e.clone();
         auto label = choose(&plain.kind) {
-                    ast::ExprKind::Loop(_, &auto label,
-                    _) => label.as_ref().map((auto found) -> found.ident.name),
-                    _ => None,
-                };
+            ast::ExprKind::Loop(_, &auto label,
+                _) => label.as_ref().map((auto found) -> found.ident.name),
+            _ => None,
+        };
         mut auto breaks = ValueBreaks { label, depth = 0, sink };
         switch(&mut plain.kind) {
-        ast::ExprKind::Loop(&mut auto body, _,
-        _) => {
-        rustc_ast::mut_visit::MutVisitor::visit_block(&mut breaks, body);
-    }
-        _ => {}
+            ast::ExprKind::Loop(&mut auto body, _, _) => {
+                rustc_ast::mut_visit::MutVisitor::visit_block(&mut breaks, body);
+            }
+            _ => {}
         }
         self.print_tail(&plain, Sink::Drop);
     }
@@ -2258,9 +2194,9 @@ impl rustc_ast::mut_visit::MutVisitor for GenYields {
         rustc_ast::mut_visit::walk_expr(self, e);
         auto span = e.span;
         auto value = choose(&e.kind) {
-                    ast::ExprKind::Yield(ast::YieldKind::Prefix(&auto value)) => value.clone(),
-                    _ => { return; }
-                };
+            ast::ExprKind::Yield(ast::YieldKind::Prefix(&auto value)) => value.clone(),
+            _ => { return; }
+        };
         e.kind = ast::ExprKind::Yield(ast::YieldKind::Postfix(value.unwrap_or_else(() -> Box::new(made(ast::ExprKind::Tup(thin_vec::ThinVec::new()), span)))));
     }
 }
@@ -2277,42 +2213,44 @@ impl rustc_ast::mut_visit::MutVisitor for ValueBreaks {
     void visit_expr(&mut self, &mut ast::Expr e) {
         switch(&e.kind) {
             ast::ExprKind::Loop(..) | ast::ExprKind::While(..) |
-            ast::ExprKind::ForLoop(..) => {
-            self.depth += 1;
-            rustc_ast::mut_visit::walk_expr(self, e);
-            self.depth -= 1;
-            return;
-        }
+                ast::ExprKind::ForLoop(..) => {
+                    self.depth += 1;
+                    rustc_ast::mut_visit::walk_expr(self, e);
+                    self.depth -= 1;
+                    return;
+                }
             ast::ExprKind::Closure(..) | ast::ExprKind::Gen(..) => { return; }
             _ => {}
         }
         rustc_ast::mut_visit::walk_expr(self, e);
         auto span = e.span;
-        (auto target, auto value) = choose(&e.kind) { ast::ExprKind::Break(&auto target,
-            Some(&auto value)) => (target, value), _ => { return; } };
+        (auto target, auto value) = choose(&e.kind) {
+            ast::ExprKind::Break(&auto target,
+                Some(&auto value)) => (target, value), _ => { return; }
+        };
         auto mine = choose(target) {
-                    None => self.depth == 0,
-                    Some(&auto found) => Some(found.ident.name) == self.label,
-                };
+            None => self.depth == 0,
+            Some(&auto found) => Some(found.ident.name) == self.label,
+        };
         if(!mine) { return; }
         auto value = value.clone();
         auto leave = made(ast::ExprKind::Break(target.clone(), None), span);
         e.kind =
             choose(&self.sink) {
-                    Sink::Return => ast::ExprKind::Ret(Some(value)),
-                    Sink::Yield => ast::ExprKind::Yield(ast::YieldKind::Prefix(Some(value))),
-                    Sink::Assign(&auto name) => {
+                Sink::Return => ast::ExprKind::Ret(Some(value)),
+                Sink::Yield => ast::ExprKind::Yield(ast::YieldKind::Prefix(Some(value))),
+                Sink::Assign(&auto name) => {
                     auto set = made(ast::ExprKind::Assign(Box::new(name_expr(name,
-                                        span)), value, span), span);
+                        span)), value, span), span);
                     yield ast::ExprKind::Block(block_of(thin_vec::thin_vec![stmt_of(ast::StmtKind::Semi(Box::new(set)), span), stmt_of(ast::StmtKind::Semi(Box::new(leave)), span)],
-                            span), None);
+                        span), None);
                 }
-                    Sink::Drop => {
+                Sink::Drop => {
                     auto value = *value;
                     yield ast::ExprKind::Block(block_of(thin_vec::thin_vec![stmt_of(ast::StmtKind::Semi(Box::new(value)), span), stmt_of(ast::StmtKind::Semi(Box::new(leave)), span)],
-                            span), None);
+                        span), None);
                 }
-                };
+            };
     }
 }
 
@@ -2320,16 +2258,14 @@ impl rustc_ast::mut_visit::MutVisitor for ValueBreaks {
 /// *값 을 시험하면 (값, true): 원소는 값으로 받는다. 아니면 (그것, false).
 (&ast::Expr, bool) behind_deref(&ast::Expr scrutinee) {
     return(choose(&scrutinee.kind) {
-                ast::ExprKind::Unary(ast::UnOp::Deref,
-                &auto inner) => (&**inner, true),
-                _ => (scrutinee, false),
-            });
+        ast::ExprKind::Unary(ast::UnOp::Deref, &auto inner) => (&**inner, true),
+        _ => (scrutinee, false),
+    });
 }
 
 ast::Expr deref_of(ast::Expr value) {
     auto span = value.span;
-    return(made(ast::ExprKind::Unary(ast::UnOp::Deref, Box::new(value)),
-            span));
+    return(made(ast::ExprKind::Unary(ast::UnOp::Deref, Box::new(value)), span));
 }
 
 /// The new names a pattern makes (not None or a CONST).
@@ -2337,14 +2273,14 @@ ast::Expr deref_of(ast::Expr value) {
 Vec<rustc_span::Symbol> binding_names(&ast::Pat pat) {
     mut auto names = Vec::new();
     pat.walk(&mut (auto found) ->
-                {
-                switch(&found.kind) {
+        {
+            switch(&found.kind) {
                 PatKind::Ident(_, &auto ident,
-                _) if is_binding_name(*ident) => { names.push(ident.name); }
+                    _) if is_binding_name(*ident) => { names.push(ident.name); }
                 _ => {}
-                }
-                return(true);
-            });
+            }
+            return(true);
+        });
     return(names);
 }
 
@@ -2357,10 +2293,9 @@ bool mentions(&ast::Expr e, &[rustc_span::Symbol] names) {
     }
     impl<'ast> Visitor<'ast> for Mentions<'_> {
         void visit_path(&mut self, &'ast ast::Path path) {
-            if(path.segments.len() == 1 &&
-                self.names.contains(&path.segments[0].ident.name)) {
-            self.found = true;
-        }
+            if(path.segments.len() == 1 && self.names.contains(&path.segments[0].ident.name)) {
+                self.found = true;
+            }
             rustc_ast::visit::walk_path(self, path);
         }
         void visit_mac_call(&mut self, &'ast ast::MacCall _mac) {
@@ -2380,15 +2315,14 @@ ast::Pat without_names(&ast::Pat pat) {
         void visit_pat(&mut self, &mut ast::Pat found) {
             rustc_ast::mut_visit::walk_pat(self, found);
             switch(&found.kind) {
-            PatKind::Ident(_, &auto ident,
-            &auto sub) if is_binding_name(*ident) => {
-            found.kind =
-                choose(sub) {
-                        Some(&auto inner) => inner.kind.clone(),
-                        None => PatKind::Wild,
-                    };
-        }
-            _ => {}
+                PatKind::Ident(_, &auto ident, &auto sub) if is_binding_name(*ident) => {
+                    found.kind =
+                        choose(sub) {
+                            Some(&auto inner) => inner.kind.clone(),
+                            None => PatKind::Wild,
+                        };
+                }
+                _ => {}
             }
         }
     }
@@ -2401,22 +2335,20 @@ ast::Pat without_names(&ast::Pat pat) {
 /// if let 이나 match 가 name 과 같은 새 이름을 만드는가(안쪽에서 그것을 가린다)?
 bool shadows(&ast::Expr e, &str name) {
     auto named = (&ast::Pat pat) ->
-            binding_names(pat).iter().any((auto found) -> found.as_str() == name);
+        binding_names(pat).iter().any((auto found) -> found.as_str() == name);
     return(choose(&e.kind) {
-                ast::ExprKind::If(&auto cond, _,
-                &auto els) => {
-                mut auto parts = Vec::new();
-                flatten_and(cond, &mut parts);
-                auto here = parts.iter().any((auto part) ->
-                            matches!(&part.kind, ast::ExprKind::Let(pat, ..) if named(pat)));
-                yield here ||
-                    els.as_ref().is_some_and((auto other) -> shadows(other, name));
-            }
-                ast::ExprKind::Match(_, &auto arms,
-                _) => arms.iter().any((auto arm) -> named(&arm.pat)),
-                ast::ExprKind::Paren(&auto inner) => shadows(inner, name),
-                _ => false,
-            });
+        ast::ExprKind::If(&auto cond, _, &auto els) => {
+            mut auto parts = Vec::new();
+            flatten_and(cond, &mut parts);
+            auto here = parts.iter().any((auto part) ->
+                matches!(&part.kind, ast::ExprKind::Let(pat, ..) if named(pat)));
+            yield here ||
+                els.as_ref().is_some_and((auto other) -> shadows(other, name));
+        }
+        ast::ExprKind::Match(_, &auto arms, _) => arms.iter().any((auto arm) -> named(&arm.pat)),
+        ast::ExprKind::Paren(&auto inner) => shadows(inner, name),
+        _ => false,
+    });
 }
 
 /// The pattern for a look through a reference: every name plain (no ref or mut, which rustc does not
@@ -2428,14 +2360,12 @@ ast::Pat seen_names(&ast::Pat pat) {
         void visit_pat(&mut self, &mut ast::Pat found) {
             rustc_ast::mut_visit::walk_pat(self, found);
             switch(&mut found.kind) {
-            PatKind::Ident(&mut auto mode, &mut auto ident,
-            _) if is_binding_name(*ident) => {
-            *mode = BindingMode(ByRef::No, ast::Mutability::Not);
-            *ident =
-                Ident::from_str_and_span(&format!("{}_ref", ident.name),
-                    ident.span);
-        }
-            _ => {}
+                PatKind::Ident(&mut auto mode, &mut auto ident, _) if is_binding_name(*ident) => {
+                    *mode = BindingMode(ByRef::No, ast::Mutability::Not);
+                    *ident =
+                        Ident::from_str_and_span(&format!("{}_ref", ident.name), ident.span);
+                }
+                _ => {}
             }
         }
     }
@@ -2454,15 +2384,13 @@ void read_through(&mut ast::Expr e, &[rustc_span::Symbol] names) {
         void visit_expr(&mut self, &mut ast::Expr found) {
             rustc_ast::mut_visit::walk_expr(self, found);
             switch(&mut found.kind) {
-            ast::ExprKind::Path(None,
-            &mut auto path) if path.segments.len() ==
-                1 && self.names.contains(&path.segments[0].ident.name) => {
-            auto ident = &mut path.segments[0].ident;
-            *ident =
-                Ident::from_str_and_span(&format!("{}_ref", ident.name),
-                    ident.span);
-        }
-            _ => {}
+                ast::ExprKind::Path(None, &mut auto path) if path.segments.len() ==
+                    1 && self.names.contains(&path.segments[0].ident.name) => {
+                        auto ident = &mut path.segments[0].ident;
+                        *ident =
+                            Ident::from_str_and_span(&format!("{}_ref", ident.name), ident.span);
+                    }
+                _ => {}
             }
         }
     }
@@ -2471,24 +2399,22 @@ void read_through(&mut ast::Expr e, &[rustc_span::Symbol] names) {
     // 이름을 다시 만드는 let 뒤에서는 그 이름이 새것이니 그대로 둔다.
     void chain(&mut ast::Expr e, &mut Vec<rustc_span::Symbol> names) {
         switch(&mut e.kind) {
-            ast::ExprKind::Binary(&mut auto op, &mut auto left,
-            &mut auto right) if op.node ==
+            ast::ExprKind::Binary(&mut auto op, &mut auto left, &mut auto right) if op.node ==
                 ast::BinOpKind::And => {
-            chain(left, names);
-            chain(right, names);
-        }
-            ast::ExprKind::Let(&mut auto pat, &mut auto scrutinee,
-            ..) => {
-            rustc_ast::mut_visit::MutVisitor::visit_expr(&mut Through {
-                        names,
-                    }, scrutinee);
-            auto made_again = binding_names(pat);
-            names.retain((auto name) -> !made_again.contains(name));
-        }
+                    chain(left, names);
+                    chain(right, names);
+                }
+            ast::ExprKind::Let(&mut auto pat, &mut auto scrutinee, ..) => {
+                rustc_ast::mut_visit::MutVisitor::visit_expr(&mut Through {
+                    names,
+                }, scrutinee);
+                auto made_again = binding_names(pat);
+                names.retain((auto name) -> !made_again.contains(name));
+            }
             _ => {
                 rustc_ast::mut_visit::MutVisitor::visit_expr(&mut Through {
-                            names,
-                        }, e);
+                    names,
+                }, e);
             }
         }
     }
@@ -2512,8 +2438,8 @@ bool only_reads_through(&ast::Expr e, &[rustc_span::Symbol] names) {
         void visit_expr(&mut self, &'ast ast::Expr e) {
             switch(&e.kind) {
                 ast::ExprKind::MethodCall(&auto call) if self.named(&call.receiver) => {
-                for(auto arg in call.args.iter()) { self.visit_expr(arg); }
-            }
+                    for(auto arg in call.args.iter()) { self.visit_expr(arg); }
+                }
                 ast::ExprKind::Field(&auto base, _) if self.named(base) => {}
                 _ if self.named(e) => { self.other = true; }
                 _ => { rustc_ast::visit::walk_expr(self, e); }
@@ -2538,32 +2464,29 @@ ast::Pat only_names(&ast::Pat pat, &[rustc_span::Symbol] keep) {
         void visit_pat(&mut self, &mut ast::Pat found) {
             rustc_ast::mut_visit::walk_pat(self, found);
             switch(&found.kind) {
-            PatKind::Ident(_, &auto ident,
-            &auto sub) if is_binding_name(*ident) && !self.keep.contains(&ident.name) => {
-            found.kind =
-                choose(sub) {
-                        Some(&auto inner) => inner.kind.clone(),
-                        None => PatKind::Wild,
-                    };
-        }
-            _ => {}
+                PatKind::Ident(_, &auto ident,
+                    &auto sub) if is_binding_name(*ident) && !self.keep.contains(&ident.name) => {
+                        found.kind =
+                            choose(sub) {
+                                Some(&auto inner) => inner.kind.clone(),
+                                None => PatKind::Wild,
+                            };
+                    }
+                _ => {}
             }
         }
     }
     mut auto kept = pat.clone();
-    rustc_ast::mut_visit::MutVisitor::visit_pat(&mut Keep { keep },
-        &mut kept);
+    rustc_ast::mut_visit::MutVisitor::visit_pat(&mut Keep { keep }, &mut kept);
     return(kept);
 }
 
 /// Does the block read `name`? A macro call counts as yes.
 /// 블록이 name 을 읽는가? 매크로 호출은 읽는다고 본다.
 bool block_mentions(&ast::Block block, rustc_span::Symbol name) {
-    auto whole = made(ast::ExprKind::Block(Box::new(block.clone()), None),
-            block.span);
+    auto whole = made(ast::ExprKind::Block(Box::new(block.clone()), None), block.span);
     return(mentions(&whole, &[name]));
 }
-
 
 /// Is a guard a flat chain of lets and plain tests (if let P = v && c)?
 /// 가드가 let 과 그냥 조건이 평평하게 이어진 사슬인가?

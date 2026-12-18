@@ -38,14 +38,13 @@ pub void keep_blocks() { KEEPING.set(true); }
 // 블록 훅이 읽을 때마다 부른다. 여러 번 넘겨진 블록은 한 번만 적는다.
 pub(crate) void note_block(BytePos lo, BytePos hi, &ast::Block block) {
     if(KEEPING.get()) {
-    SEEN.with_borrow_mut((auto seen) ->
+        SEEN.with_borrow_mut((auto seen) ->
             {
-            if(seen.iter().any((auto found) -> found.lo == lo && found.hi == hi) ==
-                false) {
-            seen.push(Seen { lo, hi, block = Box::new(block.clone()) });
-        }
-        });
-}
+                if(seen.iter().any((auto found) -> found.lo == lo && found.hi == hi) == false) {
+                    seen.push(Seen { lo, hi, block = Box::new(block.clone()) });
+                }
+            });
+    }
 }
 
 // Swaps each noted block inside the macro calls of `krate` for the same block written in Rust.
@@ -76,18 +75,16 @@ impl Swapper<'_> {
 
         for(auto tree in stream.iter()) {
             switch(tree) {
-                TokenTree::Delimited(&auto dspan, &auto spacing, &auto delim,
-                &auto inner) => {
-                auto rust = (*delim ==
-                            Delimiter::Brace => self.rust_for(inner) else None);
-                switch(rust) {
-                    Some(auto found) => { trees.extend(found.iter().cloned()); }
-                    None => {
-                        trees.push(TokenTree::Delimited(*dspan, *spacing, *delim,
+                TokenTree::Delimited(&auto dspan, &auto spacing, &auto delim, &auto inner) => {
+                    auto rust = (*delim == Delimiter::Brace => self.rust_for(inner) else None);
+                    switch(rust) {
+                        Some(auto found) => { trees.extend(found.iter().cloned()); }
+                        None => {
+                            trees.push(TokenTree::Delimited(*dspan, *spacing, *delim,
                                 self.swapped(inner)));
+                        }
                     }
                 }
-            }
                 _ => { trees.push(tree.clone()); }
             }
         }
@@ -100,30 +97,28 @@ impl Swapper<'_> {
     Option<TokenStream> rust_for(&mut self, &TokenStream inner) {
         auto lo = inner.iter().next()?.span().lo();
         auto hi = inner.iter().last()?.span().hi();
-        auto found = self.seen.iter().find((auto found) ->
-                        found.lo == lo && found.hi == hi)?;
+        auto found = self.seen.iter().find((auto found) -> found.lo == lo && found.hi == hi)?;
         // Blocks inside this one, in macros of their own, are swapped first.
         // 이 블록 안의 매크로에 든 블록부터 바꾼다.
         mut auto block = found.block.clone();
         self.visit_block(&mut block);
         auto span = block.span;
         auto expr = ast::Expr {
-                id = ast::DUMMY_NODE_ID,
-                kind = ast::ExprKind::Block(block, None),
-                span,
-                attrs = ast::AttrVec::new(),
-                tokens = None,
-            };
+            id = ast::DUMMY_NODE_ID,
+            kind = ast::ExprKind::Block(block, None),
+            span,
+            attrs = ast::AttrVec::new(),
+            tokens = None,
+        };
         auto text = rustc_ast_pretty::pprust::expr_to_string(&expr);
         auto name = FileName::anon_source_code(&text);
 
-        return(choose(rustc_parse::source_str_to_stream(self.psess, name,
-                        text, None)) {
-                    Ok(auto stream) => Some(stream),
-                    Err(auto errors) => {
-                    errors.into_iter().for_each((auto error) -> error.cancel());
-                    yield None;
-                }
-                });
+        return(choose(rustc_parse::source_str_to_stream(self.psess, name, text, None)) {
+            Ok(auto stream) => Some(stream),
+            Err(auto errors) => {
+                errors.into_iter().for_each((auto error) -> error.cancel());
+                yield None;
+            }
+        });
     }
 }

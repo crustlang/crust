@@ -1,10 +1,12 @@
 use std::mem;
 use rustc_ast::token::{self, MetaVarKind, Token, TokenKind};
+
 use rustc_ast::{
     self as ast, AngleBracketedArg, AngleBracketedArgs, AnonConst,
     AssocItemConstraint, AssocItemConstraintKind, BlockCheckMode, GenericArg,
     GenericArgs, Generics, ParenthesizedArgs, Path, PathSegment, QSelf,
 };
+
 use rustc_errors::{Applicability, Diag, PResult};
 use rustc_span::{BytePos, Ident, Span, kw, sym};
 use thin_vec::ThinVec;
@@ -13,11 +15,14 @@ use tracing::debug;
 use super::ty::{AllowPlus, RecoverQPath, RecoverReturnSign};
 use super::{Parser, Restrictions, TokenType};
 use crate::ast::{PatKind, TyKind};
+
 use crate::diagnostics::{
     self, ConstGenericWithoutBraces, ConstGenericWithoutBracesSugg,
     PathSingleColon, PathTripleColon,
 };
+
 use crate::exp;
+
 use crate::parser::{
     CommaRecoveryMode, Expr, FnContext, FnParseMode, RecoverColon,
     RecoverComma,
@@ -26,7 +31,6 @@ use crate::parser::{
 /// Specifies how to parse a path.
 #[derive(Copy, Clone, PartialEq)]
 pub enum PathStyle {
-
     /// In some contexts, notably in expressions, paths with generic arguments are ambiguous
     /// with something else. For example, in expressions `segment < ....` can be interpreted
     /// as a comparison and `segment ( ....` can be interpreted as a function call.
@@ -89,47 +93,46 @@ impl<'a> Parser<'a> {
         // if any (e.g., `U` in the `<T as U>::*` examples
         // above). `path_span` has the span of that path, or an empty
         // span in the case of something like `<T>::Bar`.
-        mut auto path; auto path_span;
+        mut auto path;
+        auto path_span;
         if(self.eat_keyword(exp!(As))) {
-        chain_span(&mut qpath_span, self.prev_token.span);
-        path = self.parse_path(PathStyle::Type)?;
-        path_span = path.span;
-        chain_span(&mut qpath_span, path_span);
-    } else {
-        path_span = self.token.span; // `>`
-        path = ast::Path { segments = ThinVec::new(), span = path_span };
-    }
+            chain_span(&mut qpath_span, self.prev_token.span);
+            path = self.parse_path(PathStyle::Type)?;
+            path_span = path.span;
+            chain_span(&mut qpath_span, path_span);
+        } else {
+            path_span = self.token.span; // `>`
+            path = ast::Path { segments = ThinVec::new(), span = path_span };
+        }
 
         // See doc comment for `unmatched_angle_bracket_count`.
         self.expect(exp!(Gt))?;
         chain_span(&mut qpath_span, self.prev_token.span);
-        if(self.unmatched_angle_bracket_count >
-            0) {
-        self.unmatched_angle_bracket_count -= 1;
-        debug!("parse_qpath: (decrement) count={:?}", self.unmatched_angle_bracket_count);
-    }
+        if(self.unmatched_angle_bracket_count > 0) {
+            self.unmatched_angle_bracket_count -= 1;
+            debug!("parse_qpath: (decrement) count={:?}", self.unmatched_angle_bracket_count);
+        }
         auto is_import_coupler = self.is_import_coupler();
-        if(!is_import_coupler &&
-            !self.recover_colon_before_qpath_proj()) {
-        self.expect(exp!(PathSep))?;
-    }
+        if(!is_import_coupler && !self.recover_colon_before_qpath_proj()) {
+            self.expect(exp!(PathSep))?;
+        }
 
         auto qself = Box::new(QSelf {
-                    ty,
-                    path_span,
-                    position = path.segments.len(),
-                });
+            ty,
+            path_span,
+            position = path.segments.len(),
+        });
         if(!is_import_coupler) {
-        chain_span(&mut qpath_span, self.prev_token.span); // `::`
-        self.parse_path_segments_with_path_span(&mut path.segments, style,
+            chain_span(&mut qpath_span, self.prev_token.span); // `::`
+            self.parse_path_segments_with_path_span(&mut path.segments, style,
                 None, &mut qpath_span)?;
-    }
+        }
 
         return(Ok((qself,
-                Path {
-                    segments = path.segments,
-                    span = qpath_span.unwrap(),
-                })));
+            Path {
+                segments = path.segments,
+                span = qpath_span.unwrap(),
+            })));
     }
 
     /// Recover from an invalid single colon, when the user likely meant a qualified path.
@@ -142,13 +145,12 @@ impl<'a> Parser<'a> {
     /// ```
     bool recover_colon_before_qpath_proj(&mut self) {
         if(!self.check_noexpect(&TokenKind::Colon) ||
-            self.look_ahead(1,
-                (auto t) -> !t.is_non_reserved_ident())) { return(false); }
+            self.look_ahead(1, (auto t) -> !t.is_non_reserved_ident())) { return(false); }
 
         self.bump(); // colon
 
         self.dcx().struct_span_err(self.prev_token.span,
-                    "found single colon before projection in qualified path").with_span_suggestion(self.prev_token.span,
+            "found single colon before projection in qualified path").with_span_suggestion(self.prev_token.span,
                 "use double colon", "::",
                 Applicability::MachineApplicable).emit();
 
@@ -170,10 +172,9 @@ impl<'a> Parser<'a> {
     /// `Fn(Args)` (without disambiguator)
     /// `Fn::(Args)` (with disambiguator)
     pub(super) PResult<'a,
-        Path> parse_path_inner(&mut self, PathStyle style,
-        Option<&Generics> ty_generics) {
+        Path> parse_path_inner(&mut self, PathStyle style, Option<&Generics> ty_generics) {
         auto reject_generics_if_mod_style = (&Parser<'_> parser, Path path) ->
-                {
+            {
                 // Ensure generic arguments don't end up in attribute paths, such as:
                 //
                 //     macro_rules! m {
@@ -183,38 +184,36 @@ impl<'a> Parser<'a> {
                 //     m!(inline<u8>); //~ ERROR: unexpected generic arguments in path
                 //
                 if(style == PathStyle::Mod &&
-                    path.segments.iter().any((auto segment) ->
-                            segment.args.is_some())) {
-                auto span = path.segments.iter().filter_map((auto segment) ->
-                                    segment.args.as_ref()).map((auto arg) ->
-                                arg.span()).collect::<Vec<_>>();
-                parser.dcx().emit_err(diagnostics::GenericsInPath { span });
-                // Ignore these arguments to prevent unexpected behaviors.
-                auto segments = path.segments.iter().map((auto segment) ->
-                                PathSegment {
-                                    ident = segment.ident,
-                                    id = segment.id,
-                                    args = None,
-                                }).collect();
-                mut Path updated1 = path;
-                updated1.segments = segments;
-                return(updated1);
-            } else { return(path); }
+                    path.segments.iter().any((auto segment) -> segment.args.is_some())) {
+                    auto span = path.segments.iter().filter_map((auto segment) ->
+                        segment.args.as_ref()).map((auto arg) -> arg.span()).collect::<Vec<_>>();
+                    parser.dcx().emit_err(diagnostics::GenericsInPath { span });
+                    // Ignore these arguments to prevent unexpected behaviors.
+                    auto segments = path.segments.iter().map((auto segment) ->
+                        PathSegment {
+                            ident = segment.ident,
+                            id = segment.id,
+                            args = None,
+                        }).collect();
+                    mut Path updated1 = path;
+                    updated1.segments = segments;
+                    return(updated1);
+                } else { return(path); }
             };
 
         require auto path = self.eat_metavar_seq(MetaVarKind::Path,
             (auto this) ->
-                this.parse_path(PathStyle::Type)) {
-        return(Ok(reject_generics_if_mod_style(self, path)));
-    }
+            this.parse_path(PathStyle::Type)) {
+            return(Ok(reject_generics_if_mod_style(self, path)));
+        }
 
         // If we have a `ty` metavar in the form of a path, reparse it directly as a path, instead
         // of reparsing it as a `ty` and then extracting the path.
         require auto path = self.eat_metavar_seq(MetaVarKind::Ty {
-                is_path = true,
-            },
+            is_path = true,
+        },
             (auto this) ->
-                {
+            {
                 return(this.parse_path(PathStyle::Type));
             }) { return(Ok(reject_generics_if_mod_style(self, path))); }
 
@@ -223,19 +222,17 @@ impl<'a> Parser<'a> {
         mut auto segments = ThinVec::new();
         auto mod_sep_ctxt = self.token.span.ctxt();
         if(self.eat_path_sep()) {
-        chain_span(&mut path_span, self.prev_token.span);
-        segments.push(PathSegment::path_root(lo.shrink_to_lo().with_ctxt(mod_sep_ctxt)));
-    }
-        self.parse_path_segments_with_path_span(&mut segments, style,
-                ty_generics, &mut path_span)?;
+            chain_span(&mut path_span, self.prev_token.span);
+            segments.push(PathSegment::path_root(lo.shrink_to_lo().with_ctxt(mod_sep_ctxt)));
+        }
+        self.parse_path_segments_with_path_span(&mut segments, style, ty_generics, &mut path_span)?;
         return(Ok(Path { segments, span = path_span.unwrap() }));
     }
 
     pub(super) PResult<'a,
         ()> parse_path_segments(&mut self, &mut ThinVec<PathSegment> segments,
         PathStyle style, Option<&Generics> ty_generics) {
-        return(self.parse_path_segments_with_path_span(segments, style,
-            ty_generics, &mut None));
+        return(self.parse_path_segments_with_path_span(segments, style, ty_generics, &mut None));
     }
 
     PResult<'a,
@@ -243,60 +240,56 @@ impl<'a> Parser<'a> {
         &mut ThinVec<PathSegment> segments, PathStyle style,
         Option<&Generics> ty_generics, &mut Option<Span> path_span) {
         loop {
-            auto segment = self.parse_path_segment_with_path_span(style,
-                        ty_generics, path_span)?;
+            auto segment = self.parse_path_segment_with_path_span(style, ty_generics, path_span)?;
             if(style.has_generic_ambiguity()) {
-            // In order to check for trailing angle brackets, we must have finished
-            // recursing (`parse_path_segment` can indirectly call this function),
-            // that is, the next token must be the highlighted part of the below example:
-            //
-            // `Foo::<Bar as Baz<T>>::Qux`
-            //                      ^ here
-            //
-            // As opposed to the below highlight (if we had only finished the first
-            // recursion):
-            //
-            // `Foo::<Bar as Baz<T>>::Qux`
-            //                     ^ here
-            //
-            // `PathStyle::Expr` is only provided at the root invocation and never in
-            // `parse_path_segment` to recurse and therefore can be checked to maintain
-            // this invariant.
-            self.check_trailing_angle_brackets(&segment, &[exp!(PathSep)]);
-        }
+                // In order to check for trailing angle brackets, we must have finished
+                // recursing (`parse_path_segment` can indirectly call this function),
+                // that is, the next token must be the highlighted part of the below example:
+                //
+                // `Foo::<Bar as Baz<T>>::Qux`
+                //                      ^ here
+                //
+                // As opposed to the below highlight (if we had only finished the first
+                // recursion):
+                //
+                // `Foo::<Bar as Baz<T>>::Qux`
+                //                     ^ here
+                //
+                // `PathStyle::Expr` is only provided at the root invocation and never in
+                // `parse_path_segment` to recurse and therefore can be checked to maintain
+                // this invariant.
+                self.check_trailing_angle_brackets(&segment, &[exp!(PathSep)]);
+            }
             segments.push(segment);
 
-            if(self.is_import_coupler() ||
-                !self.eat_path_sep()) {
-            // IMPORTANT: We can *only ever* treat single colons as typo'ed double colons in
-            // expression contexts (!) since only there paths cannot possibly be followed by
-            // a colon and still form a syntactically valid construct. In pattern contexts,
-            // a path may be followed by a type annotation. E.g., `let pat:ty`. In type
-            // contexts, a path may be followed by a list of bounds. E.g., `where ty:bound`.
-            if(self.may_recover() && style == PathStyle::Expr &&  // (!)
+            if(self.is_import_coupler() || !self.eat_path_sep()) {
+                // IMPORTANT: We can *only ever* treat single colons as typo'ed double colons in
+                // expression contexts (!) since only there paths cannot possibly be followed by
+                // a colon and still form a syntactically valid construct. In pattern contexts,
+                // a path may be followed by a type annotation. E.g., `let pat:ty`. In type
+                // contexts, a path may be followed by a list of bounds. E.g., `where ty:bound`.
+                if(self.may_recover() && style == PathStyle::Expr &&  // (!)
                     self.token == token::Colon &&
-                self.look_ahead(1,
-                    (auto token) ->
-                        token.is_non_reserved_ident())) {
-            // Emit a special error message for `a::b:c` to help users
-            // otherwise, `a: c` might have meant to introduce a new binding
-            if(self.token.span.lo() == self.prev_token.span.hi() &&
-                self.look_ahead(1,
-                    (auto token) ->
-                        self.token.span.hi() ==
+                    self.look_ahead(1, (auto token) -> token.is_non_reserved_ident())) {
+                    // Emit a special error message for `a::b:c` to help users
+                    // otherwise, `a: c` might have meant to introduce a new binding
+                    if(self.token.span.lo() == self.prev_token.span.hi() &&
+                        self.look_ahead(1,
+                            (auto token) ->
+                            self.token.span.hi() ==
                             token.span.lo())) {
-            self.bump(); // bump past the colon
-            chain_span(path_span, self.prev_token.span);
-            self.dcx().emit_err(PathSingleColon {
-                    span = self.prev_token.span,
-                    suggestion = self.prev_token.span.shrink_to_hi(),
-                });
-        }
-            continue;
-        }
+                        self.bump(); // bump past the colon
+                        chain_span(path_span, self.prev_token.span);
+                        self.dcx().emit_err(PathSingleColon {
+                            span = self.prev_token.span,
+                            suggestion = self.prev_token.span.shrink_to_hi(),
+                        });
+                    }
+                    continue;
+                }
 
-            return(Ok(()));
-        }
+                return(Ok(()));
+            }
             chain_span(path_span, self.prev_token.span); // `::`
         }
     }
@@ -305,20 +298,17 @@ impl<'a> Parser<'a> {
     #[must_use]
     pub(super) bool eat_path_sep(&mut self) {
         auto result = self.eat(exp!(PathSep));
-        if(result &&
-            self.may_recover()) {
-        if(self.eat_noexpect(&token::Colon)) {
-        self.dcx().emit_err(PathTripleColon { span = self.prev_token.span });
-    }
-    }
+        if(result && self.may_recover()) {
+            if(self.eat_noexpect(&token::Colon)) {
+                self.dcx().emit_err(PathTripleColon { span = self.prev_token.span });
+            }
+        }
         return(result);
     }
 
     pub(super) PResult<'a,
-        PathSegment> parse_path_segment(&mut self, PathStyle style,
-        Option<&Generics> ty_generics) {
-        return(self.parse_path_segment_with_path_span(style, ty_generics,
-            &mut None));
+        PathSegment> parse_path_segment(&mut self, PathStyle style, Option<&Generics> ty_generics) {
+        return(self.parse_path_segment_with_path_span(style, ty_generics, &mut None));
     }
 
     PResult<'a,
@@ -328,11 +318,11 @@ impl<'a> Parser<'a> {
         auto ident = self.parse_path_segment_ident()?;
         chain_span(path_span, self.prev_token.span);
         auto is_args_start = (&Token token) ->
-                {
+            {
                 return(matches!(token.kind, token::Lt | token::Shl | token::OpenParen | token::LArrow));
             };
         auto check_args_start = (&mut Self this) ->
-                {
+            {
                 this.expected_token_types.insert(TokenType::Lt);
                 this.expected_token_types.insert(TokenType::OpenParen);
                 return(is_args_start(&this.token));
@@ -341,194 +331,185 @@ impl<'a> Parser<'a> {
         // A lifetime followed by `>` or `,` can never start a valid expression, so `<` here
         // must be the start of generic arguments with a missing `::`.
         auto is_missing_turbofish_for_lifetime = (&mut Self this) ->
-                {
+            {
                 return(this.token == token::Lt && this.may_recover() &&
-                            style == PathStyle::Expr &&
-                        this.look_ahead(1, (auto t) -> t.is_lifetime()) &&
-                    this.look_ahead(2,
-                        (auto t) -> matches!(t.kind, token::Gt | token::Comma)));
+                    style == PathStyle::Expr &&
+                    this.look_ahead(1, (auto t) -> t.is_lifetime()) &&
+                    this.look_ahead(2, (auto t) -> matches!(t.kind, token::Gt | token::Comma)));
             };
 
         auto hoisted2;
         if(style == PathStyle::Type && check_args_start(self) ||
-                style != PathStyle::Mod &&
-                    self.check_path_sep_and_look_ahead(is_args_start) ||
+            style != PathStyle::Mod &&
+            self.check_path_sep_and_look_ahead(is_args_start) ||
             is_missing_turbofish_for_lifetime(self)) {
-        // We use `style == PathStyle::Expr` to check if this is in a recursion or not. If
-        // it isn't, then we reset the unmatched angle bracket count as we're about to start
-        // parsing a new path.
-        if(style ==
-            PathStyle::Expr) { self.unmatched_angle_bracket_count = 0; }
+            // We use `style == PathStyle::Expr` to check if this is in a recursion or not. If
+            // it isn't, then we reset the unmatched angle bracket count as we're about to start
+            // parsing a new path.
+            if(style == PathStyle::Expr) { self.unmatched_angle_bracket_count = 0; }
 
-        auto missing_turbofish = style == PathStyle::Expr &&
+            auto missing_turbofish = style == PathStyle::Expr &&
                 !self.check_path_sep_and_look_ahead(is_args_start);
 
-        // Generic arguments are found - `<`, `(`, `::<` or `::(`.
-        // First, eat `::` if it exists.
-        if(self.eat_path_sep()) {
-        chain_span(path_span, self.prev_token.span);
-    }
+            // Generic arguments are found - `<`, `(`, `::<` or `::(`.
+            // First, eat `::` if it exists.
+            if(self.eat_path_sep()) {
+                chain_span(path_span, self.prev_token.span);
+            }
 
-        auto lo = self.token.span;
-        auto hoisted3;
+            auto lo = self.token.span;
+            auto hoisted3;
             if(self.eat_lt()) {
-            if(missing_turbofish) {
-            self.recover_missing_turbofish_for_lifetimes(lo);
-        }
-            // `<'a, T, A = U>`
-            auto args = self.parse_angle_args_with_leading_angle_bracket_recovery(style,
-                        lo, ty_generics)?;
-            self.expect_gt().map_err(
+                if(missing_turbofish) {
+                    self.recover_missing_turbofish_for_lifetimes(lo);
+                }
+                // `<'a, T, A = U>`
+                auto args = self.parse_angle_args_with_leading_angle_bracket_recovery(style,
+                    lo, ty_generics)?;
+                self.expect_gt().map_err(
                     // Try to recover a `:` into a `::`
                     // Attempt to find places where a missing `>` might belong.
                     (mut auto err) ->
-                        {
+                    {
                         if(self.token == token::Colon &&
-                            self.look_ahead(1,
-                                (auto token) ->
-                                    token.is_non_reserved_ident())) {
-                        err.cancel();
-                        err =
-                            self.dcx().create_err(PathSingleColon {
+                            self.look_ahead(1, (auto token) -> token.is_non_reserved_ident())) {
+                            err.cancel();
+                            err =
+                                self.dcx().create_err(PathSingleColon {
                                     span = self.token.span,
                                     suggestion = self.prev_token.span.shrink_to_hi(),
                                 });
-                    } else {
+                        } else {
                             require auto arg = args.iter().rev().find((auto arg) ->
-                                    !matches!(arg, AngleBracketedArg::Constraint(_))) {
-                            err.span_suggestion_verbose(arg.span().shrink_to_hi(),
-                                "you might have meant to end the type parameters here", ">",
-                                Applicability::MaybeIncorrect);
-                        }
+                                !matches!(arg, AngleBracketedArg::Constraint(_))) {
+                                err.span_suggestion_verbose(arg.span().shrink_to_hi(),
+                                    "you might have meant to end the type parameters here", ">",
+                                    Applicability::MaybeIncorrect);
+                            }
                         }
                         return(err);
                     })?;
-            auto span = lo.to(self.prev_token.span);
-            hoisted3 = AngleBracketedArgs { args, span }.into();
-        } else if(self.token == token::OpenParen &&
+                auto span = lo.to(self.prev_token.span);
+                hoisted3 = AngleBracketedArgs { args, span }.into();
+            } else if(self.token == token::OpenParen &&
                 // FIXME(return_type_notation): Could also recover `...` here.
-                self.look_ahead(1,
-                    (auto t) ->
-                        *t ==
-                            token::DotDot)) {
-            self.bump(); // (
-            self.bump(); // ..
-            self.expect(exp!(CloseParen))?;
-            auto span = lo.to(self.prev_token.span);
+                self.look_ahead(1, (auto t) -> *t == token::DotDot)) {
+                self.bump(); // (
+                self.bump(); // ..
+                self.expect(exp!(CloseParen))?;
+                auto span = lo.to(self.prev_token.span);
 
-            self.psess.gated_spans.gate(sym::return_type_notation, span);
+                self.psess.gated_spans.gate(sym::return_type_notation, span);
 
-            auto prev_lo = self.prev_token.span.shrink_to_hi();
-            if(self.eat_noexpect(&token::RArrow)) {
-            auto lo = self.prev_token.span;
-            auto ty = self.parse_ty()?;
-            auto span = lo.to(ty.span);
-            auto suggestion = prev_lo.to(ty.span);
-            self.dcx().emit_err(diagnostics::BadReturnTypeNotationOutput {
-                    span,
-                    suggestion,
-                });
-        }
+                auto prev_lo = self.prev_token.span.shrink_to_hi();
+                if(self.eat_noexpect(&token::RArrow)) {
+                    auto lo = self.prev_token.span;
+                    auto ty = self.parse_ty()?;
+                    auto span = lo.to(ty.span);
+                    auto suggestion = prev_lo.to(ty.span);
+                    self.dcx().emit_err(diagnostics::BadReturnTypeNotationOutput {
+                        span,
+                        suggestion,
+                    });
+                }
 
-            hoisted3 = Box::new(ast::GenericArgs::ParenthesizedElided(span));
-        } else {
-            // `(T, U) -> R`
+                hoisted3 = Box::new(ast::GenericArgs::ParenthesizedElided(span));
+            } else {
+                // `(T, U) -> R`
 
-            auto prev_token_before_parsing = self.prev_token;
-            auto token_before_parsing = self.token;
-            mut auto snapshot = None;
-            if(self.may_recover() &&
+                auto prev_token_before_parsing = self.prev_token;
+                auto token_before_parsing = self.token;
+                mut auto snapshot = None;
+                if(self.may_recover() &&
                     prev_token_before_parsing == token::PathSep &&
-                (style == PathStyle::Expr && self.token.can_begin_expr() ||
+                    (style == PathStyle::Expr && self.token.can_begin_expr() ||
                         style == PathStyle::Pat &&
-                            self.token.can_begin_pattern(token::NtPatKind::PatParam {
-                                    inferred = false,
-                                }))) {
-            snapshot = Some(self.create_snapshot_for_diagnostic());
-        }
+                        self.token.can_begin_pattern(token::NtPatKind::PatParam {
+                            inferred = false,
+                        }))) {
+                    snapshot = Some(self.create_snapshot_for_diagnostic());
+                }
 
-            mut auto first_param = true;
-            auto parse_params_result = self.parse_paren_comma_seq(
+                mut auto first_param = true;
+                auto parse_params_result = self.parse_paren_comma_seq(
                     // Inside parenthesized type arguments, we want types only, not names.
                     (auto p) ->
-                        {
+                    {
                         auto mode = FnParseMode {
-                                context = FnContext::ParenthesizedArgumentList,
-                                req_name = (_, _) -> false,
-                                req_body = false,
-                                allow_const_params = false,
-                            };
+                            context = FnContext::ParenthesizedArgumentList,
+                            req_name = (_, _) -> false,
+                            req_body = false,
+                            allow_const_params = false,
+                        };
                         auto param = p.parse_param_general(&mode, first_param)?;
                         first_param = false;
                         if(!matches!(param.pat.kind, PatKind::Missing)) {
-                        self.psess.gated_spans.gate(sym::named_fn_trait_parameters,
-                            param.pat.span);
-                    }
+                            self.psess.gated_spans.gate(sym::named_fn_trait_parameters,
+                                param.pat.span);
+                        }
                         if(matches!(param.ty.kind, TyKind::CVarArgs)) {
-                        self.psess.gated_spans.gate(sym::named_fn_trait_parameters,
-                            param.ty.span);
-                    }
+                            self.psess.gated_spans.gate(sym::named_fn_trait_parameters,
+                                param.ty.span);
+                        }
                         if(!param.attrs.is_empty()) {
-                        self.psess.gated_spans.gate(sym::named_fn_trait_parameters,
-                            param.attrs[0].span);
-                    }
+                            self.psess.gated_spans.gate(sym::named_fn_trait_parameters,
+                                param.attrs[0].span);
+                        }
                         return(Ok(param));
                     });
 
-            (auto inputs,
-                _) = choose(parse_params_result) {
-                        Ok(auto output) => output,
-                        Err(mut auto error) if prev_token_before_parsing ==
-                            token::PathSep => {
-                        error.span_label(prev_token_before_parsing.span.to(token_before_parsing.span),
-                            "while parsing this parenthesized list of type arguments starting here");
-                        require mut auto snapshot = snapshot {
-                        snapshot.recover_fn_call_leading_path_sep(style,
-                            prev_token_before_parsing, &mut error);
-                    }
+                (auto inputs, _) = choose(parse_params_result) {
+                    Ok(auto output) => output,
+                    Err(mut auto error) if prev_token_before_parsing ==
+                        token::PathSep => {
+                            error.span_label(prev_token_before_parsing.span.to(token_before_parsing.span),
+                                "while parsing this parenthesized list of type arguments starting here");
+                            require mut auto snapshot = snapshot {
+                                snapshot.recover_fn_call_leading_path_sep(style,
+                                    prev_token_before_parsing, &mut error);
+                            }
 
-                        return(Err(error));
-                    }
-                        Err(auto error) => { return(Err(error)); }
-                    };
-            auto inputs_span = lo.to(self.prev_token.span);
-            mut auto span = inputs_span;
-            if(self.token ==
-                token::RArrow) { span = span.to(self.token.span); }
-            auto output = self.parse_ret_ty(AllowPlus::No, RecoverQPath::No,
-                        RecoverReturnSign::No)?;
-            switch(&output) {
-            ast::FnRetTy::Ty(&auto ret_ty) => { span = span.to(ret_ty.span); }
-            _ => {}
-            }
-            hoisted3 = ParenthesizedArgs {
+                            return(Err(error));
+                        }
+                    Err(auto error) => { return(Err(error)); }
+                };
+                auto inputs_span = lo.to(self.prev_token.span);
+                mut auto span = inputs_span;
+                if(self.token == token::RArrow) { span = span.to(self.token.span); }
+                auto output = self.parse_ret_ty(AllowPlus::No, RecoverQPath::No,
+                    RecoverReturnSign::No)?;
+                switch(&output) {
+                    ast::FnRetTy::Ty(&auto ret_ty) => { span = span.to(ret_ty.span); }
+                    _ => {}
+                }
+                hoisted3 = ParenthesizedArgs {
                     span,
                     inputs,
                     inputs_span,
                     output,
                 }.into();
-        } auto args = hoisted3;
-        chain_span(path_span, args.span());
+            } auto args = hoisted3;
+            chain_span(path_span, args.span());
 
-        hoisted2 = PathSegment {
-            ident,
-            args = Some(args),
-            id = ast::DUMMY_NODE_ID,
-        };
-    } else {
-        // Generic arguments are not found.
-        hoisted2 = PathSegment::from_ident(ident);
-    }
+            hoisted2 = PathSegment {
+                ident,
+                args = Some(args),
+                id = ast::DUMMY_NODE_ID,
+            };
+        } else {
+            // Generic arguments are not found.
+            hoisted2 = PathSegment::from_ident(ident);
+        }
         return(Ok(hoisted2));
     }
 
     pub(super) PResult<'a, Ident> parse_path_segment_ident(&mut self) {
         switch(self.token.non_raw_ident()) {
-        Some(auto ident) if ident.is_path_segment_keyword() => {
-        self.bump();
-        return(Ok(ident));
-    }
-        _ => { return(self.parse_ident()); }
+            Some(auto ident) if ident.is_path_segment_keyword() => {
+                self.bump();
+                return(Ok(ident));
+            }
+            _ => { return(self.parse_ident()); }
         }
     }
 
@@ -549,25 +530,25 @@ impl<'a> Parser<'a> {
         {
             switch(style) {
                 PathStyle::Expr => {
-                switch(self.parse_paren_comma_seq((auto p) ->
-                                p.parse_expr()).map_err((auto error) -> error.cancel())) {
-                    Ok(_) => { goto matched4; }
-                    _ => {}
+                    switch(self.parse_paren_comma_seq((auto p) ->
+                        p.parse_expr()).map_err((auto error) -> error.cancel())) {
+                        Ok(_) => { goto matched4; }
+                        _ => {}
+                    }
                 }
-            }
                 _ => {}
             }
             switch(style) {
                 PathStyle::Pat => {
-                switch(self.parse_paren_comma_seq((auto p) ->
-                                {
-                                return(p.parse_pat_allow_top_guard(None, RecoverComma::No,
-                                    RecoverColon::No, CommaRecoveryMode::LikelyTuple));
-                            }).map_err((auto error) -> error.cancel())) {
-                    Ok(_) => { goto matched4; }
-                    _ => {}
+                    switch(self.parse_paren_comma_seq((auto p) ->
+                        {
+                            return(p.parse_pat_allow_top_guard(None, RecoverComma::No,
+                                RecoverColon::No, CommaRecoveryMode::LikelyTuple));
+                        }).map_err((auto error) -> error.cancel())) {
+                        Ok(_) => { goto matched4; }
+                        _ => {}
+                    }
                 }
-            }
                 _ => {}
             }
             return;
@@ -678,176 +659,165 @@ impl<'a> Parser<'a> {
         debug!("parse_generic_args_with_leading_angle_bracket_recovery: (snapshotting)");
         switch(self.parse_angle_args(ty_generics)) {
             Ok(auto args) => {
-            self.angle_bracket_nesting -= 1;
-            return(Ok(args));
-        }
+                self.angle_bracket_nesting -= 1;
+                return(Ok(args));
+            }
             Err(auto e) if self.angle_bracket_nesting >
                 10 => {
-            self.angle_bracket_nesting -= 1;
-            // When encountering severely malformed code where there are several levels of
-            // nested unclosed angle args (`f::<f::<f::<f::<...`), we avoid severe O(n^2)
-            // behavior by bailing out earlier (#117080).
-            e.emit_err().raise_fatal();
-        }
+                    self.angle_bracket_nesting -= 1;
+                    // When encountering severely malformed code where there are several levels of
+                    // nested unclosed angle args (`f::<f::<f::<f::<...`), we avoid severe O(n^2)
+                    // behavior by bailing out earlier (#117080).
+                    e.emit_err().raise_fatal();
+                }
             Err(auto e) if is_first_invocation &&
                 self.unmatched_angle_bracket_count >
-                    0 => {
-            self.angle_bracket_nesting -= 1;
+                0 => {
+                    self.angle_bracket_nesting -= 1;
 
-            // Swap `self` with our backup of the parser state before attempting to parse
-            // generic arguments.
-            auto snapshot = mem::replace(self, snapshot.unwrap());
+                    // Swap `self` with our backup of the parser state before attempting to parse
+                    // generic arguments.
+                    auto snapshot = mem::replace(self, snapshot.unwrap());
 
-            // Eat the unmatched angle brackets.
-            auto all_angle_brackets = (0..snapshot.unmatched_angle_bracket_count).fold(true,
-                    (auto a, _) -> a && self.eat_lt());
+                    // Eat the unmatched angle brackets.
+                    auto all_angle_brackets = (0..snapshot.unmatched_angle_bracket_count).fold(true,
+                        (auto a, _) -> a && self.eat_lt());
 
-            if(!all_angle_brackets) {
-            // If there are other tokens in between the extraneous `<`s, we cannot simply
-            // suggest to remove them. This check also prevents us from accidentally ending
-            // up in the middle of a multibyte character (issue #84104).
-            auto _ = mem::replace(self, snapshot);
-            return(Err(e));
-        } else {
-            // Cancel error from being unable to find `>`. We know the error
-            // must have been this due to a non-zero unmatched angle bracket
-            // count.
-            e.cancel();
+                    if(!all_angle_brackets) {
+                        // If there are other tokens in between the extraneous `<`s, we cannot simply
+                        // suggest to remove them. This check also prevents us from accidentally ending
+                        // up in the middle of a multibyte character (issue #84104).
+                        auto _ = mem::replace(self, snapshot);
+                        return(Err(e));
+                    } else {
+                        // Cancel error from being unable to find `>`. We know the error
+                        // must have been this due to a non-zero unmatched angle bracket
+                        // count.
+                        e.cancel();
 
-            debug!(
-                        "parse_generic_args_with_leading_angle_bracket_recovery: (snapshot failure) \
+                        debug!(
+                            "parse_generic_args_with_leading_angle_bracket_recovery: (snapshot failure) \
                          snapshot.count={:?}",
-                        snapshot.unmatched_angle_bracket_count,
-                    );
-            // Make a span over ${unmatched angle bracket count} characters.
-            // This is safe because `all_angle_brackets` ensures that there are only `<`s,
-            // i.e. no multibyte characters, in this range.
-            auto span = lo.with_hi(lo.lo() +
-                        BytePos(snapshot.unmatched_angle_bracket_count.into()));
-            self.dcx().emit_err(diagnostics::UnmatchedAngle {
-                    span,
-                    plural = snapshot.unmatched_angle_bracket_count > 1,
-                });
+                            snapshot.unmatched_angle_bracket_count,
+                        );
+                        // Make a span over ${unmatched angle bracket count} characters.
+                        // This is safe because `all_angle_brackets` ensures that there are only `<`s,
+                        // i.e. no multibyte characters, in this range.
+                        auto span = lo.with_hi(lo.lo() +
+                            BytePos(snapshot.unmatched_angle_bracket_count.into()));
+                        self.dcx().emit_err(diagnostics::UnmatchedAngle {
+                            span,
+                            plural = snapshot.unmatched_angle_bracket_count > 1,
+                        });
 
-            // Try again without unmatched angle bracket characters.
-            return(self.parse_angle_args(ty_generics));
-        }
-        }
+                        // Try again without unmatched angle bracket characters.
+                        return(self.parse_angle_args(ty_generics));
+                    }
+                }
             Err(auto e) => {
-            self.angle_bracket_nesting -= 1;
-            return(Err(e));
-        }
+                self.angle_bracket_nesting -= 1;
+                return(Err(e));
+            }
         }
     }
 
     /// Parses (possibly empty) list of generic arguments / associated item constraints,
     /// possibly including trailing comma.
     pub(super) PResult<'a,
-        ThinVec<AngleBracketedArg>> parse_angle_args(&mut self,
-        Option<&Generics> ty_generics) {
+        ThinVec<AngleBracketedArg>> parse_angle_args(&mut self, Option<&Generics> ty_generics) {
         mut auto args = ThinVec::new();
         while(Some(auto arg) = self.parse_angle_arg(ty_generics)?) {
             args.push(arg);
             if(!self.eat(exp!(Comma))) {
-            if(self.check_noexpect(&TokenKind::Semi) &&
-                self.look_ahead(1,
-                    (auto t) ->
-                        t.is_ident() ||
-                            t.is_lifetime())) {
-            // Add `>` to the list of expected tokens.
-            self.check(exp!(Gt));
-            // Handle `,` to `;` substitution
-            mut auto err = self.unexpected().unwrap_err();
-            self.bump();
-            err.span_suggestion_verbose(self.prev_token.span.until(self.token.span),
-                "use a comma to separate type parameters", ", ",
-                Applicability::MachineApplicable);
-            err.emit();
-            continue;
-        }
-            if(!self.token.kind.should_end_const_arg()) {
-            switch(args.last()) {
-            Some(auto arg @
-            AngleBracketedArg::Arg(GenericArg::Lifetime(_))) => {
-            self.handle_lifetime_arg_preceding_type(arg.span())?;
-        }
-            _ => {}
+                if(self.check_noexpect(&TokenKind::Semi) &&
+                    self.look_ahead(1, (auto t) -> t.is_ident() || t.is_lifetime())) {
+                    // Add `>` to the list of expected tokens.
+                    self.check(exp!(Gt));
+                    // Handle `,` to `;` substitution
+                    mut auto err = self.unexpected().unwrap_err();
+                    self.bump();
+                    err.span_suggestion_verbose(self.prev_token.span.until(self.token.span),
+                        "use a comma to separate type parameters", ", ",
+                        Applicability::MachineApplicable);
+                    err.emit();
+                    continue;
+                }
+                if(!self.token.kind.should_end_const_arg()) {
+                    switch(args.last()) {
+                        Some(auto arg @ AngleBracketedArg::Arg(GenericArg::Lifetime(_))) => {
+                            self.handle_lifetime_arg_preceding_type(arg.span())?;
+                        }
+                        _ => {}
+                    }
+                    if(self.handle_ambiguous_unbraced_const_arg(&mut args)?) {
+                        // We've managed to (partially) recover, so continue trying to parse
+                        // arguments.
+                        continue;
+                    }
+                }
+                break;
             }
-            if(self.handle_ambiguous_unbraced_const_arg(&mut args)?) {
-            // We've managed to (partially) recover, so continue trying to parse
-            // arguments.
-            continue;
-        }
-        }
-            break;
-        }
         }
         return(Ok(args));
     }
 
     /// Parses a single argument in the angle arguments `<...>` of a path segment.
     PResult<'a,
-        Option<AngleBracketedArg>> parse_angle_arg(&mut self,
-        Option<&Generics> ty_generics) {
+        Option<AngleBracketedArg>> parse_angle_arg(&mut self, Option<&Generics> ty_generics) {
         auto lo = self.token.span;
         auto arg = self.parse_generic_arg(ty_generics)?;
         switch(arg) {
             Some(auto arg) => {
-            // we are using noexpect here because we first want to find out if either `=` or `:`
-            // is present and then use that info to push the other token onto the tokens list
-            auto separated = self.check_noexpect(&token::Colon) ||
+                // we are using noexpect here because we first want to find out if either `=` or `:`
+                // is present and then use that info to push the other token onto the tokens list
+                auto separated = self.check_noexpect(&token::Colon) ||
                     self.check_noexpect(&token::Eq);
-            if(separated &&
-                (self.check(exp!(Colon)) |
-                        self.check(exp!(Eq)))) {
-            auto arg_span = arg.span();
-            (auto binder, auto ident,
-                auto gen_args) = choose(self.get_ident_from_generic_arg(&arg)) {
-                        Ok(auto ident_gen_args) => ident_gen_args,
-                        Err(()) => {
-                            return(Ok(Some(AngleBracketedArg::Arg(arg))));
-                        }
-                    };
-            if(binder) {
-            // FIXME(compiler-errors): this could be improved by suggesting lifting
-            // this up to the trait, at least before this becomes real syntax.
-            // e.g. `Trait<for<'a> Assoc = Ty>` -> `for<'a> Trait<Assoc = Ty>`
-            return(Err(self.dcx().struct_span_err(arg_span,
-                        "`for<...>` is not allowed on associated type bounds")));
-        }
-            auto kind;
-                if(self.eat(exp!(Colon))) {
-                kind = AssocItemConstraintKind::Bound {
-                    bounds = self.parse_generic_bounds()?,
-                };
-            } else if(self.check(exp!(Eq))) {
-                kind = self.parse_assoc_equality_term(ident,
-                        gen_args.as_ref())?;
-            } else { unreachable!(); }
+                if(separated && (self.check(exp!(Colon)) | self.check(exp!(Eq)))) {
+                    auto arg_span = arg.span();
+                    (auto binder, auto ident,
+                        auto gen_args) = choose(self.get_ident_from_generic_arg(&arg)) {
+                            Ok(auto ident_gen_args) => ident_gen_args,
+                            Err(()) => {
+                                return(Ok(Some(AngleBracketedArg::Arg(arg))));
+                            }
+                        };
+                    if(binder) {
+                        // FIXME(compiler-errors): this could be improved by suggesting lifting
+                        // this up to the trait, at least before this becomes real syntax.
+                        // e.g. `Trait<for<'a> Assoc = Ty>` -> `for<'a> Trait<Assoc = Ty>`
+                        return(Err(self.dcx().struct_span_err(arg_span,
+                            "`for<...>` is not allowed on associated type bounds")));
+                    }
+                    auto kind;
+                    if(self.eat(exp!(Colon))) {
+                        kind = AssocItemConstraintKind::Bound {
+                            bounds = self.parse_generic_bounds()?,
+                        };
+                    } else if(self.check(exp!(Eq))) {
+                        kind = self.parse_assoc_equality_term(ident, gen_args.as_ref())?;
+                    } else { unreachable!(); }
 
-            auto span = lo.to(self.prev_token.span);
-            auto constraint = AssocItemConstraint {
-                    id = ast::DUMMY_NODE_ID,
-                    ident,
-                    gen_args,
-                    kind,
-                    span,
-                };
-            return(Ok(Some(AngleBracketedArg::Constraint(constraint))));
-        } else {
-            // we only want to suggest `:` and `=` in contexts where the previous token
-            // is an ident and the current token or the next token is an ident
-            if(self.prev_token.is_ident() &&
-                (self.token.is_ident() ||
-                        self.look_ahead(1,
-                            (auto token) ->
-                                token.is_ident()))) {
-            self.check(exp!(Colon));
-            self.check(exp!(Eq));
-        }
-            return(Ok(Some(AngleBracketedArg::Arg(arg))));
-        }
-        }
+                    auto span = lo.to(self.prev_token.span);
+                    auto constraint = AssocItemConstraint {
+                        id = ast::DUMMY_NODE_ID,
+                        ident,
+                        gen_args,
+                        kind,
+                        span,
+                    };
+                    return(Ok(Some(AngleBracketedArg::Constraint(constraint))));
+                } else {
+                    // we only want to suggest `:` and `=` in contexts where the previous token
+                    // is an ident and the current token or the next token is an ident
+                    if(self.prev_token.is_ident() &&
+                        (self.token.is_ident() ||
+                            self.look_ahead(1, (auto token) -> token.is_ident()))) {
+                        self.check(exp!(Colon));
+                        self.check(exp!(Eq));
+                    }
+                    return(Ok(Some(AngleBracketedArg::Arg(arg))));
+                }
+            }
             _ => { return(Ok(None)); }
         }
     }
@@ -865,29 +835,27 @@ impl<'a> Parser<'a> {
         auto arg = self.parse_generic_arg(None)?;
         auto span = ident.span.to(self.prev_token.span);
         auto term = choose(arg) {
-                    Some(GenericArg::Type(auto ty)) => ty.into(),
-                    Some(GenericArg::Const(auto c)) => {
-                    self.psess.gated_spans.gate(sym::associated_const_equality,
-                        span);
-                    yield c.into();
-                }
-                    Some(GenericArg::Lifetime(auto lt)) => {
-                    auto guar = self.dcx().emit_err(diagnostics::LifetimeInEqConstraint {
-                                span = lt.ident.span,
-                                lifetime = lt.ident,
-                                binding_label = span,
-                                colon_sugg = gen_args.map_or(ident.span,
-                                        (auto args) -> args.span()).between(lt.ident.span),
-                            });
-                    yield self.mk_ty(lt.ident.span,
-                            ast::TyKind::Err(guar)).into();
-                }
-                    None => {
-                    auto after_eq = eq_span.shrink_to_hi();
-                    auto before_next = self.token.span.shrink_to_lo();
-                    mut auto err = self.dcx().struct_span_err(after_eq.to(before_next),
-                            "missing type to the right of `=`");
-                    if(matches!(self.token.kind, token::Comma | token::Gt)) {
+            Some(GenericArg::Type(auto ty)) => ty.into(),
+            Some(GenericArg::Const(auto c)) => {
+                self.psess.gated_spans.gate(sym::associated_const_equality, span);
+                yield c.into();
+            }
+            Some(GenericArg::Lifetime(auto lt)) => {
+                auto guar = self.dcx().emit_err(diagnostics::LifetimeInEqConstraint {
+                    span = lt.ident.span,
+                    lifetime = lt.ident,
+                    binding_label = span,
+                    colon_sugg = gen_args.map_or(ident.span,
+                        (auto args) -> args.span()).between(lt.ident.span),
+                });
+                yield self.mk_ty(lt.ident.span, ast::TyKind::Err(guar)).into();
+            }
+            None => {
+                auto after_eq = eq_span.shrink_to_hi();
+                auto before_next = self.token.span.shrink_to_lo();
+                mut auto err = self.dcx().struct_span_err(after_eq.to(before_next),
+                    "missing type to the right of `=`");
+                if(matches!(self.token.kind, token::Comma | token::Gt)) {
                     err.span_suggestion_verbose(self.psess.source_map().next_point(eq_span).to(before_next),
                         "to constrain the associated type, add a type after `=`",
                         " TheType", Applicability::HasPlaceholders);
@@ -898,9 +866,9 @@ impl<'a> Parser<'a> {
                     err.span_label(self.token.span,
                         format!("expected type, found {}", super::token_descr(&self.token)));
                 }
-                    return(Err(err));
-                }
-                };
+                return(Err(err));
+            }
+        };
         return(Ok(AssocItemConstraintKind::Equality { term }));
     }
 
@@ -910,54 +878,49 @@ impl<'a> Parser<'a> {
     /// - A numeric literal prefixed by `-`.
     /// - A single-segment path.
     /// - A const block (under mGCA)
-    pub(super) bool expr_is_valid_const_arg(&self,
-        &Box<rustc_ast::Expr> expr) {
+    pub(super) bool expr_is_valid_const_arg(&self, &Box<rustc_ast::Expr> expr) {
         switch(&expr.kind) {
             auto slice5 => {
-            switch(slice5) {
-                ast::ExprKind::Block(_, _) | ast::ExprKind::Lit(_) |
-                ast::ExprKind::IncludedBytes(..) => { return(true); }
-                _ => {}
-            }
-            switch(slice5) {
-                ast::ExprKind::Unary(ast::UnOp::Neg,
-                &auto expr) => {
-                return(matches!(expr.kind, ast::ExprKind::Lit(_)));
-            }
-                _ => {}
-            }
-            switch(&slice5) {
-                // We can only resolve single-segment paths at the moment, because multi-segment paths
-                // require type-checking: see `visit_generic_arg` in `src/librustc_resolve/late.rs`.
-                ast::ExprKind::Path(None,
-                &auto path_ref) => {
-                switch(path_ref.segments.as_slice()) {
-                    auto slice6 => {
-                    if(slice6.len() ==
-                        1) {
-                    auto segment = &slice6[0];
-                    if(segment.args.is_none()) {
-                    switch(slice5) {
-                        ast::ExprKind::Path(None, _) => { return(true); }
-                        _ => {}
+                switch(slice5) {
+                    ast::ExprKind::Block(_, _) | ast::ExprKind::Lit(_) |
+                        ast::ExprKind::IncludedBytes(..) => { return(true); }
+                    _ => {}
+                }
+                switch(slice5) {
+                    ast::ExprKind::Unary(ast::UnOp::Neg, &auto expr) => {
+                        return(matches!(expr.kind, ast::ExprKind::Lit(_)));
                     }
+                    _ => {}
                 }
+                switch(&slice5) {
+                    // We can only resolve single-segment paths at the moment, because multi-segment paths
+                    // require type-checking: see `visit_generic_arg` in `src/librustc_resolve/late.rs`.
+                    ast::ExprKind::Path(None, &auto path_ref) => {
+                        switch(path_ref.segments.as_slice()) {
+                            auto slice6 => {
+                                if(slice6.len() == 1) {
+                                    auto segment = &slice6[0];
+                                    if(segment.args.is_none()) {
+                                        switch(slice5) {
+                                            ast::ExprKind::Path(None, _) => { return(true); }
+                                            _ => {}
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
                 }
+                switch(slice5) {
+                    ast::ExprKind::ConstBlock(_) => {
+                        self.psess.gated_spans.gate(sym::gca_min_const_items, expr.span);
+                        return(true);
+                    }
+                    _ => {}
                 }
-                }
+                return(false);
             }
-                _ => {}
-            }
-            switch(slice5) {
-                ast::ExprKind::ConstBlock(_) => {
-                self.psess.gated_spans.gate(sym::gca_min_const_items,
-                    expr.span);
-                return(true);
-            }
-                _ => {}
-            }
-            return(false);
-        }
         }
     }
 
@@ -966,9 +929,9 @@ impl<'a> Parser<'a> {
     pub(super) PResult<'a, AnonConst> parse_const_arg(&mut self) {
         // Parse const argument.
         auto value = (self.token.kind ==
-                    token::OpenBrace => self.parse_expr_block(None,
-                        self.token.span,
-                        BlockCheckMode::Default)? else self.parse_unambiguous_unbraced_const_arg()?);
+            token::OpenBrace => self.parse_expr_block(None,
+                self.token.span,
+                BlockCheckMode::Default)? else self.parse_unambiguous_unbraced_const_arg()?);
         return(Ok(AnonConst { id = ast::DUMMY_NODE_ID, value }));
     }
 
@@ -983,20 +946,20 @@ impl<'a> Parser<'a> {
         Box<Expr>> parse_unambiguous_unbraced_const_arg(&mut self) {
         auto start = self.token.span;
         auto expr = self.parse_expr_res(Restrictions::CONST_EXPR).map_err((mut auto err) ->
-                        {
-                        err.span_label(start.shrink_to_lo(),
-                            "while parsing a const generic argument starting here");
-                        return(err);
-                    })?;
+            {
+                err.span_label(start.shrink_to_lo(),
+                    "while parsing a const generic argument starting here");
+                return(err);
+            })?;
         if(!self.expr_is_valid_const_arg(&expr)) {
-        return(Err(self.dcx().create_err(ConstGenericWithoutBraces {
-                        span = expr.span,
-                        sugg = ConstGenericWithoutBracesSugg {
-                            left = expr.span.shrink_to_lo(),
-                            right = expr.span.shrink_to_hi(),
-                        },
-                    })));
-    }
+            return(Err(self.dcx().create_err(ConstGenericWithoutBraces {
+                span = expr.span,
+                sugg = ConstGenericWithoutBracesSugg {
+                    left = expr.span.shrink_to_lo(),
+                    right = expr.span.shrink_to_hi(),
+                },
+            })));
+        }
 
         return(Ok(expr));
     }
@@ -1004,16 +967,12 @@ impl<'a> Parser<'a> {
     /// Parse a generic argument in a path segment.
     /// This does not include constraints, e.g., `Item = u8`, which is handled in `parse_angle_arg`.
     pub(super) PResult<'a,
-        Option<GenericArg>> parse_generic_arg(&mut self,
-        Option<&Generics> ty_generics) {
+        Option<GenericArg>> parse_generic_arg(&mut self, Option<&Generics> ty_generics) {
         self.recover_from_outer_attributes("generic arguments")?;
 
         auto start = self.token.span;
         auto hoisted7;
-            if(self.check_lifetime() &&
-                self.look_ahead(1,
-                    (auto t) ->
-                        !t.is_like_plus())) {
+        if(self.check_lifetime() && self.look_ahead(1, (auto t) -> !t.is_like_plus())) {
             // Parse lifetime argument.
             hoisted7 = GenericArg::Lifetime(self.expect_lifetime());
         } else if(self.check_const_arg()) {
@@ -1026,29 +985,28 @@ impl<'a> Parser<'a> {
             // input as a const expression in case we fail to parse a type. If we successfully
             // do so, we will report an error that it needs to be wrapped in braces.
             mut auto snapshot = None;
-            if(self.may_recover() &&
-                self.token.can_begin_expr()) {
-            snapshot = Some(self.create_snapshot_for_diagnostic());
-        }
+            if(self.may_recover() && self.token.can_begin_expr()) {
+                snapshot = Some(self.create_snapshot_for_diagnostic());
+            }
 
             switch(self.parse_ty()) {
                 Ok(auto ty) => { hoisted7 = GenericArg::Type(ty); }
                 Err(auto err) => {
-                switch(snapshot) {
-                    Some(auto snapshot) => {
-                    switch(self.recover_unbraced_const_arg_that_can_begin_ty(snapshot)) {
-                        Some(auto expr) => {
-                        return(Ok(Some(self.dummy_const_arg_needs_braces(err,
+                    switch(snapshot) {
+                        Some(auto snapshot) => {
+                            switch(self.recover_unbraced_const_arg_that_can_begin_ty(snapshot)) {
+                                Some(auto expr) => {
+                                    return(Ok(Some(self.dummy_const_arg_needs_braces(err,
                                         expr.span))));
-                    }
+                                }
+                                _ => {}
+                            }
+                        }
                         _ => {}
                     }
+                    // Try to recover from possible `const` arg without braces.
+                    return(self.recover_const_arg(start, err).map(Some));
                 }
-                    _ => {}
-                }
-                // Try to recover from possible `const` arg without braces.
-                return(self.recover_const_arg(start, err).map(Some));
-            }
             }
         } else if(self.token.is_keyword(kw::Const)) {
             return(self.recover_const_param_declaration(ty_generics));
@@ -1058,14 +1016,14 @@ impl<'a> Parser<'a> {
             auto snapshot = self.create_snapshot_for_diagnostic();
             switch(self.parse_expr_res(Restrictions::CONST_EXPR)) {
                 Ok(auto expr) => {
-                return(Ok(Some(self.dummy_const_arg_needs_braces(self.dcx().struct_span_err(expr.span,
-                                    "invalid const generic expression"), expr.span))));
-            }
+                    return(Ok(Some(self.dummy_const_arg_needs_braces(self.dcx().struct_span_err(expr.span,
+                        "invalid const generic expression"), expr.span))));
+                }
                 Err(auto err) => {
-                self.restore_snapshot(snapshot);
-                err.cancel();
-                return(Ok(None));
-            }
+                    self.restore_snapshot(snapshot);
+                    err.cancel();
+                    return(Ok(None));
+                }
             }
         } auto arg = hoisted7;
 
@@ -1079,58 +1037,53 @@ impl<'a> Parser<'a> {
     Result<(bool, Ident, Option<GenericArgs>),
         ()> get_ident_from_generic_arg(&self, &GenericArg gen_arg) {
         switch(gen_arg) {
-        GenericArg::Type(&auto ty) => {
-        {
-        switch(&ty.kind) {
-            ast::TyKind::Path(&auto qself,
-            &auto path) => {
-            if(qself.is_none()) {
-            switch(path.segments.as_slice()) {
-                auto slice9 => {
-                if(slice9.len() ==
-                    1) {
-                auto seg = &slice9[0];
-                return(Ok((false, seg.ident, seg.args.as_deref().cloned())));
+            GenericArg::Type(&auto ty) => {
+                {
+                    switch(&ty.kind) {
+                        ast::TyKind::Path(&auto qself, &auto path) => {
+                            if(qself.is_none()) {
+                                switch(path.segments.as_slice()) {
+                                    auto slice9 => {
+                                        if(slice9.len() == 1) {
+                                            auto seg = &slice9[0];
+                                            return(Ok((false, seg.ident, seg.args.as_deref().cloned())));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                    switch(&ty.kind) {
+                        ast::TyKind::TraitObject(&auto bounds, ast::TraitObjectSyntax::None) => {
+                            switch(bounds.as_slice()) {
+                                auto slice10 => {
+                                    if(slice10.len() == 1) {
+                                        switch(&slice10[0]) {
+                                            ast::GenericBound::Trait(&auto trait_ref) => {
+                                                if(trait_ref.modifiers ==
+                                                    ast::TraitBoundModifiers::NONE) {
+                                                    switch(trait_ref.trait_ref.path.segments.as_slice()) {
+                                                        auto slice11 => {
+                                                            if(slice11.len() == 1) {
+                                                                auto seg = &slice11[0];
+                                                                return(Ok((true, seg.ident, seg.args.as_deref().cloned())));
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            _ => {}
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                } matched8:
             }
-            }
-            }
-        }
-        }
             _ => {}
-        }
-        switch(&ty.kind) {
-            ast::TyKind::TraitObject(&auto bounds,
-            ast::TraitObjectSyntax::None) => {
-            switch(bounds.as_slice()) {
-                auto slice10 => {
-                if(slice10.len() ==
-                    1) {
-                switch(&slice10[0]) {
-                    ast::GenericBound::Trait(&auto trait_ref) => {
-                    if(trait_ref.modifiers ==
-                        ast::TraitBoundModifiers::NONE) {
-                    switch(trait_ref.trait_ref.path.segments.as_slice()) {
-                        auto slice11 => {
-                        if(slice11.len() ==
-                            1) {
-                        auto seg = &slice11[0];
-                        return(Ok((true, seg.ident, seg.args.as_deref().cloned())));
-                    }
-                    }
-                    }
-                }
-                }
-                    _ => {}
-                }
-            }
-            }
-            }
-        }
-            _ => {}
-        }
-    } matched8:
-    }
-        _ => {}
         }
         return(Err(()));
     }

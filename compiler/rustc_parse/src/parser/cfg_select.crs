@@ -1,8 +1,10 @@
-use rustc_ast::token;use rustc_ast::tokenstream::{TokenStream, TokenTree};
+use rustc_ast::token;
+use rustc_ast::tokenstream::{TokenStream, TokenTree};
 use rustc_ast::util::classify;
 use rustc_errors::PResult;
 
 use crate::exp;
+
 use crate::parser::{
     AttrWrapper, ForceCollect, Parser, Restrictions, Trailing, UsePreAttrPos,
 };
@@ -11,36 +13,33 @@ impl<'a> Parser<'a> {
     /// Parses the right-hand side of a `cfg_select!` branch,
     /// which can be either a braced block or an expression.
     pub PResult<'a, TokenStream> parse_cfg_select_branch_rhs(&mut self) {
-        if(self.token ==
-            token::OpenBrace) {
-        // Strip the outer '{' and '}'.
-        switch(self.parse_token_tree()) {
-            TokenTree::Token(..) => {
-                unreachable!("because the current token is a '{{'");
+        if(self.token == token::OpenBrace) {
+            // Strip the outer '{' and '}'.
+            switch(self.parse_token_tree()) {
+                TokenTree::Token(..) => {
+                    unreachable!("because the current token is a '{{'");
+                }
+                TokenTree::Delimited(.., auto tts) => {
+                    // Optionally end with a comma.
+                    auto _ = self.eat(exp!(Comma));
+                    return(Ok(tts));
+                }
             }
-            TokenTree::Delimited(..,
-            auto tts) => {
-            // Optionally end with a comma.
-            auto _ = self.eat(exp!(Comma));
-            return(Ok(tts));
         }
-        }
-    }
         auto attrs = AttrWrapper::empty(); // FIXME expressions with attributes can be supported here
         auto expr = self.collect_tokens(None, AttrWrapper::empty(),
-                    ForceCollect::Yes,
-                    (auto p, auto _empty_attrs) ->
-                        {
-                        return(p.parse_expr_res_after_attrs(Restrictions::STMT_EXPR,
-                                attrs).map(((auto expr, _)) ->
-                                (expr, Trailing::No, UsePreAttrPos::No)));
-                    })?;
+            ForceCollect::Yes,
+            (auto p, auto _empty_attrs) ->
+            {
+                return(p.parse_expr_res_after_attrs(Restrictions::STMT_EXPR,
+                    attrs).map(((auto expr, _)) -> (expr, Trailing::No, UsePreAttrPos::No)));
+            })?;
         if(!classify::expr_is_complete(&expr) &&
-                self.token != token::CloseBrace &&
+            self.token != token::CloseBrace &&
             self.token !=
-                token::Eof) {
-        self.expect(exp!(Comma))?;
-    } else { auto _ = self.eat(exp!(Comma)); }
+            token::Eof) {
+            self.expect(exp!(Comma))?;
+        } else { auto _ = self.eat(exp!(Comma)); }
         return(Ok(TokenStream::from_ast(&expr)));
     }
 }

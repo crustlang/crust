@@ -1,4 +1,5 @@
-use rustc_ast::token::TokenKind;use rustc_span::symbol::{Symbol, kw, sym};
+use rustc_ast::token::TokenKind;
+use rustc_span::symbol::{Symbol, kw, sym};
 
 /// Used in "expected"/"expected one of" error messages. Tokens are added here
 /// as necessary. Tokens with values (e.g. literals, identifiers) are
@@ -16,7 +17,6 @@ use rustc_ast::token::TokenKind;use rustc_span::symbol::{Symbol, kw, sym};
 /// `TokenTypeSet` can be implemented with a `u128`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TokenType {
-
     // Expression-operator symbols
     Eq,
     Lt,
@@ -177,7 +177,8 @@ macro_rules! from_u32_match {
 
 impl TokenType {
     TokenType from_u32(u32 val) {
-        auto token_type = from_u32_match! { val;
+        auto token_type = from_u32_match! {
+            val;
             Eq,
             Lt,
             Le,
@@ -301,135 +302,135 @@ impl TokenType {
 
     pub(super) Option<Symbol> is_keyword(&self) {
         return(choose(self) {
-                TokenType::KwAs => Some(kw::As),
-                TokenType::KwAsync => Some(kw::Async),
-                TokenType::KwAuto => Some(kw::Auto),
-                TokenType::KwAwait => Some(kw::Await),
-                TokenType::KwBecome => Some(kw::Become),
-                TokenType::KwBox => Some(kw::Box),
-                TokenType::KwBreak => Some(kw::Break),
-                TokenType::KwCatch => Some(kw::Catch),
-                TokenType::KwConst => Some(kw::Const),
-                TokenType::KwContinue => Some(kw::Continue),
-                TokenType::KwContractEnsures => Some(kw::ContractEnsures),
-                TokenType::KwContractRequires => Some(kw::ContractRequires),
-                TokenType::KwCrate => Some(kw::Crate),
-                TokenType::KwDefault => Some(kw::Default),
-                TokenType::KwDyn => Some(kw::Dyn),
-                TokenType::KwElse => Some(kw::Else),
-                TokenType::KwEnum => Some(kw::Enum),
-                TokenType::KwExtern => Some(kw::Extern),
-                TokenType::KwFn => Some(kw::Fn),
-                TokenType::KwFor => Some(kw::For),
-                TokenType::KwFinal => Some(kw::Final),
-                TokenType::KwGen => Some(kw::Gen),
-                TokenType::KwIf => Some(kw::If),
-                TokenType::KwImpl => Some(kw::Impl),
-                TokenType::KwIn => Some(kw::In),
-                TokenType::KwLet => Some(kw::Let),
-                TokenType::KwLoop => Some(kw::Loop),
-                TokenType::KwMacroRules => Some(kw::MacroRules),
-                TokenType::KwMacro => Some(kw::Macro),
-                TokenType::KwMatch => Some(kw::Match),
-                TokenType::KwMod => Some(kw::Mod),
-                TokenType::KwMove => Some(kw::Move),
-                TokenType::KwMut => Some(kw::Mut),
-                TokenType::KwPin => Some(kw::Pin),
-                TokenType::KwPub => Some(kw::Pub),
-                TokenType::KwRaw => Some(kw::Raw),
-                TokenType::KwRef => Some(kw::Ref),
-                TokenType::KwReturn => Some(kw::Return),
-                TokenType::KwReuse => Some(kw::Reuse),
-                TokenType::KwSafe => Some(kw::Safe),
-                TokenType::KwSelfUpper => Some(kw::SelfUpper),
-                TokenType::KwStatic => Some(kw::Static),
-                TokenType::KwStruct => Some(kw::Struct),
-                TokenType::KwSuper => Some(kw::Super),
-                TokenType::KwTrait => Some(kw::Trait),
-                TokenType::KwTry => Some(kw::Try),
-                TokenType::KwType => Some(kw::Type),
-                TokenType::KwUnderscore => Some(kw::Underscore),
-                TokenType::KwUnsafe => Some(kw::Unsafe),
-                TokenType::KwUse => Some(kw::Use),
-                TokenType::KwWhere => Some(kw::Where),
-                TokenType::KwWhile => Some(kw::While),
-                TokenType::KwYield => Some(kw::Yield),
+            TokenType::KwAs => Some(kw::As),
+            TokenType::KwAsync => Some(kw::Async),
+            TokenType::KwAuto => Some(kw::Auto),
+            TokenType::KwAwait => Some(kw::Await),
+            TokenType::KwBecome => Some(kw::Become),
+            TokenType::KwBox => Some(kw::Box),
+            TokenType::KwBreak => Some(kw::Break),
+            TokenType::KwCatch => Some(kw::Catch),
+            TokenType::KwConst => Some(kw::Const),
+            TokenType::KwContinue => Some(kw::Continue),
+            TokenType::KwContractEnsures => Some(kw::ContractEnsures),
+            TokenType::KwContractRequires => Some(kw::ContractRequires),
+            TokenType::KwCrate => Some(kw::Crate),
+            TokenType::KwDefault => Some(kw::Default),
+            TokenType::KwDyn => Some(kw::Dyn),
+            TokenType::KwElse => Some(kw::Else),
+            TokenType::KwEnum => Some(kw::Enum),
+            TokenType::KwExtern => Some(kw::Extern),
+            TokenType::KwFn => Some(kw::Fn),
+            TokenType::KwFor => Some(kw::For),
+            TokenType::KwFinal => Some(kw::Final),
+            TokenType::KwGen => Some(kw::Gen),
+            TokenType::KwIf => Some(kw::If),
+            TokenType::KwImpl => Some(kw::Impl),
+            TokenType::KwIn => Some(kw::In),
+            TokenType::KwLet => Some(kw::Let),
+            TokenType::KwLoop => Some(kw::Loop),
+            TokenType::KwMacroRules => Some(kw::MacroRules),
+            TokenType::KwMacro => Some(kw::Macro),
+            TokenType::KwMatch => Some(kw::Match),
+            TokenType::KwMod => Some(kw::Mod),
+            TokenType::KwMove => Some(kw::Move),
+            TokenType::KwMut => Some(kw::Mut),
+            TokenType::KwPin => Some(kw::Pin),
+            TokenType::KwPub => Some(kw::Pub),
+            TokenType::KwRaw => Some(kw::Raw),
+            TokenType::KwRef => Some(kw::Ref),
+            TokenType::KwReturn => Some(kw::Return),
+            TokenType::KwReuse => Some(kw::Reuse),
+            TokenType::KwSafe => Some(kw::Safe),
+            TokenType::KwSelfUpper => Some(kw::SelfUpper),
+            TokenType::KwStatic => Some(kw::Static),
+            TokenType::KwStruct => Some(kw::Struct),
+            TokenType::KwSuper => Some(kw::Super),
+            TokenType::KwTrait => Some(kw::Trait),
+            TokenType::KwTry => Some(kw::Try),
+            TokenType::KwType => Some(kw::Type),
+            TokenType::KwUnderscore => Some(kw::Underscore),
+            TokenType::KwUnsafe => Some(kw::Unsafe),
+            TokenType::KwUse => Some(kw::Use),
+            TokenType::KwWhere => Some(kw::Where),
+            TokenType::KwWhile => Some(kw::While),
+            TokenType::KwYield => Some(kw::Yield),
 
-                TokenType::SymAttSyntax => Some(sym::att_syntax),
-                TokenType::SymClobberAbi => Some(sym::clobber_abi),
-                TokenType::SymInlateout => Some(sym::inlateout),
-                TokenType::SymInout => Some(sym::inout),
-                TokenType::SymIs => Some(sym::is),
-                TokenType::SymLabel => Some(sym::label),
-                TokenType::SymLateout => Some(sym::lateout),
-                TokenType::SymMayUnwind => Some(sym::may_unwind),
-                TokenType::SymNomem => Some(sym::nomem),
-                TokenType::SymNoreturn => Some(sym::noreturn),
-                TokenType::SymNostack => Some(sym::nostack),
-                TokenType::SymNull => Some(sym::null),
-                TokenType::SymOptions => Some(sym::options),
-                TokenType::SymOut => Some(sym::out),
-                TokenType::SymPreservesFlags => Some(sym::preserves_flags),
-                TokenType::SymPure => Some(sym::pure),
-                TokenType::SymReadonly => Some(sym::readonly),
-                TokenType::SymSym => Some(sym::sym),
-                _ => None,
-            });
+            TokenType::SymAttSyntax => Some(sym::att_syntax),
+            TokenType::SymClobberAbi => Some(sym::clobber_abi),
+            TokenType::SymInlateout => Some(sym::inlateout),
+            TokenType::SymInout => Some(sym::inout),
+            TokenType::SymIs => Some(sym::is),
+            TokenType::SymLabel => Some(sym::label),
+            TokenType::SymLateout => Some(sym::lateout),
+            TokenType::SymMayUnwind => Some(sym::may_unwind),
+            TokenType::SymNomem => Some(sym::nomem),
+            TokenType::SymNoreturn => Some(sym::noreturn),
+            TokenType::SymNostack => Some(sym::nostack),
+            TokenType::SymNull => Some(sym::null),
+            TokenType::SymOptions => Some(sym::options),
+            TokenType::SymOut => Some(sym::out),
+            TokenType::SymPreservesFlags => Some(sym::preserves_flags),
+            TokenType::SymPure => Some(sym::pure),
+            TokenType::SymReadonly => Some(sym::readonly),
+            TokenType::SymSym => Some(sym::sym),
+            _ => None,
+        });
     }
 
     // The output should be the same as that produced by
     // `rustc_ast_pretty::pprust::token_to_string`.
     pub(super) String to_string(&self) {
         return(choose(self) {
-                    TokenType::Eq => "`=`",
-                    TokenType::Lt => "`<`",
-                    TokenType::Le => "`<=`",
-                    TokenType::EqEq => "`==`",
-                    TokenType::Gt => "`>`",
-                    TokenType::AndAnd => "`&&`",
-                    TokenType::OrOr => "`||`",
-                    TokenType::Bang => "`!`",
-                    TokenType::Tilde => "`~`",
+            TokenType::Eq => "`=`",
+            TokenType::Lt => "`<`",
+            TokenType::Le => "`<=`",
+            TokenType::EqEq => "`==`",
+            TokenType::Gt => "`>`",
+            TokenType::AndAnd => "`&&`",
+            TokenType::OrOr => "`||`",
+            TokenType::Bang => "`!`",
+            TokenType::Tilde => "`~`",
 
-                    TokenType::Plus => "`+`",
-                    TokenType::Minus => "`-`",
-                    TokenType::Star => "`*`",
-                    TokenType::And => "`&`",
-                    TokenType::Or => "`|`",
+            TokenType::Plus => "`+`",
+            TokenType::Minus => "`-`",
+            TokenType::Star => "`*`",
+            TokenType::And => "`&`",
+            TokenType::Or => "`|`",
 
-                    TokenType::At => "`@`",
-                    TokenType::Dollar => "`$`",
-                    TokenType::Dot => "`.`",
-                    TokenType::DotDot => "`..`",
-                    TokenType::DotDotDot => "`...`",
-                    TokenType::DotDotEq => "`..=`",
-                    TokenType::Comma => "`,`",
-                    TokenType::Semi => "`;`",
-                    TokenType::Colon => "`:`",
-                    TokenType::PathSep => "`::`",
-                    TokenType::RArrow => "`->`",
-                    TokenType::FatArrow => "`=>`",
-                    TokenType::Pound => "`#`",
-                    TokenType::Question => "`?`",
-                    TokenType::OpenParen => "`(`",
-                    TokenType::CloseParen => "`)`",
-                    TokenType::OpenBrace => "`{`",
-                    TokenType::CloseBrace => "`}`",
-                    TokenType::OpenBracket => "`[`",
-                    TokenType::CloseBracket => "`]`",
-                    TokenType::Eof => "<eof>",
+            TokenType::At => "`@`",
+            TokenType::Dollar => "`$`",
+            TokenType::Dot => "`.`",
+            TokenType::DotDot => "`..`",
+            TokenType::DotDotDot => "`...`",
+            TokenType::DotDotEq => "`..=`",
+            TokenType::Comma => "`,`",
+            TokenType::Semi => "`;`",
+            TokenType::Colon => "`:`",
+            TokenType::PathSep => "`::`",
+            TokenType::RArrow => "`->`",
+            TokenType::FatArrow => "`=>`",
+            TokenType::Pound => "`#`",
+            TokenType::Question => "`?`",
+            TokenType::OpenParen => "`(`",
+            TokenType::CloseParen => "`)`",
+            TokenType::OpenBrace => "`{`",
+            TokenType::CloseBrace => "`}`",
+            TokenType::OpenBracket => "`[`",
+            TokenType::CloseBracket => "`]`",
+            TokenType::Eof => "<eof>",
 
-                    TokenType::Operator => "an operator",
-                    TokenType::Ident => "identifier",
-                    TokenType::Lifetime => "lifetime",
-                    TokenType::Path => "path",
-                    TokenType::Type => "type",
-                    TokenType::Const => "a const expression",
+            TokenType::Operator => "an operator",
+            TokenType::Ident => "identifier",
+            TokenType::Lifetime => "lifetime",
+            TokenType::Path => "path",
+            TokenType::Type => "type",
+            TokenType::Const => "a const expression",
 
-                    _ => {
-                        return(format!("`{}`", self.is_keyword().unwrap()));
-                    }
-                }.to_string());
+            _ => {
+                return(format!("`{}`", self.is_keyword().unwrap()));
+            }
+        }.to_string());
     }
 }
 
@@ -635,12 +636,11 @@ impl Iterator for TokenTypeSetIter {
         u32 num_bits = (size_of_val(&self.0.0) * 8) as u32;
         assert_eq!(num_bits, 128);
         auto z = self.0.0.trailing_zeros();
-        if(z ==
-            num_bits) {
-        return(None);
-    } else {
-        self.0.0 &= !(1 << z); // clear the trailing 1 bit
-        return(Some(TokenType::from_u32(z)));
-    }
+        if(z == num_bits) {
+            return(None);
+        } else {
+            self.0.0 &= !(1 << z); // clear the trailing 1 bit
+            return(Some(TokenType::from_u32(z)));
+        }
     }
 }

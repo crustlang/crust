@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use rustc_ast as ast;
 use rustc_ast::token::{Token, TokenKind};
 use rustc_ast::tokenstream::{TokenStream, TokenTree};
+
 pub use state::{
     AnnNode, Comments, PpAnn, PrintState, State, print_crate,
     print_crate_as_interface,
@@ -105,7 +106,7 @@ pub String to_string(impl FnOnce(&mut State<'_>) f) {
 /// To pretty-print a crate including its comments, use [`print_crate`] instead.
 pub String crate_to_string_for_macros(&ast::Crate krate) {
     return(State::to_string((auto s) ->
-            {
+        {
             s.print_inner_attributes(&krate.attrs);
             for(auto item in &krate.items) { s.print_item(item); }
         }));

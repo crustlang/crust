@@ -4,22 +4,27 @@ use rustc_ast::token::NtPatKind::*;
 use rustc_ast::token::{self, IdentKind, MetaVarKind, Token};
 use rustc_ast::util::parser::ExprPrecedence;
 use rustc_ast::visit::{self, Visitor};
+
 use rustc_ast::{
     self as ast, Arm, AttrVec, BindingMode, ByRef, Expr, ExprKind, Guard,
     LocalKind, MacCall, Mutability, Pat, PatField, PatFieldsRest, PatKind,
     Path, QSelf, RangeEnd, RangeSyntax, Stmt, StmtKind, Ty,
 };
+
 use rustc_ast_pretty::pprust;
 use rustc_errors::{Applicability, Diag, DiagArgValue, PResult, StashKey};
+
 use rustc_span::{
     BytePos, ErrorGuaranteed, Ident, ParentlessSpan, Span, Spanned, kw,
     respan, sym,
 };
+
 use thin_vec::{ThinVec, thin_vec};
 
 use super::{
     ForceCollect, Parser, PathStyle, Restrictions, Trailing, UsePreAttrPos,
 };
+
 use crate::diagnostics::{
     self, AmbiguousRangePattern, AtDotDotInStructPattern, AtInStructPattern,
     DotDotDotForRemainingFields, DotDotDotRangeToPatternNotAllowed,
@@ -36,6 +41,7 @@ use crate::diagnostics::{
     UnexpectedParenInRangePatSugg, UnexpectedVertVertBeforeFunctionParam,
     UnexpectedVertVertInPattern, WrapInParens,
 };
+
 use crate::parser::expr::{DestructuredFloat, could_be_unclosed_char_literal};
 use crate::{exp, maybe_recover_from_interpolated_ty_qpath};
 
@@ -46,12 +52,12 @@ impl Expected {
     // FIXME(#100717): migrate users of this to proper localization
     &'static str to_string_or_fallback(Option<Expected> expected) {
         return(choose(expected) {
-                Some(Expected::ParameterName) => "parameter name",
-                Some(Expected::ArgumentName) => "argument name",
-                Some(Expected::Identifier) => "identifier",
-                Some(Expected::BindingPattern) => "binding pattern",
-                None => "pattern",
-            });
+            Some(Expected::ParameterName) => "parameter name",
+            Some(Expected::ArgumentName) => "argument name",
+            Some(Expected::Identifier) => "identifier",
+            Some(Expected::BindingPattern) => "binding pattern",
+            None => "pattern",
+        });
     }
 }
 
@@ -74,7 +80,6 @@ pub enum CommaRecoveryMode { LikelyTuple, EitherTupleOrPipe, }
 /// emitting duplicate diagnostics.
 #[derive(Debug, Clone, Copy)]
 variant EatOrResult {
-
     /// We recovered from a trailing vert.
     TrailingVert,
 
@@ -101,24 +106,23 @@ impl<'a> Parser<'a> {
         auto pat = self.parse_pat_no_top_guard(expected, rc, ra, rt)?;
 
         if(self.eat_keyword(exp!(If))) {
-        auto hoisted1;
+            auto hoisted1;
             require auto guard = self.eat_metavar_guard() {
-            hoisted1 = guard;
-        } else {
-            auto leading_if_span = self.prev_token.span;
-            auto cond = self.parse_expr()?;
-            auto cond_span = cond.span;
-            hoisted1 = Box::new(Guard {
+                hoisted1 = guard;
+            } else {
+                auto leading_if_span = self.prev_token.span;
+                auto cond = self.parse_expr()?;
+                auto cond_span = cond.span;
+                hoisted1 = Box::new(Guard {
                     cond = *cond,
                     span_with_leading_if = leading_if_span.to(cond_span),
                 });
-        } auto guard = hoisted1;
+            } auto guard = hoisted1;
 
-        self.psess.gated_spans.gate(sym::guard_patterns,
-            guard.span_with_leading_if);
-        auto span = pat.span.to(guard.span());
-        return(Ok(self.mk_pat(span, PatKind::Guard(Box::new(pat), guard))));
-    } else { return(Ok(pat)); }
+            self.psess.gated_spans.gate(sym::guard_patterns, guard.span_with_leading_if);
+            auto span = pat.span.to(guard.span());
+            return(Ok(self.mk_pat(span, PatKind::Guard(Box::new(pat), guard))));
+        } else { return(Ok(pat)); }
     }
 
     /// Parses a pattern.
@@ -145,70 +149,61 @@ impl<'a> Parser<'a> {
         Pat> parse_pat_no_top_guard(&mut self, Option<Expected> expected,
         RecoverComma rc, RecoverColon ra, CommaRecoveryMode rt) {
         return(self.parse_pat_no_top_guard_inner(expected, rc, ra, rt,
-                None).map(((auto pat, _)) -> pat));
+            None).map(((auto pat, _)) -> pat));
     }
 
     /// Returns the pattern and a bool indicating whether we recovered from a trailing vert (true =
     /// recovered).
     PResult<'a,
-        (Pat,
-        bool)> parse_pat_no_top_guard_inner(&mut self,
+        (Pat, bool)> parse_pat_no_top_guard_inner(&mut self,
         Option<Expected> expected, RecoverComma rc, RecoverColon ra,
         CommaRecoveryMode rt, Option<PatternLocation> syntax_loc) {
         // Keep track of whether we recovered from a trailing vert so that we can avoid duplicated
         // suggestions (which bothers rustfix).
         //
         // Allow a '|' before the pats (RFCs 1925, 2530, and 2535).
-        (auto leading_vert_span,
-            mut auto trailing_vert) = choose(self.eat_or_separator(None)) {
-                    EatOrResult::AteOr => (Some(self.prev_token.span), false),
-                    EatOrResult::TrailingVert => (None, true),
-                    EatOrResult::None => (None, false),
-                };
+        (auto leading_vert_span, mut auto trailing_vert) = choose(self.eat_or_separator(None)) {
+            EatOrResult::AteOr => (Some(self.prev_token.span), false),
+            EatOrResult::TrailingVert => (None, true),
+            EatOrResult::None => (None, false),
+        };
 
         // Parse the first pattern (`p_0`).
-        mut auto first_pat = choose(self.parse_pat_no_top_alt(expected,
-                        syntax_loc)) {
-                    Ok(auto pat) => pat,
-                    Err(auto err) if self.token.is_reserved_ident() &&
-                            !self.token.is_keyword(kw::In) &&
-                        !self.token.is_keyword(kw::If) => {
+        mut auto first_pat = choose(self.parse_pat_no_top_alt(expected, syntax_loc)) {
+            Ok(auto pat) => pat,
+            Err(auto err) if self.token.is_reserved_ident() &&
+                !self.token.is_keyword(kw::In) &&
+                !self.token.is_keyword(kw::If) => {
                     err.emit();
                     self.bump();
                     yield self.mk_pat(self.token.span, PatKind::Wild);
                 }
-                    Err(auto err) => { return(Err(err)); }
-                };
-        if(rc == RecoverComma::Yes &&
-            !first_pat.could_be_never_pattern()) {
-        self.maybe_recover_unexpected_comma(first_pat.span, rt)?;
-    }
+            Err(auto err) => { return(Err(err)); }
+        };
+        if(rc == RecoverComma::Yes && !first_pat.could_be_never_pattern()) {
+            self.maybe_recover_unexpected_comma(first_pat.span, rt)?;
+        }
 
         // If the next token is not a `|`,
         // this is not an or-pattern and we should exit here.
-        if(!self.check(exp!(Or)) &&
-            self.token !=
-                token::OrOr) {
-        // If we parsed a leading `|` which should be gated,
-        // then we should really gate the leading `|`.
-        // This complicated procedure is done purely for diagnostics UX.
+        if(!self.check(exp!(Or)) && self.token != token::OrOr) {
+            // If we parsed a leading `|` which should be gated,
+            // then we should really gate the leading `|`.
+            // This complicated procedure is done purely for diagnostics UX.
 
-        // Check if the user wrote `foo:bar` instead of `foo::bar`.
-        if(ra == RecoverColon::Yes &&
-            token::Colon ==
-                self.token.kind) {
-        first_pat = self.recover_colon_colon_in_pat_typo(first_pat, expected);
-    }
-        require auto leading_vert_span = leading_vert_span {
-        // If there was a leading vert, treat this as an or-pattern. This improves
-        // diagnostics.
-        auto span = leading_vert_span.to(self.prev_token.span);
-        return(Ok((self.mk_pat(span, PatKind::Or(thin_vec![first_pat])),
-                    trailing_vert)));
-    }
+            // Check if the user wrote `foo:bar` instead of `foo::bar`.
+            if(ra == RecoverColon::Yes && token::Colon == self.token.kind) {
+                first_pat = self.recover_colon_colon_in_pat_typo(first_pat, expected);
+            }
+            require auto leading_vert_span = leading_vert_span {
+                // If there was a leading vert, treat this as an or-pattern. This improves
+                // diagnostics.
+                auto span = leading_vert_span.to(self.prev_token.span);
+                return(Ok((self.mk_pat(span, PatKind::Or(thin_vec![first_pat])), trailing_vert)));
+            }
 
-        return(Ok((first_pat, trailing_vert)));
-    }
+            return(Ok((first_pat, trailing_vert)));
+        }
 
         // Parse the patterns `p_1 | ... | p_n` where `n > 0`.
         auto lo = leading_vert_span.unwrap_or(first_pat.span);
@@ -217,24 +212,24 @@ impl<'a> Parser<'a> {
             switch(self.eat_or_separator(Some(lo))) {
                 EatOrResult::AteOr => {}
                 EatOrResult::None => { break; }
-                EatOrResult::TrailingVert => { trailing_vert = true; break; }
+                EatOrResult::TrailingVert => {
+                    trailing_vert = true;
+                    break;
+                }
             }
-            auto pat = self.parse_pat_no_top_alt(expected,
-                            syntax_loc).map_err((mut auto err) ->
-                            {
-                            err.span_label(lo, WHILE_PARSING_OR_MSG);
-                            return(err);
-                        })?;
-            if(rc == RecoverComma::Yes &&
-                !pat.could_be_never_pattern()) {
-            self.maybe_recover_unexpected_comma(pat.span, rt)?;
-        }
+            auto pat = self.parse_pat_no_top_alt(expected, syntax_loc).map_err((mut auto err) ->
+                {
+                    err.span_label(lo, WHILE_PARSING_OR_MSG);
+                    return(err);
+                })?;
+            if(rc == RecoverComma::Yes && !pat.could_be_never_pattern()) {
+                self.maybe_recover_unexpected_comma(pat.span, rt)?;
+            }
             pats.push(pat);
         }
         auto or_pattern_span = lo.to(self.prev_token.span);
 
-        return(Ok((self.mk_pat(or_pattern_span, PatKind::Or(pats)),
-                trailing_vert)));
+        return(Ok((self.mk_pat(or_pattern_span, PatKind::Or(pats)), trailing_vert)));
     }
 
     /// Parse a pattern and (maybe) a `Colon` in positions where a pattern may be followed by a
@@ -246,62 +241,59 @@ impl<'a> Parser<'a> {
     /// The return value represents the parsed pattern and `true` if a `Colon` was parsed (`false`
     /// otherwise).
     pub(super) PResult<'a,
-        (Box<Pat>,
-        bool)> parse_pat_before_ty(&mut self, Option<Expected> expected,
+        (Box<Pat>, bool)> parse_pat_before_ty(&mut self, Option<Expected> expected,
         RecoverComma rc, PatternLocation syntax_loc) {
         // We use `parse_pat_allow_top_alt` regardless of whether we actually want top-level
         // or-patterns so that we can detect when a user tries to use it. This allows us to print a
         // better error message.
-        (auto pat,
-            auto trailing_vert) = self.parse_pat_no_top_guard_inner(expected,
-                    rc, RecoverColon::No, CommaRecoveryMode::LikelyTuple,
-                    Some(syntax_loc))?;
+        (auto pat, auto trailing_vert) = self.parse_pat_no_top_guard_inner(expected,
+            rc, RecoverColon::No, CommaRecoveryMode::LikelyTuple,
+            Some(syntax_loc))?;
         auto pat = Box::new(pat);
         auto colon = self.eat(exp!(Colon));
 
         switch(&pat.kind) {
-        PatKind::Or(&auto pats) => {
-        auto span = pat.span;
-        auto sub;
-            {
-            switch(&pats[..]) {
-                auto slice3 => {
-                if(slice3.len() ==
-                    1) {
-                auto span = span.with_hi(span.lo() + BytePos(1));
-                sub =
-                    Some(TopLevelOrPatternNotAllowedSugg::RemoveLeadingVert {
+            PatKind::Or(&auto pats) => {
+                auto span = pat.span;
+                auto sub;
+                {
+                    switch(&pats[..]) {
+                        auto slice3 => {
+                            if(slice3.len() == 1) {
+                                auto span = span.with_hi(span.lo() + BytePos(1));
+                                sub =
+                                    Some(TopLevelOrPatternNotAllowedSugg::RemoveLeadingVert {
+                                        span,
+                                    });
+                                goto matched2;
+                            }
+                        }
+                    }
+                    {
+                        sub = Some(TopLevelOrPatternNotAllowedSugg::WrapInParens {
                             span,
+                            suggestion = WrapInParens {
+                                lo = span.shrink_to_lo(),
+                                hi = span.shrink_to_hi(),
+                            },
                         });
-                goto matched2;
-            }
-            }
-            }
-            {
-            sub = Some(TopLevelOrPatternNotAllowedSugg::WrapInParens {
-                    span,
-                    suggestion = WrapInParens {
-                        lo = span.shrink_to_lo(),
-                        hi = span.shrink_to_hi(),
-                    },
-                });
-        }
-        } matched2:
+                    }
+                } matched2:
 
-        auto err = self.dcx().create_err(choose(syntax_loc) {
-                        PatternLocation::LetBinding => {
+                auto err = self.dcx().create_err(choose(syntax_loc) {
+                    PatternLocation::LetBinding => {
                         yield TopLevelOrPatternNotAllowed::LetBinding { span, sub };
                     }
-                        PatternLocation::FunctionParameter => {
+                    PatternLocation::FunctionParameter => {
                         yield TopLevelOrPatternNotAllowed::FunctionParameter {
                             span,
                             sub,
                         };
                     }
-                    });
-        if(trailing_vert) { err.delay_as_bug(); } else { err.emit(); }
-    }
-        _ => {}
+                });
+                if(trailing_vert) { err.delay_as_bug(); } else { err.emit(); }
+            }
+            _ => {}
         }
         return(Ok((pat, colon)));
     }
@@ -317,11 +309,11 @@ impl<'a> Parser<'a> {
         // a leading `||` probably doesn't indicate an or-pattern attempt, so we handle that
         // separately.
         if(self.token.kind is token::OrOr) {
-        self.dcx().emit_err(UnexpectedVertVertBeforeFunctionParam {
+            self.dcx().emit_err(UnexpectedVertVertBeforeFunctionParam {
                 span = self.token.span,
             });
-        self.bump();
-    }
+            self.bump();
+        }
 
         return(self.parse_pat_before_ty(Some(Expected::ParameterName),
             RecoverComma::No, PatternLocation::FunctionParameter));
@@ -331,19 +323,18 @@ impl<'a> Parser<'a> {
     /// If instead a `||` token is encountered, recover and pretend we parsed `|`.
     EatOrResult eat_or_separator(&mut self, Option<Span> lo) {
         if(self.recover_trailing_vert(lo)) {
-        return(EatOrResult::TrailingVert);
-    } else if(self.token.kind ==
-            token::OrOr) {
-        // Found `||`; Recover and pretend we parsed `|`.
-        self.dcx().emit_err(UnexpectedVertVertInPattern {
+            return(EatOrResult::TrailingVert);
+        } else if(self.token.kind == token::OrOr) {
+            // Found `||`; Recover and pretend we parsed `|`.
+            self.dcx().emit_err(UnexpectedVertVertInPattern {
                 span = self.token.span,
                 start = lo,
             });
-        self.bump();
-        return(EatOrResult::AteOr);
-    } else if(self.eat(exp!(Or))) {
-        return(EatOrResult::AteOr);
-    } else { return(EatOrResult::None); }
+            self.bump();
+            return(EatOrResult::AteOr);
+        } else if(self.eat(exp!(Or))) {
+            return(EatOrResult::AteOr);
+        } else { return(EatOrResult::None); }
     }
 
     /// Recover if `|` or `||` is the current token and we have one of the
@@ -355,36 +346,34 @@ impl<'a> Parser<'a> {
     /// is an illegal parse. However, the user's intent is less clear in that case.
     bool recover_trailing_vert(&mut self, Option<Span> lo) {
         auto is_end_ahead = self.look_ahead(1,  // e.g. `a | => 0,`.
-                // e.g. `a | if expr`.
-                // e.g. `let a | = 0`.
-                // e.g. `let a |;`.
-                // e.g. `let a | :`.
-                // e.g. `let (a |,)`.
-                // e.g. `let [a | ]`.
-                // e.g. `let (a | )`.
-                // e.g. `let A { f: a | }`.
-                (auto token) ->
-                    {
-                    return(matches!(
-                &token.uninterpolate().kind,
-                token::FatArrow // e.g. `a | => 0,`.
-                | token::Ident(kw::If, token::IdentKind::Normal | token::IdentKind::ForcedKeyword) // e.g. `a | if expr`.
-                | token::Eq // e.g. `let a | = 0`.
-                | token::Semi // e.g. `let a |;`.
-                | token::Colon // e.g. `let a | :`.
-                | token::Comma // e.g. `let (a |,)`.
-                | token::CloseBracket // e.g. `let [a | ]`.
-                | token::CloseParen // e.g. `let (a | )`.
-                | token::CloseBrace // e.g. `let A { f: a | }`.
-            ));
-                });
+            // e.g. `a | if expr`.
+            // e.g. `let a | = 0`.
+            // e.g. `let a |;`.
+            // e.g. `let a | :`.
+            // e.g. `let (a |,)`.
+            // e.g. `let [a | ]`.
+            // e.g. `let (a | )`.
+            // e.g. `let A { f: a | }`.
+            (auto token) ->
+            {
+                return(matches!(
+                    &token.uninterpolate().kind,
+                    token::FatArrow // e.g. `a | => 0,`.
+                    | token::Ident(kw::If, token::IdentKind::Normal | token::IdentKind::ForcedKeyword) // e.g. `a | if expr`.
+                    | token::Eq // e.g. `let a | = 0`.
+                    | token::Semi // e.g. `let a |;`.
+                    | token::Colon // e.g. `let a | :`.
+                    | token::Comma // e.g. `let (a |,)`.
+                    | token::CloseBracket // e.g. `let [a | ]`.
+                    | token::CloseParen // e.g. `let (a | )`.
+                    | token::CloseBrace // e.g. `let A { f: a | }`.
+                ));
+            });
         switch((is_end_ahead, &self.token.kind)) {
-            (true,
-            token::Or |
-            token::OrOr) => {
-            // A `|` or possibly `||` token shouldn't be here. Ban it.
-            auto token = pprust::token_to_string(&self.token);
-            self.dcx().emit_err(TrailingVertNotAllowed {
+            (true, token::Or | token::OrOr) => {
+                // A `|` or possibly `||` token shouldn't be here. Ban it.
+                auto token = pprust::token_to_string(&self.token);
+                self.dcx().emit_err(TrailingVertNotAllowed {
                     span = self.token.span,
                     start = lo,
                     suggestion = TrailingVertSuggestion {
@@ -394,9 +383,9 @@ impl<'a> Parser<'a> {
                     token,
                     note_double_vert = self.token.kind == token::OrOr,
                 });
-            self.bump();
-            return(true);
-        }
+                self.bump();
+                return(true);
+            }
             _ => { return(false); }
         }
     }
@@ -412,58 +401,55 @@ impl<'a> Parser<'a> {
     /// Only the end bound is spanned in this case, and this function has no idea if there was a `..=` before `pat_span`, hence the parameter.
     ///
     /// This function returns `Some` if a trailing expression was recovered, and said expression's span.
-    #[must_use =
-    "the pattern must be discarded as `PatKind::Err` if this function returns Some"]
-    Option<(ErrorGuaranteed,
-        Span)> maybe_recover_trailing_expr(&mut self, Span pat_span,
+    #[must_use = "the pattern must be discarded as `PatKind::Err` if this function returns Some"]
+    Option<(ErrorGuaranteed, Span)> maybe_recover_trailing_expr(&mut self, Span pat_span,
         bool is_end_bound) {
-        if(self.prev_token.is_keyword(kw::Underscore) ||
-            !self.may_recover()) {
-        // Don't recover anything after an `_` or if recovery is disabled.
-        return(None);
-    }
+        if(self.prev_token.is_keyword(kw::Underscore) || !self.may_recover()) {
+            // Don't recover anything after an `_` or if recovery is disabled.
+            return(None);
+        }
 
         // Returns `true` iff `token` is an unsuffixed integer.
         auto is_one_tuple_index = (&Self _, &Token token) ->
-                {
+            {
                 use token::{Lit, LitKind};
 
                 return(matches!(
-                token.kind,
-                token::Literal(Lit { kind: LitKind::Integer, symbol: _, suffix: None })
-            ));
+                    token.kind,
+                    token::Literal(Lit { kind: LitKind::Integer, symbol: _, suffix: None })
+                ));
             };
         // Returns `true` iff `token` is an unsuffixed `x.y` float.
         auto is_two_tuple_indexes = (&Self this, &Token token) ->
-                {
+            {
                 use token::{Lit, LitKind};
 
                 {
-                switch(token.kind) {
-                    token::Literal(Lit {
-                    kind = LitKind::Float, auto symbol, suffix = None
-                    }) => {
-                    switch(this.break_up_float(symbol, token.span)) {
-                        DestructuredFloat::MiddleDot(..) => { return(true); }
+                    switch(token.kind) {
+                        token::Literal(Lit {
+                            kind = LitKind::Float, auto symbol, suffix = None
+                        }) => {
+                            switch(this.break_up_float(symbol, token.span)) {
+                                DestructuredFloat::MiddleDot(..) => { return(true); }
+                                _ => {}
+                            }
+                        }
                         _ => {}
                     }
+                    { return(false); }
                 }
-                    _ => {}
-                }
-                { return(false); }
-            }
             };
 
         // Check for `.hello` or `.0`.
         auto has_dot_expr = self.check_noexpect(&token::Dot) &&  // `.`
-                self.look_ahead(1,  // `hello`
-                    // `0`
-                    // `0.0`
-                    (auto tok) ->
-                        {
-                        return(tok.is_ident() || is_one_tuple_index(&self, &tok) ||
-                            is_two_tuple_indexes(&self, &tok));
-                    });
+            self.look_ahead(1,  // `hello`
+                // `0`
+                // `0.0`
+                (auto tok) ->
+                {
+                    return(tok.is_ident() || is_one_tuple_index(&self, &tok) ||
+                        is_two_tuple_indexes(&self, &tok));
+                });
 
         // Check for operators.
         // `|` is excluded as it is used in pattern alternatives and lambdas,
@@ -472,21 +458,20 @@ impl<'a> Parser<'a> {
         // `[]` is excluded as `a[]` isn't an expression and should be recovered as `a, []` (cf. `tests/ui/parser/pat-lt-bracket-7.rs`),
         // `as` is included for type casts
         auto has_trailing_operator = matches!(
-                self.token.kind,
-                token::Plus | token::Minus | token::Star | token::Slash | token::Percent
-                | token::Caret | token::And | token::Shl | token::Shr // excludes `Or`
-            )
-                        || self.token == token::Question ||
-                    (self.token == token::OpenBracket &&
-                            self.look_ahead(1, (auto t) -> *t != token::CloseBracket)) ||
-                 // excludes `[]`
-                self.token.is_keyword(kw::As);
+            self.token.kind,
+            token::Plus | token::Minus | token::Star | token::Slash | token::Percent
+            | token::Caret | token::And | token::Shl | token::Shr // excludes `Or`
+        )
+            || self.token == token::Question ||
+            (self.token == token::OpenBracket &&
+                self.look_ahead(1, (auto t) -> *t != token::CloseBracket)) ||
+        // excludes `[]`
+            self.token.is_keyword(kw::As);
 
-        if(!has_dot_expr &&
-            !has_trailing_operator) {
-        // Nothing to recover here.
-        return(None);
-    }
+        if(!has_dot_expr && !has_trailing_operator) {
+            // Nothing to recover here.
+            return(None);
+        }
 
         // Let's try to parse an expression to emit a better diagnostic.
         mut auto snapshot = self.create_snapshot_for_diagnostic();
@@ -494,40 +479,39 @@ impl<'a> Parser<'a> {
 
         // Parse `?`, `.f`, `(arg0, arg1, ...)` or `[expr]` until they've all been eaten.
         require auto expr = snapshot.parse_expr_dot_or_call_with(AttrVec::new(),
-                    self.mk_expr(pat_span,
-                        ExprKind::Dummy), // equivalent to transforming the parsed pattern into an `Expr`
-                    pat_span).map_err((auto err) ->
-                    err.cancel()) else {
-            // We got a trailing method/operator, but that wasn't an expression.
-            return(None);
-        }
+            self.mk_expr(pat_span,
+                ExprKind::Dummy), // equivalent to transforming the parsed pattern into an `Expr`
+            pat_span).map_err((auto err) -> err.cancel()) else {
+                // We got a trailing method/operator, but that wasn't an expression.
+                return(None);
+            }
 
         // Parse an associative expression such as `+ expr`, `% expr`, ...
         // Assignments, ranges and `|` are disabled by [`Restrictions::IS_PAT`].
         auto expr = choose(snapshot.parse_expr_assoc_rest(Bound::Unbounded,
-                    false,
-                    expr).map_err((auto err) ->
-                    err.cancel())) { Ok((auto expr,
-            _)) => expr, _ => {
-            // We got a trailing method/operator, but that wasn't an expression.
-            return(None);
-        } };
+            false,
+            expr).map_err((auto err) -> err.cancel())) {
+            Ok((auto expr, _)) => expr, _ => {
+                // We got a trailing method/operator, but that wasn't an expression.
+                return(None);
+            }
+        };
 
         // We got a valid expression.
         self.restore_snapshot(snapshot);
         self.restrictions.remove(Restrictions::IS_PAT);
 
         auto is_bound = is_end_bound ||
-                    // is_start_bound: either `..` or `)..`
-                    self.token.is_range_separator() ||
-                self.token == token::CloseParen &&
-                    self.look_ahead(1, Token::is_range_separator);
+        // is_start_bound: either `..` or `)..`
+            self.token.is_range_separator() ||
+            self.token == token::CloseParen &&
+            self.look_ahead(1, Token::is_range_separator);
 
         auto span = expr.span;
         mut auto diag = self.dcx().create_err(UnexpectedExpressionInPattern {
-                    span,
-                    is_bound,
-                });
+            span,
+            is_bound,
+        });
         // The unexpected expr's precedence. Not used directly in the error message, but
         // needed for the stashing of this error to work correctly. We store a `u32` rather
         // than an `ExprPrecedence` to avoid having to impl `IntoDiagArg` for
@@ -539,12 +523,11 @@ impl<'a> Parser<'a> {
 
     /// Called by [`Parser::parse_stmt_without_recovery`], used to add statement-aware subdiagnostics to the errors stashed
     /// by [`Parser::maybe_recover_trailing_expr`].
-    pub(super) void maybe_augment_stashed_expr_in_pats_with_suggestions(&mut self,
-        &Stmt stmt) {
+    pub(super) void maybe_augment_stashed_expr_in_pats_with_suggestions(&mut self, &Stmt stmt) {
         if(self.dcx().has_errors().is_none()) {
-        // No need to walk the statement if there's no stashed errors.
-        return;
-    }
+            // No need to walk the statement if there's no stashed errors.
+            return;
+        }
 
         struct PatVisitor<'a> {
             /// `self`
@@ -577,7 +560,6 @@ impl<'a> Parser<'a> {
 
                     // It's kinda hard to guess what the user intended, so don't make suggestions.
 
-
                     // help: use an arm guard `if val == expr`
                     // FIXME(guard_patterns): suggest this regardless of a match arm.
 
@@ -586,10 +568,9 @@ impl<'a> Parser<'a> {
 
                     // Are parentheses required around the old guard?
 
-
                     // help: extract the expr into a `const VAL: _ = expr`
                     (auto err) ->
-                        {
+                    {
                         err.span.replace(stash_span, expr_span);
                         auto sm = self.parser.psess.source_map();
                         auto stmt = self.stmt;
@@ -599,70 +580,69 @@ impl<'a> Parser<'a> {
                             return;
                         }
                         switch(&stmt.kind) {
-                        StmtKind::Let(&auto local) => {
-                        switch(&local.kind) {
-                            LocalKind::Decl | LocalKind::Init(_) => { return; }
-                            LocalKind::InitElse(_, _) => {}
-                        }
-                    }
-                        _ => {}
+                            StmtKind::Let(&auto local) => {
+                                switch(&local.kind) {
+                                    LocalKind::Decl | LocalKind::Init(_) => { return; }
+                                    LocalKind::InitElse(_, _) => {}
+                                }
+                            }
+                            _ => {}
                         }
                         switch(&self.arm) {
-                        Some(&auto arm) if !is_range_bound => {
-                        (auto ident,
-                            auto ident_span) = choose(self.field) {
+                            Some(&auto arm) if !is_range_bound => {
+                                (auto ident, auto ident_span) = choose(self.field) {
                                     Some(auto field) => {
-                                    yield (field.ident.to_string(),
-                                        field.ident.span.to(expr_span));
-                                }
+                                        yield (field.ident.to_string(),
+                                            field.ident.span.to(expr_span));
+                                    }
                                     None => ("val".to_owned(), expr_span),
                                 };
-                        auto expr = choose(&err.args["expr_precedence"]) {
+                                auto expr = choose(&err.args["expr_precedence"]) {
                                     DiagArgValue::Number(&auto expr_precedence) => {
-                                    yield (*expr_precedence <=
+                                        yield (*expr_precedence <=
                                             ExprPrecedence::Compare as
-                                                i32 => format!("({expr})") else format!("{expr}"));
-                                }
+                                            i32 => format!("({expr})") else format!("{expr}"));
+                                    }
                                     _ => unreachable!(),
                                 };
-                        switch(&arm.guard) {
-                            None => {
-                            err.subdiagnostic(UnexpectedExpressionInPatternSugg::CreateGuard {
-                                    ident_span,
-                                    pat_hi = arm.pat.span.shrink_to_hi(),
-                                    ident,
-                                    expr,
-                                });
-                        }
-                            Some(&auto guard) => {
-                            auto wrap_guard = guard.cond.precedence() <=
-                                    ExprPrecedence::LAnd;
-                            err.subdiagnostic(UnexpectedExpressionInPatternSugg::UpdateGuard {
-                                    ident_span,
-                                    guard_lo = (wrap_guard => Some(guard.span().shrink_to_lo()) else None),
-                                    guard_hi = guard.span().shrink_to_hi(),
-                                    guard_hi_paren = (wrap_guard => ")" else ""),
-                                    ident,
-                                    expr,
-                                });
-                        }
-                        }
-                    }
-                        _ => {}
+                                switch(&arm.guard) {
+                                    None => {
+                                        err.subdiagnostic(UnexpectedExpressionInPatternSugg::CreateGuard {
+                                            ident_span,
+                                            pat_hi = arm.pat.span.shrink_to_hi(),
+                                            ident,
+                                            expr,
+                                        });
+                                    }
+                                    Some(&auto guard) => {
+                                        auto wrap_guard = guard.cond.precedence() <=
+                                            ExprPrecedence::LAnd;
+                                        err.subdiagnostic(UnexpectedExpressionInPatternSugg::UpdateGuard {
+                                            ident_span,
+                                            guard_lo = (wrap_guard => Some(guard.span().shrink_to_lo()) else None),
+                                            guard_hi = guard.span().shrink_to_hi(),
+                                            guard_hi_paren = (wrap_guard => ")" else ""),
+                                            ident,
+                                            expr,
+                                        });
+                                    }
+                                }
+                            }
+                            _ => {}
                         }
                         if(!line_lo.overlaps(expr_span)) {
-                        auto ident = choose(self.field) {
-                                    Some(auto field) => field.ident.as_str().to_uppercase(),
-                                    None => "VAL".to_owned(),
-                                };
-                        err.subdiagnostic(UnexpectedExpressionInPatternSugg::Const {
+                            auto ident = choose(self.field) {
+                                Some(auto field) => field.ident.as_str().to_uppercase(),
+                                None => "VAL".to_owned(),
+                            };
+                            err.subdiagnostic(UnexpectedExpressionInPatternSugg::Const {
                                 stmt_lo = line_lo,
                                 ident_span = expr_span,
                                 expr,
                                 ident,
                                 indentation,
                             });
-                    }
+                        }
                     });
             }
         }
@@ -684,32 +664,28 @@ impl<'a> Parser<'a> {
                 switch(&p.kind) {
                     // Base expression
                     PatKind::Err(_) |
-                    PatKind::Expr(_) => {
-                    return(self.maybe_add_suggestions_then_emit(p.span, p.span,
-                        false));
-                }
+                        PatKind::Expr(_) => {
+                            return(self.maybe_add_suggestions_then_emit(p.span, p.span, false));
+                        }
 
                     // Sub-patterns
                     // FIXME: this doesn't work with recursive subpats (`&mut &mut <err>`)
                     PatKind::Ref(&auto subpat, _,
-                    _) if matches!(subpat.kind, PatKind::Err(_) | PatKind::Expr(_)) => {
-                    return(self.maybe_add_suggestions_then_emit(subpat.span,
-                        p.span, false));
-                }
+                        _) if matches!(subpat.kind, PatKind::Err(_) | PatKind::Expr(_)) => {
+                            return(self.maybe_add_suggestions_then_emit(subpat.span,
+                                p.span, false));
+                        }
 
                     // Sub-expressions
-                    PatKind::Range(&auto start, &auto end,
-                    _) => {
-                    require &auto start = start {
-                    self.maybe_add_suggestions_then_emit(start.span, start.span,
-                        true);
-                }
+                    PatKind::Range(&auto start, &auto end, _) => {
+                        require &auto start = start {
+                            self.maybe_add_suggestions_then_emit(start.span, start.span, true);
+                        }
 
-                    require &auto end = end {
-                    self.maybe_add_suggestions_then_emit(end.span, end.span,
-                        true);
-                }
-                }
+                        require &auto end = end {
+                            self.maybe_add_suggestions_then_emit(end.span, end.span, true);
+                        }
+                    }
 
                     // Walk continuation
                     _ => { return(visit::walk_pat(self, p)); }
@@ -719,25 +695,24 @@ impl<'a> Parser<'a> {
 
         // Starts the visit.
         PatVisitor {
-                parser = self,
-                stmt,
-                arm = None,
-                field = None,
-            }.visit_stmt(stmt);
+            parser = self,
+            stmt,
+            arm = None,
+            field = None,
+        }.visit_stmt(stmt);
     }
 
     Option<Pat> eat_metavar_pat(&mut self) {
         // Must try both kinds of pattern nonterminals.
         require auto pat = self.eat_metavar_seq_with_matcher((auto mv_kind) ->
-                matches!(mv_kind, MetaVarKind::Pat(PatParam { .. })),
+            matches!(mv_kind, MetaVarKind::Pat(PatParam { .. })),
             (auto this) ->
-                this.parse_pat_no_top_alt(None,
-                    None)) {
-        return(Some(pat));
-    } else {
+            this.parse_pat_no_top_alt(None, None)) {
+            return(Some(pat));
+        } else {
             require auto pat = self.eat_metavar_seq(MetaVarKind::Pat(PatWithOr),
                 (auto this) ->
-                    {
+                {
                     return(this.parse_pat_no_top_guard(None, RecoverComma::No,
                         RecoverColon::No, CommaRecoveryMode::EitherTupleOrPipe));
                 }) { return(Some(pat)); } else { return(None); }
@@ -757,52 +732,46 @@ impl<'a> Parser<'a> {
         if(self.token.is_keyword(kw::Let) &&
             self.look_ahead(1,
                 (auto tok) ->
-                    {
+                {
                     return(tok.can_begin_pattern(token::NtPatKind::PatParam {
-                            inferred = false,
-                        }));
+                        inferred = false,
+                    }));
                 })) {
-        self.bump();
-        // Trim extra space after the `let`
-        auto span = lo.with_hi(self.token.span.lo());
-        self.dcx().emit_err(RemoveLet { span = lo, suggestion = span });
-        lo = self.token.span;
-    }
+            self.bump();
+            // Trim extra space after the `let`
+            auto span = lo.with_hi(self.token.span.lo());
+            self.dcx().emit_err(RemoveLet { span = lo, suggestion = span });
+            lo = self.token.span;
+        }
 
         auto hoisted4;
-            if(self.check(exp!(And)) ||
-                self.token ==
-                    token::AndAnd) {
+        if(self.check(exp!(And)) || self.token == token::AndAnd) {
             hoisted4 = self.parse_pat_deref(expected)?;
         } else if(self.check(exp!(OpenParen))) {
             hoisted4 = self.parse_pat_tuple_or_parens(syntax_loc)?;
         } else if(self.check(exp!(OpenBracket))) {
             // Parse `[pat, pat,...]` as a slice pattern.
-            (auto pats,
-                _) = self.parse_delim_comma_seq(exp!(OpenBracket),
-                        exp!(CloseBracket),
-                        (auto p) ->
-                            {
-                            return(p.parse_pat_allow_top_guard(None, RecoverComma::No,
-                                RecoverColon::No, CommaRecoveryMode::EitherTupleOrPipe));
-                        })?;
+            (auto pats, _) = self.parse_delim_comma_seq(exp!(OpenBracket),
+                exp!(CloseBracket),
+                (auto p) ->
+                {
+                    return(p.parse_pat_allow_top_guard(None, RecoverComma::No,
+                        RecoverColon::No, CommaRecoveryMode::EitherTupleOrPipe));
+                })?;
             hoisted4 = PatKind::Slice(pats);
-        } else if(self.check(exp!(DotDot)) &&
-                !self.is_pat_range_end_start(1)) {
+        } else if(self.check(exp!(DotDot)) && !self.is_pat_range_end_start(1)) {
             // A rest pattern `..`.
             self.bump(); // `..`
             hoisted4 = PatKind::Rest;
-        } else if(self.check(exp!(DotDotDot)) &&
-                !self.is_pat_range_end_start(1)) {
+        } else if(self.check(exp!(DotDotDot)) && !self.is_pat_range_end_start(1)) {
             hoisted4 = self.recover_dotdotdot_rest_pat(lo, expected);
         } else {
-                require auto form = self.parse_range_end() {
+            require auto form = self.parse_range_end() {
                 hoisted4 = self.parse_pat_range_to(form)?; // `..=X`, `...X`, or `..X`.
             } else {
-                    if(self.eat(exp!(Bang))) {
+                if(self.eat(exp!(Bang))) {
                     // Parse `!`
-                    self.psess.gated_spans.gate(sym::never_patterns,
-                        self.prev_token.span);
+                    self.psess.gated_spans.gate(sym::never_patterns, self.prev_token.span);
                     hoisted4 = PatKind::Never;
                 } else if(self.eat_keyword(exp!(Underscore))) {
                     // Parse `_`
@@ -811,33 +780,31 @@ impl<'a> Parser<'a> {
                     hoisted4 = self.parse_pat_ident_mut()?;
                 } else if(self.eat_keyword(exp!(Ref))) {
                     if(self.check_keyword(exp!(Box))) {
-                    // Suggest `box ref`.
-                    auto span = self.prev_token.span.to(self.token.span);
-                    self.bump();
-                    self.dcx().emit_err(SwitchRefBoxOrder { span });
-                }
+                        // Suggest `box ref`.
+                        auto span = self.prev_token.span.to(self.token.span);
+                        self.bump();
+                        self.dcx().emit_err(SwitchRefBoxOrder { span });
+                    }
                     // Parse ref ident @ pat / ref mut ident @ pat / ref pin const|mut ident @ pat
                     (auto pinned, auto mutbl) = self.parse_pin_and_mut();
                     hoisted4 = self.parse_pat_ident(BindingMode(ByRef::Yes(pinned,
-                                    mutbl), Mutability::Not), syntax_loc)?;
+                        mutbl), Mutability::Not), syntax_loc)?;
                 } else if(self.eat_keyword(exp!(Box))) {
                     hoisted4 = self.parse_pat_box()?;
                 } else if(self.check_inline_const(0)) {
                     // Parse `const pat`
-                    auto const_expr = self.parse_const_block(lo.to(self.token.span),
-                                true)?;
+                    auto const_expr = self.parse_const_block(lo.to(self.token.span), true)?;
 
                     require auto re = self.parse_range_end() {
-                    hoisted4 = self.parse_pat_range_begin_with(const_expr, re)?;
-                } else { hoisted4 = PatKind::Expr(const_expr); }
+                        hoisted4 = self.parse_pat_range_begin_with(const_expr, re)?;
+                    } else { hoisted4 = PatKind::Expr(const_expr); }
                 } else if(self.eat_forced_keyword_noexpect(kw::Deref)) {
                     self.expect(exp!(OpenParen))?;
                     auto pat = ast::PatKind::Deref(Box::new(self.parse_pat_allow_top_guard(None,
-                                        RecoverComma::Yes, RecoverColon::Yes,
-                                        CommaRecoveryMode::LikelyTuple)?));
+                        RecoverComma::Yes, RecoverColon::Yes,
+                        CommaRecoveryMode::LikelyTuple)?));
                     self.expect(exp!(CloseParen))?;
-                    self.psess.gated_spans.gate(sym::internal_syntax,
-                        lo.to(self.token.span));
+                    self.psess.gated_spans.gate(sym::internal_syntax, lo.to(self.token.span));
                     hoisted4 = pat;
                 } else if(
                     // Don't eagerly error on semantically invalid tokens when matching
@@ -845,17 +812,15 @@ impl<'a> Parser<'a> {
                     // semantically valid. For attribute/derive proc macros this is not the
                     // case, so doing the recovery for them is fine.
                     self.can_be_ident_pat() ||
-                        (self.is_lit_bad_ident().is_some() &&
-                                self.may_recover())) {
+                    (self.is_lit_bad_ident().is_some() && self.may_recover())) {
                     // Parse `ident @ pat`
                     // This can give false positives and parse nullary enums,
                     // they are dealt with later in resolve.
-                    hoisted4 = self.parse_pat_ident(BindingMode::NONE,
-                            syntax_loc)?;
+                    hoisted4 = self.parse_pat_ident(BindingMode::NONE, syntax_loc)?;
                 } else if(self.is_start_of_pat_with_path()) {
                     // Parse pattern starting with a path
                     auto hoisted5;
-                        if(self.eat_lt()) {
+                    if(self.eat_lt()) {
                         // Parse a qualified path
                         (auto qself, auto path) = self.parse_qpath(PathStyle::Pat)?;
                         hoisted5 = (Some(qself), path);
@@ -865,85 +830,81 @@ impl<'a> Parser<'a> {
                     } (auto qself, auto path) = hoisted5;
                     auto span = lo.to(self.prev_token.span);
 
-                    if(qself.is_none() &&
-                        self.check(exp!(Bang))) {
-                    hoisted4 = self.parse_pat_mac_invoc(path)?;
-                } else {
-                        require auto form = self.parse_range_end() {
-                        auto begin = self.mk_expr(span,
-                                ExprKind::Path(qself, path));
-                        hoisted4 = self.parse_pat_range_begin_with(begin, form)?;
+                    if(qself.is_none() && self.check(exp!(Bang))) {
+                        hoisted4 = self.parse_pat_mac_invoc(path)?;
                     } else {
+                        require auto form = self.parse_range_end() {
+                            auto begin = self.mk_expr(span, ExprKind::Path(qself, path));
+                            hoisted4 = self.parse_pat_range_begin_with(begin, form)?;
+                        } else {
                             hoisted4 = (self.check(exp!(OpenBrace)) => self.parse_pat_struct(qself,
-                                        path)? else (self.check(exp!(OpenParen)) => self.parse_pat_tuple_struct(qself,
-                                            path)? else choose(self.maybe_recover_trailing_expr(span,
-                                                false)) {
-                                            Some((auto guar, _)) => PatKind::Err(guar),
-                                            None => PatKind::Path(qself, path),
-                                        }));
+                                path)? else (self.check(exp!(OpenParen)) => self.parse_pat_tuple_struct(qself,
+                                    path)? else choose(self.maybe_recover_trailing_expr(span,
+                                        false)) {
+                                        Some((auto guar, _)) => PatKind::Err(guar),
+                                        None => PatKind::Path(qself, path),
+                                    }));
                         }
                     }
                 } else {
-                        switch(self.token.lifetime()) {
-                        Some((auto lt, IdentKind::Normal)) if 
+                    switch(self.token.lifetime()) {
+                        Some((auto lt, IdentKind::Normal)) if
                         // In pattern position, we're totally fine with using "next token isn't colon"
                         // as a heuristic. We could probably just always try to recover if it's a lifetime,
                         // because we never have `'a: label {}` in a pattern position anyways, but it does
                         // keep us from suggesting something like `let 'a: Ty = ..` => `let 'a': Ty = ..`
-                        could_be_unclosed_char_literal(lt) && !self.look_ahead(1,
+                            could_be_unclosed_char_literal(lt) && !self.look_ahead(1,
                                 (auto token) ->
-                                    token.kind ==
-                                        token::Colon) => {
-                        // Recover a `'a` as a `'a'` literal
-                        auto lt = self.expect_lifetime();
-                        (auto lit,
-                            _) = self.recover_unclosed_char(lt.ident,
-                                Parser::mk_token_lit_char,
-                                (auto self_) ->
-                                    {
-                                    auto expected = Expected::to_string_or_fallback(expected);
-                                    auto msg = format!(
-                        "expected {}, found {}",
-                        expected,
-                        super::token_descr(&self_.token)
-                    );
-                                    return(self_.dcx().struct_span_err(self_.token.span,
-                                            msg).with_span_label(self_.token.span,
-                                        format!("expected {expected}")));
-                                });
-                        hoisted4 = PatKind::Expr(self.mk_expr(lo,
-                                ExprKind::Lit(lit)));
-                    }
+                                token.kind ==
+                                token::Colon) => {
+                                    // Recover a `'a` as a `'a'` literal
+                                    auto lt = self.expect_lifetime();
+                                    (auto lit, _) = self.recover_unclosed_char(lt.ident,
+                                        Parser::mk_token_lit_char,
+                                        (auto self_) ->
+                                        {
+                                            auto expected = Expected::to_string_or_fallback(expected);
+                                            auto msg = format!(
+                                                "expected {}, found {}",
+                                                expected,
+                                                super::token_descr(&self_.token)
+                                            );
+                                            return(self_.dcx().struct_span_err(self_.token.span,
+                                                msg).with_span_label(self_.token.span,
+                                                    format!("expected {expected}")));
+                                        });
+                                    hoisted4 = PatKind::Expr(self.mk_expr(lo, ExprKind::Lit(lit)));
+                                }
                         _ => {
-                        // Try to parse everything else as literal with optional minus
-                        switch(self.parse_literal_maybe_minus()) {
-                            Ok(auto begin) => {
-                            auto begin = self.maybe_recover_trailing_expr(begin.span,
-                                            false).map(((auto guar, auto sp)) ->
+                            // Try to parse everything else as literal with optional minus
+                            switch(self.parse_literal_maybe_minus()) {
+                                Ok(auto begin) => {
+                                    auto begin = self.maybe_recover_trailing_expr(begin.span,
+                                        false).map(((auto guar, auto sp)) ->
                                             self.mk_expr_err(sp, guar)).unwrap_or(begin);
 
-                            hoisted4 = choose(self.parse_range_end()) {
-                                    Some(auto form) => self.parse_pat_range_begin_with(begin,
+                                    hoisted4 = choose(self.parse_range_end()) {
+                                        Some(auto form) => self.parse_pat_range_begin_with(begin,
                                             form)?,
-                                    None => PatKind::Expr(begin),
-                                };
-                        }
-                            Err(auto err) => {
-                                return(self.fatal_unexpected_non_pat(err, expected));
+                                        None => PatKind::Expr(begin),
+                                    };
+                                }
+                                Err(auto err) => {
+                                    return(self.fatal_unexpected_non_pat(err, expected));
+                                }
                             }
                         }
                     }
-                        }
-                    }
                 }
-            } auto pat = hoisted4;
+            }
+        } auto pat = hoisted4;
 
         mut auto pat = self.mk_pat(lo.to(self.prev_token.span), pat);
 
         pat = self.maybe_recover_from_bad_qpath(pat)?;
         if(self.eat_noexpect(&token::At)) {
-        pat = self.recover_intersection_pat(pat)?;
-    }
+            pat = self.recover_intersection_pat(pat)?;
+        }
 
         if(!allow_range_pat) { self.ban_pat_range_if_ambiguous(&pat); }
 
@@ -952,28 +913,27 @@ impl<'a> Parser<'a> {
 
     /// Recover from a typoed `...` pattern that was encountered
     /// Ref: Issue #70388
-    PatKind recover_dotdotdot_rest_pat(&mut self, Span lo,
-        Option<Expected> expected) {
+    PatKind recover_dotdotdot_rest_pat(&mut self, Span lo, Option<Expected> expected) {
         // A typoed rest pattern `...`.
         self.bump(); // `...`
 
         if(expected is Some(Expected::ParameterName)) {
-        // We have `...` in a closure argument, likely meant to be var-arg, which aren't
-        // supported in closures (#146489).
-        return(PatKind::Err(self.dcx().emit_err(DotDotDotRestPattern {
-                    span = lo,
-                    suggestion = None,
-                    var_args = Some(()),
-                })));
-    } else {
-        // The user probably mistook `...` for a rest pattern `..`.
-        self.dcx().emit_err(DotDotDotRestPattern {
+            // We have `...` in a closure argument, likely meant to be var-arg, which aren't
+            // supported in closures (#146489).
+            return(PatKind::Err(self.dcx().emit_err(DotDotDotRestPattern {
+                span = lo,
+                suggestion = None,
+                var_args = Some(()),
+            })));
+        } else {
+            // The user probably mistook `...` for a rest pattern `..`.
+            self.dcx().emit_err(DotDotDotRestPattern {
                 span = lo,
                 suggestion = Some(lo),
                 var_args = None,
             });
-        return(PatKind::Rest);
-    }
+            return(PatKind::Rest);
+        }
     }
 
     /// Try to recover the more general form `intersect ::= $pat_lhs @ $pat_rhs`.
@@ -994,30 +954,29 @@ impl<'a> Parser<'a> {
         auto whole_span = lhs.span.to(rhs.span);
 
         switch(&mut rhs.kind) {
-        PatKind::Ident(_, _, &mut auto sub @
-        None) => {
-        // The user inverted the order, so help them fix that.
-        auto lhs_span = lhs.span;
-        // Move the LHS into the RHS as a subpattern.
-        // The RHS is now the full pattern.
-        *sub = Some(Box::new(lhs));
+            PatKind::Ident(_, _, &mut auto sub @ None) => {
+                // The user inverted the order, so help them fix that.
+                auto lhs_span = lhs.span;
+                // Move the LHS into the RHS as a subpattern.
+                // The RHS is now the full pattern.
+                *sub = Some(Box::new(lhs));
 
-        self.dcx().emit_err(PatternOnWrongSideOfAt {
-                whole_span,
-                whole_pat = pprust::pat_to_string(&rhs),
-                pattern = lhs_span,
-                binding = rhs.span,
-            });
-    }
-        _ => {
-        // The special case above doesn't apply so we may have e.g. `A(x) @ B(y)`.
-        rhs.kind = PatKind::Wild;
-        self.dcx().emit_err(ExpectedBindingLeftOfAt {
-                whole_span,
-                lhs = lhs.span,
-                rhs = rhs.span,
-            });
-    }
+                self.dcx().emit_err(PatternOnWrongSideOfAt {
+                    whole_span,
+                    whole_pat = pprust::pat_to_string(&rhs),
+                    pattern = lhs_span,
+                    binding = rhs.span,
+                });
+            }
+            _ => {
+                // The special case above doesn't apply so we may have e.g. `A(x) @ B(y)`.
+                rhs.kind = PatKind::Wild;
+                self.dcx().emit_err(ExpectedBindingLeftOfAt {
+                    whole_span,
+                    lhs = lhs.span,
+                    rhs = rhs.span,
+                });
+            }
         }
         rhs.span = whole_span;
         return(Ok(rhs));
@@ -1027,19 +986,19 @@ impl<'a> Parser<'a> {
     void ban_pat_range_if_ambiguous(&self, &Pat pat) {
         switch(pat.kind) {
             PatKind::Range(.., Spanned {
-            node = RangeEnd::Included(RangeSyntax::DotDotDot), ..
+                node = RangeEnd::Included(RangeSyntax::DotDotDot), ..
             }) => { return; }
             PatKind::Range(..) => {}
             _ => { return; }
         }
 
         self.dcx().emit_err(AmbiguousRangePattern {
-                span = pat.span,
-                suggestion = ParenRangeSuggestion {
-                    lo = pat.span.shrink_to_lo(),
-                    hi = pat.span.shrink_to_hi(),
-                },
-            });
+            span = pat.span,
+            suggestion = ParenRangeSuggestion {
+                lo = pat.span.shrink_to_lo(),
+                hi = pat.span.shrink_to_hi(),
+            },
+        });
     }
 
     /// Parse `&pat` / `&mut pat` / `&pin const pat` / `&pin mut pat`.
@@ -1047,17 +1006,16 @@ impl<'a> Parser<'a> {
         PatKind> parse_pat_deref(&mut self, Option<Expected> expected) {
         self.expect_and()?;
         switch(self.token.lifetime()) {
-        Some((auto lifetime,
-        _)) => {
-        self.bump(); // `'a`
+            Some((auto lifetime, _)) => {
+                self.bump(); // `'a`
 
-        self.dcx().emit_err(UnexpectedLifetimeInPattern {
-                span = self.prev_token.span,
-                symbol = lifetime.name,
-                suggestion = self.prev_token.span.until(self.token.span),
-            });
-    }
-        _ => {}
+                self.dcx().emit_err(UnexpectedLifetimeInPattern {
+                    span = self.prev_token.span,
+                    symbol = lifetime.name,
+                    suggestion = self.prev_token.span.until(self.token.span),
+                });
+            }
+            _ => {}
         }
         (auto pinned, auto mutbl) = self.parse_pin_and_mut();
         auto subpat = self.parse_pat_with_range_pat(false, expected, None)?;
@@ -1066,8 +1024,7 @@ impl<'a> Parser<'a> {
 
     /// Parse a tuple or parenthesis pattern.
     PResult<'a,
-        PatKind> parse_pat_tuple_or_parens(&mut self,
-        Option<PatternLocation> syntax_loc) {
+        PatKind> parse_pat_tuple_or_parens(&mut self, Option<PatternLocation> syntax_loc) {
         auto open_paren = self.token.span;
 
         // The index, the span of the `:` and the type of every element written
@@ -1077,133 +1034,126 @@ impl<'a> Parser<'a> {
         mut Vec<(usize, Span, Box<Ty>)> tys = Vec::new();
         mut auto index = 0;
 
-        (auto fields,
-            auto trailing_comma) = self.parse_paren_comma_seq(
-                    // Recover from an inline `: <ty>` type annotation. We only do this
-                    // when there is whitespace after the colon, so that `(a:b)` keeps
-                    // the existing "maybe write a path separator here" (`a::b`)
-                    // suggestion, which is the more likely intent when the two are
-                    // written next to each other.
-                    // eat the `:`
-                    (auto p) ->
-                        {
-                        auto pat = p.parse_pat_allow_top_guard(None,
-                                    RecoverComma::No, RecoverColon::No,
-                                    CommaRecoveryMode::LikelyTuple)?;
-                        if(p.may_recover() &&
-                            p.token ==
-                                token::Colon) {
-                        switch(p.token.span) {
-                            auto colon => {
-                            if(p.look_ahead(1,
-                                (auto next) ->
-                                    next.span.lo() >
-                                        colon.hi())) {
-                            p.bump();
-                            tys.push((index, colon, p.parse_ty()?));
-                        }
-                        }
+        (auto fields, auto trailing_comma) = self.parse_paren_comma_seq(
+            // Recover from an inline `: <ty>` type annotation. We only do this
+            // when there is whitespace after the colon, so that `(a:b)` keeps
+            // the existing "maybe write a path separator here" (`a::b`)
+            // suggestion, which is the more likely intent when the two are
+            // written next to each other.
+            // eat the `:`
+            (auto p) ->
+            {
+                auto pat = p.parse_pat_allow_top_guard(None,
+                    RecoverComma::No, RecoverColon::No,
+                    CommaRecoveryMode::LikelyTuple)?;
+                if(p.may_recover() && p.token == token::Colon) {
+                    switch(p.token.span) {
+                        auto colon => {
+                            if(p.look_ahead(1, (auto next) -> next.span.lo() > colon.hi())) {
+                                p.bump();
+                                tys.push((index, colon, p.parse_ty()?));
+                            }
                         }
                     }
-                        index += 1;
-                        return(Ok(pat));
-                    })?;
+                }
+                index += 1;
+                return(Ok(pat));
+            })?;
 
         // If any element carried an inline type annotation then this is the
         // invalid `(a: bool, b: u8)` form; report it and suggest the correct
         // spelling where we can. Either way, continue on with the type
         // annotations stripped.
         if(!tys.is_empty()) {
-        self.recover_tuple_pat_type_ascription(open_paren, &fields, &tys,
-            trailing_comma, syntax_loc);
-    }
+            self.recover_tuple_pat_type_ascription(open_paren, &fields, &tys,
+                trailing_comma, syntax_loc);
+        }
 
         // Here, `(pat,)` is a tuple pattern.
         // For backward compatibility, `(..)` is a tuple pattern as well.
         auto paren_pattern = fields.len() == 1 &&
-                !(matches!(trailing_comma, Trailing::Yes) ||
-                            fields[0].is_rest());
+            !(matches!(trailing_comma, Trailing::Yes) || fields[0].is_rest());
 
         auto hoisted6;
-            if(paren_pattern) {
+        if(paren_pattern) {
             auto pat = fields.into_iter().next().unwrap();
             auto close_paren = self.prev_token.span;
 
             switch(&pat.kind) {
                 auto slice8 => {
-                {
-                    switch(slice8) {
-                        // recover ranges with parentheses around the `(start)..`
-                        PatKind::Expr(_) => {
-                        if(self.may_recover()) {
-                        switch(self.parse_range_end()) {
-                            Some(auto form) => {
-                            switch(slice8) {
-                                PatKind::Expr(&auto begin) => {
-                                self.dcx().emit_err(UnexpectedParenInRangePat {
-                                        span = vec![open_paren, close_paren],
-                                        sugg = UnexpectedParenInRangePatSugg {
-                                            start_span = open_paren,
-                                            end_span = close_paren,
-                                        },
-                                    });
+                    {
+                        switch(slice8) {
+                            // recover ranges with parentheses around the `(start)..`
+                            PatKind::Expr(_) => {
+                                if(self.may_recover()) {
+                                    switch(self.parse_range_end()) {
+                                        Some(auto form) => {
+                                            switch(slice8) {
+                                                PatKind::Expr(&auto begin) => {
+                                                    self.dcx().emit_err(UnexpectedParenInRangePat {
+                                                        span = vec![open_paren, close_paren],
+                                                        sugg = UnexpectedParenInRangePatSugg {
+                                                            start_span = open_paren,
+                                                            end_span = close_paren,
+                                                        },
+                                                    });
 
-                                hoisted6 =
-                                    self.parse_pat_range_begin_with(begin.clone(), form)?;
-                                goto matched7;
+                                                    hoisted6 =
+                                                        self.parse_pat_range_begin_with(begin.clone(), form)?;
+                                                    goto matched7;
+                                                }
+                                                _ => {}
+                                            }
+                                        }
+                                        _ => {}
+                                    }
+                                }
                             }
-                                _ => {}
-                            }
-                        }
                             _ => {}
                         }
-                    }
-                    }
-                        _ => {}
-                    }
-                    switch(slice8) {
-                        // recover ranges with parentheses around the `(start)..`
-                        PatKind::Err(_) => {
-                        if(self.may_recover()) {
-                        switch(self.parse_range_end()) {
-                            Some(auto form) => {
-                            switch(slice8) {
-                                PatKind::Err(&auto guar) => {
-                                self.dcx().emit_err(UnexpectedParenInRangePat {
-                                        span = vec![open_paren, close_paren],
-                                        sugg = UnexpectedParenInRangePatSugg {
-                                            start_span = open_paren,
-                                            end_span = close_paren,
-                                        },
-                                    });
+                        switch(slice8) {
+                            // recover ranges with parentheses around the `(start)..`
+                            PatKind::Err(_) => {
+                                if(self.may_recover()) {
+                                    switch(self.parse_range_end()) {
+                                        Some(auto form) => {
+                                            switch(slice8) {
+                                                PatKind::Err(&auto guar) => {
+                                                    self.dcx().emit_err(UnexpectedParenInRangePat {
+                                                        span = vec![open_paren, close_paren],
+                                                        sugg = UnexpectedParenInRangePatSugg {
+                                                            start_span = open_paren,
+                                                            end_span = close_paren,
+                                                        },
+                                                    });
 
-                                hoisted6 =
-                                    self.parse_pat_range_begin_with(self.mk_expr_err(pat.span,
-                                                *guar), form)?;
-                                goto matched7;
+                                                    hoisted6 =
+                                                        self.parse_pat_range_begin_with(self.mk_expr_err(pat.span,
+                                                            *guar), form)?;
+                                                    goto matched7;
+                                                }
+                                                _ => {}
+                                            }
+                                        }
+                                        _ => {}
+                                    }
+                                }
                             }
-                                _ => {}
-                            }
-                        }
                             _ => {}
                         }
-                    }
-                    }
-                        _ => {}
-                    }
 
-                    // (pat) with optional parentheses
-                    hoisted6 = PatKind::Paren(Box::new(pat));
-                } matched7:
-            }
+                        // (pat) with optional parentheses
+                        hoisted6 = PatKind::Paren(Box::new(pat));
+                    } matched7:
+                }
             }
         } else { hoisted6 = PatKind::Tuple(fields); } auto pat = hoisted6;
 
         return(Ok(choose(self.maybe_recover_trailing_expr(open_paren.to(self.prev_token.span),
-                        false)) {
-                    None => pat,
-                    Some((auto guar, _)) => PatKind::Err(guar),
-                }));
+            false)) {
+            None => pat,
+            Some((auto guar, _)) => PatKind::Err(guar),
+        }));
     }
 
     /// Report a tuple or parenthesized pattern whose elements carry inline type
@@ -1218,35 +1168,33 @@ impl<'a> Parser<'a> {
 
         // Point at every inline type annotation.
         Vec<Span> ty_spans = tys.iter().map(((_, &auto colon, &auto ty)) ->
-                        colon.to(ty.span)).collect();
+            colon.to(ty.span)).collect();
         // `(a: T)` is a parenthesized pattern rather than a one element tuple.
         auto paren_pattern = fields.len() == 1 &&
-                    matches!(trailing_comma, Trailing::No) &&
-                !fields[0].is_rest();
+            matches!(trailing_comma, Trailing::No) &&
+            !fields[0].is_rest();
         mut auto err = self.dcx().struct_span_err(ty_spans.clone(),
-                (paren_pattern => "a parenthesized pattern cannot be given a type" else "the elements of a tuple pattern cannot be given types individually"));
+            (paren_pattern => "a parenthesized pattern cannot be given a type" else "the elements of a tuple pattern cannot be given types individually"));
         // Only the top level pattern of a `let` binding can be followed by a
         // type, so that's the only place where we know how the pattern should
         // have been written instead. Anywhere else (`match` arms, function
         // parameters, nested patterns) we just recover without a suggestion.
         if(matches!(syntax_loc, Some(PatternLocation::LetBinding))) {
-        if(self.token ==
-            token::Colon) {
-        // The pattern is already followed by a type, as in
-        // `let (a: bool, b): (_, u8) = ...;`. Merging that type with the
-        // inline ones isn't always possible, so just suggest dropping
-        // the inline ones.
-        err.multipart_suggestion("remove the inline type annotations",
-            ty_spans.into_iter().map((auto span) -> (span, String::new())).collect(),
-            Applicability::MaybeIncorrect);
-    } else if(!fields.iter().any((auto pat) ->
-                    pat.is_rest())) {
-        // A rest pattern stands for any number of elements, so we can't
-        // tell how many types the tuple type would have to list.
-        self.suggest_tuple_pat_type(&mut err, open_paren, close_paren, fields,
-            tys, paren_pattern);
-    }
-    }
+            if(self.token == token::Colon) {
+                // The pattern is already followed by a type, as in
+                // `let (a: bool, b): (_, u8) = ...;`. Merging that type with the
+                // inline ones isn't always possible, so just suggest dropping
+                // the inline ones.
+                err.multipart_suggestion("remove the inline type annotations",
+                    ty_spans.into_iter().map((auto span) -> (span, String::new())).collect(),
+                    Applicability::MaybeIncorrect);
+            } else if(!fields.iter().any((auto pat) -> pat.is_rest())) {
+                // A rest pattern stands for any number of elements, so we can't
+                // tell how many types the tuple type would have to list.
+                self.suggest_tuple_pat_type(&mut err, open_paren, close_paren, fields,
+                    tys, paren_pattern);
+            }
+        }
         err.emit();
     }
 
@@ -1262,15 +1210,16 @@ impl<'a> Parser<'a> {
         mut auto tys = tys.iter().peekable();
         for((auto index, auto pat) in fields.iter().enumerate()) {
             auto ty_snippet = choose(tys.next_if(((&auto i, ..)) -> *i == index)) {
-                        Some((_, _, &auto ty)) => self.span_to_snippet(ty.span),
-                        None => Ok("_".to_string()),
-                    };
+                Some((_, _, &auto ty)) => self.span_to_snippet(ty.span),
+                None => Ok("_".to_string()),
+            };
             (auto pat_snippet, auto ty_snippet) = choose((self.span_to_snippet(pat.span),
-                    ty_snippet)) { (Ok(auto pat_snippet),
-                Ok(auto ty_snippet)) => (pat_snippet, ty_snippet), _ => {
-                // We can't rebuild the pattern from source, so don't suggest anything.
-                return;
-            } };
+                ty_snippet)) {
+                (Ok(auto pat_snippet), Ok(auto ty_snippet)) => (pat_snippet, ty_snippet), _ => {
+                    // We can't rebuild the pattern from source, so don't suggest anything.
+                    return;
+                }
+            };
             pat_snippets.push(pat_snippet);
             ty_snippets.push(ty_snippet);
         }
@@ -1278,16 +1227,16 @@ impl<'a> Parser<'a> {
         // The type of a parenthesized pattern isn't a tuple type. A one element
         // tuple on the other hand keeps its trailing comma on both sides.
         auto hoisted9;
-            if(paren_pattern) {
+        if(paren_pattern) {
             hoisted9 = (format!("({}): {}", pat_snippets[0], ty_snippets[0]),
                 "write the type after the pattern");
         } else {
             auto trailing = (fields.len() == 1 => "," else "");
             hoisted9 = (format!(
-                    "({}{trailing}): ({}{trailing})",
-                    pat_snippets.join(", "),
-                    ty_snippets.join(", ")
-                ),
+                "({}{trailing}): ({}{trailing})",
+                pat_snippets.join(", "),
+                ty_snippets.join(", ")
+            ),
                 "to annotate the types of a tuple's elements, write them as a tuple type after \
                  the pattern");
         } (auto suggestion, auto msg) = hoisted9;
@@ -1307,32 +1256,30 @@ impl<'a> Parser<'a> {
 
         // Make sure we don't allow e.g. `let mut $p;` where `$p:pat`.
         if(self.token.is_metavar_seq() is Some(MetaVarKind::Pat(_))) {
-        self.expected_ident_found_err().emit();
-    }
+            self.expected_ident_found_err().emit();
+        }
 
         // Parse the pattern we hope to be an identifier.
-        mut auto pat = self.parse_pat_no_top_alt(Some(Expected::Identifier),
-                    None)?;
+        mut auto pat = self.parse_pat_no_top_alt(Some(Expected::Identifier), None)?;
 
         // If we don't have `mut $ident (@ pat)?`, error.
         switch(&mut pat.kind) {
-        PatKind::Ident(BindingMode(&mut auto br @ ByRef::No, &mut auto m @
-        Mutability::Not),
-        ..) => {
-        // Don't recurse into the subpattern.
-        // `mut` on the outer binding doesn't affect the inner bindings.
-        *br = byref;
-        *m = Mutability::Mut;
-    }
-        _ => {
-        // Add `mut` to any binding in the parsed pattern.
-        auto changed_any_binding = Self::make_all_value_bindings_mutable(&mut pat);
-        self.ban_mut_general_pat(mut_span, &pat, changed_any_binding);
-    }
+            PatKind::Ident(BindingMode(&mut auto br @ ByRef::No, &mut auto m @ Mutability::Not),
+                ..) => {
+                    // Don't recurse into the subpattern.
+                    // `mut` on the outer binding doesn't affect the inner bindings.
+                    *br = byref;
+                    *m = Mutability::Mut;
+                }
+            _ => {
+                // Add `mut` to any binding in the parsed pattern.
+                auto changed_any_binding = Self::make_all_value_bindings_mutable(&mut pat);
+                self.ban_mut_general_pat(mut_span, &pat, changed_any_binding);
+            }
         }
         if(matches!(pat.kind, PatKind::Ident(BindingMode(ByRef::Yes(..), Mutability::Mut), ..))) {
-        self.psess.gated_spans.gate(sym::mut_ref, mut_span.to(pat.span));
-    }
+            self.psess.gated_spans.gate(sym::mut_ref, mut_span.to(pat.span));
+        }
         return(Ok(pat.kind));
     }
 
@@ -1343,10 +1290,11 @@ impl<'a> Parser<'a> {
         impl MutVisitor for AddMut {
             void visit_pat(&mut self, &mut Pat pat) {
                 switch(&mut pat.kind) {
-                PatKind::Ident(BindingMode(ByRef::No, &mut auto m @
-                Mutability::Not),
-                ..) => { self.0 = true; *m = Mutability::Mut; }
-                _ => {}
+                    PatKind::Ident(BindingMode(ByRef::No, &mut auto m @ Mutability::Not), ..) => {
+                        self.0 = true;
+                        *m = Mutability::Mut;
+                    }
+                    _ => {}
                 }
                 mut_visit::walk_pat(self, pat);
             }
@@ -1358,14 +1306,13 @@ impl<'a> Parser<'a> {
     }
 
     /// Error on `mut $pat` where `$pat` is not an ident.
-    void ban_mut_general_pat(&self, Span lo, &Pat pat,
-        bool changed_any_binding) {
+    void ban_mut_general_pat(&self, Span lo, &Pat pat, bool changed_any_binding) {
         self.dcx().emit_err((changed_any_binding => InvalidMutInPattern::NestedIdent {
-                    span = lo.to(pat.span),
-                    pat = pprust::pat_to_string(pat),
-                } else InvalidMutInPattern::NonIdent {
-                    span = lo.until(pat.span),
-                }));
+            span = lo.to(pat.span),
+            pat = pprust::pat_to_string(pat),
+        } else InvalidMutInPattern::NonIdent {
+            span = lo.until(pat.span),
+        }));
     }
 
     /// Eat any extraneous `mut`s and error + recover if we ate any.
@@ -1388,8 +1335,7 @@ impl<'a> Parser<'a> {
     }
 
     PResult<'a,
-        Pat> fatal_unexpected_non_pat(&mut self, Diag<'a> err,
-        Option<Expected> expected) {
+        Pat> fatal_unexpected_non_pat(&mut self, Diag<'a> err, Option<Expected> expected) {
         err.cancel();
 
         auto expected = Expected::to_string_or_fallback(expected);
@@ -1399,12 +1345,10 @@ impl<'a> Parser<'a> {
 
         auto sp = ParentlessSpan::new(self.psess.source_map().start_point(self.token.span));
         switch(self.psess.complete_stmt_exprs_before_bin_op_lookalike.borrow().get(&sp)) {
-        Some((&auto sp,
-        &auto op)) => {
-        err.subdiagnostic(ExprParenthesesNeeded::surrounding(*sp,
-                op.article(), op.name()));
-    }
-        _ => {}
+            Some((&auto sp, &auto op)) => {
+                err.subdiagnostic(ExprParenthesesNeeded::surrounding(*sp, op.article(), op.name()));
+            }
+            _ => {}
         }
         return(Err(err));
     }
@@ -1412,7 +1356,7 @@ impl<'a> Parser<'a> {
     /// Parses the range pattern end form `".." | "..." | "..=" ;`.
     Option<Spanned<RangeEnd>> parse_range_end(&mut self) {
         auto re;
-            if(self.eat(exp!(DotDotDot))) {
+        if(self.eat(exp!(DotDotDot))) {
             re = RangeEnd::Included(RangeSyntax::DotDotDot);
         } else if(self.eat(exp!(DotDotEq))) {
             re = RangeEnd::Included(RangeSyntax::DotDotEq);
@@ -1425,18 +1369,17 @@ impl<'a> Parser<'a> {
     /// Parse a range pattern `$begin $form $end?` where `$form = ".." | "..." | "..=" ;`.
     /// `$begin $form` has already been parsed.
     PResult<'a,
-        PatKind> parse_pat_range_begin_with(&mut self, Box<Expr> begin,
-        Spanned<RangeEnd> re) {
+        PatKind> parse_pat_range_begin_with(&mut self, Box<Expr> begin, Spanned<RangeEnd> re) {
         auto end;
-            if(self.is_pat_range_end_start(0)) {
+        if(self.is_pat_range_end_start(0)) {
             // Parsing e.g. `X..=Y`.
             end = Some(self.parse_pat_range_end()?);
         } else {
             // Parsing e.g. `X..`.
             if(re.node is RangeEnd::Included(_)) {
-            // FIXME(Centril): Consider semantic errors instead in `ast_validation`.
-            self.inclusive_range_with_incorrect_end();
-        }
+                // FIXME(Centril): Consider semantic errors instead in `ast_validation`.
+                self.inclusive_range_with_incorrect_end();
+            }
             end = None;
         }
         return(Ok(PatKind::Range(Some(begin), end, re)));
@@ -1453,25 +1396,25 @@ impl<'a> Parser<'a> {
         auto no_space = tok.span.lo() == span.hi();
         switch(tok.kind) {
             token::Eq if no_space => {
-            auto span_with_eq = span.to(tok.span);
+                auto span_with_eq = span.to(tok.span);
 
-            // Ensure the user doesn't receive unhelpful unexpected token errors
-            self.bump();
-            if(self.is_pat_range_end_start(0)) {
-            auto _ = self.parse_pat_range_end().map_err((auto e) -> e.cancel());
-        }
+                // Ensure the user doesn't receive unhelpful unexpected token errors
+                self.bump();
+                if(self.is_pat_range_end_start(0)) {
+                    auto _ = self.parse_pat_range_end().map_err((auto e) -> e.cancel());
+                }
 
-            return(self.dcx().emit_err(InclusiveRangeExtraEquals {
+                return(self.dcx().emit_err(InclusiveRangeExtraEquals {
                     span = span_with_eq,
                 }));
-        }
+            }
             token::Gt if self.prev_token.kind == token::DotDotEq &&
                 no_space => {
-            return(self.dcx().emit_err(InclusiveRangeMatchArrow {
-                    span,
-                    arrow = tok.span,
-                }));
-        }
+                    return(self.dcx().emit_err(InclusiveRangeMatchArrow {
+                        span,
+                        arrow = tok.span,
+                    }));
+                }
             _ => {
                 return(self.dcx().emit_err(InclusiveRangeNoEnd { span }));
             }
@@ -1486,14 +1429,13 @@ impl<'a> Parser<'a> {
         PatKind> parse_pat_range_to(&mut self, mut Spanned<RangeEnd> re) {
         auto end = self.parse_pat_range_end()?;
         switch(&mut re.node) {
-        RangeEnd::Included(&mut auto syn @
-        RangeSyntax::DotDotDot) => {
-        *syn = RangeSyntax::DotDotEq;
-        self.dcx().emit_err(DotDotDotRangeToPatternNotAllowed {
-                span = re.span,
-            });
-    }
-        _ => {}
+            RangeEnd::Included(&mut auto syn @ RangeSyntax::DotDotDot) => {
+                *syn = RangeSyntax::DotDotEq;
+                self.dcx().emit_err(DotDotDotRangeToPatternNotAllowed {
+                    span = re.span,
+                });
+            }
+            _ => {}
         }
         return(Ok(PatKind::Range(None, Some(end), re)));
     }
@@ -1506,13 +1448,13 @@ impl<'a> Parser<'a> {
                 // recover `'a` instead of `'a'`
                 // recover leading `(`
                 (auto t) ->
-                    {
+                {
                     return(t.is_path_start() || *t == token::Dot ||
-                                        matches!(t.kind, token::Literal(..) | token::Minus) ||
-                                    t.is_bool_lit() || t.is_metavar_expr() || t.is_lifetime() ||
+                        matches!(t.kind, token::Literal(..) | token::Minus) ||
+                        t.is_bool_lit() || t.is_metavar_expr() || t.is_lifetime() ||
                         (self.may_recover() && *t == token::OpenParen &&
-                                    self.look_ahead(dist + 1, (auto t) -> *t != token::OpenParen) &&
-                                self.is_pat_range_end_start(dist + 1)));
+                            self.look_ahead(dist + 1, (auto t) -> *t != token::OpenParen) &&
+                            self.is_pat_range_end_start(dist + 1)));
                 }));
     }
 
@@ -1520,45 +1462,45 @@ impl<'a> Parser<'a> {
     PResult<'a, Box<Expr>> parse_pat_range_end(&mut self) {
         // recover leading `(`
         auto open_paren = (self.may_recover() &&
-                        self.eat_noexpect(&token::OpenParen)).then_some(self.prev_token.span);
+            self.eat_noexpect(&token::OpenParen)).then_some(self.prev_token.span);
         auto hoisted10;
         if(self.check_inline_const(0)) {
-        hoisted10 = self.parse_const_block(self.token.span, true);
-    } else if(self.check_path()) {
-        auto lo = self.token.span;
-        auto hoisted11;
+            hoisted10 = self.parse_const_block(self.token.span, true);
+        } else if(self.check_path()) {
+            auto lo = self.token.span;
+            auto hoisted11;
             if(self.eat_lt()) {
-            // Parse a qualified path
-            (auto qself, auto path) = self.parse_qpath(PathStyle::Pat)?;
-            hoisted11 = (Some(qself), path);
-        } else {
-            // Parse an unqualified path
-            hoisted11 = (None, self.parse_path(PathStyle::Pat)?);
-        } (auto qself, auto path) = hoisted11;
-        auto hi = self.prev_token.span;
-        hoisted10 = Ok(self.mk_expr(lo.to(hi), ExprKind::Path(qself, path)));
-    } else { hoisted10 = self.parse_literal_maybe_minus(); }
+                // Parse a qualified path
+                (auto qself, auto path) = self.parse_qpath(PathStyle::Pat)?;
+                hoisted11 = (Some(qself), path);
+            } else {
+                // Parse an unqualified path
+                hoisted11 = (None, self.parse_path(PathStyle::Pat)?);
+            } (auto qself, auto path) = hoisted11;
+            auto hi = self.prev_token.span;
+            hoisted10 = Ok(self.mk_expr(lo.to(hi), ExprKind::Path(qself, path)));
+        } else { hoisted10 = self.parse_literal_maybe_minus(); }
         auto bound = hoisted10?;
 
         auto recovered = self.maybe_recover_trailing_expr(bound.span, true);
 
         // recover trailing `)`
         require auto open_paren = open_paren {
-        self.expect(exp!(CloseParen))?;
+            self.expect(exp!(CloseParen))?;
 
-        self.dcx().emit_err(UnexpectedParenInRangePat {
+            self.dcx().emit_err(UnexpectedParenInRangePat {
                 span = vec![open_paren, self.prev_token.span],
                 sugg = UnexpectedParenInRangePatSugg {
                     start_span = open_paren,
                     end_span = self.prev_token.span,
                 },
             });
-    }
+        }
 
         return(Ok(choose(recovered) {
-                    Some((auto guar, auto sp)) => self.mk_expr_err(sp, guar),
-                    None => bound,
-                }));
+            Some((auto guar, auto sp)) => self.mk_expr_err(sp, guar),
+            None => bound,
+        }));
     }
 
     /// Is this the start of a pattern beginning with a path?
@@ -1566,28 +1508,28 @@ impl<'a> Parser<'a> {
         return(self.check_path() ||
             // Just for recovery (see `can_be_ident`).
             self.token.is_ident() && !self.token.is_bool_lit() &&
-                !self.token.is_keyword(kw::In));
+            !self.token.is_keyword(kw::In));
     }
 
     /// Would `parse_pat_ident` be appropriate here?
     bool can_be_ident_pat(&mut self) {
         return(self.check_ident() && !self.token.is_bool_lit() &&
-                     // Avoid `true` or `false` as a binding as it is a literal.
-                    !self.token.is_path_segment_keyword() &&
-                 // Avoid e.g. `Self` as it is a path.
-                // Avoid `in`. Due to recovery in the list parser this messes with `for ( $pat in $expr )`.
-                !self.token.is_keyword(kw::In) &&
+            // Avoid `true` or `false` as a binding as it is a literal.
+            !self.token.is_path_segment_keyword() &&
+            // Avoid e.g. `Self` as it is a path.
+            // Avoid `in`. Due to recovery in the list parser this messes with `for ( $pat in $expr )`.
+            !self.token.is_keyword(kw::In) &&
             // Try to do something more complex?
             self.look_ahead(1, // A tuple struct pattern.
                 // A struct pattern.
                 // A range pattern.
                 // A tuple / struct variant pattern.
                 (auto t) ->
-                    !matches!(t.kind, token::OpenParen // A tuple struct pattern.
-            | token::OpenBrace // A struct pattern.
-            | token::DotDotDot | token::DotDotEq | token::DotDot // A range pattern.
-            | token::PathSep // A tuple / struct variant pattern.
-            | token::Bang))); // A macro expanding to a pattern.
+                !matches!(t.kind, token::OpenParen // A tuple struct pattern.
+                    | token::OpenBrace // A struct pattern.
+                    | token::DotDotDot | token::DotDotEq | token::DotDot // A range pattern.
+                    | token::PathSep // A tuple / struct variant pattern.
+                    | token::Bang))); // A macro expanding to a pattern.
     }
 
     /// Parses `ident` or `ident @ pat`.
@@ -1599,44 +1541,43 @@ impl<'a> Parser<'a> {
         auto ident = self.parse_ident_common(false)?;
 
         if(self.may_recover() &&
-                    !matches!(syntax_loc, Some(PatternLocation::FunctionParameter))
-                && self.check_noexpect(&token::Lt) &&
-            self.look_ahead(1,
-                (auto t) ->
-                    t.can_begin_type())) {
-        return(Err(self.dcx().create_err(GenericArgsInPatRequireTurbofishSyntax {
-                        span = self.token.span,
-                        suggest_turbofish = self.token.span.shrink_to_lo(),
-                    })));
-    }
+            !matches!(syntax_loc, Some(PatternLocation::FunctionParameter))
+            && self.check_noexpect(&token::Lt) &&
+            self.look_ahead(1, (auto t) -> t.can_begin_type())) {
+            return(Err(self.dcx().create_err(GenericArgsInPatRequireTurbofishSyntax {
+                span = self.token.span,
+                suggest_turbofish = self.token.span.shrink_to_lo(),
+            })));
+        }
 
         auto sub = (self.eat(exp!(At)) => Some(Box::new(self.parse_pat_no_top_alt(Some(Expected::BindingPattern),
-                                None)?)) else None);
+            None)?)) else None);
 
         // Just to be friendly, if they write something like `ref Some(i)`,
         // we end up here with `(` as the current token.
         // This shortly leads to a parse error. Note that if there is no explicit
         // binding mode then we do not end up here, because the lookahead
         // will direct us over to `parse_enum_variant()`.
-        if(self.token ==
-            token::OpenParen) {
-        return(Err(self.dcx().create_err(EnumPatternInsteadOfIdentifier {
-                        span = self.prev_token.span,
-                    })));
-    }
+        if(self.token == token::OpenParen) {
+            return(Err(self.dcx().create_err(EnumPatternInsteadOfIdentifier {
+                span = self.prev_token.span,
+            })));
+        }
 
         // Check for method calls after the `ident`,
         // but not `ident @ subpat` as `subpat` was already checked and `ident` continues with `@`.
 
         auto pat;
-            {
+        {
             if(sub.is_none()) {
-            switch(self.maybe_recover_trailing_expr(ident.span, false)) {
-                Some((auto guar,
-                _)) => { pat = PatKind::Err(guar); goto matched12; }
-                _ => {}
+                switch(self.maybe_recover_trailing_expr(ident.span, false)) {
+                    Some((auto guar, _)) => {
+                        pat = PatKind::Err(guar);
+                        goto matched12;
+                    }
+                    _ => {}
+                }
             }
-        }
             { pat = PatKind::Ident(binding_annotation, ident, sub); }
         } matched12:
         return(Ok(pat));
@@ -1644,41 +1585,36 @@ impl<'a> Parser<'a> {
 
     /// Parse a struct ("record") pattern (e.g. `Foo { ... }` or `Foo::Bar { ... }`).
     PResult<'a,
-        PatKind> parse_pat_struct(&mut self, Option<Box<QSelf>> qself,
-        Path path) {
+        PatKind> parse_pat_struct(&mut self, Option<Box<QSelf>> qself, Path path) {
         if(qself.is_some()) {
-        // Feature gate the use of qualified paths in patterns
-        self.psess.gated_spans.gate(sym::more_qualified_paths, path.span);
-    }
+            // Feature gate the use of qualified paths in patterns
+            self.psess.gated_spans.gate(sym::more_qualified_paths, path.span);
+        }
         self.bump();
-        (auto fields,
-            auto etc) = self.parse_pat_fields().unwrap_or_else(
-                // When recovering, pretend we had `Foo { .. }`, to avoid cascading errors.
-                (mut auto e) ->
-                    {
-                    e.span_label(path.span,
-                        "while parsing the fields for this pattern");
-                    auto guar = e.emit_err();
-                    self.recover_stmt();
-                    return((ThinVec::new(), PatFieldsRest::Recovered(guar)));
-                });
+        (auto fields, auto etc) = self.parse_pat_fields().unwrap_or_else(
+            // When recovering, pretend we had `Foo { .. }`, to avoid cascading errors.
+            (mut auto e) ->
+            {
+                e.span_label(path.span, "while parsing the fields for this pattern");
+                auto guar = e.emit_err();
+                self.recover_stmt();
+                return((ThinVec::new(), PatFieldsRest::Recovered(guar)));
+            });
         self.bump();
         return(Ok(PatKind::Struct(qself, path, fields, etc)));
     }
 
     /// Parse tuple struct or tuple variant pattern (e.g. `Foo(...)` or `Foo::Bar(...)`).
     PResult<'a,
-        PatKind> parse_pat_tuple_struct(&mut self, Option<Box<QSelf>> qself,
-        Path path) {
-        (auto fields,
-            _) = self.parse_paren_comma_seq((auto p) ->
-                        {
-                        return(p.parse_pat_allow_top_guard(None, RecoverComma::No,
-                            RecoverColon::No, CommaRecoveryMode::EitherTupleOrPipe));
-                    })?;
+        PatKind> parse_pat_tuple_struct(&mut self, Option<Box<QSelf>> qself, Path path) {
+        (auto fields, _) = self.parse_paren_comma_seq((auto p) ->
+            {
+                return(p.parse_pat_allow_top_guard(None, RecoverComma::No,
+                    RecoverColon::No, CommaRecoveryMode::EitherTupleOrPipe));
+            })?;
         if(qself.is_some()) {
-        self.psess.gated_spans.gate(sym::more_qualified_paths, path.span);
-    }
+            self.psess.gated_spans.gate(sym::more_qualified_paths, path.span);
+        }
         return(Ok(PatKind::TupleStruct(qself, path, fields)));
     }
 
@@ -1688,8 +1624,8 @@ impl<'a> Parser<'a> {
     /// in patterns, but this can be extended as necessary.
     bool isnt_pattern_start(&self) {
         return([token::Eq, token::Colon, token::Comma, token::Semi, token::At,
-                    token::OpenBrace, token::CloseBrace,
-                    token::CloseParen].contains(&self.token.kind));
+            token::OpenBrace, token::CloseBrace,
+            token::CloseParen].contains(&self.token.kind));
     }
 
     // FIXME: remove this entirely eventually
@@ -1698,26 +1634,24 @@ impl<'a> Parser<'a> {
         auto box_span = self.prev_token.span;
 
         if(self.isnt_pattern_start()) {
-        auto descr = super::token_descr(&self.token);
-        self.dcx().emit_err(diagnostics::BoxNotPat {
+            auto descr = super::token_descr(&self.token);
+            self.dcx().emit_err(diagnostics::BoxNotPat {
                 span = self.token.span,
                 kw = box_span,
                 lo = box_span.shrink_to_lo(),
                 descr,
             });
 
-        // We cannot use `parse_pat_ident()` since it will complain `box`
-        // is not an identifier.
-        auto sub = (self.eat(exp!(At)) => Some(Box::new(self.parse_pat_no_top_alt(Some(Expected::BindingPattern),
-                                None)?)) else None);
+            // We cannot use `parse_pat_ident()` since it will complain `box`
+            // is not an identifier.
+            auto sub = (self.eat(exp!(At)) => Some(Box::new(self.parse_pat_no_top_alt(Some(Expected::BindingPattern),
+                None)?)) else None);
 
-        return(Ok(PatKind::Ident(BindingMode::NONE,
-                Ident::new(kw::Box, box_span), sub)));
-    } else {
-        auto pat = Box::new(self.parse_pat_with_range_pat(false, None,
-                        None)?);
-        auto before_span = box_span.until(pat.span);
-        self.dcx().emit_err(diagnostics::BoxPatsRemoved {
+            return(Ok(PatKind::Ident(BindingMode::NONE, Ident::new(kw::Box, box_span), sub)));
+        } else {
+            auto pat = Box::new(self.parse_pat_with_range_pat(false, None, None)?);
+            auto before_span = box_span.until(pat.span);
+            self.dcx().emit_err(diagnostics::BoxPatsRemoved {
                 span = box_span,
                 sugg_deref_macro_call = diagnostics::UseDerefMacro {
                     field = None,
@@ -1726,9 +1660,9 @@ impl<'a> Parser<'a> {
                 },
                 sugg_removal = before_span,
             });
-        // Treat the box pattern like a deref pattern to avoid lots of "value not found" errors.
-        return(Ok(PatKind::Deref(pat)));
-    }
+            // Treat the box pattern like a deref pattern to avoid lots of "value not found" errors.
+            return(Ok(PatKind::Deref(pat)));
+        }
     }
 
     /// Parses the fields of a struct-like pattern.
@@ -1744,145 +1678,139 @@ impl<'a> Parser<'a> {
         while(self.token != token::CloseBrace) {
             // check that a comma comes after every field
             if(!ate_comma) {
-            auto hoisted13;
-                if(self.token ==
-                    token::At) {
-                auto prev_field = fields.last().expect("Unreachable on first iteration, not empty otherwise").ident;
-                hoisted13 = self.report_misplaced_at_in_struct_pat(prev_field);
-            } else {
-                mut auto err = self.dcx().create_err(ExpectedCommaAfterPatternField {
-                            span = self.token.span,
-                        });
-                self.recover_misplaced_pattern_modifiers(&fields, &mut err);
-                hoisted13 = err;
-            } auto err = hoisted13;
-            require auto delayed = delayed_err { delayed.emit(); }
-            return(Err(err));
-        }
+                auto hoisted13;
+                if(self.token == token::At) {
+                    auto prev_field = fields.last().expect("Unreachable on first iteration, not empty otherwise").ident;
+                    hoisted13 = self.report_misplaced_at_in_struct_pat(prev_field);
+                } else {
+                    mut auto err = self.dcx().create_err(ExpectedCommaAfterPatternField {
+                        span = self.token.span,
+                    });
+                    self.recover_misplaced_pattern_modifiers(&fields, &mut err);
+                    hoisted13 = err;
+                } auto err = hoisted13;
+                require auto delayed = delayed_err { delayed.emit(); }
+                return(Err(err));
+            }
             ate_comma = false;
 
             if(self.check(exp!(DotDot)) ||
-                    self.check_noexpect(&token::DotDotDot) ||
+                self.check_noexpect(&token::DotDotDot) ||
                 self.check_keyword(exp!(Underscore))) {
-            etc = PatFieldsRest::Rest(self.token.span);
-            mut auto etc_sp = self.token.span;
-            if(first_etc_and_maybe_comma_span.is_none()) {
-            require auto comma_tok = self.look_ahead(1,
-                (*auto t) ->
-                    (t ==
-                            token::Comma => Some(t) else None)) {
-            auto nw_span = self.psess.source_map().span_extend_to_line(comma_tok.span).trim_start(comma_tok.span.shrink_to_lo()).map((auto s) ->
-                        self.psess.source_map().span_until_non_whitespace(s));
-            first_etc_and_maybe_comma_span = nw_span.map((auto s) -> etc_sp.to(s));
-        } else {
-            first_etc_and_maybe_comma_span =
-                Some(self.psess.source_map().span_until_non_whitespace(etc_sp));
-        }
-        }
+                etc = PatFieldsRest::Rest(self.token.span);
+                mut auto etc_sp = self.token.span;
+                if(first_etc_and_maybe_comma_span.is_none()) {
+                    require auto comma_tok = self.look_ahead(1,
+                        (*auto t) ->
+                        (t == token::Comma => Some(t) else None)) {
+                        auto nw_span = self.psess.source_map().span_extend_to_line(comma_tok.span).trim_start(comma_tok.span.shrink_to_lo()).map((auto s) ->
+                            self.psess.source_map().span_until_non_whitespace(s));
+                        first_etc_and_maybe_comma_span = nw_span.map((auto s) -> etc_sp.to(s));
+                    } else {
+                        first_etc_and_maybe_comma_span =
+                            Some(self.psess.source_map().span_until_non_whitespace(etc_sp));
+                    }
+                }
 
-            self.recover_bad_dot_dot();
-            self.bump(); // `..` || `...` || `_`
+                self.recover_bad_dot_dot();
+                self.bump(); // `..` || `...` || `_`
 
-            if(self.token == token::CloseBrace) { break; }
-            auto token_str = super::token_descr(&self.token);
-            auto msg = format!("expected `}}`, found {token_str}");
-            mut auto err = self.dcx().struct_span_err(self.token.span, msg);
+                if(self.token == token::CloseBrace) { break; }
+                auto token_str = super::token_descr(&self.token);
+                auto msg = format!("expected `}}`, found {token_str}");
+                mut auto err = self.dcx().struct_span_err(self.token.span, msg);
 
-            err.span_label(self.token.span, "expected `}`");
-            mut auto comma_sp = None;
-            if(self.token ==
-                token::Comma) {
-            // Issue #49257
-            auto nw_span = self.psess.source_map().span_until_non_whitespace(self.token.span);
-            etc_sp = etc_sp.to(nw_span);
-            err.span_label(etc_sp,
-                "`..` must be at the end and cannot have a trailing comma");
-            comma_sp = Some(self.token.span);
-            self.bump();
-            ate_comma = true;
-        }
+                err.span_label(self.token.span, "expected `}`");
+                mut auto comma_sp = None;
+                if(self.token == token::Comma) {
+                    // Issue #49257
+                    auto nw_span = self.psess.source_map().span_until_non_whitespace(self.token.span);
+                    etc_sp = etc_sp.to(nw_span);
+                    err.span_label(etc_sp,
+                        "`..` must be at the end and cannot have a trailing comma");
+                    comma_sp = Some(self.token.span);
+                    self.bump();
+                    ate_comma = true;
+                }
 
-            if(self.token ==
-                token::CloseBrace) {
-            // If the struct looks otherwise well formed, recover and continue.
-            require auto sp = comma_sp {
-            err.span_suggestion_short(sp, "remove this comma", "",
-                Applicability::MachineApplicable);
-        }
-            err.emit();
-            break;
-        } else if(self.token.is_ident() &&
-                ate_comma) {
-            // Accept fields coming after `..,`.
-            // This way we avoid "pattern missing fields" errors afterwards.
-            // We delay this error until the end in order to have a span for a
-            // suggested fix.
-            require auto delayed_err = delayed_err {
-            delayed_err.emit();
-            return(Err(err));
-        } else { delayed_err = Some(err); }
-        } else {
-            require auto err = delayed_err { err.emit(); }
-            return(Err(err));
-        }
-        }
+                if(self.token == token::CloseBrace) {
+                    // If the struct looks otherwise well formed, recover and continue.
+                    require auto sp = comma_sp {
+                        err.span_suggestion_short(sp, "remove this comma", "",
+                            Applicability::MachineApplicable);
+                    }
+                    err.emit();
+                    break;
+                } else if(self.token.is_ident() && ate_comma) {
+                    // Accept fields coming after `..,`.
+                    // This way we avoid "pattern missing fields" errors afterwards.
+                    // We delay this error until the end in order to have a span for a
+                    // suggested fix.
+                    require auto delayed_err = delayed_err {
+                        delayed_err.emit();
+                        return(Err(err));
+                    } else { delayed_err = Some(err); }
+                } else {
+                    require auto err = delayed_err { err.emit(); }
+                    return(Err(err));
+                }
+            }
 
             auto attrs = choose(self.parse_outer_attributes()) {
-                        Ok(auto attrs) => attrs,
-                        Err(auto err) => {
-                        require auto delayed = delayed_err { delayed.emit(); }
-                        return(Err(err));
-                    }
-                    };
+                Ok(auto attrs) => attrs,
+                Err(auto err) => {
+                    require auto delayed = delayed_err { delayed.emit(); }
+                    return(Err(err));
+                }
+            };
             auto lo = self.token.span;
 
             auto field = self.collect_tokens(None, attrs, ForceCollect::No,
 
-                        // We just ate a comma, so there's no need to capture a trailing token.
-                        (auto this, auto attrs) ->
-                            {
-                            auto field = choose(this.parse_pat_field(lo, attrs)) {
-                                            Ok(auto field) => Ok(field),
-                                            Err(auto err) => {
-                                            require auto delayed_err = delayed_err.take() {
-                                            delayed_err.emit();
-                                        }
-                                            return(Err(err));
-                                        }
-                                        }?;
-                            ate_comma = this.eat(exp!(Comma));
-                            last_non_comma_dotdot_span = Some(this.prev_token.span);
-                            return(Ok((field, Trailing::No, UsePreAttrPos::No)));
-                        })?;
+                // We just ate a comma, so there's no need to capture a trailing token.
+                (auto this, auto attrs) ->
+                {
+                    auto field = choose(this.parse_pat_field(lo, attrs)) {
+                        Ok(auto field) => Ok(field),
+                        Err(auto err) => {
+                            require auto delayed_err = delayed_err.take() {
+                                delayed_err.emit();
+                            }
+                            return(Err(err));
+                        }
+                    }?;
+                    ate_comma = this.eat(exp!(Comma));
+                    last_non_comma_dotdot_span = Some(this.prev_token.span);
+                    return(Ok((field, Trailing::No, UsePreAttrPos::No)));
+                })?;
 
             fields.push(field);
         }
 
         require mut auto err = delayed_err {
-        require auto first_etc_span = first_etc_and_maybe_comma_span {
-        if(self.prev_token ==
-            token::DotDot) {
-        // We have `.., x, ..`.
-        err.multipart_suggestion("remove the starting `..`",
-            vec![(first_etc_span, String::new())],
-            Applicability::MachineApplicable);
-    } else {
-            require auto last_non_comma_dotdot_span = last_non_comma_dotdot_span {
-            // We have `.., x`.
-            err.multipart_suggestion("move the `..` to the end of the field list",
-                vec![
-                            (first_etc_span, String::new()),
-                            (
-                                self.token.span.to(last_non_comma_dotdot_span.shrink_to_hi()),
-                                format!("{} .. }}", if ate_comma { "" } else { "," }),
-                            ),
-                        ],
-                Applicability::MachineApplicable);
+            require auto first_etc_span = first_etc_and_maybe_comma_span {
+                if(self.prev_token == token::DotDot) {
+                    // We have `.., x, ..`.
+                    err.multipart_suggestion("remove the starting `..`",
+                        vec![(first_etc_span, String::new())],
+                        Applicability::MachineApplicable);
+                } else {
+                    require auto last_non_comma_dotdot_span = last_non_comma_dotdot_span {
+                        // We have `.., x`.
+                        err.multipart_suggestion("move the `..` to the end of the field list",
+                            vec![
+                                (first_etc_span, String::new()),
+                                (
+                                    self.token.span.to(last_non_comma_dotdot_span.shrink_to_hi()),
+                                    format!("{} .. }}", if ate_comma { "" } else { "," }),
+                                ),
+                            ],
+                            Applicability::MachineApplicable);
+                    }
+                }
+            }
+            err.emit();
         }
-        }
-    }
-        err.emit();
-    }
         return(Ok((fields, etc)));
     }
 
@@ -1891,58 +1819,53 @@ impl<'a> Parser<'a> {
         auto span = prev_field.span.to(self.token.span);
         require auto dot_dot_span = self.look_ahead(1,
             (auto t) ->
-                (t ==
-                        &token::DotDot => Some(t.span) else None)) {
-        return(self.dcx().create_err(AtDotDotInStructPattern {
+            (t == &token::DotDot => Some(t.span) else None)) {
+            return(self.dcx().create_err(AtDotDotInStructPattern {
                 span = span.to(dot_dot_span),
                 remove = span.until(dot_dot_span),
                 ident = prev_field,
             }));
-    } else { return(self.dcx().create_err(AtInStructPattern { span })); }
+        } else { return(self.dcx().create_err(AtInStructPattern { span })); }
     }
 
     /// If the user writes `S { ref field: name }` instead of `S { field: ref name }`, we suggest
     /// the correct code.
-    void recover_misplaced_pattern_modifiers(&self, &ThinVec<PatField> fields,
-        &mut Diag<'a> err) {
+    void recover_misplaced_pattern_modifiers(&self, &ThinVec<PatField> fields, &mut Diag<'a> err) {
         switch(fields.last()) {
-            Some(auto last) => 
+            Some(auto last) =>
             // We found `ref mut? ident:`, try to parse a `name,` or `name }`.
-            {
-            if(last.is_shorthand) {
-            switch(last.pat.kind) {
-                PatKind::Ident(auto binding, auto ident,
-                None) => {
-                if(binding !=
-                    BindingMode::NONE) {
-                if(self.token ==
-                    token::Colon) {
-                switch(self.look_ahead(1, (auto t) -> t.is_ident().then(() -> t.span))) {
-                    Some(auto name_span) => {
-                    if(self.look_ahead(2,
-                        (auto t) ->
-                            {
-                            return(t == &token::Comma || t == &token::CloseBrace);
-                        })) {
-                    auto span = last.pat.span.with_hi(ident.span.lo());
-                    // We have `S { ref field: name }` instead of `S { field: ref name }`
-                    err.multipart_suggestion("the pattern modifiers belong after the `:`",
-                        vec![
-                    (span, String::new()),
-                    (name_span.shrink_to_lo(), binding.prefix_str().to_string()),
-                ],
-                        Applicability::MachineApplicable);
+                {
+                    if(last.is_shorthand) {
+                        switch(last.pat.kind) {
+                            PatKind::Ident(auto binding, auto ident, None) => {
+                                if(binding != BindingMode::NONE) {
+                                    if(self.token == token::Colon) {
+                                        switch(self.look_ahead(1, (auto t) -> t.is_ident().then(() -> t.span))) {
+                                            Some(auto name_span) => {
+                                                if(self.look_ahead(2,
+                                                    (auto t) ->
+                                                    {
+                                                        return(t == &token::Comma || t == &token::CloseBrace);
+                                                    })) {
+                                                    auto span = last.pat.span.with_hi(ident.span.lo());
+                                                    // We have `S { ref field: name }` instead of `S { field: ref name }`
+                                                    err.multipart_suggestion("the pattern modifiers belong after the `:`",
+                                                        vec![
+                                                            (span, String::new()),
+                                                            (name_span.shrink_to_lo(), binding.prefix_str().to_string()),
+                                                        ],
+                                                        Applicability::MachineApplicable);
+                                                }
+                                            }
+                                            _ => {}
+                                        }
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
                 }
-                }
-                    _ => {}
-                }
-            }
-            }
-            }
-                _ => {}
-            }
-        }
-        }
             _ => {}
         }
     }
@@ -1954,9 +1877,9 @@ impl<'a> Parser<'a> {
 
         auto token_str = pprust::token_to_string(&self.token);
         self.dcx().emit_err(DotDotDotForRemainingFields {
-                span = self.token.span,
-                token_str,
-            });
+            span = self.token.span,
+            token_str,
+        });
     }
 
     /// Parse a field in a struct pattern.
@@ -1967,23 +1890,19 @@ impl<'a> Parser<'a> {
     PResult<'a, PatField> parse_pat_field(&mut self, Span lo, AttrVec attrs) {
         auto hi;
         auto hoisted14;
-            if(self.look_ahead(1,
-                (auto t) ->
-                    t ==
-                        &token::Colon)) {
+        if(self.look_ahead(1, (auto t) -> t == &token::Colon)) {
             auto fieldname = self.parse_field_name()?;
             self.bump();
             auto pat = self.parse_pat_allow_top_guard(None, RecoverComma::No,
-                        RecoverColon::No, CommaRecoveryMode::EitherTupleOrPipe)?;
+                RecoverColon::No, CommaRecoveryMode::EitherTupleOrPipe)?;
             hi = pat.span;
             hoisted14 = (pat, fieldname, false);
         } else {
             // FIXME: remove the recovery for parsing box patterrns entirely
             auto is_box;
-                if(self.eat_keyword(exp!(Box))) {
+            if(self.eat_keyword(exp!(Box))) {
                 auto span = self.prev_token.span;
-                self.dcx().span_delayed_bug(span,
-                    "box patterns have been removed");
+                self.dcx().span_delayed_bug(span, "box patterns have been removed");
                 is_box = Some(span);
             } else { is_box = None; }
             auto boxed_span = self.token.span;
@@ -1993,47 +1912,44 @@ impl<'a> Parser<'a> {
             auto fieldname = self.parse_ident_common(false)?;
             hi = self.prev_token.span;
             auto ann = BindingMode(by_ref, mutability);
-            auto fieldpat = self.mk_pat_ident(boxed_span.to(hi), ann,
-                    fieldname);
+            auto fieldpat = self.mk_pat_ident(boxed_span.to(hi), ann, fieldname);
             if(matches!(
                 fieldpat.kind,
                 PatKind::Ident(BindingMode(ByRef::Yes(..), Mutability::Mut), ..)
             )) {
-            self.psess.gated_spans.gate(sym::mut_ref, fieldpat.span);
-        }
+                self.psess.gated_spans.gate(sym::mut_ref, fieldpat.span);
+            }
             auto subpat;
-                require auto box_span = is_box {
+            require auto box_span = is_box {
                 auto prefix_span = box_span.until(boxed_span);
 
                 self.dcx().emit_err(diagnostics::BoxPatsRemoved {
-                        span = box_span,
-                        sugg_deref_macro_call = diagnostics::UseDerefMacro {
-                            field = Some((prefix_span, fieldname)),
-                            before = boxed_span.shrink_to_lo(),
-                            after = hi.shrink_to_hi(),
-                        },
-                        sugg_removal = prefix_span,
-                    });
+                    span = box_span,
+                    sugg_deref_macro_call = diagnostics::UseDerefMacro {
+                        field = Some((prefix_span, fieldname)),
+                        before = boxed_span.shrink_to_lo(),
+                        after = hi.shrink_to_hi(),
+                    },
+                    sugg_removal = prefix_span,
+                });
 
-                subpat = self.mk_pat(lo.to(hi),
-                    PatKind::Deref(Box::new(fieldpat)));
+                subpat = self.mk_pat(lo.to(hi), PatKind::Deref(Box::new(fieldpat)));
             } else { subpat = fieldpat; }
             hoisted14 = (subpat, fieldname, true);
         } (auto subpat, auto fieldname, auto is_shorthand) = hoisted14;
 
         return(Ok(PatField {
-                ident = fieldname,
-                pat = Box::new(subpat),
-                is_shorthand,
-                attrs,
-                id = ast::DUMMY_NODE_ID,
-                span = lo.to(hi),
-                is_placeholder = false,
-            }));
+            ident = fieldname,
+            pat = Box::new(subpat),
+            is_shorthand,
+            attrs,
+            id = ast::DUMMY_NODE_ID,
+            span = lo.to(hi),
+            is_placeholder = false,
+        }));
     }
 
-    pub(super) Pat mk_pat_ident(&self, Span span, BindingMode ann,
-        Ident ident) {
+    pub(super) Pat mk_pat_ident(&self, Span span, BindingMode ann, Ident ident) {
         return(self.mk_pat(span, PatKind::Ident(ann, ident, None)));
     }
 

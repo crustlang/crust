@@ -6,10 +6,12 @@ use std::path::PathBuf;
 use rustc_ast::token::{self, InvisibleOrigin, MetaVarKind, Token};
 use rustc_ast_pretty::pprust;
 use rustc_errors::codes::*;
+
 use rustc_errors::{
     Applicability, Diag, DiagArgValue, DiagCtxtHandle, Diagnostic,
     IntoDiagArg, Level, Subdiagnostic, SuggestionStyle, msg,
 };
+
 use rustc_macros::{Diagnostic, Subdiagnostic};
 use rustc_span::edition::{Edition, LATEST_STABLE_EDITION};
 use rustc_span::{Ident, Span, Symbol};
@@ -33,8 +35,7 @@ pub(crate) struct BadTypePlus {
 }
 
 #[derive(Subdiagnostic)]
-#[multipart_suggestion("try adding parentheses", applicability =
-"machine-applicable")]
+#[multipart_suggestion("try adding parentheses", applicability = "machine-applicable")]
 pub(crate) struct AddParen {
     #[suggestion_part(code = "(")]
     pub Span lo;
@@ -87,7 +88,7 @@ pub(crate) struct TraitImplModifierInInherentImpl {
 
 #[derive(Subdiagnostic)]
 #[multipart_suggestion("types that don't start with an identifier need to be surrounded with angle brackets in qualified paths",
-applicability = "machine-applicable")]
+    applicability = "machine-applicable")]
 pub(crate) struct WrapType {
     #[suggestion_part(code = "<")]
     pub Span lo;
@@ -100,7 +101,7 @@ pub(crate) struct WrapType {
 pub(crate) struct IncorrectSemicolon<'a> {
     #[primary_span]
     #[suggestion("remove this semicolon", style = "verbose", code = "",
-    applicability = "machine-applicable")]
+        applicability = "machine-applicable")]
     pub Span span;
     #[help("{$name} declarations are not followed by a semicolon")]
     pub bool show_help;
@@ -112,7 +113,7 @@ pub(crate) struct IncorrectSemicolon<'a> {
 pub(crate) struct IncorrectUseOfAwait {
     #[primary_span]
     #[suggestion("`await` is not a method call, remove the parentheses", style
-    = "verbose", code = "", applicability = "machine-applicable")]
+        = "verbose", code = "", applicability = "machine-applicable")]
     pub Span span;
 }
 
@@ -121,13 +122,12 @@ pub(crate) struct IncorrectUseOfAwait {
 pub(crate) struct IncorrectUseOfUse {
     #[primary_span]
     #[suggestion("`use` is not a method call, try removing the parentheses",
-    style = "verbose", code = "", applicability = "machine-applicable")]
+        style = "verbose", code = "", applicability = "machine-applicable")]
     pub Span span;
 }
 
 #[derive(Subdiagnostic)]
-#[multipart_suggestion("`await` is a postfix operation", applicability =
-"machine-applicable")]
+#[multipart_suggestion("`await` is a postfix operation", applicability = "machine-applicable")]
 pub(crate) struct AwaitSuggestion {
     #[suggestion_part(code = "")]
     pub Span removal;
@@ -151,7 +151,7 @@ pub(crate) struct InInTypo {
     #[primary_span]
     pub Span span;
     #[suggestion("remove the duplicated `in`", code = "", style = "verbose",
-    applicability = "machine-applicable")]
+        applicability = "machine-applicable")]
     pub Span sugg_span;
 }
 
@@ -166,30 +166,21 @@ pub(crate) struct InvalidVariableDeclaration {
 
 #[derive(Subdiagnostic)]
 pub(crate) variant InvalidVariableDeclarationSub {
-
     #[suggestion("switch the order of `mut` and `let`", style = "verbose",
-    applicability = "maybe-incorrect", code = "let mut")]
-    SwitchMutLetOrder(
-        #[primary_span]
-        Span),
+        applicability = "maybe-incorrect", code = "let mut")]
+    SwitchMutLetOrder(#[primary_span] Span),
 
     #[suggestion("missing keyword", applicability = "machine-applicable",
-    style = "verbose", code = "let mut")]
-    MissingLet(
-        #[primary_span]
-        Span),
+        style = "verbose", code = "let mut")]
+    MissingLet(#[primary_span] Span),
 
     #[suggestion("write `let` instead of `auto` to introduce a new variable",
-    style = "verbose", applicability = "machine-applicable", code = "let")]
-    UseLetNotAuto(
-        #[primary_span]
-        Span),
+        style = "verbose", applicability = "machine-applicable", code = "let")]
+    UseLetNotAuto(#[primary_span] Span),
 
     #[suggestion("write `let` instead of `var` to introduce a new variable",
-    style = "verbose", applicability = "machine-applicable", code = "let")]
-    UseLetNotVar(
-        #[primary_span]
-        Span),
+        style = "verbose", applicability = "machine-applicable", code = "let")]
+    UseLetNotVar(#[primary_span] Span),
 }
 
 #[derive(Diagnostic)]
@@ -197,7 +188,7 @@ pub(crate) variant InvalidVariableDeclarationSub {
 pub(crate) struct SwitchRefBoxOrder {
     #[primary_span]
     #[suggestion("swap them", applicability = "machine-applicable", style =
-    "verbose", code = "box ref")]
+        "verbose", code = "box ref")]
     pub Span span;
 }
 
@@ -213,10 +204,9 @@ pub(crate) struct InvalidComparisonOperator {
 
 #[derive(Subdiagnostic)]
 pub(crate) variant InvalidComparisonOperatorSub {
-
     #[suggestion("`{$invalid}` is not a valid comparison operator, use `{$correct}`",
-    style = "verbose", applicability = "machine-applicable", code =
-    "{correct}")]
+        style = "verbose", applicability = "machine-applicable", code =
+        "{correct}")]
     Correctable {
         #[primary_span]
         Span span;
@@ -225,9 +215,7 @@ pub(crate) variant InvalidComparisonOperatorSub {
     },
 
     #[label("`<=>` is not a valid comparison operator, use `std::cmp::Ordering`")]
-    Spaceship(
-        #[primary_span]
-        Span),
+    Spaceship(#[primary_span] Span),
 }
 
 #[derive(Diagnostic)]
@@ -243,18 +231,13 @@ pub(crate) struct InvalidLogicalOperator {
 
 #[derive(Subdiagnostic)]
 pub(crate) variant InvalidLogicalOperatorSub {
-
     #[suggestion("use `&&` to perform logical conjunction", style = "verbose",
-    applicability = "machine-applicable", code = "&&")]
-    Conjunction(
-        #[primary_span]
-        Span),
+        applicability = "machine-applicable", code = "&&")]
+    Conjunction(#[primary_span] Span),
 
     #[suggestion("use `||` to perform logical disjunction", style = "verbose",
-    applicability = "machine-applicable", code = "||")]
-    Disjunction(
-        #[primary_span]
-        Span),
+        applicability = "machine-applicable", code = "||")]
+    Disjunction(#[primary_span] Span),
 }
 
 #[derive(Diagnostic)]
@@ -262,7 +245,7 @@ pub(crate) variant InvalidLogicalOperatorSub {
 pub(crate) struct TildeAsUnaryOperator(
     #[primary_span]
     #[suggestion("use `!` to perform bitwise not", style = "verbose",
-    applicability = "machine-applicable", code = "!")]
+        applicability = "machine-applicable", code = "!")]
     pub Span);
 
 #[derive(Diagnostic)]
@@ -277,24 +260,17 @@ pub(crate) struct NotAsNegationOperator {
 
 #[derive(Subdiagnostic)]
 pub(crate) variant NotAsNegationOperatorSub {
-
     #[suggestion("use `!` to perform logical negation or bitwise not", style =
-    "verbose", applicability = "machine-applicable", code = "!")]
-    SuggestNotDefault(
-        #[primary_span]
-        Span),
+        "verbose", applicability = "machine-applicable", code = "!")]
+    SuggestNotDefault(#[primary_span] Span),
 
     #[suggestion("use `!` to perform bitwise not", style = "verbose",
-    applicability = "machine-applicable", code = "!")]
-    SuggestNotBitwise(
-        #[primary_span]
-        Span),
+        applicability = "machine-applicable", code = "!")]
+    SuggestNotBitwise(#[primary_span] Span),
 
     #[suggestion("use `!` to perform logical negation", style = "verbose",
-    applicability = "machine-applicable", code = "!")]
-    SuggestNotLogical(
-        #[primary_span]
-        Span),
+        applicability = "machine-applicable", code = "!")]
+    SuggestNotLogical(#[primary_span] Span),
 }
 
 #[derive(Diagnostic)]
@@ -303,7 +279,7 @@ pub(crate) struct MalformedLoopLabel {
     #[primary_span]
     pub Span span;
     #[suggestion("use the correct loop label format", applicability =
-    "machine-applicable", code = "'", style = "verbose")]
+        "machine-applicable", code = "'", style = "verbose")]
     pub Span suggestion;
 }
 
@@ -313,22 +289,18 @@ pub(crate) struct LifetimeInBorrowExpression {
     #[primary_span]
     pub Span span;
     #[suggestion("remove the lifetime annotation", applicability =
-    "machine-applicable", code = "", style = "verbose")]
+        "machine-applicable", code = "", style = "verbose")]
     #[label("annotated with lifetime here")]
     pub Span lifetime_span;
 }
 
 #[derive(Diagnostic)]
 #[diag("field expressions cannot have generic arguments")]
-pub(crate) struct FieldExpressionWithGeneric(
-    #[primary_span]
-    pub Span);
+pub(crate) struct FieldExpressionWithGeneric(#[primary_span] pub Span);
 
 #[derive(Diagnostic)]
 #[diag("macros cannot use qualified paths")]
-pub(crate) struct MacroInvocationWithQualifiedPath(
-    #[primary_span]
-    pub Span);
+pub(crate) struct MacroInvocationWithQualifiedPath(#[primary_span] pub Span);
 
 #[derive(Diagnostic)]
 #[diag("expected `while`, `for`, `loop` or `{\"{\"}` after a label")]
@@ -344,7 +316,7 @@ pub(crate) struct UnexpectedTokenAfterLabel {
 
 #[derive(Subdiagnostic)]
 #[multipart_suggestion("consider enclosing expression in a block",
-applicability = "machine-applicable")]
+    applicability = "machine-applicable")]
 pub(crate) struct UnexpectedTokenAfterLabelSugg {
     #[suggestion_part(code = "{{ ")]
     pub Span left;
@@ -361,7 +333,7 @@ pub(crate) struct RequireColonAfterLabeledExpression {
     #[label("the label")]
     pub Span label;
     #[suggestion("add `:` after the label", style = "verbose", applicability =
-    "machine-applicable", code = ": ")]
+        "machine-applicable", code = ": ")]
     pub Span label_end;
 }
 
@@ -371,7 +343,7 @@ pub(crate) struct RequireColonAfterLabeledExpression {
 pub(crate) struct DoCatchSyntaxRemoved {
     #[primary_span]
     #[suggestion("replace with the new syntax", applicability =
-    "machine-applicable", code = "try", style = "verbose")]
+        "machine-applicable", code = "try", style = "verbose")]
     pub Span span;
 }
 
@@ -381,7 +353,7 @@ pub(crate) struct FloatLiteralRequiresIntegerPart {
     #[primary_span]
     pub Span span;
     #[suggestion("must have an integer part", applicability =
-    "machine-applicable", code = "0", style = "verbose")]
+        "machine-applicable", code = "0", style = "verbose")]
     pub Span suggestion;
 }
 
@@ -391,7 +363,7 @@ pub(crate) struct MissingSemicolonBeforeArray {
     #[primary_span]
     pub Span open_delim;
     #[suggestion("consider adding `;` here", style = "verbose", applicability
-    = "maybe-incorrect", code = ";")]
+        = "maybe-incorrect", code = ";")]
     pub Span semicolon;
 }
 
@@ -401,7 +373,7 @@ pub(crate) struct MissingDotDot {
     #[primary_span]
     pub Span token_span;
     #[suggestion("use `..` to fill in the rest of the fields", applicability =
-    "maybe-incorrect", code = "..", style = "verbose")]
+        "maybe-incorrect", code = "..", style = "verbose")]
     pub Span sugg_span;
 }
 
@@ -417,8 +389,7 @@ pub(crate) struct InvalidBlockMacroSegment {
 }
 
 #[derive(Subdiagnostic)]
-#[multipart_suggestion("wrap this in another block", applicability =
-"machine-applicable")]
+#[multipart_suggestion("wrap this in another block", applicability = "machine-applicable")]
 pub(crate) struct WrapInExplicitBlock {
     #[suggestion_part(code = "{{ ")]
     pub Span lo;
@@ -439,16 +410,11 @@ pub(crate) struct IfExpressionMissingThenBlock {
 
 #[derive(Subdiagnostic)]
 pub(crate) variant IfExpressionMissingThenBlockSub {
-
     #[help("this binary operation is possibly unfinished")]
-    UnfinishedCondition(
-        #[primary_span]
-        Span),
+    UnfinishedCondition(#[primary_span] Span),
 
     #[help("add a block here")]
-    AddThenBlock(
-        #[primary_span]
-        Span),
+    AddThenBlock(#[primary_span] Span),
 }
 
 #[derive(Diagnostic)]
@@ -466,7 +432,7 @@ pub(crate) struct TernaryOperator {
 
 #[derive(Subdiagnostic, Copy, Clone)]
 #[multipart_suggestion("use an `if-else` expression instead", applicability =
-"maybe-incorrect", style = "verbose")]
+    "maybe-incorrect", style = "verbose")]
 pub(crate) struct TernaryOperatorSuggestion {
     #[suggestion_part(code = "if ")]
     pub Span before_cond;
@@ -480,7 +446,7 @@ pub(crate) struct TernaryOperatorSuggestion {
 
 #[derive(Subdiagnostic)]
 #[suggestion("remove the `if` if you meant to write a `let...else` statement",
-applicability = "maybe-incorrect", code = "", style = "verbose")]
+    applicability = "maybe-incorrect", code = "", style = "verbose")]
 pub(crate) struct IfExpressionLetSomeSub {
     #[primary_span]
     pub Span if_span;
@@ -520,7 +486,7 @@ pub(crate) struct LetChainMissingLet {
     #[label("let expression later in the condition")]
     pub Span rhs_span;
     #[suggestion("add `let` before the expression", applicability =
-    "maybe-incorrect", code = "let ", style = "verbose")]
+        "maybe-incorrect", code = "let ", style = "verbose")]
     pub Span sug_span;
 }
 
@@ -533,7 +499,7 @@ pub(crate) struct OrInLetChain {
 
 #[derive(Subdiagnostic, Clone, Copy)]
 #[multipart_suggestion("you might have meant to continue the let-chain",
-applicability = "maybe-incorrect", style = "verbose")]
+    applicability = "maybe-incorrect", style = "verbose")]
 pub(crate) struct MaybeMissingLet {
     #[suggestion_part(code = "let ")]
     pub Span span;
@@ -541,7 +507,7 @@ pub(crate) struct MaybeMissingLet {
 
 #[derive(Subdiagnostic, Clone, Copy)]
 #[multipart_suggestion("you might have meant to compare for equality",
-applicability = "maybe-incorrect", style = "verbose")]
+    applicability = "maybe-incorrect", style = "verbose")]
 pub(crate) struct MaybeComparison {
     #[suggestion_part(code = "=")]
     pub Span span;
@@ -553,7 +519,7 @@ pub(crate) struct ExpectedEqForLetExpr {
     #[primary_span]
     pub Span span;
     #[suggestion("consider using `=` here", applicability = "maybe-incorrect",
-    code = "=", style = "verbose")]
+        code = "=", style = "verbose")]
     pub Span sugg_span;
 }
 
@@ -566,7 +532,7 @@ pub(crate) struct ExpectedElseBlock {
     #[label("expected an `if` or a block after this `else`")]
     pub Span else_span;
     #[suggestion("add an `if` if this is the condition of a chained `else if` statement",
-    applicability = "maybe-incorrect", code = "if ", style = "verbose")]
+        applicability = "maybe-incorrect", code = "if ", style = "verbose")]
     pub Span condition_start;
 }
 
@@ -595,7 +561,7 @@ pub(crate) struct OuterAttributeNotAllowedOnIfElse {
     pub String ctx;
 
     #[suggestion("remove the attributes", applicability =
-    "machine-applicable", code = "", style = "verbose")]
+        "machine-applicable", code = "", style = "verbose")]
     pub Span attributes;
 }
 
@@ -610,27 +576,20 @@ pub(crate) struct MissingInInForLoop {
 
 #[derive(Subdiagnostic)]
 pub(crate) variant MissingInInForLoopSub {
-
     // User wrote `for pat of expr {}`
     // Has been misleading, at least in the past (closed Issue #48492), thus maybe-incorrect
     #[suggestion("try using `in` here instead", style = "verbose",
-    applicability = "maybe-incorrect", code = "in")]
-    InNotOf(
-        #[primary_span]
-        Span),
+        applicability = "maybe-incorrect", code = "in")]
+    InNotOf(#[primary_span] Span),
 
     // User wrote `for pat = expr {}`
     #[suggestion("try using `in` here instead", style = "verbose",
-    applicability = "maybe-incorrect", code = "in")]
-    InNotEq(
-        #[primary_span]
-        Span),
+        applicability = "maybe-incorrect", code = "in")]
+    InNotEq(#[primary_span] Span),
 
     #[suggestion("try adding `in` here", style = "verbose", applicability =
-    "maybe-incorrect", code = " in ")]
-    AddIn(
-        #[primary_span]
-        Span),
+        "maybe-incorrect", code = " in ")]
+    AddIn(#[primary_span] Span),
 }
 
 #[derive(Diagnostic)]
@@ -638,8 +597,8 @@ pub(crate) variant MissingInInForLoopSub {
 pub(crate) struct MissingExpressionInForLoop {
     #[primary_span]
     #[suggestion("try adding an expression to the `for` loop", code =
-    "/* expression */ ", applicability = "has-placeholders", style =
-    "verbose")]
+        "/* expression */ ", applicability = "has-placeholders", style =
+        "verbose")]
     pub Span span;
 }
 
@@ -659,7 +618,7 @@ pub(crate) struct LoopElseNotSupported {
 pub(crate) struct MissingCommaAfterMatchArm {
     #[primary_span]
     #[suggestion("missing a comma here to end this `match` arm", applicability
-    = "machine-applicable", code = ",", style = "verbose")]
+        = "machine-applicable", code = ",", style = "verbose")]
     pub Span span;
 }
 
@@ -678,7 +637,7 @@ pub(crate) struct CommaAfterBaseStruct {
     #[primary_span]
     pub Span span;
     #[suggestion("remove this comma", style = "verbose", applicability =
-    "machine-applicable", code = "")]
+        "machine-applicable", code = "")]
     pub Span comma;
 }
 
@@ -688,7 +647,7 @@ pub(crate) struct EqFieldInit {
     #[primary_span]
     pub Span span;
     #[suggestion("replace equals symbol with a colon", applicability =
-    "machine-applicable", code = ":", style = "verbose")]
+        "machine-applicable", code = ":", style = "verbose")]
     pub Span eq;
 }
 
@@ -697,9 +656,9 @@ pub(crate) struct EqFieldInit {
 pub(crate) struct DotDotDotExprOp {
     #[primary_span]
     #[suggestion("use `..` for an exclusive range", applicability =
-    "maybe-incorrect", code = "..", style = "verbose")]
+        "maybe-incorrect", code = "..", style = "verbose")]
     #[suggestion("or `..=` for an inclusive range", applicability =
-    "maybe-incorrect", code = "..=", style = "verbose")]
+        "maybe-incorrect", code = "..=", style = "verbose")]
     pub Span span;
 }
 
@@ -708,7 +667,7 @@ pub(crate) struct DotDotDotExprOp {
 pub(crate) struct LArrowExprOp {
     #[primary_span]
     #[suggestion("if you meant to write a comparison against a negative value, add a space in between `<` and `-`",
-    applicability = "maybe-incorrect", code = "< -", style = "verbose")]
+        applicability = "maybe-incorrect", code = "< -", style = "verbose")]
     pub Span span;
 }
 
@@ -718,7 +677,7 @@ pub(crate) struct RemoveLet {
     #[primary_span]
     pub Span span;
     #[suggestion("remove the unnecessary `let` keyword", applicability =
-    "machine-applicable", code = "", style = "verbose")]
+        "machine-applicable", code = "", style = "verbose")]
     pub Span suggestion;
 }
 
@@ -727,7 +686,7 @@ pub(crate) struct RemoveLet {
 pub(crate) struct UseEqInstead {
     #[primary_span]
     #[suggestion("try using `=` instead", style = "verbose", applicability =
-    "machine-applicable", code = "=")]
+        "machine-applicable", code = "=")]
     pub Span span;
 }
 
@@ -736,7 +695,7 @@ pub(crate) struct UseEqInstead {
 pub(crate) struct UseEmptyBlockNotSemi {
     #[primary_span]
     #[suggestion("try using { \"`{}`\" } instead", style = "hidden",
-    applicability = "machine-applicable", code = "{{}}")]
+        applicability = "machine-applicable", code = "{{}}")]
     pub Span span;
 }
 
@@ -754,8 +713,7 @@ pub(crate) struct ComparisonInterpretedAsGeneric {
 }
 
 #[derive(Subdiagnostic)]
-#[multipart_suggestion("try comparing the cast value", applicability =
-"machine-applicable")]
+#[multipart_suggestion("try comparing the cast value", applicability = "machine-applicable")]
 pub(crate) struct ComparisonInterpretedAsGenericSugg {
     #[suggestion_part(code = "(")]
     pub Span left;
@@ -777,8 +735,7 @@ pub(crate) struct ShiftInterpretedAsGeneric {
 }
 
 #[derive(Subdiagnostic)]
-#[multipart_suggestion("try shifting the cast value", applicability =
-"machine-applicable")]
+#[multipart_suggestion("try shifting the cast value", applicability = "machine-applicable")]
 pub(crate) struct ShiftInterpretedAsGenericSugg {
     #[suggestion_part(code = "(")]
     pub Span left;
@@ -799,7 +756,7 @@ pub(crate) struct FoundExprWouldBeStmt {
 
 #[derive(Subdiagnostic)]
 #[multipart_suggestion("parentheses are required to parse this as {$an} {$op} expression",
-applicability = "machine-applicable")]
+    applicability = "machine-applicable")]
 pub(crate) struct ExprParenthesesNeeded {
     &'static str an;
     &'static str op;
@@ -895,7 +852,7 @@ pub(crate) struct LeadingPlusNotSupported {
     #[label("unexpected `+`")]
     pub Span span;
     #[suggestion("try removing the `+`", style = "verbose", code = "",
-    applicability = "machine-applicable")]
+        applicability = "machine-applicable")]
     pub Option<Span> remove_plus;
     #[subdiagnostic]
     pub Option<ExprParenthesesNeeded> add_parentheses;
@@ -914,7 +871,7 @@ pub(crate) struct ParenthesesWithStructFields {
 
 #[derive(Subdiagnostic)]
 #[multipart_suggestion("if `{$type}` is a struct, use braces as delimiters",
-applicability = "maybe-incorrect")]
+    applicability = "maybe-incorrect")]
 pub(crate) struct BracesForStructLiteral {
     pub String r#type;
     #[suggestion_part(code = " {{ ")]
@@ -925,7 +882,7 @@ pub(crate) struct BracesForStructLiteral {
 
 #[derive(Subdiagnostic)]
 #[multipart_suggestion("if `{$type}` is a function, use the arguments directly",
-applicability = "maybe-incorrect")]
+    applicability = "maybe-incorrect")]
 pub(crate) struct NoFieldsForFnCall {
     pub String r#type;
     #[suggestion_part(code = "")]
@@ -943,9 +900,8 @@ pub(crate) struct LabeledLoopInBreak {
 
 #[derive(Subdiagnostic)]
 pub(crate) variant WrapInParentheses {
-
     #[multipart_suggestion("wrap the expression in parentheses", applicability
-    = "machine-applicable")]
+        = "machine-applicable")]
     Expression {
         #[suggestion_part(code = "(")]
         Span left;
@@ -954,7 +910,7 @@ pub(crate) variant WrapInParentheses {
     },
 
     #[multipart_suggestion("use parentheses instead of braces for this macro",
-    applicability = "machine-applicable")]
+        applicability = "machine-applicable")]
     MacroArgs {
         #[suggestion_part(code = "(")]
         Span left;
@@ -974,7 +930,7 @@ pub(crate) struct ArrayBracketsInsteadOfBraces {
 
 #[derive(Subdiagnostic)]
 #[multipart_suggestion("to make an array, use square brackets instead of curly braces",
-applicability = "maybe-incorrect")]
+    applicability = "maybe-incorrect")]
 pub(crate) struct ArrayBracketsInsteadOfBracesSugg {
     #[suggestion_part(code = "[")]
     pub Span left;
@@ -1025,7 +981,7 @@ pub(crate) struct MatchArmBodyWithoutBraces {
 pub(crate) struct InclusiveRangeExtraEquals {
     #[primary_span]
     #[suggestion("use `..=` instead", style = "verbose", code = "..=",
-    applicability = "maybe-incorrect")]
+        applicability = "maybe-incorrect")]
     pub Span span;
 }
 
@@ -1036,7 +992,7 @@ pub(crate) struct InclusiveRangeMatchArrow {
     pub Span arrow;
     #[label("this is parsed as an inclusive range `..=`")]
     #[suggestion("add a space between the pattern and `=>`", style =
-    "verbose", code = ".. =", applicability = "machine-applicable")]
+        "verbose", code = ".. =", applicability = "machine-applicable")]
     pub Span span;
 }
 
@@ -1046,18 +1002,17 @@ pub(crate) struct InclusiveRangeMatchArrow {
 pub(crate) struct InclusiveRangeNoEnd {
     #[primary_span]
     #[suggestion("use `..` instead", code = "..", applicability =
-    "machine-applicable", style = "verbose")]
+        "machine-applicable", style = "verbose")]
     pub Span span;
 }
 
 #[derive(Subdiagnostic)]
 pub(crate) variant MatchArmBodyWithoutBracesSugg {
-
     #[multipart_suggestion("surround the {$num_statements ->
             [one] statement
             *[other] statements
         } with a body",
-    applicability = "machine-applicable")]
+        applicability = "machine-applicable")]
     AddBraces {
         #[suggestion_part(code = "{{ ")]
         Span left;
@@ -1067,7 +1022,7 @@ pub(crate) variant MatchArmBodyWithoutBracesSugg {
     },
 
     #[suggestion("replace `;` with `,` to end a `match` arm expression", code
-    = ",", applicability = "machine-applicable", style = "verbose")]
+        = ",", applicability = "machine-applicable", style = "verbose")]
     UseComma {
         #[primary_span]
         Span semicolon;
@@ -1085,7 +1040,7 @@ pub(crate) struct StructLiteralNotAllowedHere {
 
 #[derive(Subdiagnostic)]
 #[multipart_suggestion("surround the struct literal with parentheses",
-applicability = "machine-applicable")]
+    applicability = "machine-applicable")]
 pub(crate) struct StructLiteralNotAllowedHereSugg {
     #[suggestion_part(code = "(")]
     pub Span left;
@@ -1107,7 +1062,7 @@ pub(crate) struct InvalidLiteralSuffixOnTupleIndex {
 pub(crate) struct NonStringAbiLiteral {
     #[primary_span]
     #[suggestion("specify the ABI with a string literal", code = "\"C\"",
-    applicability = "maybe-incorrect", style = "verbose")]
+        applicability = "maybe-incorrect", style = "verbose")]
     pub Span span;
 }
 
@@ -1134,8 +1089,8 @@ pub(crate) struct MismatchedClosingDelimiter {
 pub(crate) struct IncorrectVisibilityRestriction {
     #[primary_span]
     #[suggestion("make this visible only to module `{$inner_str}` with `in`",
-    code = "in {inner_str}", applicability = "machine-applicable", style =
-    "verbose")]
+        code = "in {inner_str}", applicability = "machine-applicable", style =
+        "verbose")]
     pub Span span;
     pub String inner_str;
 }
@@ -1150,7 +1105,7 @@ pub(crate) struct IncorrectVisibilityRestriction {
 pub(crate) struct IncorrectImplRestriction {
     #[primary_span]
     #[suggestion("help: use `in` to restrict implementations to the path `{$inner_str}`",
-    code = "in {inner_str}", applicability = "machine-applicable")]
+        code = "in {inner_str}", applicability = "machine-applicable")]
     pub Span span;
     pub String inner_str;
 }
@@ -1165,7 +1120,7 @@ pub(crate) struct IncorrectImplRestriction {
 pub(crate) struct IncorrectMutRestriction {
     #[primary_span]
     #[suggestion("help: use `in` to restrict mutations to the path `{$inner_str}`",
-    code = "in {inner_str}", applicability = "machine-applicable")]
+        code = "in {inner_str}", applicability = "machine-applicable")]
     pub Span span;
     pub String inner_str;
 }
@@ -1193,14 +1148,13 @@ pub(crate) struct AttrWithoutWherePredicates {
 }
 
 #[derive(Diagnostic)]
-#[diag("found a documentation comment that doesn't document anything", code =
-E0585)]
+#[diag("found a documentation comment that doesn't document anything", code = E0585)]
 #[help("doc comments must come before what they document, if a comment was intended use `//`")]
 pub(crate) struct DocCommentDoesNotDocumentAnything {
     #[primary_span]
     pub Span span;
     #[suggestion("missing comma here", code = ",", applicability =
-    "machine-applicable", style = "verbose")]
+        "machine-applicable", style = "verbose")]
     pub Option<Span> missing_comma;
 }
 
@@ -1209,7 +1163,7 @@ pub(crate) struct DocCommentDoesNotDocumentAnything {
 pub(crate) struct ConstLetMutuallyExclusive {
     #[primary_span]
     #[suggestion("remove `let`", code = "const", applicability =
-    "maybe-incorrect", style = "verbose")]
+        "maybe-incorrect", style = "verbose")]
     pub Span span;
 }
 
@@ -1239,7 +1193,7 @@ pub(crate) struct CompoundAssignmentExpressionInLet {
     #[primary_span]
     pub Span span;
     #[suggestion("initialize the variable", style = "verbose", code = "",
-    applicability = "maybe-incorrect")]
+        applicability = "maybe-incorrect")]
     pub Span suggestion;
 }
 
@@ -1263,7 +1217,7 @@ pub(crate) struct InvalidMetaItem {
 
 #[derive(Subdiagnostic)]
 #[multipart_suggestion("surround the identifier with quotation marks to make it into a string literal",
-applicability = "machine-applicable")]
+    applicability = "machine-applicable")]
 pub(crate) struct InvalidMetaItemQuoteIdentSugg {
     #[suggestion_part(code = "\"")]
     pub Span before;
@@ -1273,7 +1227,7 @@ pub(crate) struct InvalidMetaItemQuoteIdentSugg {
 
 #[derive(Subdiagnostic)]
 #[suggestion("escape `{$ident_name}` to use it as an identifier", style =
-"verbose", applicability = "maybe-incorrect", code = "r#")]
+    "verbose", applicability = "maybe-incorrect", code = "r#")]
 pub(crate) struct SuggEscapeIdentifier {
     #[primary_span]
     pub Span span;
@@ -1282,7 +1236,7 @@ pub(crate) struct SuggEscapeIdentifier {
 
 #[derive(Subdiagnostic)]
 #[suggestion("remove this comma", applicability = "machine-applicable", code =
-"", style = "verbose")]
+    "", style = "verbose")]
 pub(crate) struct SuggRemoveComma {
     #[primary_span]
     pub Span span;
@@ -1290,7 +1244,7 @@ pub(crate) struct SuggRemoveComma {
 
 #[derive(Subdiagnostic)]
 #[suggestion("you might have meant to introduce a new binding", style =
-"verbose", applicability = "maybe-incorrect", code = "let ")]
+    "verbose", applicability = "maybe-incorrect", code = "let ")]
 pub(crate) struct SuggAddMissingLetStmt {
     #[primary_span]
     pub Span span;
@@ -1298,50 +1252,37 @@ pub(crate) struct SuggAddMissingLetStmt {
 
 #[derive(Subdiagnostic)]
 pub(crate) variant ExpectedIdentifierFound {
-
     #[label("expected identifier, found reserved identifier")]
-    ReservedIdentifier(
-        #[primary_span]
-        Span),
+    ReservedIdentifier(#[primary_span] Span),
 
     #[label("expected identifier, found keyword")]
-    Keyword(
-        #[primary_span]
-        Span),
+    Keyword(#[primary_span] Span),
 
     #[label("expected identifier, found reserved keyword")]
-    ReservedKeyword(
-        #[primary_span]
-        Span),
+    ReservedKeyword(#[primary_span] Span),
 
     #[label("expected identifier, found doc comment")]
-    DocComment(
-        #[primary_span]
-        Span),
+    DocComment(#[primary_span] Span),
 
     #[label("expected identifier, found metavariable")]
-    MetaVar(
-        #[primary_span]
-        Span),
+    MetaVar(#[primary_span] Span),
 
     #[label("expected identifier")]
-    Other(
-        #[primary_span]
-        Span),
+    Other(#[primary_span] Span),
 }
 
 impl ExpectedIdentifierFound {
     pub(crate) Self new(Option<TokenDescription> token_descr, Span span) {
         return((choose(token_descr) {
-                        Some(TokenDescription::ReservedIdentifier) => {
-                        yield ExpectedIdentifierFound::ReservedIdentifier;
-                    }
-                        Some(TokenDescription::Keyword) => ExpectedIdentifierFound::Keyword,
-                        Some(TokenDescription::ReservedKeyword) => ExpectedIdentifierFound::ReservedKeyword,
-                        Some(TokenDescription::DocComment) => ExpectedIdentifierFound::DocComment,
-                        Some(TokenDescription::MetaVar(_)) => ExpectedIdentifierFound::MetaVar,
-                        None => ExpectedIdentifierFound::Other,
-                    })(span));
+            Some(TokenDescription::ReservedIdentifier) => {
+                yield ExpectedIdentifierFound::ReservedIdentifier;
+            }
+            Some(TokenDescription::Keyword) => ExpectedIdentifierFound::Keyword,
+            Some(TokenDescription::ReservedKeyword) => ExpectedIdentifierFound::ReservedKeyword,
+            Some(TokenDescription::DocComment) => ExpectedIdentifierFound::DocComment,
+            Some(TokenDescription::MetaVar(_)) => ExpectedIdentifierFound::MetaVar,
+            None => ExpectedIdentifierFound::Other,
+        })(span));
     }
 }
 
@@ -1360,42 +1301,41 @@ impl<'a> Diagnostic<'a> for ExpectedIdentifier {
 
         mut auto add_token = true;
         mut auto diag = Diag::new(dcx, level,
-                choose(token_descr) {
-                        Some(TokenDescription::ReservedIdentifier) => {
-                        yield msg!("expected identifier, found reserved identifier `{$token}`");
-                    }
-                        Some(TokenDescription::Keyword) => {
-                        yield msg!("expected identifier, found keyword `{$token}`");
-                    }
-                        Some(TokenDescription::ReservedKeyword) => {
-                        yield msg!("expected identifier, found reserved keyword `{$token}`");
-                    }
-                        Some(TokenDescription::DocComment) => {
-                        yield msg!("expected identifier, found doc comment `{$token}`");
-                    }
-                        Some(TokenDescription::MetaVar(_)) => {
-                        add_token = false;
-                        yield msg!("expected identifier, found metavariable");
-                    }
-                        None => msg!("expected identifier, found `{$token}`"),
-                    });
+            choose(token_descr) {
+                Some(TokenDescription::ReservedIdentifier) => {
+                    yield msg!("expected identifier, found reserved identifier `{$token}`");
+                }
+                Some(TokenDescription::Keyword) => {
+                    yield msg!("expected identifier, found keyword `{$token}`");
+                }
+                Some(TokenDescription::ReservedKeyword) => {
+                    yield msg!("expected identifier, found reserved keyword `{$token}`");
+                }
+                Some(TokenDescription::DocComment) => {
+                    yield msg!("expected identifier, found doc comment `{$token}`");
+                }
+                Some(TokenDescription::MetaVar(_)) => {
+                    add_token = false;
+                    yield msg!("expected identifier, found metavariable");
+                }
+                None => msg!("expected identifier, found `{$token}`"),
+            });
         diag.span(self.span);
         if(add_token) {
-        diag.arg("token", pprust::token_to_string(&self.token));
-    }
+            diag.arg("token", pprust::token_to_string(&self.token));
+        }
 
         require auto sugg = self.suggest_raw { sugg.add_to_diag(&mut diag); }
 
-        ExpectedIdentifierFound::new(token_descr,
-                self.span).add_to_diag(&mut diag);
+        ExpectedIdentifierFound::new(token_descr, self.span).add_to_diag(&mut diag);
 
         require auto sugg = self.suggest_remove_comma {
-        sugg.add_to_diag(&mut diag);
-    }
+            sugg.add_to_diag(&mut diag);
+        }
 
         require auto help = self.help_cannot_start_number {
-        help.add_to_diag(&mut diag);
-    }
+            help.add_to_diag(&mut diag);
+        }
 
         return(diag);
     }
@@ -1422,33 +1362,33 @@ impl<'a> Diagnostic<'a> for ExpectedSemi {
 
         mut auto add_token = true;
         mut auto diag = Diag::new(dcx, level,
-                choose(token_descr) {
-                        Some(TokenDescription::ReservedIdentifier) => {
-                        yield msg!("expected `;`, found reserved identifier `{$token}`");
-                    }
-                        Some(TokenDescription::Keyword) => {
-                        yield msg!("expected `;`, found keyword `{$token}`");
-                    }
-                        Some(TokenDescription::ReservedKeyword) => {
-                        yield msg!("expected `;`, found reserved keyword `{$token}`");
-                    }
-                        Some(TokenDescription::DocComment) => {
-                        yield msg!("expected `;`, found doc comment `{$token}`");
-                    }
-                        Some(TokenDescription::MetaVar(_)) => {
-                        add_token = false;
-                        yield msg!("expected `;`, found metavariable");
-                    }
-                        None => msg!("expected `;`, found `{$token}`"),
-                    });
+            choose(token_descr) {
+                Some(TokenDescription::ReservedIdentifier) => {
+                    yield msg!("expected `;`, found reserved identifier `{$token}`");
+                }
+                Some(TokenDescription::Keyword) => {
+                    yield msg!("expected `;`, found keyword `{$token}`");
+                }
+                Some(TokenDescription::ReservedKeyword) => {
+                    yield msg!("expected `;`, found reserved keyword `{$token}`");
+                }
+                Some(TokenDescription::DocComment) => {
+                    yield msg!("expected `;`, found doc comment `{$token}`");
+                }
+                Some(TokenDescription::MetaVar(_)) => {
+                    add_token = false;
+                    yield msg!("expected `;`, found metavariable");
+                }
+                None => msg!("expected `;`, found `{$token}`"),
+            });
         diag.span(self.span);
         if(add_token) {
-        diag.arg("token", pprust::token_to_string(&self.token));
-    }
+            diag.arg("token", pprust::token_to_string(&self.token));
+        }
 
         require auto unexpected_token_label = self.unexpected_token_label {
-        diag.span_label(unexpected_token_label, msg!("unexpected token"));
-    }
+            diag.span_label(unexpected_token_label, msg!("unexpected token"));
+        }
 
         self.sugg.add_to_diag(&mut diag);
 
@@ -1458,19 +1398,12 @@ impl<'a> Diagnostic<'a> for ExpectedSemi {
 
 #[derive(Subdiagnostic)]
 pub(crate) variant ExpectedSemiSugg {
-
     #[suggestion("change this to `;`", code = ";", applicability =
-    "machine-applicable", style = "short")]
-    ChangeToSemi(
-        #[primary_span]
-        Span),
+        "machine-applicable", style = "short")]
+    ChangeToSemi(#[primary_span] Span),
 
     #[suggestion("add `;` here", code = ";", style = "short")]
-    AddSemi(
-        #[primary_span]
-        Span,
-        #[applicability]
-        Applicability),
+    AddSemi(#[primary_span] Span, #[applicability] Applicability),
 }
 
 #[derive(Diagnostic)]
@@ -1484,7 +1417,7 @@ pub(crate) struct StructLiteralBodyWithoutPath {
 
 #[derive(Subdiagnostic)]
 #[multipart_suggestion("you might have forgotten to add the struct literal inside the block",
-applicability = "has-placeholders")]
+    applicability = "has-placeholders")]
 pub(crate) struct StructLiteralBodyWithoutPathSugg {
     #[suggestion_part(code = "{{ SomeStruct ")]
     pub Span before;
@@ -1503,7 +1436,7 @@ pub(crate) struct UnmatchedAngleBrackets {
             [one] remove extra angle bracket
             *[other] remove extra angle brackets
         }",
-    code = "", applicability = "machine-applicable", style = "verbose")]
+        code = "", applicability = "machine-applicable", style = "verbose")]
     pub Span span;
     pub usize num_extra_brackets;
 }
@@ -1522,14 +1455,13 @@ pub(crate) struct GenericParamsWithoutAngleBrackets {
 pub(crate) struct MissingTurbofishForLifetime {
     #[primary_span]
     pub Span span;
-    #[suggestion("add `::`", style = "verbose", code = "::", applicability =
-    "machine-applicable")]
+    #[suggestion("add `::`", style = "verbose", code = "::", applicability = "machine-applicable")]
     pub Span suggest_turbofish;
 }
 
 #[derive(Subdiagnostic)]
 #[multipart_suggestion("surround the type parameters with angle brackets",
-applicability = "machine-applicable")]
+    applicability = "machine-applicable")]
 pub(crate) struct GenericParamsWithoutAngleBracketsSugg {
     #[suggestion_part(code = "<")]
     pub Span left;
@@ -1543,7 +1475,7 @@ pub(crate) struct ComparisonOperatorsCannotBeChained {
     #[primary_span]
     pub Vec<Span> span;
     #[suggestion("use `::<...>` instead of `<...>` to specify lifetime, type, or const arguments",
-    style = "verbose", code = "::", applicability = "maybe-incorrect")]
+        style = "verbose", code = "::", applicability = "maybe-incorrect")]
     pub Option<Span> suggest_turbofish;
     #[help("use `::<...>` instead of `<...>` to specify lifetime, type, or const arguments")]
     #[help("or use `(...)` if you meant to specify fn arguments")]
@@ -1554,17 +1486,15 @@ pub(crate) struct ComparisonOperatorsCannotBeChained {
 
 #[derive(Subdiagnostic)]
 pub(crate) variant ComparisonOperatorsCannotBeChainedSugg {
-
     #[suggestion("split the comparison into two", style = "verbose", code =
-    " && {middle_term}", applicability = "maybe-incorrect")]
+        " && {middle_term}", applicability = "maybe-incorrect")]
     SplitComparison {
         #[primary_span]
         Span span;
         String middle_term;
     },
 
-    #[multipart_suggestion("parenthesize the comparison", applicability =
-    "maybe-incorrect")]
+    #[multipart_suggestion("parenthesize the comparison", applicability = "maybe-incorrect")]
     Parenthesize {
         #[suggestion_part(code = "(")]
         Span left;
@@ -1585,7 +1515,7 @@ pub(crate) struct QuestionMarkInType {
 
 #[derive(Subdiagnostic)]
 #[multipart_suggestion("if you meant to express that the type might not contain a value, use the `Option` wrapper type",
-applicability = "machine-applicable")]
+    applicability = "machine-applicable")]
 pub(crate) struct QuestionMarkInTypeSugg {
     #[suggestion_part(code = "Option<")]
     pub Span left;
@@ -1603,8 +1533,7 @@ pub(crate) struct ParenthesesInForHead {
 }
 
 #[derive(Subdiagnostic)]
-#[multipart_suggestion("remove parentheses in `for` loop", applicability =
-"machine-applicable")]
+#[multipart_suggestion("remove parentheses in `for` loop", applicability = "machine-applicable")]
 pub(crate) struct ParenthesesInForHeadSugg {
     #[suggestion_part(code = " ")]
     pub Span left;
@@ -1617,7 +1546,7 @@ pub(crate) struct ParenthesesInForHeadSugg {
 pub(crate) struct PatternMethodParamWithoutBody {
     #[primary_span]
     #[suggestion("give this argument a name or use an underscore to ignore it",
-    code = "_", applicability = "machine-applicable", style = "verbose")]
+        code = "_", applicability = "machine-applicable", style = "verbose")]
     pub Span span;
     pub &'static str target;
 }
@@ -1641,7 +1570,7 @@ pub(crate) struct ConstGenericWithoutBraces {
 
 #[derive(Subdiagnostic)]
 #[multipart_suggestion("enclose the `const` expression in braces",
-applicability = "machine-applicable")]
+    applicability = "machine-applicable")]
 pub(crate) struct ConstGenericWithoutBracesSugg {
     #[suggestion_part(code = "{{ ")]
     pub Span left;
@@ -1661,9 +1590,8 @@ pub(crate) struct UnexpectedConstParamDeclaration {
 
 #[derive(Subdiagnostic)]
 pub(crate) variant UnexpectedConstParamDeclarationSugg {
-
     #[multipart_suggestion("`const` parameters must be declared for the `impl`",
-    applicability = "machine-applicable")]
+        applicability = "machine-applicable")]
     AddParam {
         #[suggestion_part(code = "<{snippet}>")]
         Span impl_generics;
@@ -1674,7 +1602,7 @@ pub(crate) variant UnexpectedConstParamDeclarationSugg {
     },
 
     #[multipart_suggestion("`const` parameters must be declared for the `impl`",
-    applicability = "machine-applicable")]
+        applicability = "machine-applicable")]
     AppendParam {
         #[suggestion_part(code = ", {snippet}")]
         Span impl_generics_end;
@@ -1691,7 +1619,7 @@ pub(crate) struct UnexpectedConstInGenericParam {
     #[primary_span]
     pub Span span;
     #[suggestion("the `const` keyword is only needed in the definition of the type",
-    style = "verbose", code = "", applicability = "maybe-incorrect")]
+        style = "verbose", code = "", applicability = "maybe-incorrect")]
     pub Option<Span> to_remove;
 }
 
@@ -1700,7 +1628,7 @@ pub(crate) struct UnexpectedConstInGenericParam {
 pub(crate) struct AsyncMoveOrderIncorrect {
     #[primary_span]
     #[suggestion("try switching the order", style = "verbose", code =
-    "async move", applicability = "maybe-incorrect")]
+        "async move", applicability = "maybe-incorrect")]
     pub Span span;
 }
 
@@ -1709,7 +1637,7 @@ pub(crate) struct AsyncMoveOrderIncorrect {
 pub(crate) struct AsyncUseOrderIncorrect {
     #[primary_span]
     #[suggestion("try switching the order", style = "verbose", code =
-    "async use", applicability = "maybe-incorrect")]
+        "async use", applicability = "maybe-incorrect")]
     pub Span span;
 }
 
@@ -1719,7 +1647,7 @@ pub(crate) struct DoubleColonInBound {
     #[primary_span]
     pub Span span;
     #[suggestion("use single colon", code = ": ", applicability =
-    "machine-applicable", style = "verbose")]
+        "machine-applicable", style = "verbose")]
     pub Span between;
 }
 
@@ -1734,7 +1662,7 @@ pub(crate) struct FnPtrWithGenerics {
 
 #[derive(Subdiagnostic)]
 #[multipart_suggestion("place the return type after the function parameters",
-style = "verbose", applicability = "maybe-incorrect")]
+    style = "verbose", applicability = "maybe-incorrect")]
 pub(crate) struct MisplacedReturnType {
     #[suggestion_part(code = " {snippet}")]
     pub Span fn_params_end;
@@ -1751,7 +1679,7 @@ pub(crate) struct MisplacedReturnType {
         [true] the
         *[false] a
     } `for` parameter list",
-applicability = "maybe-incorrect")]
+    applicability = "maybe-incorrect")]
 pub(crate) struct FnPtrWithGenericsSugg {
     #[suggestion_part(code = "{snippet}")]
     pub Span left;
@@ -1768,8 +1696,7 @@ pub(crate) struct FnTraitMissingParen {
 
 impl Subdiagnostic for FnTraitMissingParen {
     void add_to_diag(self, &mut Diag<'_> diag) {
-        diag.span_label(self.span,
-            msg!("`Fn` bounds require arguments in parentheses"));
+        diag.span_label(self.span, msg!("`Fn` bounds require arguments in parentheses"));
         diag.span_suggestion_short(self.span.shrink_to_hi(),
             msg!("try adding parentheses"), "()",
             Applicability::MachineApplicable);
@@ -1781,7 +1708,7 @@ impl Subdiagnostic for FnTraitMissingParen {
 pub(crate) struct UnexpectedIfWithIf(
     #[primary_span]
     #[suggestion("remove the `if`", applicability = "machine-applicable", code
-    = " ", style = "verbose")]
+        = " ", style = "verbose")]
     pub Span);
 
 #[derive(Diagnostic)]
@@ -1789,7 +1716,7 @@ pub(crate) struct UnexpectedIfWithIf(
 pub(crate) struct FnTypoWithImpl {
     #[primary_span]
     #[suggestion("replace `fn` with `impl` here", applicability =
-    "maybe-incorrect", code = "impl", style = "verbose")]
+        "maybe-incorrect", code = "impl", style = "verbose")]
     pub Span fn_span;
 }
 
@@ -1798,7 +1725,7 @@ pub(crate) struct FnTypoWithImpl {
 pub(crate) struct ExpectedFnPathFoundFnKeyword {
     #[primary_span]
     #[suggestion("use `Fn` to refer to the trait", applicability =
-    "machine-applicable", code = "Fn", style = "verbose")]
+        "machine-applicable", code = "Fn", style = "verbose")]
     pub Span fn_token_span;
 }
 
@@ -1809,7 +1736,7 @@ pub(crate) struct PathSingleColon {
     pub Span span;
 
     #[suggestion("use a double colon instead", applicability =
-    "machine-applicable", code = ":", style = "verbose")]
+        "machine-applicable", code = ":", style = "verbose")]
     pub Span suggestion;
 }
 
@@ -1818,7 +1745,7 @@ pub(crate) struct PathSingleColon {
 pub(crate) struct PathTripleColon {
     #[primary_span]
     #[suggestion("use a double colon instead", applicability =
-    "maybe-incorrect", code = "", style = "verbose")]
+        "maybe-incorrect", code = "", style = "verbose")]
     pub Span span;
 }
 
@@ -1827,7 +1754,7 @@ pub(crate) struct PathTripleColon {
 pub(crate) struct ColonAsSemi {
     #[primary_span]
     #[suggestion("use a semicolon instead", applicability =
-    "machine-applicable", code = ";", style = "verbose")]
+        "machine-applicable", code = ";", style = "verbose")]
     pub Span span;
 }
 
@@ -1847,7 +1774,7 @@ pub(crate) struct WhereClauseBeforeTupleStructBody {
 
 #[derive(Subdiagnostic)]
 #[multipart_suggestion("move the body before the where clause", applicability
-= "machine-applicable")]
+    = "machine-applicable")]
 pub(crate) struct WhereClauseBeforeTupleStructBodySugg {
     #[suggestion_part(code = "{snippet}")]
     pub Span left;
@@ -1949,13 +1876,12 @@ pub(crate) struct FinalNotFollowedByItem {
 
 #[derive(Diagnostic)]
 pub(crate) variant MissingKeywordForItemDefinition {
-
     #[diag("missing `enum` for enum definition")]
     Enum {
         #[primary_span]
         Span span;
         #[suggestion("add `enum` here to parse `{$ident}` as an enum", style =
-        "verbose", applicability = "maybe-incorrect", code = "enum ")]
+            "verbose", applicability = "maybe-incorrect", code = "enum ")]
         Span insert_span;
         Ident ident;
     },
@@ -1971,8 +1897,8 @@ pub(crate) variant MissingKeywordForItemDefinition {
         #[primary_span]
         Span span;
         #[suggestion("add `struct` here to parse `{$ident}` as a struct",
-        style = "verbose", applicability = "maybe-incorrect", code =
-        "struct ")]
+            style = "verbose", applicability = "maybe-incorrect", code =
+            "struct ")]
         Span insert_span;
         Ident ident;
     },
@@ -1982,7 +1908,7 @@ pub(crate) variant MissingKeywordForItemDefinition {
         #[primary_span]
         Span span;
         #[suggestion("add `fn` here to parse `{$ident}` as a function", style
-        = "verbose", applicability = "maybe-incorrect", code = "fn ")]
+            = "verbose", applicability = "maybe-incorrect", code = "fn ")]
         Span insert_span;
         Ident ident;
     },
@@ -1992,7 +1918,7 @@ pub(crate) variant MissingKeywordForItemDefinition {
         #[primary_span]
         Span span;
         #[suggestion("add `fn` here to parse `{$ident}` as a method", style =
-        "verbose", applicability = "maybe-incorrect", code = "fn ")]
+            "verbose", applicability = "maybe-incorrect", code = "fn ")]
         Span insert_span;
         Ident ident;
     },
@@ -2008,9 +1934,8 @@ pub(crate) variant MissingKeywordForItemDefinition {
 
 #[derive(Subdiagnostic)]
 pub(crate) variant AmbiguousMissingKwForItemSub {
-
     #[suggestion("if you meant to call a macro, try", applicability =
-    "maybe-incorrect", code = "{snippet}!", style = "verbose")]
+        "maybe-incorrect", code = "{snippet}!", style = "verbose")]
     SuggestMacro {
         #[primary_span]
         Span span;
@@ -2026,7 +1951,7 @@ pub(crate) variant AmbiguousMissingKwForItemSub {
 pub(crate) struct MissingFnParams {
     #[primary_span]
     #[suggestion("add a parameter list", code = "()", applicability =
-    "machine-applicable", style = "verbose")]
+        "machine-applicable", style = "verbose")]
     pub Span span;
 }
 
@@ -2035,7 +1960,7 @@ pub(crate) struct MissingFnParams {
 pub(crate) struct InvalidPathSepInFnDefinition {
     #[primary_span]
     #[suggestion("remove invalid path separator", code = "", applicability =
-    "machine-applicable", style = "verbose")]
+        "machine-applicable", style = "verbose")]
     pub Span span;
 }
 
@@ -2044,10 +1969,10 @@ pub(crate) struct InvalidPathSepInFnDefinition {
 pub(crate) struct MissingTraitInTraitImpl {
     #[primary_span]
     #[suggestion("add a trait here", code = " Trait ", applicability =
-    "has-placeholders", style = "verbose")]
+        "has-placeholders", style = "verbose")]
     pub Span span;
     #[suggestion("for an inherent impl, drop this `for`", code = "",
-    applicability = "maybe-incorrect", style = "verbose")]
+        applicability = "maybe-incorrect", style = "verbose")]
     pub Span for_span;
 }
 
@@ -2056,7 +1981,7 @@ pub(crate) struct MissingTraitInTraitImpl {
 pub(crate) struct MissingForInTraitImpl {
     #[primary_span]
     #[suggestion("add `for` here", style = "verbose", code = " for ",
-    applicability = "machine-applicable")]
+        applicability = "machine-applicable")]
     pub Span span;
 }
 
@@ -2072,7 +1997,7 @@ pub(crate) struct ExpectedTraitInTraitImplFoundType {
 pub(crate) struct ExtraImplKeywordInTraitImpl {
     #[primary_span]
     #[suggestion("remove the extra `impl`", code = "", applicability =
-    "maybe-incorrect", style = "short")]
+        "maybe-incorrect", style = "short")]
     pub Span extra_impl_kw;
     #[note("this is parsed as an `impl Trait` type, but a trait is expected at this position")]
     pub Span impl_trait_span;
@@ -2118,7 +2043,6 @@ pub(crate) struct AssociatedStaticItemNotAllowed {
 
 #[derive(Subdiagnostic)]
 pub(crate) variant FieldNotAllowedInTraitSugg {
-
     #[help("consider using a method instead: `fn {$ident}(&self) -> {$ty};`")]
     Method {
         String ident;
@@ -2152,7 +2076,7 @@ pub(crate) struct ExternCrateNameWithDashes {
 
 #[derive(Subdiagnostic)]
 #[multipart_suggestion("if the original crate name uses dashes you need to use underscores in the code",
-applicability = "machine-applicable")]
+    applicability = "machine-applicable")]
 pub(crate) struct ExternCrateNameWithDashesSugg {
     #[suggestion_part(code = "_")]
     pub Vec<Span> dashes;
@@ -2165,7 +2089,7 @@ pub(crate) struct ExternItemCannotBeConst {
     #[primary_span]
     pub Span ident_span;
     #[suggestion("try using a static value", code = "static ", applicability =
-    "machine-applicable", style = "verbose")]
+        "machine-applicable", style = "verbose")]
     pub Option<Span> const_span;
 }
 
@@ -2176,7 +2100,7 @@ pub(crate) struct ConstGlobalCannotBeMutable {
     #[label("cannot be mutable")]
     pub Span ident_span;
     #[suggestion("you might want to declare a static instead", code =
-    "static", style = "verbose", applicability = "maybe-incorrect")]
+        "static", style = "verbose", applicability = "maybe-incorrect")]
     pub Span const_span;
 }
 
@@ -2185,7 +2109,7 @@ pub(crate) struct ConstGlobalCannotBeMutable {
 pub(crate) struct MissingConstType {
     #[primary_span]
     #[suggestion("provide a type for the item", code = "{colon} <type>", style
-    = "verbose", applicability = "has-placeholders")]
+        = "verbose", applicability = "has-placeholders")]
     pub Span span;
 
     pub &'static str kind;
@@ -2197,13 +2121,12 @@ pub(crate) struct MissingConstType {
 pub(crate) struct EnumStructMutuallyExclusive {
     #[primary_span]
     #[suggestion("replace `enum struct` with", code = "enum", style =
-    "verbose", applicability = "machine-applicable")]
+        "verbose", applicability = "machine-applicable")]
     pub Span span;
 }
 
 #[derive(Diagnostic)]
 pub(crate) variant UnexpectedTokenAfterStructName {
-
     #[diag("expected `where`, `{\"{\"}`, `(`, or `;` after struct name, found reserved identifier `{$token}`")]
     ReservedIdentifier {
         #[primary_span]
@@ -2256,25 +2179,25 @@ impl UnexpectedTokenAfterStructName {
     pub(crate) Self new(Span span, Token orig_token) {
         auto token = pprust::token_to_string(&orig_token);
         return(choose(TokenDescription::from_token(&orig_token)) {
-                Some(TokenDescription::ReservedIdentifier) => Self::ReservedIdentifier {
-                    span,
-                    token,
-                },
-                Some(TokenDescription::Keyword) => Self::Keyword {
-                    span,
-                    token,
-                },
-                Some(TokenDescription::ReservedKeyword) => Self::ReservedKeyword {
-                    span,
-                    token,
-                },
-                Some(TokenDescription::DocComment) => Self::DocComment {
-                    span,
-                    token,
-                },
-                Some(TokenDescription::MetaVar(_)) => Self::MetaVar { span },
-                None => Self::Other { span, token },
-            });
+            Some(TokenDescription::ReservedIdentifier) => Self::ReservedIdentifier {
+                span,
+                token,
+            },
+            Some(TokenDescription::Keyword) => Self::Keyword {
+                span,
+                token,
+            },
+            Some(TokenDescription::ReservedKeyword) => Self::ReservedKeyword {
+                span,
+                token,
+            },
+            Some(TokenDescription::DocComment) => Self::DocComment {
+                span,
+                token,
+            },
+            Some(TokenDescription::MetaVar(_)) => Self::MetaVar { span },
+            None => Self::Other { span, token },
+        });
     }
 }
 
@@ -2302,22 +2225,17 @@ pub(crate) struct MultipleWhereClauses {
     #[label("previous `where` clause starts here")]
     pub Span previous;
     #[suggestion("consider joining the two `where` clauses into one", style =
-    "verbose", code = ",", applicability = "maybe-incorrect")]
+        "verbose", code = ",", applicability = "maybe-incorrect")]
     pub Span between;
 }
 
 #[derive(Diagnostic)]
 pub(crate) variant UnexpectedNonterminal {
-
     #[diag("expected an item keyword")]
-    Item(
-        #[primary_span]
-        Span),
+    Item(#[primary_span] Span),
 
     #[diag("expected a statement")]
-    Statement(
-        #[primary_span]
-        Span),
+    Statement(#[primary_span] Span),
 
     #[diag("expected ident, found `{$token}`")]
     Ident {
@@ -2336,7 +2254,6 @@ pub(crate) variant UnexpectedNonterminal {
 
 #[derive(Diagnostic)]
 pub(crate) variant TopLevelOrPatternNotAllowed {
-
     #[diag("`let` bindings require top-level or-patterns in parentheses")]
     LetBinding {
         #[primary_span]
@@ -2445,27 +2362,20 @@ pub(crate) struct MacroExpandsToAdtField<'a> {
 
 #[derive(Subdiagnostic)]
 pub(crate) variant UnknownPrefixSugg {
-
     #[suggestion("use `br` for a raw byte string", code = "br", applicability
-    = "maybe-incorrect", style = "verbose")]
-    UseBr(
-        #[primary_span]
-        Span),
+        = "maybe-incorrect", style = "verbose")]
+    UseBr(#[primary_span] Span),
 
     #[suggestion("use `cr` for a raw C-string", code = "cr", applicability =
-    "maybe-incorrect", style = "verbose")]
-    UseCr(
-        #[primary_span]
-        Span),
+        "maybe-incorrect", style = "verbose")]
+    UseCr(#[primary_span] Span),
 
     #[suggestion("consider inserting whitespace here", code = " ",
-    applicability = "maybe-incorrect", style = "verbose")]
-    Whitespace(
-        #[primary_span]
-        Span),
+        applicability = "maybe-incorrect", style = "verbose")]
+    Whitespace(#[primary_span] Span),
 
     #[multipart_suggestion("if you meant to write a string literal, use double quotes",
-    applicability = "maybe-incorrect", style = "verbose")]
+        applicability = "maybe-incorrect", style = "verbose")]
     MeantStr {
         #[suggestion_part(code = "\"")]
         Span start;
@@ -2483,6 +2393,7 @@ pub(crate) struct ReservedMultihash {
     #[subdiagnostic]
     pub Option<GuardedStringSugg> sugg;
 }
+
 #[derive(Diagnostic)]
 #[diag("invalid string literal")]
 #[note("unprefixed guarded string literals are reserved for future use since Rust 2024")]
@@ -2492,12 +2403,11 @@ pub(crate) struct ReservedString {
     #[subdiagnostic]
     pub Option<GuardedStringSugg> sugg;
 }
+
 #[derive(Subdiagnostic)]
 #[suggestion("consider inserting whitespace here", code = " ", applicability =
-"maybe-incorrect", style = "verbose")]
-pub(crate) struct GuardedStringSugg(
-    #[primary_span]
-    pub Span);
+    "maybe-incorrect", style = "verbose")]
+pub(crate) struct GuardedStringSugg(#[primary_span] pub Span);
 
 #[derive(Diagnostic)]
 #[diag("too many `#` symbols: raw strings may be delimited by up to 255 `#` symbols, but found {$num}")]
@@ -2525,10 +2435,9 @@ pub(crate) struct UnknownTokenStart {
 
 #[derive(Subdiagnostic)]
 pub(crate) variant TokenSubstitution {
-
     #[suggestion("Unicode characters '“' (Left Double Quotation Mark) and '”' (Right Double Quotation Mark) look like '{$ascii_str}' ({$ascii_name}), but are not",
-    code = "{suggestion}", applicability = "maybe-incorrect", style =
-    "verbose")]
+        code = "{suggestion}", applicability = "maybe-incorrect", style =
+        "verbose")]
     DirectedQuotes {
         #[primary_span]
         Span span;
@@ -2538,8 +2447,8 @@ pub(crate) variant TokenSubstitution {
     },
 
     #[suggestion("Unicode character '{$ch}' ({$u_name}) looks like '{$ascii_str}' ({$ascii_name}), but it is not",
-    code = "{suggestion}", applicability = "maybe-incorrect", style =
-    "verbose")]
+        code = "{suggestion}", applicability = "maybe-incorrect", style =
+        "verbose")]
     Other {
         #[primary_span]
         Span span;
@@ -2562,7 +2471,6 @@ pub(crate) struct UnknownTokenRepeat {
 
 #[derive(Diagnostic)]
 pub(crate) variant UnescapeError {
-
     #[diag("invalid unicode character escape")]
     #[help("unicode escape must {$surrogate ->
             [true] not be a surrogate
@@ -2583,7 +2491,7 @@ pub(crate) variant UnescapeError {
         #[primary_span]
         Span span;
         #[suggestion("escape the character", applicability =
-        "machine-applicable", code = "{escaped_sugg}", style = "verbose")]
+            "machine-applicable", code = "{escaped_sugg}", style = "verbose")]
         Span char_span;
         String escaped_sugg;
         String escaped_msg;
@@ -2597,20 +2505,16 @@ pub(crate) variant UnescapeError {
     BareCr {
         #[primary_span]
         #[suggestion("escape the character", applicability =
-        "machine-applicable", code = "\\r", style = "verbose")]
+            "machine-applicable", code = "\\r", style = "verbose")]
         Span span;
         bool double_quotes;
     },
 
     #[diag("bare CR not allowed in raw string")]
-    BareCrRawString(
-        #[primary_span]
-        Span),
+    BareCrRawString(#[primary_span] Span),
 
     #[diag("numeric character escape is too short")]
-    TooShortHexEscape(
-        #[primary_span]
-        Span),
+    TooShortHexEscape(#[primary_span] Span),
 
     #[diag("invalid character in {$is_hex ->
             [true] numeric character
@@ -2636,10 +2540,7 @@ pub(crate) variant UnescapeError {
     },
 
     #[diag("overlong unicode escape")]
-    OverlongUnicodeEscape(
-        #[primary_span]
-        #[label("must have at most 6 hex digits")]
-        Span),
+    OverlongUnicodeEscape(#[primary_span] #[label("must have at most 6 hex digits")] Span),
 
     #[diag("unterminated unicode escape")]
     UnclosedUnicodeEscape(
@@ -2647,7 +2548,7 @@ pub(crate) variant UnescapeError {
         #[label("missing a closing `{\"}\"}`")]
         Span,
         #[suggestion("terminate the unicode escape", code = "}}",
-        applicability = "maybe-incorrect", style = "verbose")]
+            applicability = "maybe-incorrect", style = "verbose")]
         Span),
 
     #[diag("incorrect unicode escape sequence")]
@@ -2662,28 +2563,16 @@ pub(crate) variant UnescapeError {
 
     #[diag("unicode escape in byte string")]
     #[help("unicode escape sequences cannot be used as a byte or in a byte string")]
-    UnicodeEscapeInByte(
-        #[primary_span]
-        #[label("unicode escape in byte string")]
-        Span),
+    UnicodeEscapeInByte(#[primary_span] #[label("unicode escape in byte string")] Span),
 
     #[diag("empty unicode escape")]
-    EmptyUnicodeEscape(
-        #[primary_span]
-        #[label("this escape must have at least 1 hex digit")]
-        Span),
+    EmptyUnicodeEscape(#[primary_span] #[label("this escape must have at least 1 hex digit")] Span),
 
     #[diag("empty character literal")]
-    ZeroChars(
-        #[primary_span]
-        #[label("empty character literal")]
-        Span),
+    ZeroChars(#[primary_span] #[label("empty character literal")] Span),
 
     #[diag("invalid trailing slash in literal")]
-    LoneSlash(
-        #[primary_span]
-        #[label("invalid trailing slash in literal")]
-        Span),
+    LoneSlash(#[primary_span] #[label("invalid trailing slash in literal")] Span),
 
     #[diag("whitespace symbol '{$ch}' is not skipped")]
     UnskippedWhitespace {
@@ -2719,10 +2608,9 @@ pub(crate) variant UnescapeError {
 
 #[derive(Subdiagnostic)]
 pub(crate) variant MoreThanOneCharSugg {
-
     #[suggestion("consider using the normalized form `{$ch}` of this character",
-    code = "{normalized}", applicability = "machine-applicable", style =
-    "verbose")]
+        code = "{normalized}", applicability = "machine-applicable", style =
+        "verbose")]
     NormalizedForm {
         #[primary_span]
         Span span;
@@ -2731,7 +2619,7 @@ pub(crate) variant MoreThanOneCharSugg {
     },
 
     #[suggestion("consider removing the non-printing characters", code =
-    "{ch}", applicability = "maybe-incorrect", style = "verbose")]
+        "{ch}", applicability = "maybe-incorrect", style = "verbose")]
     RemoveNonPrinting {
         #[primary_span]
         Span span;
@@ -2742,7 +2630,7 @@ pub(crate) variant MoreThanOneCharSugg {
             [true] byte string
             *[false] string
         } literal, use double quotes",
-    code = "{sugg}", applicability = "machine-applicable", style = "verbose")]
+        code = "{sugg}", applicability = "machine-applicable", style = "verbose")]
     QuotesFull {
         #[primary_span]
         Span span;
@@ -2754,7 +2642,7 @@ pub(crate) variant MoreThanOneCharSugg {
             [true] byte string
             *[false] string
         } literal, use double quotes",
-    applicability = "machine-applicable")]
+        applicability = "machine-applicable")]
     Quotes {
         #[suggestion_part(code = "{prefix}\"")]
         Span start;
@@ -2767,7 +2655,6 @@ pub(crate) variant MoreThanOneCharSugg {
 
 #[derive(Subdiagnostic)]
 pub(crate) variant MoreThanOneCharNote {
-
     #[note("this `{$chr}` is followed by the combining {$len ->
             [one] mark
             *[other] marks
@@ -2790,9 +2677,8 @@ pub(crate) variant MoreThanOneCharNote {
 
 #[derive(Subdiagnostic)]
 pub(crate) variant NoBraceUnicodeSub {
-
     #[suggestion("format of unicode escape sequences uses braces", code =
-    "{suggestion}", applicability = "maybe-incorrect", style = "verbose")]
+        "{suggestion}", applicability = "maybe-incorrect", style = "verbose")]
     Suggestion {
         #[primary_span]
         Span span;
@@ -2804,8 +2690,7 @@ pub(crate) variant NoBraceUnicodeSub {
 }
 
 #[derive(Subdiagnostic)]
-#[multipart_suggestion("wrap the pattern in parentheses", applicability =
-"machine-applicable")]
+#[multipart_suggestion("wrap the pattern in parentheses", applicability = "machine-applicable")]
 pub(crate) struct WrapInParens {
     #[suggestion_part(code = "(")]
     pub(crate) Span lo;
@@ -2815,9 +2700,8 @@ pub(crate) struct WrapInParens {
 
 #[derive(Subdiagnostic)]
 pub(crate) variant TopLevelOrPatternNotAllowedSugg {
-
     #[suggestion("remove the `|`", code = "", applicability =
-    "machine-applicable", style = "tool-only")]
+        "machine-applicable", style = "tool-only")]
     RemoveLeadingVert {
         #[primary_span]
         Span span;
@@ -2836,7 +2720,7 @@ pub(crate) variant TopLevelOrPatternNotAllowedSugg {
 pub(crate) struct UnexpectedVertVertBeforeFunctionParam {
     #[primary_span]
     #[suggestion("remove the `||`", code = "", applicability =
-    "machine-applicable", style = "verbose")]
+        "machine-applicable", style = "verbose")]
     pub Span span;
 }
 
@@ -2845,7 +2729,7 @@ pub(crate) struct UnexpectedVertVertBeforeFunctionParam {
 pub(crate) struct UnexpectedVertVertInPattern {
     #[primary_span]
     #[suggestion("use a single `|` to separate multiple alternative patterns",
-    code = "|", applicability = "machine-applicable", style = "verbose")]
+        code = "|", applicability = "machine-applicable", style = "verbose")]
     pub Span span;
     #[label("while parsing this or-pattern starting here")]
     pub Option<Span> start;
@@ -2853,7 +2737,7 @@ pub(crate) struct UnexpectedVertVertInPattern {
 
 #[derive(Subdiagnostic)]
 #[suggestion("a trailing `{$token}` is not allowed in an or-pattern", code =
-"", applicability = "machine-applicable", style = "tool-only")]
+    "", applicability = "machine-applicable", style = "tool-only")]
 pub(crate) struct TrailingVertSuggestion {
     #[primary_span]
     pub Span span;
@@ -2881,7 +2765,7 @@ pub(crate) struct DotDotDotRestPattern {
     #[label("not a valid pattern")]
     pub Span span;
     #[suggestion("for a rest pattern, use `..` instead of `...`", style =
-    "verbose", code = "..", applicability = "machine-applicable")]
+        "verbose", code = "..", applicability = "machine-applicable")]
     pub Option<Span> suggestion;
     #[note("only `extern \"C\"` and `extern \"C-unwind\"` functions may have a C variable argument list")]
     pub Option<()> var_args;
@@ -2892,7 +2776,7 @@ pub(crate) struct DotDotDotRestPattern {
 pub(crate) struct PatternOnWrongSideOfAt {
     #[primary_span]
     #[suggestion("switch the order", code = "{whole_pat}", applicability =
-    "machine-applicable", style = "verbose")]
+        "machine-applicable", style = "verbose")]
     pub Span whole_span;
     pub String whole_pat;
     #[label("pattern on the left, should be on the right")]
@@ -2915,7 +2799,7 @@ pub(crate) struct ExpectedBindingLeftOfAt {
 
 #[derive(Subdiagnostic)]
 #[multipart_suggestion("add parentheses to clarify the precedence",
-applicability = "machine-applicable")]
+    applicability = "machine-applicable")]
 pub(crate) struct ParenRangeSuggestion {
     #[suggestion_part(code = "(")]
     pub Span lo;
@@ -2939,19 +2823,18 @@ pub(crate) struct UnexpectedLifetimeInPattern {
     pub Span span;
     pub Symbol symbol;
     #[suggestion("remove the lifetime", code = "", applicability =
-    "machine-applicable", style = "verbose")]
+        "machine-applicable", style = "verbose")]
     pub Span suggestion;
 }
 
 #[derive(Diagnostic)]
 pub(crate) variant InvalidMutInPattern {
-
     #[diag("`mut` must be attached to each individual binding")]
     #[note("`mut` may be followed by `variable` and `variable @ pattern`")]
     NestedIdent {
         #[primary_span]
         #[suggestion("add `mut` to each binding", code = "{pat}",
-        applicability = "machine-applicable", style = "verbose")]
+            applicability = "machine-applicable", style = "verbose")]
         Span span;
         String pat;
     },
@@ -2961,7 +2844,7 @@ pub(crate) variant InvalidMutInPattern {
     NonIdent {
         #[primary_span]
         #[suggestion("remove the `mut` prefix", code = "", applicability =
-        "machine-applicable", style = "verbose")]
+            "machine-applicable", style = "verbose")]
         Span span;
     },
 }
@@ -2972,7 +2855,7 @@ pub(crate) struct RepeatedMutInPattern {
     #[primary_span]
     pub Span span;
     #[suggestion("remove the additional `mut`s", code = "", applicability =
-    "machine-applicable", style = "verbose")]
+        "machine-applicable", style = "verbose")]
     pub Span suggestion;
 }
 
@@ -2981,7 +2864,7 @@ pub(crate) struct RepeatedMutInPattern {
 pub(crate) struct DotDotDotRangeToPatternNotAllowed {
     #[primary_span]
     #[suggestion("use `..=` instead", style = "verbose", code = "..=",
-    applicability = "machine-applicable")]
+        applicability = "machine-applicable")]
     pub Span span;
 }
 
@@ -2998,7 +2881,7 @@ pub(crate) struct AtDotDotInStructPattern {
     #[primary_span]
     pub Span span;
     #[suggestion("bind to each field separately or, if you don't need them, just remove `{$ident} @`",
-    code = "", style = "verbose", applicability = "machine-applicable")]
+        code = "", style = "verbose", applicability = "machine-applicable")]
     pub Span remove;
     pub Ident ident;
 }
@@ -3017,7 +2900,7 @@ pub(crate) struct AtInStructPattern {
 pub(crate) struct DotDotDotForRemainingFields {
     #[primary_span]
     #[suggestion("to omit remaining fields, use `..`", code = "..", style =
-    "verbose", applicability = "machine-applicable")]
+        "verbose", applicability = "machine-applicable")]
     pub Span span;
     pub Cow<'static, str> token_str;
 }
@@ -3046,9 +2929,8 @@ pub(crate) struct UnexpectedExpressionInPattern {
 
 #[derive(Subdiagnostic)]
 pub(crate) variant UnexpectedExpressionInPatternSugg {
-
     #[multipart_suggestion("consider moving the expression to a match arm guard",
-    applicability = "maybe-incorrect")]
+        applicability = "maybe-incorrect")]
     CreateGuard {
         /// Where to put the suggested identifier.
         #[suggestion_part(code = "{ident}")]
@@ -3063,7 +2945,7 @@ pub(crate) variant UnexpectedExpressionInPatternSugg {
     },
 
     #[multipart_suggestion("consider moving the expression to the match arm guard",
-    applicability = "maybe-incorrect")]
+        applicability = "maybe-incorrect")]
     UpdateGuard {
         /// Where to put the suggested identifier.
         #[suggestion_part(code = "{ident}")]
@@ -3083,11 +2965,10 @@ pub(crate) variant UnexpectedExpressionInPatternSugg {
     },
 
     #[multipart_suggestion("consider extracting the expression into a `const`",
-    applicability = "has-placeholders")]
+        applicability = "has-placeholders")]
     Const {
         /// Where to put the extracted constant declaration.
-        #[suggestion_part(code =
-        "{indentation}const {ident}: /* Type */ = {expr};\n")]
+        #[suggestion_part(code = "{indentation}const {ident}: /* Type */ = {expr};\n")]
         Span stmt_lo;
         /// Where to put the suggested identifier.
         #[suggestion_part(code = "{ident}")]
@@ -3111,8 +2992,7 @@ pub(crate) struct UnexpectedParenInRangePat {
 }
 
 #[derive(Subdiagnostic)]
-#[multipart_suggestion("remove these parentheses", applicability =
-"machine-applicable")]
+#[multipart_suggestion("remove these parentheses", applicability = "machine-applicable")]
 pub(crate) struct UnexpectedParenInRangePatSugg {
     #[suggestion_part(code = "")]
     pub Span start_span;
@@ -3126,7 +3006,7 @@ pub(crate) struct ReturnTypesUseThinArrow {
     #[primary_span]
     pub Span span;
     #[suggestion("use `->` instead", style = "verbose", code = " -> ",
-    applicability = "machine-applicable")]
+        applicability = "machine-applicable")]
     pub Span suggestion;
 }
 
@@ -3136,7 +3016,7 @@ pub(crate) struct NeedPlusAfterTraitObjectLifetime {
     #[primary_span]
     pub Span span;
     #[suggestion("consider adding a trait bound after the potential lifetime bound",
-    code = " + /* Trait */", applicability = "has-placeholders")]
+        code = " + /* Trait */", applicability = "has-placeholders")]
     pub Span suggestion;
 }
 
@@ -3146,7 +3026,7 @@ pub(crate) struct ExpectedMutOrConstInRawPointerType {
     #[primary_span]
     pub Span span;
     #[suggestion("add `mut` or `const` here", code("mut ", "const "),
-    applicability = "has-placeholders", style = "verbose")]
+        applicability = "has-placeholders", style = "verbose")]
     pub Span after_asterisk;
 }
 
@@ -3156,7 +3036,7 @@ pub(crate) struct LifetimeAfterMut {
     #[primary_span]
     pub Span span;
     #[suggestion("place the lifetime before `mut`", code = "&{snippet} mut",
-    applicability = "maybe-incorrect", style = "verbose")]
+        applicability = "maybe-incorrect", style = "verbose")]
     pub Option<Span> suggest_lifetime;
     pub String snippet;
 }
@@ -3166,7 +3046,7 @@ pub(crate) struct LifetimeAfterMut {
 pub(crate) struct DynAfterMut {
     #[primary_span]
     #[suggestion("place `mut` before `dyn`", code = "&mut dyn", applicability
-    = "machine-applicable", style = "verbose")]
+        = "machine-applicable", style = "verbose")]
     pub Span span;
 }
 
@@ -3178,7 +3058,7 @@ pub(crate) struct FnPointerCannotBeConst {
     #[label("`const` because of this")]
     pub Span span;
     #[suggestion("remove the `const` qualifier", code = "", applicability =
-    "maybe-incorrect", style = "verbose")]
+        "maybe-incorrect", style = "verbose")]
     pub Span suggestion;
 }
 
@@ -3190,13 +3070,12 @@ pub(crate) struct FnPointerCannotBeAsync {
     #[label("`async` because of this")]
     pub Span span;
     #[suggestion("remove the `async` qualifier", code = "", applicability =
-    "maybe-incorrect", style = "verbose")]
+        "maybe-incorrect", style = "verbose")]
     pub Span suggestion;
 }
 
 #[derive(Diagnostic)]
-#[diag("C-variadic type `...` may not be nested inside another type", code =
-E0743)]
+#[diag("C-variadic type `...` may not be nested inside another type", code = E0743)]
 pub(crate) struct NestedCVariadicType {
     #[primary_span]
     pub Span span;
@@ -3217,13 +3096,12 @@ pub(crate) struct InvalidDynKeyword {
     #[primary_span]
     pub Span span;
     #[suggestion("remove this keyword", code = "", applicability =
-    "machine-applicable", style = "verbose")]
+        "machine-applicable", style = "verbose")]
     pub Span suggestion;
 }
 
 #[derive(Subdiagnostic)]
 pub(crate) variant HelpUseLatestEdition {
-
     #[help("set `edition = \"{$edition}\"` in `Cargo.toml`")]
     #[note("for more on editions, read https://doc.rust-lang.org/edition-guide")]
     Cargo {
@@ -3241,8 +3119,8 @@ impl HelpUseLatestEdition {
     pub(crate) Self new() {
         auto edition = LATEST_STABLE_EDITION;
         return((rustc_session::utils::was_invoked_from_cargo() => Self::Cargo {
-                edition,
-            } else Self::Standalone { edition }));
+            edition,
+        } else Self::Standalone { edition }));
     }
 }
 
@@ -3253,7 +3131,7 @@ pub(crate) struct BoxPatsRemoved {
     #[primary_span]
     pub Span span;
     #[suggestion("...if possible just remove keyword `box`...", code = "",
-    applicability = "maybe-incorrect", style = "verbose")]
+        applicability = "maybe-incorrect", style = "verbose")]
     pub Span sugg_removal;
     #[subdiagnostic]
     pub UseDerefMacro sugg_deref_macro_call;
@@ -3271,9 +3149,8 @@ impl Subdiagnostic for UseDerefMacro {
 
         mut auto parts = Vec::new();
         switch(field) {
-        Some((auto span,
-        auto field)) => { parts.push((span, format!("{field}: "))); }
-        _ => {}
+            Some((auto span, auto field)) => { parts.push((span, format!("{field}: "))); }
+            _ => {}
         }
         parts.push((before, "deref!(".into()));
         parts.push((after, ")".into()));
@@ -3288,7 +3165,7 @@ pub(crate) struct BadReturnTypeNotationOutput {
     #[primary_span]
     pub Span span;
     #[suggestion("remove the return type", code = "", applicability =
-    "maybe-incorrect", style = "verbose")]
+        "maybe-incorrect", style = "verbose")]
     pub Span suggestion;
 }
 
@@ -3342,7 +3219,7 @@ pub(crate) struct LifetimeInEqConstraint {
     #[label("this introduces an associated item binding")]
     pub Span binding_label;
     #[suggestion("you might have meant to write a bound here", style =
-    "verbose", applicability = "maybe-incorrect", code = ": ")]
+        "verbose", applicability = "maybe-incorrect", code = ": ")]
     pub Span colon_sugg;
 }
 
@@ -3351,7 +3228,7 @@ pub(crate) struct LifetimeInEqConstraint {
 pub(crate) struct ModifierLifetime {
     #[primary_span]
     #[suggestion("remove the `{$modifier}`", style = "tool-only",
-    applicability = "maybe-incorrect", code = "")]
+        applicability = "maybe-incorrect", code = "")]
     pub Span span;
     pub &'static str modifier;
 }
@@ -3369,7 +3246,7 @@ pub(crate) struct ExpectedLabelFoundIdent {
     #[primary_span]
     pub Span span;
     #[suggestion("labels start with a tick", code = "'", applicability =
-    "machine-applicable", style = "verbose")]
+        "machine-applicable", style = "verbose")]
     pub Span start;
 }
 
@@ -3397,7 +3274,7 @@ pub(crate) struct InappropriateDefault {
 pub(crate) struct RecoverImportAsUse {
     #[primary_span]
     #[suggestion("items are imported using the `use` keyword", code = "use",
-    applicability = "machine-applicable", style = "verbose")]
+        applicability = "machine-applicable", style = "verbose")]
     pub Span span;
     pub String token_name;
 }
@@ -3419,7 +3296,7 @@ pub(crate) struct InappropriateFinal {
 pub(crate) struct SingleColonImportPath {
     #[primary_span]
     #[suggestion("use double colon", code = "::", applicability =
-    "machine-applicable", style = "verbose")]
+        "machine-applicable", style = "verbose")]
     pub Span span;
 }
 
@@ -3439,8 +3316,7 @@ pub(crate) struct BadItemKind {
 pub(crate) struct MacroRulesMissingBang {
     #[primary_span]
     pub Span span;
-    #[suggestion("add a `!`", code = "!", applicability =
-    "machine-applicable", style = "verbose")]
+    #[suggestion("add a `!`", code = "!", applicability = "machine-applicable", style = "verbose")]
     pub Span hi;
 }
 
@@ -3449,7 +3325,7 @@ pub(crate) struct MacroRulesMissingBang {
 pub(crate) struct MacroNameRemoveBang {
     #[primary_span]
     #[suggestion("remove the `!`", code = "", applicability =
-    "machine-applicable", style = "short")]
+        "machine-applicable", style = "short")]
     pub Span span;
 }
 
@@ -3470,7 +3346,7 @@ pub(crate) struct NestedAdt<'a> {
     #[primary_span]
     pub Span span;
     #[suggestion("consider creating a new `{$kw_str}` definition instead of nesting",
-    code = "", applicability = "maybe-incorrect", style = "verbose")]
+        code = "", applicability = "maybe-incorrect", style = "verbose")]
     pub Span item;
     pub &'a str keyword;
     pub Cow<'a, str> kw_str;
@@ -3487,7 +3363,7 @@ pub(crate) struct FunctionBodyEqualsExpr {
 
 #[derive(Subdiagnostic)]
 #[multipart_suggestion("surround the expression with `{\"{\"}` and `{\"}\"}` instead of `=` and `;`",
-applicability = "machine-applicable")]
+    applicability = "machine-applicable")]
 pub(crate) struct FunctionBodyEqualsExprSugg {
     #[suggestion_part(code = "{{")]
     pub Span eq;
@@ -3503,7 +3379,7 @@ pub(crate) struct BoxNotPat {
     #[note("`box` is a reserved keyword")]
     pub Span kw;
     #[suggestion("escape `box` to use it as an identifier", code = "r#",
-    applicability = "maybe-incorrect", style = "verbose")]
+        applicability = "maybe-incorrect", style = "verbose")]
     pub Span lo;
     pub String descr;
 }
@@ -3519,7 +3395,7 @@ pub(crate) struct UnmatchedAngle {
             [true] brackets
             *[false] bracket
         }",
-    code = "", applicability = "machine-applicable", style = "verbose")]
+        code = "", applicability = "machine-applicable", style = "verbose")]
     pub Span span;
     pub bool plural;
 }
@@ -3529,8 +3405,7 @@ pub(crate) struct UnmatchedAngle {
 pub(crate) struct MissingPlusBounds {
     #[primary_span]
     pub Span span;
-    #[suggestion("add `+`", code = " +", applicability = "maybe-incorrect",
-    style = "verbose")]
+    #[suggestion("add `+`", code = " +", applicability = "maybe-incorrect", style = "verbose")]
     pub Span hi;
     pub Symbol sym;
 }
@@ -3545,8 +3420,7 @@ pub(crate) struct IncorrectParensTraitBounds {
 }
 
 #[derive(Subdiagnostic)]
-#[multipart_suggestion("fix the parentheses", applicability =
-"machine-applicable")]
+#[multipart_suggestion("fix the parentheses", applicability = "machine-applicable")]
 pub(crate) struct IncorrectParensTraitBoundsSugg {
     #[suggestion_part(code = " ")]
     pub Span wrong_span;
@@ -3559,7 +3433,7 @@ pub(crate) struct IncorrectParensTraitBoundsSugg {
 pub(crate) struct KwBadCase<'a> {
     #[primary_span]
     #[suggestion("write it in {$case}", code = "{kw}", style = "verbose",
-    applicability = "machine-applicable")]
+        applicability = "machine-applicable")]
     pub Span span;
     pub &'a str kw;
     pub Case case;
@@ -3570,10 +3444,10 @@ pub(crate) variant Case { Upper, Lower, Mixed, }
 impl IntoDiagArg for Case {
     DiagArgValue into_diag_arg(self, &mut Option<PathBuf> path) {
         return(choose(self) {
-                    Case::Upper => "uppercase",
-                    Case::Lower => "lowercase",
-                    Case::Mixed => "the correct case",
-                }.into_diag_arg(path));
+            Case::Upper => "uppercase",
+            Case::Lower => "lowercase",
+            Case::Mixed => "the correct case",
+        }.into_diag_arg(path));
     }
 }
 
@@ -3600,7 +3474,7 @@ pub(crate) struct WhereClauseBeforeConstBody {
 
 #[derive(Subdiagnostic)]
 #[multipart_suggestion("move the body before the where clause", applicability
-= "machine-applicable")]
+    = "machine-applicable")]
 pub(crate) struct WhereClauseBeforeConstBodySugg {
     #[suggestion_part(code = "= {snippet} ")]
     pub Span left;
@@ -3615,7 +3489,7 @@ pub(crate) struct GenericArgsInPatRequireTurbofishSyntax {
     #[primary_span]
     pub Span span;
     #[suggestion("use `::<...>` instead of `<...>` to specify lifetime, type, or const arguments",
-    style = "verbose", code = "::", applicability = "maybe-incorrect")]
+        style = "verbose", code = "::", applicability = "maybe-incorrect")]
     pub Span suggest_turbofish;
 }
 
@@ -3630,8 +3504,7 @@ pub(crate) struct TransposeDynOrImpl<'a> {
 }
 
 #[derive(Subdiagnostic)]
-#[multipart_suggestion("move `{$kw}` before the `for<...>`", applicability =
-"machine-applicable")]
+#[multipart_suggestion("move `{$kw}` before the `for<...>`", applicability = "machine-applicable")]
 pub(crate) struct TransposeDynOrImplSugg<'a> {
     #[suggestion_part(code = "")]
     pub Span removal_span;
@@ -3642,15 +3515,11 @@ pub(crate) struct TransposeDynOrImplSugg<'a> {
 
 #[derive(Diagnostic)]
 #[diag("array indexing not supported in offset_of")]
-pub(crate) struct ArrayIndexInOffsetOf(
-    #[primary_span]
-    pub Span);
+pub(crate) struct ArrayIndexInOffsetOf(#[primary_span] pub Span);
 
 #[derive(Diagnostic)]
 #[diag("offset_of expects dot-separated field and variant names")]
-pub(crate) struct InvalidOffsetOf(
-    #[primary_span]
-    pub Span);
+pub(crate) struct InvalidOffsetOf(#[primary_span] pub Span);
 
 #[derive(Diagnostic)]
 #[diag("`async` trait implementations are unsupported")]
@@ -3665,7 +3534,7 @@ pub(crate) struct AsyncImpl {
 pub(crate) struct ExprRArrowCall {
     #[primary_span]
     #[suggestion("try using `.` instead", style = "verbose", applicability =
-    "machine-applicable", code = ".")]
+        "machine-applicable", code = ".")]
     pub Span span;
 }
 
@@ -3717,7 +3586,7 @@ pub(crate) struct IncorrectTypeOnSelf {
 
 #[derive(Subdiagnostic)]
 #[multipart_suggestion("move the modifiers on `self` to the type",
-applicability = "machine-applicable")]
+    applicability = "machine-applicable")]
 pub(crate) struct MoveSelfModifier {
     #[suggestion_part(code = "")]
     pub Span removal_span;
@@ -3848,37 +3717,32 @@ pub(crate) variant HiddenUnicodeCodepointsDiagSub {
 impl Subdiagnostic for HiddenUnicodeCodepointsDiagSub {
     void add_to_diag(self, &mut Diag<'_> diag) {
         switch(self) {
-            HiddenUnicodeCodepointsDiagSub::Escape {
-            auto spans
-            } => {
-            diag.multipart_suggestion_with_style(msg!("if their presence wasn't intentional, you can remove them"),
-                spans.iter().map(((_, &auto span)) ->
-                            (*span, "".to_string())).collect(),
-                Applicability::MachineApplicable,
-                SuggestionStyle::HideCodeAlways);
-            diag.multipart_suggestion(msg!("if you want to keep them but make them visible in your source code, you can escape them"),
-                spans.into_iter().map(((auto c, auto span)) ->
-                            {
+            HiddenUnicodeCodepointsDiagSub::Escape { auto spans } => {
+                diag.multipart_suggestion_with_style(msg!("if their presence wasn't intentional, you can remove them"),
+                    spans.iter().map(((_, &auto span)) -> (*span, "".to_string())).collect(),
+                    Applicability::MachineApplicable,
+                    SuggestionStyle::HideCodeAlways);
+                diag.multipart_suggestion(msg!("if you want to keep them but make them visible in your source code, you can escape them"),
+                    spans.into_iter().map(((auto c, auto span)) ->
+                        {
                             auto c = format!("{c:?}");
                             return((span, c[1..c.len() - 1].to_string()));
                         }).collect(), Applicability::MachineApplicable);
-        }
-            HiddenUnicodeCodepointsDiagSub::NoEscape {
-            auto spans, auto is_doc_comment
-            } => {
-            // FIXME: in other suggestions we've reversed the inner spans of doc comments. We
-            // should do the same here to provide the same good suggestions as we do for
-            // literals above.
-            diag.arg("escaped",
-                spans.into_iter().map(((auto c, _)) ->
-                                format!("{c:?}")).collect::<Vec<String>>().join(", "));
-            diag.note(msg!("if their presence wasn't intentional, you can remove them"));
-            if(is_doc_comment) {
-            diag.note(msg!(r#"if you need to keep them and make them explicit in source, rewrite this doc comment as a `#[doc = "..."]` attribute and use Unicode escapes such as {$escaped}"#));
-        } else {
-            diag.note(msg!("if you want to keep them but make them visible in your source code, you can escape them: {$escaped}"));
-        }
-        }
+            }
+            HiddenUnicodeCodepointsDiagSub::NoEscape { auto spans, auto is_doc_comment } => {
+                // FIXME: in other suggestions we've reversed the inner spans of doc comments. We
+                // should do the same here to provide the same good suggestions as we do for
+                // literals above.
+                diag.arg("escaped",
+                    spans.into_iter().map(((auto c, _)) ->
+                        format!("{c:?}")).collect::<Vec<String>>().join(", "));
+                diag.note(msg!("if their presence wasn't intentional, you can remove them"));
+                if(is_doc_comment) {
+                    diag.note(msg!(r#"if you need to keep them and make them explicit in source, rewrite this doc comment as a `#[doc = "..."]` attribute and use Unicode escapes such as {$escaped}"#));
+                } else {
+                    diag.note(msg!("if you want to keep them but make them visible in your source code, you can escape them: {$escaped}"));
+                }
+            }
         }
     }
 }
@@ -3887,7 +3751,7 @@ impl Subdiagnostic for HiddenUnicodeCodepointsDiagSub {
 #[diag("missing pattern for `...` argument")]
 pub(crate) struct VarargsWithoutPattern {
     #[suggestion("name the argument, or use `_` to continue ignoring it", code
-    = "_: ...", applicability = "machine-applicable")]
+        = "_: ...", applicability = "machine-applicable")]
     pub Span span;
 }
 
@@ -3904,7 +3768,7 @@ pub(crate) struct StructLiteralPlaceholderPath {
     #[primary_span]
     #[label("not allowed in struct literals")]
     #[suggestion("replace it with the correct type", applicability =
-    "has-placeholders", code = "/* Type */", style = "verbose")]
+        "has-placeholders", code = "/* Type */", style = "verbose")]
     pub Span span;
 }
 
@@ -3915,31 +3779,26 @@ pub(crate) struct StructLiteralWithoutPathLate {
     #[label("struct name missing for struct literal")]
     pub Span span;
     #[suggestion("add the correct type", applicability = "has-placeholders",
-    code = "/* Type */ ", style = "verbose")]
+        code = "/* Type */ ", style = "verbose")]
     pub Span suggestion_span;
 }
 
 /// Used to forbid `let` expressions in certain syntactic locations.
 #[derive(Clone, Copy, Subdiagnostic)]
 pub(crate) variant ForbiddenLetReason {
-
     /// `let` is not valid and the source environment is not important
     OtherForbidden,
 
     /// A let chain with the `||` operator
     #[note("`||` operators are not supported in let chain expressions")]
-    NotSupportedOr(
-        #[primary_span]
-        Span),
+    NotSupportedOr(#[primary_span] Span),
 
     /// A let chain with invalid parentheses
     ///
     /// For example, `let 1 = 1 && (expr && expr)` is allowed
     /// but `(let 1 = 1 && (let 1 = 1 && (let 1 = 1))) && let a = 1` is not
     #[note("`let`s wrapped in parentheses are not supported in a context with let chains")]
-    NotSupportedParentheses(
-        #[primary_span]
-        Span),
+    NotSupportedParentheses(#[primary_span] Span),
 }
 
 #[derive(Debug, rustc_macros::Subdiagnostic)]
@@ -3947,8 +3806,8 @@ pub(crate) variant ForbiddenLetReason {
         [true] write keyword `{$similar_kw}` in lowercase
         *[false] there is a keyword `{$similar_kw}` with a similar name
     }",
-applicability = "machine-applicable", code = "{similar_kw}", style =
-"verbose")]
+    applicability = "machine-applicable", code = "{similar_kw}", style =
+    "verbose")]
 pub(crate) struct MisspelledKw {
     // We use a String here because `Symbol::into_diag_arg` calls `Symbol::to_ident_string`, which
     // prefix the keyword with a `r#` because it aims to print the symbol as an identifier.
@@ -3988,8 +3847,8 @@ impl TokenDescription {
                 return(Some(TokenDescription::DocComment));
             }
             token::OpenInvisible(InvisibleOrigin::MetaVar(auto kind)) => {
-            return(Some(TokenDescription::MetaVar(kind)));
-        }
+                return(Some(TokenDescription::MetaVar(kind)));
+            }
             _ => { return(None); }
         }
     }
@@ -4003,8 +3862,7 @@ pub(crate) struct BreakWithLabelAndLoop {
 }
 
 #[derive(Subdiagnostic)]
-#[multipart_suggestion("wrap this expression in parentheses", applicability =
-"machine-applicable")]
+#[multipart_suggestion("wrap this expression in parentheses", applicability = "machine-applicable")]
 pub(crate) struct BreakWithLabelAndLoopSub {
     #[suggestion_part(code = "(")]
     pub Span left;
@@ -4039,7 +3897,7 @@ pub(crate) struct UnicodeCharNoteSub {
 
 #[derive(Subdiagnostic)]
 #[multipart_suggestion("if their presence wasn't intentional, you can remove them",
-applicability = "machine-applicable", style = "hidden")]
+    applicability = "machine-applicable", style = "hidden")]
 pub(crate) struct UnicodeTextFlowSuggestion {
     #[suggestion_part(code = "")]
     pub Vec<Span> spans;
@@ -4052,13 +3910,13 @@ pub(crate) struct ReservedPrefixLint {
     pub &'static str kind;
     pub Edition edition;
     #[suggestion("consider inserting whitespace here to avoid this", code =
-    " ", applicability = "machine-applicable", style = "verbose")]
+        " ", applicability = "machine-applicable", style = "verbose")]
     pub Span sugg;
 }
 
 #[derive(Subdiagnostic)]
 #[suggestion("if you meant to write a path, use a double colon", code = "::",
-applicability = "maybe-incorrect")]
+    applicability = "maybe-incorrect")]
 pub(crate) struct UseDoubleColonSuggestion {
     #[primary_span]
     pub Span colon;
@@ -4066,7 +3924,7 @@ pub(crate) struct UseDoubleColonSuggestion {
 
 #[derive(Subdiagnostic)]
 #[multipart_suggestion("if you meant to create a regular struct, use curly braces",
-applicability = "maybe-incorrect")]
+    applicability = "maybe-incorrect")]
 pub(crate) struct UseRegularStructSuggestion {
     #[suggestion_part(code = " {{ ")]
     pub Span open;
@@ -4075,6 +3933,7 @@ pub(crate) struct UseRegularStructSuggestion {
     #[suggestion_part(code = "")]
     pub Option<Span> semicolon;
 }
+
 #[derive(Diagnostic)]
 #[diag("expected type parameter, found path `{$path}`")]
 pub(crate) struct FoundPathInGenerics {
@@ -4085,7 +3944,7 @@ pub(crate) struct FoundPathInGenerics {
 
 #[derive(Subdiagnostic)]
 #[suggestion("you might have meant to bind a type parameter to a trait",
-applicability = "maybe-incorrect", code = "T: ")]
+    applicability = "maybe-incorrect", code = "T: ")]
 pub(crate) struct SuggestBindTypeParameter {
     #[primary_span]
     pub Span span;
@@ -4093,7 +3952,7 @@ pub(crate) struct SuggestBindTypeParameter {
 
 #[derive(Subdiagnostic)]
 #[suggestion("alternatively, you might have meant to introduce type parameter",
-applicability = "maybe-incorrect", code = "{parameters}")]
+    applicability = "maybe-incorrect", code = "{parameters}")]
 pub(crate) struct SuggestIntroduceTypeParameter {
     #[primary_span]
     pub Span span;
@@ -4103,7 +3962,7 @@ pub(crate) struct SuggestIntroduceTypeParameter {
 #[derive(Subdiagnostic)]
 #[suggestion("you might have meant to write a diverging block on a refutable `let` statement by using `let-else`
     for more information, visit <https://doc.rust-lang.org/beta/rust-by-example/flow_control/let_else.html>",
-code = " else ", applicability = "maybe-incorrect")]
+    code = " else ", applicability = "maybe-incorrect")]
 pub(crate) struct MissingElseInLet {
     #[primary_span]
     pub Span span;

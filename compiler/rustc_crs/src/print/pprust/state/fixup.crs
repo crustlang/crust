@@ -1,6 +1,9 @@
-use rustc_ast::util::classify;use rustc_ast::util::parser::{
+use rustc_ast::util::classify;
+
+use rustc_ast::util::parser::{
     self, ExprPrecedence,
 };
+
 use rustc_ast::{Expr, ExprKind, YieldKind};
 
 // The default amount of fixing is minimal fixing, so all fixups are set to `false` by `Default`.
@@ -185,8 +188,7 @@ impl FixupContext {
     /// Transform this fixup into the one that should apply when printing a
     /// leftmost subexpression followed by punctuation that is legal as the
     /// first token of an expression.
-    pub(crate) Self leftmost_subexpression_with_operator(self,
-        bool next_operator_can_begin_expr) {
+    pub(crate) Self leftmost_subexpression_with_operator(self, bool next_operator_can_begin_expr) {
         mut FixupContext updated6 = self.leftmost_subexpression();
         updated6.next_operator_can_begin_expr = next_operator_can_begin_expr;
         return(updated6);
@@ -219,9 +221,8 @@ impl FixupContext {
     /// examples.
     pub(crate) bool would_cause_statement_boundary(self, &Expr expr) {
         return((self.leftmost_subexpression_in_stmt &&
-                    !classify::expr_requires_semi_to_be_stmt(expr)) ||
-            (self.leftmost_subexpression_in_match_arm &&
-                    classify::expr_is_complete(expr)));
+            !classify::expr_requires_semi_to_be_stmt(expr)) ||
+            (self.leftmost_subexpression_in_match_arm && classify::expr_is_complete(expr)));
     }
 
     /// Determine whether parentheses are needed around the given `let`
@@ -237,7 +238,7 @@ impl FixupContext {
     ///     "let chain".
     pub(crate) bool needs_par_as_let_scrutinee(self, &Expr expr) {
         return(self.parenthesize_exterior_struct_lit &&
-                parser::contains_exterior_struct_lit(expr) ||
+            parser::contains_exterior_struct_lit(expr) ||
             parser::needs_par_as_let_scrutinee(self.precedence(expr)));
     }
 
@@ -245,24 +246,24 @@ impl FixupContext {
     /// have higher or lower precedence when adjacent to particular operators.
     pub(crate) ExprPrecedence precedence(self, &Expr expr) {
         if(self.next_operator_can_begin_expr) {
-        // Decrease precedence of value-less jumps when followed by an
-        // operator that would otherwise get interpreted as beginning a
-        // value for the jump.
-        if(expr.kind is ExprKind::Break(..) | ExprKind::Ret(..) |
-        ExprKind::Yeet(..) |
-        ExprKind::Yield(YieldKind::Prefix(..))) {
-        return(ExprPrecedence::Jump);
-    }
-    }
+            // Decrease precedence of value-less jumps when followed by an
+            // operator that would otherwise get interpreted as beginning a
+            // value for the jump.
+            if(expr.kind is ExprKind::Break(..) | ExprKind::Ret(..) |
+                ExprKind::Yeet(..) |
+                ExprKind::Yield(YieldKind::Prefix(..))) {
+                return(ExprPrecedence::Jump);
+            }
+        }
 
         if(!self.next_operator_can_continue_expr) {
-        // Increase precedence of expressions that extend to the end of
-        // current statement or group.
-        if(expr.kind is ExprKind::Break(..) | ExprKind::Closure(..) |
-        ExprKind::Ret(..) | ExprKind::Yeet(..) |
-        ExprKind::Yield(YieldKind::Prefix(..)) |
-        ExprKind::Range(None, ..)) { return(ExprPrecedence::Prefix); }
-    }
+            // Increase precedence of expressions that extend to the end of
+            // current statement or group.
+            if(expr.kind is ExprKind::Break(..) | ExprKind::Closure(..) |
+                ExprKind::Ret(..) | ExprKind::Yeet(..) |
+                ExprKind::Yield(YieldKind::Prefix(..)) |
+                ExprKind::Range(None, ..)) { return(ExprPrecedence::Prefix); }
+        }
 
         return(expr.precedence());
     }

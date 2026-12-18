@@ -30,6 +30,5 @@ pub String print_crate(&SourceMap sm, &ParseSess psess, &ast::Crate krate, FileN
     // &mut P 패턴은 CRust 형태가 없다. 값에 * 를 붙이고 P 로 쓴다.
     mut_ref_pats::MutRefPats { psess }.visit_crate(&mut ours);
 
-    return(pprust::print_crate(sm, &ours, filename, input, &NoAnn, false,
-            edition, g));
+    return(pprust::print_crate(sm, &ours, filename, input, &NoAnn, false, edition, g));
 }

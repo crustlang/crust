@@ -1,4 +1,5 @@
-use rustc_ast as ast;use rustc_ast::token::{self, MetaVarKind};
+use rustc_ast as ast;
+use rustc_ast::token::{self, MetaVarKind};
 use rustc_ast::tokenstream::{ParserRange, WithTokens};
 use rustc_ast::{Attribute, attr};
 use rustc_errors::codes::*;
@@ -11,6 +12,7 @@ use super::{
     AllowConstBlockItems, AttrWrapper, Capturing, FnParseMode, ForceCollect,
     Parser, PathStyle, Trailing, UsePreAttrPos,
 };
+
 use crate::parser::FnContext;
 use crate::{diagnostics, exp};
 
@@ -42,63 +44,59 @@ impl<'a> Parser<'a> {
         auto start_pos = self.num_bump_calls;
         loop {
             auto hoisted1;
-                if(self.check(exp!(Pound))) {
-                auto prev_outer_attr_sp = outer_attrs.last().map((&Attribute attr) ->
-                            attr.span);
+            if(self.check(exp!(Pound))) {
+                auto prev_outer_attr_sp = outer_attrs.last().map((&Attribute attr) -> attr.span);
 
                 auto inner_error_reason = (just_parsed_doc_comment => Some(InnerAttrForbiddenReason::AfterOuterDocComment {
-                                prev_doc_comment_span = prev_outer_attr_sp.unwrap(),
-                            }) else prev_outer_attr_sp.map((auto prev_outer_attr_sp) ->
-                                {
-                                return(InnerAttrForbiddenReason::AfterOuterAttribute {
-                                    prev_outer_attr_sp,
-                                });
-                            }));
+                    prev_doc_comment_span = prev_outer_attr_sp.unwrap(),
+                }) else prev_outer_attr_sp.map((auto prev_outer_attr_sp) ->
+                    {
+                        return(InnerAttrForbiddenReason::AfterOuterAttribute {
+                            prev_outer_attr_sp,
+                        });
+                    }));
                 auto inner_parse_policy = InnerAttrPolicy::Forbidden(inner_error_reason);
                 just_parsed_doc_comment = false;
                 hoisted1 = Some(self.parse_attribute(inner_parse_policy)?);
             } else {
-                    switch(self.token.kind) {
-                    token::DocComment(auto comment_kind, auto attr_style,
-                    auto data) => {
-                    if(attr_style !=
-                        ast::AttrStyle::Outer) {
-                    auto span = self.token.span;
-                    mut auto err = self.dcx().struct_span_err(span,
-                            msg!("expected outer doc comment"));
-                    err.code(E0753);
-                    require auto replacement_span = self.annotate_following_item_if_applicable(&mut err,
-                        span,
-                        choose(comment_kind) {
-                                token::CommentKind::Line => OuterAttributeType::DocComment,
-                                token::CommentKind::Block => OuterAttributeType::DocBlockComment,
-                            },
-                        true) {
-                    err.note(msg!(
-                            "inner doc comments like this (starting with `//!` or `/*!`) can only appear before items"
-                        ));
-                    err.span_suggestion_verbose(replacement_span,
-                        msg!("you might have meant to write a regular comment"), "",
-                        rustc_errors::Applicability::MachineApplicable);
-                }
-                    err.emit();
-                }
-                    self.bump();
-                    just_parsed_doc_comment = true;
-                    // Always make an outer attribute - this allows us to recover from a misplaced
-                    // inner attribute.
-                    hoisted1 = Some(attr::mk_doc_comment(&self.psess.attr_id_generator,
+                switch(self.token.kind) {
+                    token::DocComment(auto comment_kind, auto attr_style, auto data) => {
+                        if(attr_style != ast::AttrStyle::Outer) {
+                            auto span = self.token.span;
+                            mut auto err = self.dcx().struct_span_err(span,
+                                msg!("expected outer doc comment"));
+                            err.code(E0753);
+                            require auto replacement_span = self.annotate_following_item_if_applicable(&mut err,
+                                span,
+                                choose(comment_kind) {
+                                    token::CommentKind::Line => OuterAttributeType::DocComment,
+                                    token::CommentKind::Block => OuterAttributeType::DocBlockComment,
+                                },
+                                true) {
+                                err.note(msg!(
+                                    "inner doc comments like this (starting with `//!` or `/*!`) can only appear before items"
+                                ));
+                                err.span_suggestion_verbose(replacement_span,
+                                    msg!("you might have meant to write a regular comment"), "",
+                                    rustc_errors::Applicability::MachineApplicable);
+                            }
+                            err.emit();
+                        }
+                        self.bump();
+                        just_parsed_doc_comment = true;
+                        // Always make an outer attribute - this allows us to recover from a misplaced
+                        // inner attribute.
+                        hoisted1 = Some(attr::mk_doc_comment(&self.psess.attr_id_generator,
                             comment_kind, ast::AttrStyle::Outer, data,
                             self.prev_token.span));
-                }
-                    _ => { hoisted1 = None; }
                     }
-                } auto attr = hoisted1;
+                    _ => { hoisted1 = None; }
+                }
+            } auto attr = hoisted1;
 
             require auto attr = attr {
-            if(attr.style ==
-                ast::AttrStyle::Outer) { outer_attrs.push(attr); }
-        } else { break; }
+                if(attr.style == ast::AttrStyle::Outer) { outer_attrs.push(attr); }
+            } else { break; }
         }
         return(Ok(AttrWrapper::new(outer_attrs, start_pos)));
     }
@@ -107,8 +105,7 @@ impl<'a> Parser<'a> {
     /// Matches `attribute = # ! [ meta_item ]`.
     /// `inner_parse_policy` prescribes how to handle inner attributes.
     pub PResult<'a,
-        ast::Attribute> parse_attribute(&mut self,
-        InnerAttrPolicy inner_parse_policy) {
+        ast::Attribute> parse_attribute(&mut self, InnerAttrPolicy inner_parse_policy) {
         debug!(
             "parse_attribute: inner_parse_policy={:?} self.token={:?}",
             inner_parse_policy, self.token
@@ -116,7 +113,6 @@ impl<'a> Parser<'a> {
         auto lo = self.token.span;
         // Attributes can't have attributes of their own [Editor's note: not with that attitude]
         return(self.collect_tokens_no_attrs(
-
 
             // If `#!` is not followed by `[`
 
@@ -126,40 +122,38 @@ impl<'a> Parser<'a> {
             // - attributes on the parsed node require tokens (not true, because attr items can't
             //   have attributes of their own, hence the empty `HasAttrs` impl for `AttrItem`).
 
-
             // Emit error if inner attribute is encountered and forbidden.
 
             (auto this) ->
-                {
+            {
                 auto pound_hi = this.token.span.hi();
                 assert!(this.eat(exp!(Pound)), "parse_attribute called in non-attribute position");
                 auto not_lo = this.token.span.lo();
                 auto style = (this.eat(exp!(Bang)) => ast::AttrStyle::Inner else ast::AttrStyle::Outer);
                 mut auto bracket_res = this.expect(exp!(OpenBracket));
                 switch(&mut bracket_res) {
-                Err(&mut auto err) if style ==
-                    ast::AttrStyle::Inner && pound_hi ==
-                    not_lo => {
-                err.note("the token sequence `#!` here looks like the start of \
+                    Err(&mut auto err) if style ==
+                        ast::AttrStyle::Inner && pound_hi ==
+                        not_lo => {
+                            err.note("the token sequence `#!` here looks like the start of \
                     a shebang interpreter directive but it is not");
-                err.help("if you meant this to be a shebang interpreter directive, \
+                            err.help("if you meant this to be a shebang interpreter directive, \
                     move it to the very start of the file");
-            }
-                _ => {}
+                        }
+                    _ => {}
                 }
                 bracket_res?;
                 auto attr_item = this.parse_attr_item(ForceCollect::No)?;
                 assert!(attr_item.tokens.is_none());
                 this.expect(exp!(CloseBracket))?;
                 auto attr_sp = lo.to(this.prev_token.span);
-                if(style ==
-                    ast::AttrStyle::Inner) {
-                this.error_on_forbidden_inner_attr(attr_sp,
-                    inner_parse_policy,
-                    attr_item.node.is_valid_for_outer_style());
-            }
+                if(style == ast::AttrStyle::Inner) {
+                    this.error_on_forbidden_inner_attr(attr_sp,
+                        inner_parse_policy,
+                        attr_item.node.is_valid_for_outer_style());
+                }
                 return(Ok(attr::mk_attr_from_item(&self.psess.attr_id_generator,
-                        attr_item.node, None, style, attr_sp)));
+                    attr_item.node, None, style, attr_sp)));
             }));
     }
 
@@ -168,58 +162,60 @@ impl<'a> Parser<'a> {
         bool suggest_to_outer) {
         mut auto snapshot = self.create_snapshot_for_diagnostic();
         auto lo = span.lo() +
-                BytePos(choose(attr_type) {
-                            OuterAttributeType::Attribute => 1,
-                            _ => 2,
-                        });
+            BytePos(choose(attr_type) {
+                OuterAttributeType::Attribute => 1,
+                _ => 2,
+            });
         auto hi = lo + BytePos(1);
         auto replacement_span = span.with_lo(lo).with_hi(hi);
         if(attr_type is OuterAttributeType::DocBlockComment |
-        OuterAttributeType::DocComment) { snapshot.bump(); }
+            OuterAttributeType::DocComment) { snapshot.bump(); }
         loop {
             // skip any other attributes, we want the item
-            if(snapshot.token ==
-                token::Pound) {
-            switch(snapshot.parse_attribute(InnerAttrPolicy::Permitted)) {
-            Err(auto err) => { err.cancel(); return(Some(replacement_span)); }
-            _ => {}
-            }
-        } else { break; }
+            if(snapshot.token == token::Pound) {
+                switch(snapshot.parse_attribute(InnerAttrPolicy::Permitted)) {
+                    Err(auto err) => {
+                        err.cancel();
+                        return(Some(replacement_span));
+                    }
+                    _ => {}
+                }
+            } else { break; }
         }
         switch(snapshot.parse_item_common(AttrWrapper::empty(), true, false,
-                FnParseMode {
-                    req_name = (_, _) -> true,
-                    context = FnContext::Free,
-                    req_body = true,
-                    allow_const_params = true,
-                }, ForceCollect::No, AllowConstBlockItems::Yes)) {
+            FnParseMode {
+                req_name = (_, _) -> true,
+                context = FnContext::Free,
+                req_body = true,
+                allow_const_params = true,
+            }, ForceCollect::No, AllowConstBlockItems::Yes)) {
             Ok(Some(auto item)) => {
-            err.arg("item", item.kind.descr());
-            err.span_label(item.span,
-                choose(attr_type) {
+                err.arg("item", item.kind.descr());
+                err.span_label(item.span,
+                    choose(attr_type) {
                         OuterAttributeType::Attribute => {
-                        yield msg!("the inner attribute doesn't annotate this {$item}");
-                    }
+                            yield msg!("the inner attribute doesn't annotate this {$item}");
+                        }
                         OuterAttributeType::DocComment |
-                        OuterAttributeType::DocBlockComment => {
-                        yield msg!("the inner doc comment doesn't annotate this {$item}");
-                    }
+                            OuterAttributeType::DocBlockComment => {
+                                yield msg!("the inner doc comment doesn't annotate this {$item}");
+                            }
                     });
-            if(suggest_to_outer) {
-            err.span_suggestion_verbose(replacement_span,
-                choose(attr_type) {
-                        OuterAttributeType::Attribute => msg!("to annotate the {$item}, change the attribute from inner to outer style"),
-                        OuterAttributeType::DocComment |
-                        OuterAttributeType::DocBlockComment => msg!("to annotate the {$item}, change the doc comment from inner to outer style"),
-                    },
-                choose(attr_type) {
-                        OuterAttributeType::Attribute => "",
-                        OuterAttributeType::DocBlockComment => "*",
-                        OuterAttributeType::DocComment => "/",
-                    }, rustc_errors::Applicability::MachineApplicable);
-        }
-            return(None);
-        }
+                if(suggest_to_outer) {
+                    err.span_suggestion_verbose(replacement_span,
+                        choose(attr_type) {
+                            OuterAttributeType::Attribute => msg!("to annotate the {$item}, change the attribute from inner to outer style"),
+                            OuterAttributeType::DocComment |
+                                OuterAttributeType::DocBlockComment => msg!("to annotate the {$item}, change the doc comment from inner to outer style"),
+                        },
+                        choose(attr_type) {
+                            OuterAttributeType::Attribute => "",
+                            OuterAttributeType::DocBlockComment => "*",
+                            OuterAttributeType::DocComment => "/",
+                        }, rustc_errors::Applicability::MachineApplicable);
+                }
+                return(None);
+            }
             Err(auto item_err) => { item_err.cancel(); }
             Ok(None) => {}
         }
@@ -229,39 +225,39 @@ impl<'a> Parser<'a> {
     pub(super) void error_on_forbidden_inner_attr(&self, Span attr_sp,
         InnerAttrPolicy policy, bool suggest_to_outer) {
         switch(policy) {
-        InnerAttrPolicy::Forbidden(auto reason) => {
-        mut auto diag = choose(reason.as_ref().copied()) {
+            InnerAttrPolicy::Forbidden(auto reason) => {
+                mut auto diag = choose(reason.as_ref().copied()) {
                     Some(InnerAttrForbiddenReason::AfterOuterDocComment {
-                    auto prev_doc_comment_span
+                        auto prev_doc_comment_span
                     }) => {
-                    yield self.dcx().struct_span_err(attr_sp,
-                                msg!(
+                        yield self.dcx().struct_span_err(attr_sp,
+                            msg!(
                                 "an inner attribute is not permitted following an outer doc comment"
                             )).with_span_label(attr_sp,
-                            msg!("not permitted following an outer doc comment")).with_span_label(prev_doc_comment_span,
-                        msg!("previous doc comment"));
-                }
+                                msg!("not permitted following an outer doc comment")).with_span_label(prev_doc_comment_span,
+                                    msg!("previous doc comment"));
+                    }
                     Some(InnerAttrForbiddenReason::AfterOuterAttribute {
-                    auto prev_outer_attr_sp
+                        auto prev_outer_attr_sp
                     }) => self.dcx().struct_span_err(attr_sp,
-                                msg!("an inner attribute is not permitted following an outer attribute")).with_span_label(attr_sp,
+                        msg!("an inner attribute is not permitted following an outer attribute")).with_span_label(attr_sp,
                             msg!("not permitted following an outer attribute")).with_span_label(prev_outer_attr_sp,
-                        msg!("previous outer attribute")),
+                                msg!("previous outer attribute")),
                     Some(InnerAttrForbiddenReason::InCodeBlock) |
-                    None => self.dcx().struct_span_err(attr_sp,
-                        msg!("an inner attribute is not permitted in this context")),
+                        None => self.dcx().struct_span_err(attr_sp,
+                            msg!("an inner attribute is not permitted in this context")),
                 };
-        diag.note(msg!("inner attributes, like `#![no_std]`, annotate the item enclosing them, and are usually found at the beginning of source files"));
-        if(self.annotate_following_item_if_applicable(&mut diag, attr_sp,
-                OuterAttributeType::Attribute,
-                suggest_to_outer).is_some()) {
-        diag.note(msg!(
-                    "outer attributes, like `#[test]`, annotate the item following them"
-                ));
-    }
-        diag.emit();
-    }
-        _ => {}
+                diag.note(msg!("inner attributes, like `#![no_std]`, annotate the item enclosing them, and are usually found at the beginning of source files"));
+                if(self.annotate_following_item_if_applicable(&mut diag, attr_sp,
+                    OuterAttributeType::Attribute,
+                    suggest_to_outer).is_some()) {
+                    diag.note(msg!(
+                        "outer attributes, like `#[test]`, annotate the item following them"
+                    ));
+                }
+                diag.emit();
+            }
+            _ => {}
         }
     }
 
@@ -279,20 +275,19 @@ impl<'a> Parser<'a> {
     ///
     /// The delimiters or `=` are still put into the resulting token stream.
     pub PResult<'a,
-        WithTokens<ast::AttrItem>> parse_attr_item(&mut self,
-        ForceCollect force_collect) {
+        WithTokens<ast::AttrItem>> parse_attr_item(&mut self, ForceCollect force_collect) {
         require auto item = self.eat_metavar_seq_with_matcher((auto mv_kind) ->
-                matches!(mv_kind, MetaVarKind::Meta { .. }),
+            matches!(mv_kind, MetaVarKind::Meta { .. }),
             (auto this) -> this.parse_attr_item(force_collect)) { return(Ok(item)); }
 
         // Attr items don't have attributes.
         return(self.collect_tokens(None, AttrWrapper::empty(), force_collect,
             (auto this, auto _empty_attrs) ->
-                {
+            {
                 auto lo = this.token.span;
                 auto is_unsafe = this.eat_keyword(exp!(Unsafe));
                 auto unsafety;
-                    if(is_unsafe) {
+                if(is_unsafe) {
                     auto unsafe_span = this.prev_token.span;
                     this.expect(exp!(OpenParen))?;
                     unsafety = ast::Safety::Unsafe(unsafe_span);
@@ -302,11 +297,11 @@ impl<'a> Parser<'a> {
                 if(is_unsafe) { this.expect(exp!(CloseParen))?; }
                 auto span = lo.to(this.prev_token.span);
                 return(Ok((WithTokens::new(ast::AttrItem {
-                                unsafety,
-                                path,
-                                args,
-                                span,
-                            }), Trailing::No, UsePreAttrPos::No)));
+                    unsafety,
+                    path,
+                    args,
+                    span,
+                }), Trailing::No, UsePreAttrPos::No)));
             }));
     }
 
@@ -321,38 +316,31 @@ impl<'a> Parser<'a> {
             auto start_pos = self.num_bump_calls;
             // Only try to parse if it is an inner attribute (has `!`).
             auto hoisted2;
-                if(self.check(exp!(Pound)) &&
-                    self.look_ahead(1,
-                        (auto t) ->
-                            t ==
-                                &token::Bang)) {
+            if(self.check(exp!(Pound)) && self.look_ahead(1, (auto t) -> t == &token::Bang)) {
                 hoisted2 = Some(self.parse_attribute(InnerAttrPolicy::Permitted)?);
             } else {
-                    switch(self.token.kind) {
-                    token::DocComment(auto comment_kind, auto attr_style,
-                    auto data) => {
-                    if(attr_style ==
-                        ast::AttrStyle::Inner) {
-                    self.bump();
-                    hoisted2 = Some(attr::mk_doc_comment(&self.psess.attr_id_generator,
-                            comment_kind, attr_style, data, self.prev_token.span));
-                } else { hoisted2 = None; }
-                }
-                    _ => { hoisted2 = None; }
+                switch(self.token.kind) {
+                    token::DocComment(auto comment_kind, auto attr_style, auto data) => {
+                        if(attr_style == ast::AttrStyle::Inner) {
+                            self.bump();
+                            hoisted2 = Some(attr::mk_doc_comment(&self.psess.attr_id_generator,
+                                comment_kind, attr_style, data, self.prev_token.span));
+                        } else { hoisted2 = None; }
                     }
-                } auto attr = hoisted2;
+                    _ => { hoisted2 = None; }
+                }
+            } auto attr = hoisted2;
             require auto attr = attr {
-            // If we are currently capturing tokens (i.e. we are within a call to
-            // `Parser::collect_tokens`) record the token positions of this inner attribute,
-            // for possible later processing in a `LazyTokenStream`.
-            if(self.capture_state.capturing is Capturing::Yes) {
-            auto end_pos = self.num_bump_calls;
-            auto parser_range = ParserRange(start_pos..end_pos);
-            self.capture_state.inner_attr_parser_ranges.insert(attr.id,
-                parser_range);
-        }
-            attrs.push(attr);
-        } else { break; }
+                // If we are currently capturing tokens (i.e. we are within a call to
+                // `Parser::collect_tokens`) record the token positions of this inner attribute,
+                // for possible later processing in a `LazyTokenStream`.
+                if(self.capture_state.capturing is Capturing::Yes) {
+                    auto end_pos = self.num_bump_calls;
+                    auto parser_range = ParserRange(start_pos..end_pos);
+                    self.capture_state.inner_attr_parser_ranges.insert(attr.id, parser_range);
+                }
+                attrs.push(attr);
+            } else { break; }
         }
         return(Ok(attrs));
     }
@@ -363,10 +351,10 @@ impl<'a> Parser<'a> {
         auto lit = self.parse_meta_item_lit()?;
         debug!("checking if {:?} is unsuffixed", lit);
         if(!lit.kind.is_unsuffixed()) {
-        self.dcx().emit_err(diagnostics::SuffixedLiteralInAttribute {
+            self.dcx().emit_err(diagnostics::SuffixedLiteralInAttribute {
                 span = lit.span,
             });
-    }
+        }
 
         return(Ok(lit));
     }
@@ -391,20 +379,19 @@ impl<'a> Parser<'a> {
     /// ```
     pub PResult<'a, ast::MetaItem> parse_meta_item(&mut self) {
         switch(self.token.is_metavar_seq()) {
-        Some(MetaVarKind::Meta { auto has_meta_form
-        }) => {
-        if(has_meta_form) {
-        auto attr_item = self.eat_metavar_seq(MetaVarKind::Meta {
-                            has_meta_form = true,
-                        },
+            Some(MetaVarKind::Meta { auto has_meta_form }) => {
+                if(has_meta_form) {
+                    auto attr_item = self.eat_metavar_seq(MetaVarKind::Meta {
+                        has_meta_form = true,
+                    },
                         (auto this) ->
-                            {
+                        {
                             return(this.parse_attr_item(ForceCollect::No));
                         }).unwrap().node;
-        return(Ok(attr_item.meta(attr_item.span).unwrap()));
-    } else { return(self.unexpected_any()); }
-    }
-        _ => {}
+                    return(Ok(attr_item.meta(attr_item.span).unwrap()));
+                } else { return(self.unexpected_any()); }
+            }
+            _ => {}
         }
         auto lo = self.token.span;
 
@@ -413,23 +400,22 @@ impl<'a> Parser<'a> {
         auto span = lo.to(self.prev_token.span);
 
         return(Ok(ast::MetaItem {
-                unsafety = ast::Safety::Default,
-                path,
-                kind,
-                span,
-            }));
+            unsafety = ast::Safety::Default,
+            path,
+            kind,
+            span,
+        }));
     }
 
     pub(crate) PResult<'a,
         ast::MetaItemKind> parse_meta_item_kind(&mut self) {
         auto hoisted3;
         if(self.eat(exp!(Eq))) {
-        hoisted3 = ast::MetaItemKind::NameValue(self.parse_unsuffixed_meta_item_lit()?);
-    } else if(self.check(exp!(OpenParen))) {
-        (auto list,
-            _) = self.parse_paren_comma_seq((auto p) -> p.parse_meta_item_inner())?;
-        hoisted3 = ast::MetaItemKind::List(list);
-    } else { hoisted3 = ast::MetaItemKind::Word; }
+            hoisted3 = ast::MetaItemKind::NameValue(self.parse_unsuffixed_meta_item_lit()?);
+        } else if(self.check(exp!(OpenParen))) {
+            (auto list, _) = self.parse_paren_comma_seq((auto p) -> p.parse_meta_item_inner())?;
+            hoisted3 = ast::MetaItemKind::List(list);
+        } else { hoisted3 = ast::MetaItemKind::Word; }
         return(Ok(hoisted3));
     }
 
@@ -450,29 +436,28 @@ impl<'a> Parser<'a> {
         } // we provide a better error below
 
         mut auto err = diagnostics::InvalidMetaItem {
-                span = self.token.span,
-                descr = super::token_descr(&self.token),
-                quote_ident_sugg = None,
-            };
+            span = self.token.span,
+            descr = super::token_descr(&self.token),
+            quote_ident_sugg = None,
+        };
 
         // Suggest quoting idents, e.g. in `#[cfg(key = value)]`. We don't use `Token::ident` and
         // don't `uninterpolate` the token to avoid suggesting anything butchered or questionable
         // when macro metavariables are involved.
-        if(self.prev_token ==
-            token::Eq) {
-        switch(self.token.kind) {
-            token::Ident(..) => {
-            auto before = self.token.span.shrink_to_lo();
-            while(token::Ident(..) = self.token.kind) { self.bump(); }
-            err.quote_ident_sugg =
-                Some(diagnostics::InvalidMetaItemQuoteIdentSugg {
-                        before,
-                        after = self.prev_token.span.shrink_to_hi(),
-                    });
+        if(self.prev_token == token::Eq) {
+            switch(self.token.kind) {
+                token::Ident(..) => {
+                    auto before = self.token.span.shrink_to_lo();
+                    while(token::Ident(..) = self.token.kind) { self.bump(); }
+                    err.quote_ident_sugg =
+                        Some(diagnostics::InvalidMetaItemQuoteIdentSugg {
+                            before,
+                            after = self.prev_token.span.shrink_to_hi(),
+                        });
+                }
+                _ => {}
+            }
         }
-            _ => {}
-        }
-    }
 
         return(Err(self.dcx().create_err(err)));
     }
@@ -484,8 +469,8 @@ impl<'a> Parser<'a> {
         // from getting added to the set of expected tokens.
         if(!self.may_recover() ||
             !matches!(self.token.kind, token::Pound | token::DocComment(..))) {
-        return(Ok(()));
-    }
+            return(Ok(()));
+        }
 
         auto attrs = self.parse_outer_attributes()?;
         if(attrs.is_empty()) { return(Ok(())); }
@@ -494,13 +479,13 @@ impl<'a> Parser<'a> {
         auto span = attrs.first().unwrap().span.to(attrs.last().unwrap().span);
 
         auto subject = (attrs.iter().all((auto attr) ->
-                        matches!(attr.kind, ast::AttrKind::DocComment(..))) => "doc comments" else "attributes");
+            matches!(attr.kind, ast::AttrKind::DocComment(..))) => "doc comments" else "attributes");
         self.dcx().struct_span_err(span,
-                        format!("{subject} cannot be applied to {target}")).with_span_label(span,
-                    format!("{subject} are not allowed here")).with_span_suggestion_with_style(span.until(self.token.span),
-                format!("remove these {subject}"), String::new(),
-                rustc_errors::Applicability::MachineApplicable,
-                rustc_errors::SuggestionStyle::CompletelyHidden).emit();
+            format!("{subject} cannot be applied to {target}")).with_span_label(span,
+                format!("{subject} are not allowed here")).with_span_suggestion_with_style(span.until(self.token.span),
+                    format!("remove these {subject}"), String::new(),
+                    rustc_errors::Applicability::MachineApplicable,
+                    rustc_errors::SuggestionStyle::CompletelyHidden).emit();
 
         return(Ok(()));
     }

@@ -1,41 +1,44 @@
-use std::borrow::Cow;use std::mem;use std::ops::Bound;
+use std::borrow::Cow;
+use std::mem;
+use std::ops::Bound;
 use ast::Label;
+
 use rustc_ast::token::{
     self, Delimiter, InvisibleOrigin, MetaVarKind, TokenKind,
 };
+
 use rustc_ast::tokenstream::{TokenStream, TokenTree};
 
 /// The first token inside a token stream, a delimiter counted as a token: its place and its text.
 Option<(Span, String)> crs_first_token(&TokenStream inner) {
     return(choose(inner.iter().next()?) {
-                TokenTree::Token(&auto token,
-                _) => Some((token.span,
-                        rustc_ast_pretty::pprust::token_to_string(token).to_string())),
-                TokenTree::Delimited(&auto dspan, _, &auto delim,
-                _) => Some((dspan.open,
-                        rustc_ast_pretty::pprust::token_kind_to_string(&delim.as_open_token_kind()).to_string())),
-            });
+        TokenTree::Token(&auto token, _) => Some((token.span,
+            rustc_ast_pretty::pprust::token_to_string(token).to_string())),
+        TokenTree::Delimited(&auto dspan, _, &auto delim, _) => Some((dspan.open,
+            rustc_ast_pretty::pprust::token_kind_to_string(&delim.as_open_token_kind()).to_string())),
+    });
 }
 
 /// The last token inside a token stream: its place and its text.
 Option<(Span, String)> crs_last_token(&TokenStream inner) {
     return(choose(inner.iter().last()?) {
-                TokenTree::Token(&auto token,
-                _) => Some((token.span,
-                        rustc_ast_pretty::pprust::token_to_string(token).to_string())),
-                TokenTree::Delimited(&auto dspan, _, &auto delim,
-                _) => Some((dspan.close,
-                        rustc_ast_pretty::pprust::token_kind_to_string(&delim.as_close_token_kind()).to_string())),
-            });
+        TokenTree::Token(&auto token, _) => Some((token.span,
+            rustc_ast_pretty::pprust::token_to_string(token).to_string())),
+        TokenTree::Delimited(&auto dspan, _, &auto delim, _) => Some((dspan.close,
+            rustc_ast_pretty::pprust::token_kind_to_string(&delim.as_close_token_kind()).to_string())),
+    });
 }
+
 use rustc_ast::util::classify::{self, TrailingBrace};
 use rustc_ast::util::parser::AssocOp;
 use rustc_ast::visit::{Visitor, walk_expr};
+
 use rustc_ast::{
     self as ast, AttrStyle, AttrVec, Block, BlockCheckMode, DUMMY_NODE_ID,
     Expr, ExprKind, HasAttrs, Local, LocalKind, MacCall, MacCallStmt,
     MacStmtStyle, Recovered, Stmt, StmtKind,
 };
+
 use rustc_errors::{Applicability, Diag, PResult};
 use rustc_span::{ErrorGuaranteed, Ident, Span, kw, sym};
 use thin_vec::{ThinVec, thin_vec};
@@ -44,10 +47,12 @@ use super::attr::InnerAttrForbiddenReason;
 use super::diagnostics::AttemptLocalParseRecovery;
 use super::pat::{PatternLocation, RecoverComma};
 use super::path::PathStyle;
+
 use super::{
     AllowConstBlockItems, AttrWrapper, BlockMode, FnContext, FnParseMode,
     ForceCollect, Parser, Restrictions, SemiColonMode, Trailing, UsePreAttrPos,
 };
+
 use crate::diagnostics::{self, MalformedLoopLabel};
 use crate::exp;
 
@@ -59,16 +64,14 @@ impl<'a> Parser<'a> {
     ///
     /// If `force_collect` is [`ForceCollect::Yes`], forces collection of tokens regardless of
     /// whether or not we have attributes.
-    pub Option<Stmt> parse_stmt_nonterminal(&mut self,
-        ForceCollect force_collect) {
-        switch(self.parse_stmt_without_recovery(false, force_collect,
-                false)) {
+    pub Option<Stmt> parse_stmt_nonterminal(&mut self, ForceCollect force_collect) {
+        switch(self.parse_stmt_without_recovery(false, force_collect, false)) {
             Ok(auto stmt) => { return(Some(stmt)); }
             Err(auto e) => {
-            e.emit();
-            self.recover_stmt_(SemiColonMode::Break, BlockMode::Ignore);
-            return(None);
-        }
+                e.emit();
+                self.recover_stmt_(SemiColonMode::Break, BlockMode::Ignore);
+                return(None);
+            }
         }
     }
 
@@ -86,73 +89,62 @@ impl<'a> Parser<'a> {
 
         require mut auto stmt = self.eat_metavar_seq(MetaVarKind::Stmt,
             (auto this) ->
-                {
-                return(this.parse_stmt_without_recovery(false,
-                    ForceCollect::Yes, false));
+            {
+                return(this.parse_stmt_without_recovery(false, ForceCollect::Yes, false));
             }) {
-        stmt.visit_attrs((auto stmt_attrs) ->
+            stmt.visit_attrs((auto stmt_attrs) ->
                 { attrs.prepend_to_nt_inner(stmt_attrs); });
-        return(Ok(stmt));
-    }
+            return(Ok(stmt));
+        }
 
-        if(self.token.is_keyword(kw::Mut) &&
-            self.is_keyword_ahead(1,
-                &[kw::Let])) {
-        self.bump();
-        auto mut_let_span = lo.to(self.token.span);
-        self.dcx().emit_err(diagnostics::InvalidVariableDeclaration {
+        if(self.token.is_keyword(kw::Mut) && self.is_keyword_ahead(1, &[kw::Let])) {
+            self.bump();
+            auto mut_let_span = lo.to(self.token.span);
+            self.dcx().emit_err(diagnostics::InvalidVariableDeclaration {
                 span = mut_let_span,
                 sub = diagnostics::InvalidVariableDeclarationSub::SwitchMutLetOrder(mut_let_span),
             });
-    }
+        }
 
         auto hoisted1;
-            if(self.token.is_keyword(kw::Super) &&
-                self.is_keyword_ahead(1,
-                    &[kw::Let])) {
+        if(self.token.is_keyword(kw::Super) && self.is_keyword_ahead(1, &[kw::Let])) {
             hoisted1 = self.collect_tokens(None, attrs, force_collect,
-                    (auto this, auto attrs) ->
-                        {
-                        auto super_span = this.token.span;
-                        this.expect_keyword(exp!(Super))?;
-                        this.expect_keyword(exp!(Let))?;
-                        this.psess.gated_spans.gate(sym::super_let, super_span);
-                        auto local = this.parse_local(Some(super_span), attrs)?;
-                        auto trailing = Trailing::from(capture_semi &&
-                                    this.token == token::Semi);
-                        return(Ok((this.mk_stmt(lo.to(this.prev_token.span),
-                                    StmtKind::Let(local)), trailing, UsePreAttrPos::No)));
-                    })?;
+                (auto this, auto attrs) ->
+                {
+                    auto super_span = this.token.span;
+                    this.expect_keyword(exp!(Super))?;
+                    this.expect_keyword(exp!(Let))?;
+                    this.psess.gated_spans.gate(sym::super_let, super_span);
+                    auto local = this.parse_local(Some(super_span), attrs)?;
+                    auto trailing = Trailing::from(capture_semi && this.token == token::Semi);
+                    return(Ok((this.mk_stmt(lo.to(this.prev_token.span),
+                        StmtKind::Let(local)), trailing, UsePreAttrPos::No)));
+                })?;
         } else if(self.token.is_keyword(kw::Let)) {
             hoisted1 = self.collect_tokens(None, attrs, force_collect,
-                    (auto this, auto attrs) ->
-                        {
-                        this.expect_keyword(exp!(Let))?;
-                        auto local = this.parse_local(None, attrs)?;
-                        auto trailing = Trailing::from(capture_semi &&
-                                    this.token == token::Semi);
-                        return(Ok((this.mk_stmt(lo.to(this.prev_token.span),
-                                    StmtKind::Let(local)), trailing, UsePreAttrPos::No)));
-                    })?;
-        } else if(self.is_kw_followed_by_ident(kw::Mut) &&
-                self.may_recover()) {
+                (auto this, auto attrs) ->
+                {
+                    this.expect_keyword(exp!(Let))?;
+                    auto local = this.parse_local(None, attrs)?;
+                    auto trailing = Trailing::from(capture_semi && this.token == token::Semi);
+                    return(Ok((this.mk_stmt(lo.to(this.prev_token.span),
+                        StmtKind::Let(local)), trailing, UsePreAttrPos::No)));
+                })?;
+        } else if(self.is_kw_followed_by_ident(kw::Mut) && self.may_recover()) {
             hoisted1 = self.recover_stmt_local_after_let(lo, attrs,
-                    diagnostics::InvalidVariableDeclarationSub::MissingLet,
-                    force_collect)?;
-        } else if(self.is_kw_followed_by_ident(kw::Auto) &&
-                self.may_recover()) {
+                diagnostics::InvalidVariableDeclarationSub::MissingLet,
+                force_collect)?;
+        } else if(self.is_kw_followed_by_ident(kw::Auto) && self.may_recover()) {
             self.bump(); // `auto`
             hoisted1 = self.recover_stmt_local_after_let(lo, attrs,
-                    diagnostics::InvalidVariableDeclarationSub::UseLetNotAuto,
-                    force_collect)?;
-        } else if(self.is_kw_followed_by_ident(sym::var) &&
-                self.may_recover()) {
+                diagnostics::InvalidVariableDeclarationSub::UseLetNotAuto,
+                force_collect)?;
+        } else if(self.is_kw_followed_by_ident(sym::var) && self.may_recover()) {
             self.bump(); // `var`
             hoisted1 = self.recover_stmt_local_after_let(lo, attrs,
-                    diagnostics::InvalidVariableDeclarationSub::UseLetNotVar,
-                    force_collect)?;
-        } else if(self.check_path() && !self.token.is_qpath_start() &&
-                !self.is_path_start_item()) {
+                diagnostics::InvalidVariableDeclarationSub::UseLetNotVar,
+                force_collect)?;
+        } else if(self.check_path() && !self.token.is_qpath_start() && !self.is_path_start_item()) {
             // We have avoided contextual keywords like `union`, items with `crate` visibility,
             // or `auto trait` items. We aim to parse an arbitrary path `a::b` but not something
             // that starts like a path (1 token), but it fact not a path.
@@ -163,66 +155,63 @@ impl<'a> Parser<'a> {
             // from the expression anyway, because `Stmt` delegates `HasAttrs`/`HasTokens` to
             // the things within `StmtKind`.)
             auto stmt = self.collect_tokens(Some(pre_attr_pos),
-                    AttrWrapper::empty(), force_collect,
-                    (auto this, auto _empty_attrs) ->
-                        {
-                        return(Ok((this.parse_stmt_path_start(lo, attrs)?,
-                                Trailing::No, UsePreAttrPos::Yes)));
-                    });
+                AttrWrapper::empty(), force_collect,
+                (auto this, auto _empty_attrs) ->
+                {
+                    return(Ok((this.parse_stmt_path_start(lo, attrs)?,
+                        Trailing::No, UsePreAttrPos::Yes)));
+                });
             switch(stmt) {
                 Ok(auto stmt) => { hoisted1 = stmt; }
                 Err(mut auto err) => {
-                self.suggest_add_missing_let_for_stmt(&mut err);
-                return(Err(err));
-            }
+                    self.suggest_add_missing_let_for_stmt(&mut err);
+                    return(Err(err));
+                }
             }
         } else {
-                require auto item = self.parse_item_common(attrs.clone(), // FIXME: unwanted clone of attrs
-                        false, true,
-                        FnParseMode {
-                            req_name = (_, _) -> true,
-                            context = FnContext::Free,
-                            req_body = true,
-                            allow_const_params = true,
-                        }, force_collect,
-                        AllowConstBlockItems::No)? {
-                hoisted1 = self.mk_stmt(lo.to(item.span),
-                    StmtKind::Item(Box::new(item)));
-            } else {
-                    if(self.eat(exp!(Semi))) {
-                    // Do not attempt to parse an expression if we're done here.
-                    self.error_outer_attrs(attrs)?;
-                    hoisted1 = self.mk_stmt(lo, StmtKind::Empty);
+            require auto item = self.parse_item_common(attrs.clone(), // FIXME: unwanted clone of attrs
+                false, true,
+                FnParseMode {
+                    req_name = (_, _) -> true,
+                    context = FnContext::Free,
+                    req_body = true,
+                    allow_const_params = true,
+                }, force_collect,
+                AllowConstBlockItems::No)? {
+                    hoisted1 = self.mk_stmt(lo.to(item.span), StmtKind::Item(Box::new(item)));
                 } else {
-                    if(self.token ==
-                        token::CloseBrace) {
-                    self.error_outer_attrs(attrs.clone())?;
-                }
+                    if(self.eat(exp!(Semi))) {
+                        // Do not attempt to parse an expression if we're done here.
+                        self.error_outer_attrs(attrs)?;
+                        hoisted1 = self.mk_stmt(lo, StmtKind::Empty);
+                    } else {
+                        if(self.token == token::CloseBrace) {
+                            self.error_outer_attrs(attrs.clone())?;
+                        }
 
-                    // Remainder are line-expr stmts. This is similar to the `parse_stmt_path_start` case
-                    // above.
-                    auto restrictions = (force_full_expr => Restrictions::empty() else Restrictions::STMT_EXPR);
-                    auto e = self.collect_tokens(Some(pre_attr_pos),
-                                AttrWrapper::empty(), force_collect,
-                                (auto this, auto _empty_attrs) ->
-                                    {
-                                    (auto expr,
-                                        _) = this.parse_expr_res_after_attrs(restrictions, attrs)?;
-                                    return(Ok((expr, Trailing::No, UsePreAttrPos::Yes)));
-                                })?;
-                    if(matches!(e.kind, ExprKind::Assign(..)) &&
-                        self.eat_keyword(exp!(Else))) {
-                    auto bl = self.parse_block()?;
-                    // Destructuring assignment ... else.
-                    // This is not allowed, but point it out in a nice way.
-                    self.dcx().emit_err(diagnostics::AssignmentElseNotAllowed {
-                            span = e.span.to(bl.span),
-                        });
+                        // Remainder are line-expr stmts. This is similar to the `parse_stmt_path_start` case
+                        // above.
+                        auto restrictions = (force_full_expr => Restrictions::empty() else Restrictions::STMT_EXPR);
+                        auto e = self.collect_tokens(Some(pre_attr_pos),
+                            AttrWrapper::empty(), force_collect,
+                            (auto this, auto _empty_attrs) ->
+                            {
+                                (auto expr,
+                                    _) = this.parse_expr_res_after_attrs(restrictions, attrs)?;
+                                return(Ok((expr, Trailing::No, UsePreAttrPos::Yes)));
+                            })?;
+                        if(matches!(e.kind, ExprKind::Assign(..)) && self.eat_keyword(exp!(Else))) {
+                            auto bl = self.parse_block()?;
+                            // Destructuring assignment ... else.
+                            // This is not allowed, but point it out in a nice way.
+                            self.dcx().emit_err(diagnostics::AssignmentElseNotAllowed {
+                                span = e.span.to(bl.span),
+                            });
+                        }
+                        hoisted1 = self.mk_stmt(lo.to(e.span), StmtKind::Expr(e));
+                    }
                 }
-                    hoisted1 = self.mk_stmt(lo.to(e.span), StmtKind::Expr(e));
-                }
-                }
-            } auto stmt = hoisted1;
+        } auto stmt = hoisted1;
 
         self.maybe_augment_stashed_expr_in_pats_with_suggestions(&stmt);
         return(Ok(stmt));
@@ -232,88 +221,82 @@ impl<'a> Parser<'a> {
         Stmt> parse_stmt_path_start(&mut self, Span lo, AttrWrapper attrs) {
         auto stmt = self.collect_tokens(None, attrs, ForceCollect::No,
 
-
-                    // `DUMMY_SP` will get overwritten later in this function
-                    (auto this, auto attrs) ->
-                        {
-                        auto path = this.parse_path(PathStyle::Expr)?;
-                        if(this.eat(exp!(Bang))) {
-                        auto stmt_mac = this.parse_stmt_mac(lo, attrs, path)?;
-                        return(Ok((stmt_mac,
-                                    Trailing::from(this.token == token::Semi),
-                                    UsePreAttrPos::No)));
-                    }
-                        auto expr;
-                            if(this.eat(exp!(OpenBrace))) {
-                            expr = this.parse_expr_struct(None, path, true)?;
-                        } else {
-                            auto hi = this.prev_token.span;
-                            expr = this.mk_expr(lo.to(hi), ExprKind::Path(None, path));
-                        }
-                        auto expr = this.with_res(Restrictions::STMT_EXPR,
-                                    (auto this) ->
-                                        {
-                                        return(this.parse_expr_dot_or_call_with(attrs, expr, lo));
-                                    })?;
-                        return(Ok((this.mk_stmt(rustc_span::DUMMY_SP,
-                                    StmtKind::Expr(expr)), Trailing::No, UsePreAttrPos::No)));
+            // `DUMMY_SP` will get overwritten later in this function
+            (auto this, auto attrs) ->
+            {
+                auto path = this.parse_path(PathStyle::Expr)?;
+                if(this.eat(exp!(Bang))) {
+                    auto stmt_mac = this.parse_stmt_mac(lo, attrs, path)?;
+                    return(Ok((stmt_mac,
+                        Trailing::from(this.token == token::Semi),
+                        UsePreAttrPos::No)));
+                }
+                auto expr;
+                if(this.eat(exp!(OpenBrace))) {
+                    expr = this.parse_expr_struct(None, path, true)?;
+                } else {
+                    auto hi = this.prev_token.span;
+                    expr = this.mk_expr(lo.to(hi), ExprKind::Path(None, path));
+                }
+                auto expr = this.with_res(Restrictions::STMT_EXPR,
+                    (auto this) ->
+                    {
+                        return(this.parse_expr_dot_or_call_with(attrs, expr, lo));
                     })?;
+                return(Ok((this.mk_stmt(rustc_span::DUMMY_SP,
+                    StmtKind::Expr(expr)), Trailing::No, UsePreAttrPos::No)));
+            })?;
 
         switch(stmt.kind) {
-        StmtKind::Expr(auto expr) => {
-        // Perform this outside of the `collect_tokens` closure, since our
-        // outer attributes do not apply to this part of the expression.
-        (auto expr,
-            _) = self.with_res(Restrictions::STMT_EXPR,
+            StmtKind::Expr(auto expr) => {
+                // Perform this outside of the `collect_tokens` closure, since our
+                // outer attributes do not apply to this part of the expression.
+                (auto expr, _) = self.with_res(Restrictions::STMT_EXPR,
                     (auto this) ->
-                        {
-                        return(this.parse_expr_assoc_rest(Bound::Unbounded, true,
-                            expr));
+                    {
+                        return(this.parse_expr_assoc_rest(Bound::Unbounded, true, expr));
                     })?;
-        return(Ok(self.mk_stmt(lo.to(self.prev_token.span),
-                StmtKind::Expr(expr))));
-    }
-        _ => { return(Ok(stmt)); }
+                return(Ok(self.mk_stmt(lo.to(self.prev_token.span), StmtKind::Expr(expr))));
+            }
+            _ => { return(Ok(stmt)); }
         }
     }
 
     /// Parses a statement macro `mac!(args)` provided a `path` representing `mac`.
     /// At this point, the `!` token after the path has already been eaten.
     PResult<'a,
-        Stmt> parse_stmt_mac(&mut self, Span lo, AttrVec attrs,
-        ast::Path path) {
+        Stmt> parse_stmt_mac(&mut self, Span lo, AttrVec attrs, ast::Path path) {
         auto args = self.parse_delim_args()?;
         auto hi = self.prev_token.span;
 
         auto style = choose(args.delim) {
-                    Delimiter::Brace => MacStmtStyle::Braces,
-                    _ => MacStmtStyle::NoBraces,
-                };
+            Delimiter::Brace => MacStmtStyle::Braces,
+            _ => MacStmtStyle::NoBraces,
+        };
 
         auto mac = Box::new(MacCall { path, args });
 
         auto hoisted2;
-            if((style == MacStmtStyle::Braces &&
-                        !matches!(self.token.kind, token::Dot | token::Question)) ||
-                matches!(
+        if((style == MacStmtStyle::Braces &&
+            !matches!(self.token.kind, token::Dot | token::Question)) ||
+            matches!(
                 self.token.kind,
                 token::Semi
-                    | token::Eof
-                    | token::CloseInvisible(InvisibleOrigin::MetaVar(MetaVarKind::Stmt))
+                | token::Eof
+                | token::CloseInvisible(InvisibleOrigin::MetaVar(MetaVarKind::Stmt))
             )) {
             hoisted2 = StmtKind::MacCall(Box::new(MacCallStmt {
-                        mac,
-                        style,
-                        attrs,
-                        tokens = None,
-                    }));
+                mac,
+                style,
+                attrs,
+                tokens = None,
+            }));
         } else {
             // Since none of the above applied, this is an expression statement macro.
             auto e = self.mk_expr(lo.to(hi), ExprKind::MacCall(mac));
             auto e = self.maybe_recover_from_bad_qpath(e)?;
             auto e = self.parse_expr_dot_or_call_with(attrs, e, lo)?;
-            (auto e,
-                _) = self.parse_expr_assoc_rest(Bound::Unbounded, false, e)?;
+            (auto e, _) = self.parse_expr_assoc_rest(Bound::Unbounded, false, e)?;
             hoisted2 = StmtKind::Expr(e);
         } auto kind = hoisted2;
         return(Ok(self.mk_stmt(lo.to(hi), kind)));
@@ -327,16 +310,16 @@ impl<'a> Parser<'a> {
         auto last = attrs.last().unwrap();
         auto hoisted3;
         if(last.is_doc_comment()) {
-        hoisted3 = self.dcx().create_err(diagnostics::DocCommentDoesNotDocumentAnything {
+            hoisted3 = self.dcx().create_err(diagnostics::DocCommentDoesNotDocumentAnything {
                 span = last.span,
                 missing_comma = None,
             });
-    } else {
-        assert_eq!(last.style, AttrStyle::Outer);
-        hoisted3 = self.dcx().create_err(diagnostics::ExpectedStatementAfterOuterAttr {
+        } else {
+            assert_eq!(last.style, AttrStyle::Outer);
+            hoisted3 = self.dcx().create_err(diagnostics::ExpectedStatementAfterOuterAttr {
                 span = last.span,
             });
-    }
+        }
         return(Err(hoisted3));
     }
 
@@ -346,42 +329,37 @@ impl<'a> Parser<'a> {
         diagnostics::InvalidVariableDeclarationSub fn(Span) subdiagnostic,
         ForceCollect force_collect) {
         auto stmt = self.collect_tokens(None, attrs, force_collect,
-                    // FIXME - maybe capture semicolon in recovery?
-                    (auto this, auto attrs) ->
-                        {
-                        auto local = this.parse_local(None, attrs)?;
-                        return(Ok((this.mk_stmt(lo.to(this.prev_token.span),
-                                    StmtKind::Let(local)), Trailing::No, UsePreAttrPos::No)));
-                    })?;
+            // FIXME - maybe capture semicolon in recovery?
+            (auto this, auto attrs) ->
+            {
+                auto local = this.parse_local(None, attrs)?;
+                return(Ok((this.mk_stmt(lo.to(this.prev_token.span),
+                    StmtKind::Let(local)), Trailing::No, UsePreAttrPos::No)));
+            })?;
         self.dcx().emit_err(diagnostics::InvalidVariableDeclaration {
-                span = lo,
-                sub = subdiagnostic(lo),
-            });
+            span = lo,
+            sub = subdiagnostic(lo),
+        });
         return(Ok(stmt));
     }
 
     /// Parses a local variable declaration.
     PResult<'a,
-        Box<Local>> parse_local(&mut self, Option<Span> super_,
-        AttrVec attrs) {
+        Box<Local>> parse_local(&mut self, Option<Span> super_, AttrVec attrs) {
         auto lo = super_.unwrap_or(self.prev_token.span);
 
-        if(self.token.is_keyword(kw::Const) &&
-            self.look_ahead(1,
-                (auto t) ->
-                    t.is_ident())) {
-        self.dcx().emit_err(diagnostics::ConstLetMutuallyExclusive {
+        if(self.token.is_keyword(kw::Const) && self.look_ahead(1, (auto t) -> t.is_ident())) {
+            self.dcx().emit_err(diagnostics::ConstLetMutuallyExclusive {
                 span = lo.to(self.token.span),
             });
-        self.bump();
-    }
+            self.bump();
+        }
 
-        (auto pat,
-            auto colon) = self.parse_pat_before_ty(None, RecoverComma::Yes,
-                    PatternLocation::LetBinding)?;
+        (auto pat, auto colon) = self.parse_pat_before_ty(None, RecoverComma::Yes,
+            PatternLocation::LetBinding)?;
 
         auto hoisted4;
-            if(colon) {
+        if(colon) {
             // Save the state of the parser before parsing type normally, in case there is a `:`
             // instead of an `=` typo.
             auto parser_snapshot_before_type = self.clone();
@@ -391,184 +369,172 @@ impl<'a> Parser<'a> {
                     hoisted4 = (None, Some(ty), Some(colon_sp));
                 }
                 Err(mut auto err) => {
-                err.span_label(colon_sp,
-                    format!(
+                    err.span_label(colon_sp,
+                        format!(
                             "while parsing the type for {}",
                             pat.descr()
-                                .map_or_else(() -> "the binding".to_string(), (auto n) -> format!("`{n}`"))
+                            .map_or_else(() -> "the binding".to_string(), (auto n) -> format!("`{n}`"))
                         ));
-                // we use noexpect here because we don't actually expect Eq to be here
-                // but we are still checking for it in order to be able to handle it if
-                // it is there
-                auto hoisted5;
+                    // we use noexpect here because we don't actually expect Eq to be here
+                    // but we are still checking for it in order to be able to handle it if
+                    // it is there
+                    auto hoisted5;
                     if(self.check_noexpect(&token::Eq)) {
-                    err.emit();
-                    hoisted5 = None;
-                } else {
-                    // Rewind to before attempting to parse the type and continue parsing.
-                    auto parser_snapshot_after_type = mem::replace(self,
+                        err.emit();
+                        hoisted5 = None;
+                    } else {
+                        // Rewind to before attempting to parse the type and continue parsing.
+                        auto parser_snapshot_after_type = mem::replace(self,
                             parser_snapshot_before_type);
-                    hoisted5 = Some((parser_snapshot_after_type, colon_sp,
-                            err));
-                } auto err = hoisted5;
-                hoisted4 = (err, None, Some(colon_sp));
+                        hoisted5 = Some((parser_snapshot_after_type, colon_sp, err));
+                    } auto err = hoisted5;
+                    hoisted4 = (err, None, Some(colon_sp));
+                }
             }
-            }
-        } else { hoisted4 = (None, None, None); } (auto err, auto ty,
-            auto colon_sp) = hoisted4;
+        } else { hoisted4 = (None, None, None); } (auto err, auto ty, auto colon_sp) = hoisted4;
 
         auto init_wrapped = self.tree_look_ahead(2,
-                    (auto tree) ->
-                        choose(tree) {
-                                TokenTree::Token(&auto tok, _) => tok.is_keyword(kw::Else),
-                                TokenTree::Delimited(..) => false,
-                            }).unwrap_or(false);
+            (auto tree) ->
+            choose(tree) {
+                TokenTree::Token(&auto tok, _) => tok.is_keyword(kw::Else),
+                TokenTree::Delimited(..) => false,
+            }).unwrap_or(false);
 
         auto init = choose((self.parse_initializer(err.is_some()), err)) {
-                    (Ok(auto init),
-                    None) => {
-                    // init parsed, ty parsed
-                    yield init;
-                }
-                    (Ok(auto init),
-                    Some((_, auto colon_sp,
-                    mut auto err))) => {
-                    // init parsed, ty error
-                    // Could parse the type as if it were the initializer, it is likely there was a
-                    // typo in the code: `:` instead of `=`. Add suggestion and emit the error.
-                    err.span_suggestion_verbose(colon_sp,
-                        "use `=` if you meant to assign", " =",
-                        Applicability::MachineApplicable);
-                    err.emit();
-                    // As this was parsed successfully, continue as if the code has been fixed for the
-                    // rest of the file. It will still fail due to the emitted error, but we avoid
-                    // extra noise.
-                    yield init;
-                }
-                    (Err(auto init_err),
-                    Some((auto snapshot, _,
-                    auto ty_err))) => {
-                    // init error, ty error
-                    init_err.cancel();
-                    // Couldn't parse the type nor the initializer, only raise the type error and
-                    // return to the parser state before parsing the type as the initializer.
-                    // let x: <parse_error>;
-                    *self = snapshot;
-                    return(Err(ty_err));
-                }
-                    (Err(auto err),
-                    None) => {
-                    // init error, ty parsed
-                    // Couldn't parse the initializer and we're not attempting to recover a failed
-                    // parse of the type, return the error.
-                    return(Err(err));
-                }
-                };
+            (Ok(auto init), None) => {
+                // init parsed, ty parsed
+                yield init;
+            }
+            (Ok(auto init), Some((_, auto colon_sp, mut auto err))) => {
+                // init parsed, ty error
+                // Could parse the type as if it were the initializer, it is likely there was a
+                // typo in the code: `:` instead of `=`. Add suggestion and emit the error.
+                err.span_suggestion_verbose(colon_sp,
+                    "use `=` if you meant to assign", " =",
+                    Applicability::MachineApplicable);
+                err.emit();
+                // As this was parsed successfully, continue as if the code has been fixed for the
+                // rest of the file. It will still fail due to the emitted error, but we avoid
+                // extra noise.
+                yield init;
+            }
+            (Err(auto init_err), Some((auto snapshot, _, auto ty_err))) => {
+                // init error, ty error
+                init_err.cancel();
+                // Couldn't parse the type nor the initializer, only raise the type error and
+                // return to the parser state before parsing the type as the initializer.
+                // let x: <parse_error>;
+                *self = snapshot;
+                return(Err(ty_err));
+            }
+            (Err(auto err), None) => {
+                // init error, ty parsed
+                // Couldn't parse the initializer and we're not attempting to recover a failed
+                // parse of the type, return the error.
+                return(Err(err));
+            }
+        };
         auto trailing_token = self.prev_token;
         auto kind = choose(init) {
-                    None => LocalKind::Decl,
-                    Some(auto init) => {
-                    if(self.eat_keyword(exp!(Else))) {
+            None => LocalKind::Decl,
+            Some(auto init) => {
+                if(self.eat_keyword(exp!(Else))) {
                     if(self.token.is_keyword(kw::If)) {
-                    // `let...else if`. Emit the same error that `parse_block()` would,
-                    // but explicitly point out that this pattern is not allowed.
-                    auto msg = "conditional `else if` is not supported for `let...else`";
-                    return(Err(self.error_block_no_opening_brace_msg(Cow::from(msg))));
-                }
+                        // `let...else if`. Emit the same error that `parse_block()` would,
+                        // but explicitly point out that this pattern is not allowed.
+                        auto msg = "conditional `else if` is not supported for `let...else`";
+                        return(Err(self.error_block_no_opening_brace_msg(Cow::from(msg))));
+                    }
                     auto els = self.parse_block()?;
                     // These checks should also respect invisible delimiter
                     if(!init_wrapped) {
-                    self.check_let_else_init_bool_expr(&init);
-                }
+                        self.check_let_else_init_bool_expr(&init);
+                    }
                     if(matches!(trailing_token.kind, TokenKind::CloseBrace)) {
-                    self.check_let_else_init_trailing_brace(&init);
-                }
+                        self.check_let_else_init_trailing_brace(&init);
+                    }
 
                     yield LocalKind::InitElse(init, els);
                 } else { yield LocalKind::Init(init); }
-                }
-                };
-        auto hi = (self.token ==
-                    token::Semi => self.token.span else self.prev_token.span);
+            }
+        };
+        auto hi = (self.token == token::Semi => self.token.span else self.prev_token.span);
         return(Ok(Box::new(ast::Local {
-                    super_,
-                    ty,
-                    pat,
-                    kind,
-                    id = DUMMY_NODE_ID,
-                    span = lo.to(hi),
-                    colon_sp,
-                    attrs,
-                    tokens = None,
-                })));
+            super_,
+            ty,
+            pat,
+            kind,
+            id = DUMMY_NODE_ID,
+            span = lo.to(hi),
+            colon_sp,
+            attrs,
+            tokens = None,
+        })));
     }
 
     void check_let_else_init_bool_expr(&self, &ast::Expr init) {
         switch(init.kind) {
-        ast::ExprKind::Binary(auto op,
-        ..) => {
-        if(op.node.is_lazy()) {
-        self.dcx().emit_err(diagnostics::InvalidExpressionInLetElse {
-                span = init.span,
-                operator = op.node.as_str(),
-                sugg = diagnostics::WrapInParentheses::Expression {
-                    left = init.span.shrink_to_lo(),
-                    right = init.span.shrink_to_hi(),
-                },
-            });
-    }
-    }
-        _ => {}
+            ast::ExprKind::Binary(auto op, ..) => {
+                if(op.node.is_lazy()) {
+                    self.dcx().emit_err(diagnostics::InvalidExpressionInLetElse {
+                        span = init.span,
+                        operator = op.node.as_str(),
+                        sugg = diagnostics::WrapInParentheses::Expression {
+                            left = init.span.shrink_to_lo(),
+                            right = init.span.shrink_to_hi(),
+                        },
+                    });
+                }
+            }
+            _ => {}
         }
     }
 
     void check_let_else_init_trailing_brace(&self, &ast::Expr init) {
         require auto trailing = classify::expr_trailing_brace(init) {
-        (auto span,
-            auto sugg) = choose(trailing) {
-                    TrailingBrace::MacCall(auto mac) => (mac.span(),
-                        diagnostics::WrapInParentheses::MacroArgs {
-                            left = mac.args.dspan.open,
-                            right = mac.args.dspan.close,
-                        }),
-                    TrailingBrace::Expr(auto expr) => (expr.span,
-                        diagnostics::WrapInParentheses::Expression {
-                            left = expr.span.shrink_to_lo(),
-                            right = expr.span.shrink_to_hi(),
-                        }),
-                };
-        self.dcx().emit_err(diagnostics::InvalidCurlyInLetElse {
+            (auto span, auto sugg) = choose(trailing) {
+                TrailingBrace::MacCall(auto mac) => (mac.span(),
+                    diagnostics::WrapInParentheses::MacroArgs {
+                        left = mac.args.dspan.open,
+                        right = mac.args.dspan.close,
+                    }),
+                TrailingBrace::Expr(auto expr) => (expr.span,
+                    diagnostics::WrapInParentheses::Expression {
+                        left = expr.span.shrink_to_lo(),
+                        right = expr.span.shrink_to_hi(),
+                    }),
+            };
+            self.dcx().emit_err(diagnostics::InvalidCurlyInLetElse {
                 span = self.psess.source_map().end_point(span),
                 sugg,
             });
-    }
+        }
     }
 
     /// Parses the RHS of a local variable declaration (e.g., `= 14;`).
     PResult<'a,
         Option<Box<Expr>>> parse_initializer(&mut self, bool eq_optional) {
         auto eq_consumed = choose(self.token.kind) {
-                    token::PlusEq | token::MinusEq | token::StarEq |
-                    token::SlashEq | token::PercentEq | token::CaretEq |
-                    token::AndEq | token::OrEq | token::ShlEq |
-                    token::ShrEq => {
+            token::PlusEq | token::MinusEq | token::StarEq |
+                token::SlashEq | token::PercentEq | token::CaretEq |
+                token::AndEq | token::OrEq | token::ShlEq |
+                token::ShrEq => {
                     // Recover `let x <op>= 1` as `let x = 1` We must not use `+ BytePos(1)` here
                     // because `<op>` can be a multi-byte lookalike that was recovered, e.g. `➖=` (the
                     // `➖` is a U+2796 Heavy Minus Sign Unicode Character) that was recovered as a
                     // `-=`.
                     auto extra_op_span = self.psess.source_map().start_point(self.token.span);
                     self.dcx().emit_err(diagnostics::CompoundAssignmentExpressionInLet {
-                            span = self.token.span,
-                            suggestion = extra_op_span,
-                        });
+                        span = self.token.span,
+                        suggestion = extra_op_span,
+                    });
                     self.bump();
                     yield true;
                 }
-                    _ => self.eat(exp!(Eq)),
-                };
+            _ => self.eat(exp!(Eq)),
+        };
 
-        return(Ok((eq_consumed ||
-                    eq_optional => Some(self.parse_expr_in_let()?) else None)));
+        return(Ok((eq_consumed || eq_optional => Some(self.parse_expr_in_let()?) else None)));
     }
 
     /// Parses a block. No inner attributes are allowed.
@@ -576,24 +542,22 @@ impl<'a> Parser<'a> {
         (auto attrs, auto block) = self.parse_inner_attrs_and_block(None)?;
         switch(&*attrs) {
             auto slice6 => {
-            if(slice6.len() >=
-                1) {
-            auto last = &slice6[slice6.len() - 1];
-            auto suggest_to_outer = choose(&last.kind) {
+                if(slice6.len() >= 1) {
+                    auto last = &slice6[slice6.len() - 1];
+                    auto suggest_to_outer = choose(&last.kind) {
                         ast::AttrKind::Normal(&auto attr) => attr.item.is_valid_for_outer_style(),
                         _ => false,
                     };
-            self.error_on_forbidden_inner_attr(last.span,
-                super::attr::InnerAttrPolicy::Forbidden(Some(InnerAttrForbiddenReason::InCodeBlock)),
-                suggest_to_outer);
-        }
-        }
+                    self.error_on_forbidden_inner_attr(last.span,
+                        super::attr::InnerAttrPolicy::Forbidden(Some(InnerAttrForbiddenReason::InCodeBlock)),
+                        suggest_to_outer);
+                }
+            }
         }
         return(Ok(block));
     }
 
-    Diag<'a> error_block_no_opening_brace_msg(&mut self,
-        Cow<'static, str> msg) {
+    Diag<'a> error_block_no_opening_brace_msg(&mut self, Cow<'static, str> msg) {
         auto prev = self.prev_token.span;
         auto sp = self.token.span;
         mut auto err = self.dcx().struct_span_err(sp, msg);
@@ -602,8 +566,8 @@ impl<'a> Parser<'a> {
         if(self.token == token::CloseBrace) { return(err); }
 
         auto do_not_suggest_help = self.token.is_keyword(kw::In) ||
-                    self.token == token::Colon ||
-                self.prev_token.is_keyword(kw::Raw);
+            self.token == token::Colon ||
+            self.prev_token.is_keyword(kw::Raw);
 
         // Check to see if the user has written something like
         //
@@ -611,8 +575,7 @@ impl<'a> Parser<'a> {
         //      bar;
         //
         // which is valid in other languages, but not Rust.
-        switch(self.parse_stmt_without_recovery(false, ForceCollect::No,
-                false)) {
+        switch(self.parse_stmt_without_recovery(false, ForceCollect::No, false)) {
             // If the next token is an open brace, e.g., we have:
             //
             //     if expr other_expr {
@@ -628,18 +591,18 @@ impl<'a> Parser<'a> {
             //     `if 1 1 + 1 {` being suggested as  `if { 1 } 1 + 1 {`
             //                                            +   +
             Ok(_) if (!self.token.is_keyword(kw::Else) &&
-                        self.look_ahead(1, (auto t) -> t == &token::OpenBrace)) ||
+                self.look_ahead(1, (auto t) -> t == &token::OpenBrace)) ||
                 do_not_suggest_help => {}
             // Do not suggest `if foo println!("") {;}` (as would be seen in test for #46836).
             Ok(Stmt { kind = StmtKind::Empty, .. }) => {}
             Ok(auto stmt) => {
-            auto stmt_own_line = self.psess.source_map().is_line_before_span_empty(sp);
-            auto stmt_span = (stmt_own_line && self.eat(exp!(Semi)) => 
+                auto stmt_own_line = self.psess.source_map().is_line_before_span_empty(sp);
+                auto stmt_span = (stmt_own_line && self.eat(exp!(Semi)) =>
                     // Expand the span to include the semicolon.
                     stmt.span.with_hi(self.prev_token.span.hi()) else stmt.span);
-            self.suggest_fixes_misparsed_for_loop_head(&mut err,
-                prev.between(sp), stmt_span, &stmt.kind);
-        }
+                self.suggest_fixes_misparsed_for_loop_head(&mut err,
+                    prev.between(sp), stmt_span, &stmt.kind);
+            }
             Err(auto e) => { e.delay_as_bug(); }
         }
         return(err);
@@ -649,170 +612,159 @@ impl<'a> Parser<'a> {
         Span between, Span stmt_span, &StmtKind stmt_kind) {
         switch((&self.token.kind, &stmt_kind)) {
             auto slice8 => {
-            {
-                switch(&slice8) {
-                    (token::OpenBrace,
-                    StmtKind::Expr(&auto expr_ref)) => {
-                    switch(expr_ref.kind) {
-                        ExprKind::Call(..) => {
-                        switch(slice8) {
-                            (token::OpenBrace,
-                            StmtKind::Expr(_)) => {
-                            // for _ in x y() {}
-                            e.span_suggestion_verbose(between,
-                                "you might have meant to write a method call",
-                                ".".to_string(), Applicability::MaybeIncorrect);
-                            goto matched7;
-                        }
-                            _ => {}
-                        }
-                    }
-                        _ => {}
-                    }
-                }
-                    _ => {}
-                }
-                switch(&slice8) {
-                    (token::OpenBrace,
-                    StmtKind::Expr(&auto expr_ref)) => {
-                    switch(expr_ref.kind) {
-                        ExprKind::Field(..) => {
-                        switch(slice8) {
-                            (token::OpenBrace,
-                            StmtKind::Expr(_)) => {
-                            // for _ in x y.z {}
-                            e.span_suggestion_verbose(between,
-                                "you might have meant to write a field access",
-                                ".".to_string(), Applicability::MaybeIncorrect);
-                            goto matched7;
-                        }
-                            _ => {}
-                        }
-                    }
-                        _ => {}
-                    }
-                }
-                    _ => {}
-                }
-                switch(&slice8) {
-                    (token::CloseBrace,
-                    StmtKind::Expr(&auto expr_ref)) => {
-                    switch(&expr_ref.kind) {
-                        ExprKind::Struct(&auto expr) => {
-                        switch(expr.qself) {
-                            None => {
-                            if(expr.path.segments.len() ==
-                                1) {
-                            switch(slice8) {
-                                (token::CloseBrace,
-                                StmtKind::Expr(_)) => {
-                                // This is specific to "mistyped `if` condition followed by empty body"
-                                //
-                                // for _ in x y {}
-                                e.span_suggestion_verbose(between,
-                                    "you might have meant to write a field access",
-                                    ".".to_string(), Applicability::MaybeIncorrect);
-                                goto matched7;
-                            }
+                {
+                    switch(&slice8) {
+                        (token::OpenBrace, StmtKind::Expr(&auto expr_ref)) => {
+                            switch(expr_ref.kind) {
+                                ExprKind::Call(..) => {
+                                    switch(slice8) {
+                                        (token::OpenBrace, StmtKind::Expr(_)) => {
+                                            // for _ in x y() {}
+                                            e.span_suggestion_verbose(between,
+                                                "you might have meant to write a method call",
+                                                ".".to_string(), Applicability::MaybeIncorrect);
+                                            goto matched7;
+                                        }
+                                        _ => {}
+                                    }
+                                }
                                 _ => {}
                             }
                         }
-                        }
-                            _ => {}
-                        }
-                    }
                         _ => {}
                     }
-                }
-                    _ => {}
-                }
-                switch(&slice8) {
-                    (token::OpenBrace,
-                    StmtKind::Expr(&auto expr_ref)) => {
-                    switch(expr_ref.kind) {
-                        ExprKind::Lit(auto lit) => {
-                        switch(lit.suffix) {
-                            None => {
-                            switch(lit.kind) {
-                                token::LitKind::Integer |
-                                token::LitKind::Float => {
-                                switch(slice8) {
-                                    (token::OpenBrace,
-                                    StmtKind::Expr(&auto expr)) => {
-                                    // for _ in x 0 {}
-                                    // for _ in x 0.0 {}
-                                    e.span_suggestion_verbose(between,
-                                        format!("you might have meant to write a field access"),
-                                        ".".to_string(), Applicability::MaybeIncorrect);
-                                    goto matched7;
+                    switch(&slice8) {
+                        (token::OpenBrace, StmtKind::Expr(&auto expr_ref)) => {
+                            switch(expr_ref.kind) {
+                                ExprKind::Field(..) => {
+                                    switch(slice8) {
+                                        (token::OpenBrace, StmtKind::Expr(_)) => {
+                                            // for _ in x y.z {}
+                                            e.span_suggestion_verbose(between,
+                                                "you might have meant to write a field access",
+                                                ".".to_string(), Applicability::MaybeIncorrect);
+                                            goto matched7;
+                                        }
+                                        _ => {}
+                                    }
                                 }
-                                    _ => {}
-                                }
-                            }
                                 _ => {}
                             }
                         }
-                            _ => {}
-                        }
-                    }
                         _ => {}
                     }
-                }
-                    _ => {}
-                }
-                switch(&slice8) {
-                    (token::OpenBrace,
-                    StmtKind::Expr(&auto expr_ref)) => {
-                    switch(expr_ref.kind) {
-                        ExprKind::Loop(..) | ExprKind::If(..) | ExprKind::While(..)
-                        | ExprKind::Match(..) | ExprKind::ForLoop { .. } |
-                        ExprKind::TryBlock(..) | ExprKind::Ret(..) |
-                        ExprKind::Closure(..) | ExprKind::Struct(..) |
-                        ExprKind::Try(..) => {
-                        switch(slice8) {
-                            (token::OpenBrace,
-                            StmtKind::Expr(&auto expr)) => {
-                            // These are more likely to have been meant as a block body.
+                    switch(&slice8) {
+                        (token::CloseBrace, StmtKind::Expr(&auto expr_ref)) => {
+                            switch(&expr_ref.kind) {
+                                ExprKind::Struct(&auto expr) => {
+                                    switch(expr.qself) {
+                                        None => {
+                                            if(expr.path.segments.len() == 1) {
+                                                switch(slice8) {
+                                                    (token::CloseBrace, StmtKind::Expr(_)) => {
+                                                        // This is specific to "mistyped `if` condition followed by empty body"
+                                                        //
+                                                        // for _ in x y {}
+                                                        e.span_suggestion_verbose(between,
+                                                            "you might have meant to write a field access",
+                                                            ".".to_string(), Applicability::MaybeIncorrect);
+                                                        goto matched7;
+                                                    }
+                                                    _ => {}
+                                                }
+                                            }
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                        _ => {}
+                    }
+                    switch(&slice8) {
+                        (token::OpenBrace, StmtKind::Expr(&auto expr_ref)) => {
+                            switch(expr_ref.kind) {
+                                ExprKind::Lit(auto lit) => {
+                                    switch(lit.suffix) {
+                                        None => {
+                                            switch(lit.kind) {
+                                                token::LitKind::Integer |
+                                                    token::LitKind::Float => {
+                                                        switch(slice8) {
+                                                            (token::OpenBrace,
+                                                                StmtKind::Expr(&auto expr)) => {
+                                                                    // for _ in x 0 {}
+                                                                    // for _ in x 0.0 {}
+                                                                    e.span_suggestion_verbose(between,
+                                                                        format!("you might have meant to write a field access"),
+                                                                        ".".to_string(), Applicability::MaybeIncorrect);
+                                                                    goto matched7;
+                                                                }
+                                                            _ => {}
+                                                        }
+                                                    }
+                                                _ => {}
+                                            }
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                        _ => {}
+                    }
+                    switch(&slice8) {
+                        (token::OpenBrace, StmtKind::Expr(&auto expr_ref)) => {
+                            switch(expr_ref.kind) {
+                                ExprKind::Loop(..) | ExprKind::If(..) | ExprKind::While(..)
+                                    | ExprKind::Match(..) | ExprKind::ForLoop { .. } |
+                                    ExprKind::TryBlock(..) | ExprKind::Ret(..) |
+                                    ExprKind::Closure(..) | ExprKind::Struct(..) |
+                                    ExprKind::Try(..) => {
+                                        switch(slice8) {
+                                            (token::OpenBrace, StmtKind::Expr(&auto expr)) => {
+                                                // These are more likely to have been meant as a block body.
+                                                e.multipart_suggestion("you might have meant to write this as part of a block",
+                                                    vec![
+                                                        (stmt_span.shrink_to_lo(), "{ ".to_string()),
+                                                        (stmt_span.shrink_to_hi(), " }".to_string()),
+                                                    ],
+
+                                                    // Speculative; has been misleading in the past (#46836).
+                                                    Applicability::MaybeIncorrect);
+                                                goto matched7;
+                                            }
+                                            _ => {}
+                                        }
+                                    }
+                                _ => {}
+                            }
+                        }
+                        _ => {}
+                    }
+                    switch(slice8) {
+                        (token::OpenBrace, _) => { goto matched7; }
+                        _ => {}
+                    }
+                    switch(slice8) {
+                        (_, _) => {
                             e.multipart_suggestion("you might have meant to write this as part of a block",
                                 vec![
-                        (stmt_span.shrink_to_lo(), "{ ".to_string()),
-                        (stmt_span.shrink_to_hi(), " }".to_string()),
-                    ],
+                                    (stmt_span.shrink_to_lo(), "{ ".to_string()),
+                                    (stmt_span.shrink_to_hi(), " }".to_string()),
+                                ],
 
                                 // Speculative; has been misleading in the past (#46836).
                                 Applicability::MaybeIncorrect);
                             goto matched7;
                         }
-                            _ => {}
-                        }
-                    }
                         _ => {}
                     }
-                }
-                    _ => {}
-                }
-                switch(slice8) {
-                    (token::OpenBrace, _) => { goto matched7; }
-                    _ => {}
-                }
-                switch(slice8) {
-                    (_,
-                    _) => {
-                    e.multipart_suggestion("you might have meant to write this as part of a block",
-                        vec![
-                        (stmt_span.shrink_to_lo(), "{ ".to_string()),
-                        (stmt_span.shrink_to_hi(), " }".to_string()),
-                    ],
-
-                        // Speculative; has been misleading in the past (#46836).
-                        Applicability::MaybeIncorrect);
-                    goto matched7;
-                }
-                    _ => {}
-                }
-                unreachable!();
-            } matched7:
-        }
+                    unreachable!();
+                } matched7:
+            }
         }
     }
 
@@ -827,11 +779,8 @@ impl<'a> Parser<'a> {
     /// If `loop_header` is `Some` and an unexpected block label is encountered,
     /// it is suggested to be moved just before `loop_header`, else it is suggested to be removed.
     pub(super) PResult<'a,
-        (AttrVec,
-        Box<Block>)> parse_inner_attrs_and_block(&mut self,
-        Option<Span> loop_header) {
-        return(self.parse_block_common(self.token.span,
-            BlockCheckMode::Default, loop_header));
+        (AttrVec, Box<Block>)> parse_inner_attrs_and_block(&mut self, Option<Span> loop_header) {
+        return(self.parse_block_common(self.token.span, BlockCheckMode::Default, loop_header));
     }
 
     /// Parses a block. Inner attributes are allowed, block labels are not.
@@ -839,31 +788,28 @@ impl<'a> Parser<'a> {
     /// If `loop_header` is `Some` and an unexpected block label is encountered,
     /// it is suggested to be moved just before `loop_header`, else it is suggested to be removed.
     pub(super) PResult<'a,
-        (AttrVec,
-        Box<Block>)> parse_block_common(&mut self, Span lo,
+        (AttrVec, Box<Block>)> parse_block_common(&mut self, Span lo,
         BlockCheckMode blk_mode, Option<Span> loop_header) {
         require auto block = self.eat_metavar_seq(MetaVarKind::Block,
             (auto this) ->
-                this.parse_block()) { return(Ok((AttrVec::new(), block))); }
+            this.parse_block()) { return(Ok((AttrVec::new(), block))); }
 
         // A block from a .crs file, met again inside what a macro handed back, is read by the .crs parser.
         require auto block = self.crs_block() {
-        return(Ok((AttrVec::new(), block)));
-    }
+            return(Ok((AttrVec::new(), block)));
+        }
 
         auto maybe_ident = self.prev_token;
         self.maybe_recover_unexpected_block_label(loop_header);
         if(!self.eat(exp!(OpenBrace))) {
-        return(self.error_block_no_opening_brace());
-    }
+            return(self.error_block_no_opening_brace());
+        }
 
         auto attrs = self.parse_inner_attributes()?;
-        auto tail = choose(self.maybe_suggest_struct_literal(lo, blk_mode,
-                        maybe_ident)) {
-                    Some(auto tail) => tail?,
-                    None => self.parse_block_tail(lo, blk_mode,
-                            AttemptLocalParseRecovery::Yes)?,
-                };
+        auto tail = choose(self.maybe_suggest_struct_literal(lo, blk_mode, maybe_ident)) {
+            Some(auto tail) => tail?,
+            None => self.parse_block_tail(lo, blk_mode, AttemptLocalParseRecovery::Yes)?,
+        };
         return(Ok((attrs, tail)));
     }
 
@@ -878,20 +824,21 @@ impl<'a> Parser<'a> {
         if(self.token.kind != TokenKind::OpenBrace) { return(None); }
         mut auto probe = self.create_snapshot_for_diagnostic();
         auto tree = probe.parse_token_tree();
-        auto inner = choose(tree) { TokenTree::Delimited(_, _,
-            Delimiter::Brace, auto inner) => inner, _ => { return(None); } };
+        auto inner = choose(tree) {
+            TokenTree::Delimited(_, _,
+                Delimiter::Brace, auto inner) => inner, _ => { return(None); }
+        };
         (auto first, auto first_text) = crs_first_token(&inner)?;
         (auto last, auto last_text) = crs_last_token(&inner)?;
         auto file = self.psess.source_map().lookup_source_file(first.lo());
         auto written = choose(&file.name) {
-                    rustc_span::FileName::Real(&auto real) => {
-                    yield real.local_path().is_some_and((auto path) ->
-                            path.extension().is_some_and((auto ext) -> ext == "crs"));
-                }
-                    _ => false,
-                };
-        if(!written || !file.contains(last.hi()) ||
-            last.hi() <= first.lo()) { return(None); }
+            rustc_span::FileName::Real(&auto real) => {
+                yield real.local_path().is_some_and((auto path) ->
+                    path.extension().is_some_and((auto ext) -> ext == "crs"));
+            }
+            _ => false,
+        };
+        if(!written || !file.contains(last.hi()) || last.hi() <= first.lo()) { return(None); }
         // The text at the first and the last place must be those very tokens. A macro may give the
         // tokens it makes the place of something the writer wrote (a string, a call); those are not
         // the writer's own block.
@@ -900,7 +847,7 @@ impl<'a> Parser<'a> {
         if(first.from_expansion() || last.from_expansion()) { return(None); }
         if(source_map.span_to_snippet(first).ok()? != first_text ||
             source_map.span_to_snippet(last).ok()? !=
-                last_text) { return(None); }
+            last_text) { return(None); }
         auto block = hook(self.psess, first.with_hi(last.hi()))?;
         self.restore_snapshot(probe);
         return(Some(block));
@@ -915,240 +862,218 @@ impl<'a> Parser<'a> {
         mut auto snapshot = None;
         while(!self.eat(exp!(CloseBrace))) {
             if(self.token == token::Eof) { break; }
-            if(self.is_vcs_conflict_marker(&TokenKind::Shl,
-                &TokenKind::Lt)) {
-            // Account for `<<<<<<<` diff markers. We can't proactively error here because
-            // that can be a valid path start, so we snapshot and reparse only we've
-            // encountered another parse error.
-            snapshot = Some(self.create_snapshot_for_diagnostic());
-        }
+            if(self.is_vcs_conflict_marker(&TokenKind::Shl, &TokenKind::Lt)) {
+                // Account for `<<<<<<<` diff markers. We can't proactively error here because
+                // that can be a valid path start, so we snapshot and reparse only we've
+                // encountered another parse error.
+                snapshot = Some(self.create_snapshot_for_diagnostic());
+            }
             auto prev_token = self.token;
             auto stmt = choose(self.parse_full_stmt(recover)) {
-                        Err(mut auto err) if recover.yes(self) => {
-                        switch(snapshot) {
+                Err(mut auto err) if recover.yes(self) => {
+                    switch(snapshot) {
                         Some(ref mut auto snapshot) => {
-                        snapshot.recover_vcs_conflict_marker();
-                    }
-                        _ => {}
+                            snapshot.recover_vcs_conflict_marker();
                         }
-                        if(self.token ==
-                            token::Colon) {
+                        _ => {}
+                    }
+                    if(self.token == token::Colon) {
                         // if a previous and next token of the current one is
                         // integer literal (e.g. `1:42`), it's likely a range
                         // expression for Pythonistas and we can suggest so.
                         if(self.prev_token.is_integer_lit() && self.may_recover() &&
-                            self.look_ahead(1,
-                                (auto token) ->
-                                    token.is_integer_lit())) {
-                        // FIXME(hkmatsumoto): Might be better to trigger
-                        // this only when parsing an index expression.
-                        err.span_suggestion_verbose(self.token.span,
-                            "you might have meant a range expression", "..",
-                            Applicability::MaybeIncorrect);
-                    } else {
-                        // if next token is following a colon, it's likely a path
-                        // and we can suggest a path separator
-                        self.bump();
-                        if(self.token.span.lo() ==
-                            self.prev_token.span.hi()) {
-                        err.span_suggestion_verbose(self.prev_token.span,
-                            "maybe write a path separator here", "::",
-                            Applicability::MaybeIncorrect);
-                    }
-                    }
+                            self.look_ahead(1, (auto token) -> token.is_integer_lit())) {
+                            // FIXME(hkmatsumoto): Might be better to trigger
+                            // this only when parsing an index expression.
+                            err.span_suggestion_verbose(self.token.span,
+                                "you might have meant a range expression", "..",
+                                Applicability::MaybeIncorrect);
+                        } else {
+                            // if next token is following a colon, it's likely a path
+                            // and we can suggest a path separator
+                            self.bump();
+                            if(self.token.span.lo() == self.prev_token.span.hi()) {
+                                err.span_suggestion_verbose(self.prev_token.span,
+                                    "maybe write a path separator here", "::",
+                                    Applicability::MaybeIncorrect);
+                            }
+                        }
                     }
 
-                        auto guar = err.emit_err();
+                    auto guar = err.emit_err();
 
-                        switch(AssocOp::from_token(&prev_token)) {
-                            Some(_) => {
+                    switch(AssocOp::from_token(&prev_token)) {
+                        Some(_) => {
                             switch(&stmts[..]) {
                                 auto slice9 => {
-                                if(slice9.len() >=
-                                    1) {
-                                auto prev = &slice9[slice9.len() - 1];
-                                switch(&prev.kind) {
-                                    StmtKind::Expr(&auto expr) => {
-                                    switch(expr.kind) {
-                                        ExprKind::Block(..) => {
-                                        switch(stmts.pop()) {
-                                            Some(auto stmt) => {
-                                            // We've encountered a binop following a block, like `{1} + 2`. In order to
-                                            // avoid additional errors pointing at the prior block, replace it with a
-                                            // placeholder.
-                                            stmts.push(self.mk_stmt_err(stmt.span, guar));
-                                        }
+                                    if(slice9.len() >= 1) {
+                                        auto prev = &slice9[slice9.len() - 1];
+                                        switch(&prev.kind) {
+                                            StmtKind::Expr(&auto expr) => {
+                                                switch(expr.kind) {
+                                                    ExprKind::Block(..) => {
+                                                        switch(stmts.pop()) {
+                                                            Some(auto stmt) => {
+                                                                // We've encountered a binop following a block, like `{1} + 2`. In order to
+                                                                // avoid additional errors pointing at the prior block, replace it with a
+                                                                // placeholder.
+                                                                stmts.push(self.mk_stmt_err(stmt.span, guar));
+                                                            }
+                                                            _ => {}
+                                                        }
+                                                    }
+                                                    _ => {}
+                                                }
+                                            }
                                             _ => {}
                                         }
                                     }
-                                        _ => {}
-                                    }
-                                }
-                                    _ => {}
                                 }
                             }
-                            }
-                            }
                         }
-                            _ => {}
-                        }
-                        self.recover_stmt_(SemiColonMode::Ignore,
-                            BlockMode::Ignore);
-                        yield self.mk_stmt_err(self.token.span, guar);
+                        _ => {}
                     }
-                        Ok(auto stmt) => stmt,
-                        Err(auto err) => { return(Err(err)); }
-                    };
+                    self.recover_stmt_(SemiColonMode::Ignore, BlockMode::Ignore);
+                    yield self.mk_stmt_err(self.token.span, guar);
+                }
+                Ok(auto stmt) => stmt,
+                Err(auto err) => { return(Err(err)); }
+            };
             stmts.push(stmt);
         }
         return(Ok(self.mk_block(stmts, s, lo.to(self.prev_token.span))));
     }
 
-    void recover_missing_let_else(&mut self, &mut Diag<'_> err, &ast::Pat pat,
-        Span stmt_span) {
+    void recover_missing_let_else(&mut self, &mut Diag<'_> err, &ast::Pat pat, Span stmt_span) {
         if(self.token.kind != token::OpenBrace) { return; }
         switch(pat.kind) {
             ast::PatKind::Ident(..) | ast::PatKind::Missing |
-            ast::PatKind::Wild => {
-            // Not if let or let else
-            return;
-        }
+                ast::PatKind::Wild => {
+                    // Not if let or let else
+                    return;
+                }
             _ => {}
         }
         auto snapshot = self.create_snapshot_for_diagnostic();
         auto block_span = self.token.span;
-        (auto if_let,
-            auto let_else) = choose(self.parse_block()) {
-                    Ok(auto block) => {
-                    mut auto idents = vec![];
-                    pat.walk(&mut (&ast::Pat pat) ->
-                                {
-                                switch(pat.kind) {
-                                ast::PatKind::Ident(_, auto ident,
-                                _) => { idents.push(ident); }
-                                _ => {}
-                                }
-                                return(true);
-                            });
-
-                    struct IdentFinder {
-                        Vec<Ident> idents;
-                        /// If a block references one of the bindings introduced by the let pattern,
-                        /// we likely meant to use `if let`.
-                        /// This is pre-expansion, so if we encounter
-                        /// `let Some(x) = foo() { println!("{x}") }` we won't find it.
-                        bool references_ident = false;
-                        /// If a block has a `return`, then we know with high certainty that it was
-                        /// meant to be let-else.
-                        bool has_return = false;
-                    }
-
-                    impl<'a> Visitor<'a> for IdentFinder {
-                        void visit_ident(&mut self, &Ident ident) {
-                            for(auto i in &self.idents) {
-                                if(ident.name == i.name) { self.references_ident = true; }
-                            }
+        (auto if_let, auto let_else) = choose(self.parse_block()) {
+            Ok(auto block) => {
+                mut auto idents = vec![];
+                pat.walk(&mut (&ast::Pat pat) ->
+                    {
+                        switch(pat.kind) {
+                            ast::PatKind::Ident(_, auto ident, _) => { idents.push(ident); }
+                            _ => {}
                         }
-                        void visit_expr(&mut self, &'a Expr node) {
-                            if(node.kind is ExprKind::Ret(..)) {
+                        return(true);
+                    });
+
+                struct IdentFinder {
+                    Vec<Ident> idents;
+                    /// If a block references one of the bindings introduced by the let pattern,
+                    /// we likely meant to use `if let`.
+                    /// This is pre-expansion, so if we encounter
+                    /// `let Some(x) = foo() { println!("{x}") }` we won't find it.
+                    bool references_ident = false;
+                    /// If a block has a `return`, then we know with high certainty that it was
+                    /// meant to be let-else.
+                    bool has_return = false;
+                }
+
+                impl<'a> Visitor<'a> for IdentFinder {
+                    void visit_ident(&mut self, &Ident ident) {
+                        for(auto i in &self.idents) {
+                            if(ident.name == i.name) { self.references_ident = true; }
+                        }
+                    }
+                    void visit_expr(&mut self, &'a Expr node) {
+                        if(node.kind is ExprKind::Ret(..)) {
                             self.has_return = true;
                         }
-                            walk_expr(self, node);
-                        }
+                        walk_expr(self, node);
                     }
-
-                    // Collect all bindings in pattern and see if they appear in the block. Likely meant
-                    // to write `if let`. See if the block has a return. Likely meant to write
-                    // `let else`.
-                    mut auto visitor = IdentFinder { idents, .. };
-                    visitor.visit_block(&block);
-
-                    yield (visitor.references_ident, visitor.has_return);
                 }
-                    Err(auto e) => {
-                    e.cancel();
-                    self.restore_snapshot(snapshot);
-                    yield (false, false);
-                }
-                };
+
+                // Collect all bindings in pattern and see if they appear in the block. Likely meant
+                // to write `if let`. See if the block has a return. Likely meant to write
+                // `let else`.
+                mut auto visitor = IdentFinder { idents, .. };
+                visitor.visit_block(&block);
+
+                yield (visitor.references_ident, visitor.has_return);
+            }
+            Err(auto e) => {
+                e.cancel();
+                self.restore_snapshot(snapshot);
+                yield (false, false);
+            }
+        };
 
         mut auto alternatively = "";
-        if(if_let ||
-            !let_else) {
-        alternatively = "alternatively, ";
-        err.span_suggestion_verbose(stmt_span.shrink_to_lo(),
-            "you might have meant to use `if let`", "if ".to_string(),
-            (if_let => Applicability::MachineApplicable else Applicability::MaybeIncorrect));
-    }
-        if(let_else ||
-            !if_let) {
-        err.span_suggestion_verbose(block_span.shrink_to_lo(),
-            format!("{alternatively}you might have meant to use `let...else`"),
-            "else ".to_string(),
-            (let_else => Applicability::MachineApplicable else Applicability::MaybeIncorrect));
-    }
+        if(if_let || !let_else) {
+            alternatively = "alternatively, ";
+            err.span_suggestion_verbose(stmt_span.shrink_to_lo(),
+                "you might have meant to use `if let`", "if ".to_string(),
+                (if_let => Applicability::MachineApplicable else Applicability::MaybeIncorrect));
+        }
+        if(let_else || !if_let) {
+            err.span_suggestion_verbose(block_span.shrink_to_lo(),
+                format!("{alternatively}you might have meant to use `let...else`"),
+                "else ".to_string(),
+                (let_else => Applicability::MachineApplicable else Applicability::MaybeIncorrect));
+        }
     }
 
     void recover_missing_dot(&mut self, &mut Diag<'_> err) {
-        auto ident = choose(self.token.ident()) { Some((auto ident,
-            _)) => ident, _ => { return; } };
+        auto ident = choose(self.token.ident()) {
+            Some((auto ident, _)) => ident, _ => { return; }
+        };
         switch(ident.name.as_str().chars().next()) {
-        Some(auto c) if c.is_uppercase() => { return; }
-        _ => {}
+            Some(auto c) if c.is_uppercase() => { return; }
+            _ => {}
         }
-        if(self.token.is_reserved_ident() &&
-            !self.token.is_ident_named(kw::Await)) { return; }
-        if(self.prev_token.is_reserved_ident() &&
-            self.prev_token.is_ident_named(kw::Await)) {
-        // Likely `foo.await bar`
-    } else if(self.prev_token.is_non_reserved_ident()) {
-        // Likely `foo bar`
-    } else if(self.prev_token.kind ==
-            token::Question) {
-        // `foo? bar`
-    } else if(self.prev_token.kind ==
-            token::CloseParen) {
-        // `foo() bar`
-    } else { return; }
-        if(self.token.span ==
-            self.prev_token.span) {
-        // Account for syntax errors in proc-macros.
-        return;
-    }
+        if(self.token.is_reserved_ident() && !self.token.is_ident_named(kw::Await)) { return; }
+        if(self.prev_token.is_reserved_ident() && self.prev_token.is_ident_named(kw::Await)) {
+            // Likely `foo.await bar`
+        } else if(self.prev_token.is_non_reserved_ident()) {
+            // Likely `foo bar`
+        } else if(self.prev_token.kind == token::Question) {
+            // `foo? bar`
+        } else if(self.prev_token.kind == token::CloseParen) {
+            // `foo() bar`
+        } else { return; }
+        if(self.token.span == self.prev_token.span) {
+            // Account for syntax errors in proc-macros.
+            return;
+        }
         if(self.look_ahead(1,
             (auto t) ->
-                [token::Semi, token::Question,
-                            token::Dot].contains(&t.kind))) {
-        err.span_suggestion_verbose(self.prev_token.span.between(self.token.span),
-            "you might have meant to write a field access", ".".to_string(),
-            Applicability::MaybeIncorrect);
-    }
-        if(self.look_ahead(1,
-            (auto t) ->
-                t.kind ==
-                    token::OpenParen)) {
-        err.span_suggestion_verbose(self.prev_token.span.between(self.token.span),
-            "you might have meant to write a method call", ".".to_string(),
-            Applicability::MaybeIncorrect);
-    }
+            [token::Semi, token::Question, token::Dot].contains(&t.kind))) {
+            err.span_suggestion_verbose(self.prev_token.span.between(self.token.span),
+                "you might have meant to write a field access", ".".to_string(),
+                Applicability::MaybeIncorrect);
+        }
+        if(self.look_ahead(1, (auto t) -> t.kind == token::OpenParen)) {
+            err.span_suggestion_verbose(self.prev_token.span.between(self.token.span),
+                "you might have meant to write a method call", ".".to_string(),
+                Applicability::MaybeIncorrect);
+        }
     }
 
-    Option<ErrorGuaranteed> try_recover_let_missing_semi(&mut self,
-        &mut Local local) {
+    Option<ErrorGuaranteed> try_recover_let_missing_semi(&mut self, &mut Local local) {
         auto expr = choose(&mut local.kind) {
-                    LocalKind::Init(&mut auto expr) |
-                    LocalKind::InitElse(&mut auto expr, _) => expr,
-                    LocalKind::Decl => { return(None); }
-                };
+            LocalKind::Init(&mut auto expr) |
+                LocalKind::InitElse(&mut auto expr, _) => expr,
+            LocalKind::Decl => { return(None); }
+        };
         switch(self.missing_semi_from_binop("`let` binding", expr,
             Some(local.span.shrink_to_lo()))) {
-        Some((auto span,
-        auto guar)) => {
-        self.fn_body_missing_semi_guar = Some(guar);
-        *expr = self.mk_expr(span, ExprKind::Err(guar));
-        return(Some(guar));
-    }
-        _ => {}
+            Some((auto span, auto guar)) => {
+                self.fn_body_missing_semi_guar = Some(guar);
+                *expr = self.mk_expr(span, ExprKind::Err(guar));
+                return(Some(guar));
+            }
+            _ => {}
         }
         return(None);
     }
@@ -1167,13 +1092,11 @@ impl<'a> Parser<'a> {
             // these parentheses. So we lift the `STMT_EXPR` restriction to ensure the statement
             // will reparse successfully.
             (auto this) ->
-                {
-                return(this.parse_stmt_without_recovery(false,
-                    ForceCollect::No, true));
+            {
+                return(this.parse_stmt_without_recovery(false, ForceCollect::No, true));
             }) { return(Ok(stmt)); }
 
-        mut auto stmt = self.parse_stmt_without_recovery(true,
-                    ForceCollect::No, false)?;
+        mut auto stmt = self.parse_stmt_without_recovery(true, ForceCollect::No, false)?;
 
         mut auto eat_semi = true;
         mut auto add_semi_to_stmt = false;
@@ -1181,210 +1104,208 @@ impl<'a> Parser<'a> {
         switch(&mut stmt.kind) {
             // Expression without semicolon.
             StmtKind::Expr(&mut auto expr) if classify::expr_requires_semi_to_be_stmt(expr)
-                    && !expr.attrs.is_empty() &&
+                && !expr.attrs.is_empty() &&
                 !matches!(self.token.kind, token::Eof | token::Semi | token::CloseBrace) => {
-            // The user has written `#[attr] expr` which is unsupported. (#106020)
-            auto guar = self.attr_on_non_tail_expr(&expr);
-            // We already emitted an error, so don't emit another type error
-            auto sp = expr.span.to(self.prev_token.span);
-            *expr = self.mk_expr_err(sp, guar);
-        }
+                    // The user has written `#[attr] expr` which is unsupported. (#106020)
+                    auto guar = self.attr_on_non_tail_expr(&expr);
+                    // We already emitted an error, so don't emit another type error
+                    auto sp = expr.span.to(self.prev_token.span);
+                    *expr = self.mk_expr_err(sp, guar);
+                }
 
             // Expression without semicolon.
             StmtKind::Expr(&mut auto expr) if self.token != token::Eof &&
                 classify::expr_requires_semi_to_be_stmt(expr) => {
-            // Just check for errors and recover; do not eat semicolon yet.
+                    // Just check for errors and recover; do not eat semicolon yet.
 
-            auto expect_result;
-                switch(self.maybe_recover_from_ternary_operator(Some(expr.span))) {
-                Err(auto e) => { expect_result = Err(e); }
-                _ => {
-                expect_result = self.expect_one_of(&[],
-                    &[exp!(Semi), exp!(CloseBrace)]);
-            } }
-
-            // Try to both emit a better diagnostic, and avoid further errors by replacing
-            // the `expr` with `ExprKind::Err`.
-            auto replace_with_err;
-                {
-                switch(expect_result) {
-                    Ok(Recovered::No) => { replace_with_err = None; }
-                    Ok(Recovered::Yes(auto guar)) => {
-                    // Skip type error to avoid extra errors.
-                    replace_with_err = Some(guar);
-                }
-                    Err(auto e) => {
-                    if(self.recover_colon_as_semi()) {
-                    // recover_colon_as_semi has already emitted a nicer error.
-                    e.delay_as_bug();
-                    add_semi_to_stmt = true;
-                    eat_semi = false;
-
-                    replace_with_err = None; goto break_recover;
-                }
-
-                    if(self.token ==
-                        token::Colon) {
-                    switch(&expr.kind) {
-                        ExprKind::Path(None, ast::Path { &auto segments, ..
-                        }) => {
-                        switch(segments.as_slice()) {
-                            auto slice10 => {
-                            if(slice10.len() ==
-                                1) {
-                            auto segment = &slice10[0];
-                            if(self.look_ahead(1,
-                                (auto t) ->
-                                    {
-                                    return(t.is_metavar_block() || t.kind == token::OpenBrace ||
-                                        t.non_raw_ident().is_some_and((auto ident) ->
-                                                {
-                                                return(matches!(ident.name, kw::For | kw::Loop | kw::While));
-                                            }));
-                                })) {
-                            auto snapshot = self.create_snapshot_for_diagnostic();
-                            auto label = Label {
-                                    ident = Ident::from_str_and_span(&format!("'{}", segment.ident),
-                                        segment.ident.span),
-                                };
-                            switch(self.parse_expr_labeled(label, false)) {
-                                Ok(auto labeled_expr) => {
-                                e.cancel();
-                                self.dcx().emit_err(MalformedLoopLabel {
-                                        span = label.ident.span,
-                                        suggestion = label.ident.span.shrink_to_lo(),
-                                    });
-                                *expr = labeled_expr;
-                                replace_with_err = None; goto break_recover;
-                            }
-                                Err(auto err) => {
-                                err.cancel();
-                                self.restore_snapshot(snapshot);
-                            }
-                            }
-                        }
-                        }
-                        }
+                    auto expect_result;
+                    switch(self.maybe_recover_from_ternary_operator(Some(expr.span))) {
+                        Err(auto e) => { expect_result = Err(e); }
+                        _ => {
+                            expect_result = self.expect_one_of(&[],
+                                &[exp!(Semi), exp!(CloseBrace)]);
                         }
                     }
-                        _ => {}
+
+                    // Try to both emit a better diagnostic, and avoid further errors by replacing
+                    // the `expr` with `ExprKind::Err`.
+                    auto replace_with_err;
+                    {
+                        switch(expect_result) {
+                            Ok(Recovered::No) => { replace_with_err = None; }
+                            Ok(Recovered::Yes(auto guar)) => {
+                                // Skip type error to avoid extra errors.
+                                replace_with_err = Some(guar);
+                            }
+                            Err(auto e) => {
+                                if(self.recover_colon_as_semi()) {
+                                    // recover_colon_as_semi has already emitted a nicer error.
+                                    e.delay_as_bug();
+                                    add_semi_to_stmt = true;
+                                    eat_semi = false;
+
+                                    replace_with_err = None;
+                                    goto break_recover;
+                                }
+
+                                if(self.token == token::Colon) {
+                                    switch(&expr.kind) {
+                                        ExprKind::Path(None, ast::Path { &auto segments, .. }) => {
+                                            switch(segments.as_slice()) {
+                                                auto slice10 => {
+                                                    if(slice10.len() == 1) {
+                                                        auto segment = &slice10[0];
+                                                        if(self.look_ahead(1,
+                                                            (auto t) ->
+                                                            {
+                                                                return(t.is_metavar_block() || t.kind == token::OpenBrace ||
+                                                                    t.non_raw_ident().is_some_and((auto ident) ->
+                                                                        {
+                                                                            return(matches!(ident.name, kw::For | kw::Loop | kw::While));
+                                                                        }));
+                                                            })) {
+                                                            auto snapshot = self.create_snapshot_for_diagnostic();
+                                                            auto label = Label {
+                                                                ident = Ident::from_str_and_span(&format!("'{}", segment.ident),
+                                                                    segment.ident.span),
+                                                            };
+                                                            switch(self.parse_expr_labeled(label, false)) {
+                                                                Ok(auto labeled_expr) => {
+                                                                    e.cancel();
+                                                                    self.dcx().emit_err(MalformedLoopLabel {
+                                                                        span = label.ident.span,
+                                                                        suggestion = label.ident.span.shrink_to_lo(),
+                                                                    });
+                                                                    *expr = labeled_expr;
+                                                                    replace_with_err = None;
+                                                                    goto break_recover;
+                                                                }
+                                                                Err(auto err) => {
+                                                                    err.cancel();
+                                                                    self.restore_snapshot(snapshot);
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        _ => {}
+                                    }
+                                }
+
+                                auto res = self.check_mistyped_turbofish_with_multiple_type_params(e,
+                                    expr);
+
+                                replace_with_err = Some((recover.no(self) => res? else res.unwrap_or_else((mut auto e) ->
+                                    {
+                                        self.recover_missing_dot(&mut e);
+                                        auto guar = e.emit_err();
+                                        self.recover_stmt();
+                                        return(guar);
+                                    })));
+                            }
+                        }
+                    } break_recover:
+
+                    require auto guar = replace_with_err {
+                        // We already emitted an error, so don't emit another type error
+                        auto sp = expr.span.to(self.prev_token.span);
+                        *expr = self.mk_expr_err(sp, guar);
                     }
                 }
-
-                    auto res = self.check_mistyped_turbofish_with_multiple_type_params(e,
-                            expr);
-
-                    replace_with_err = Some((recover.no(self) => res? else res.unwrap_or_else((mut auto e) ->
-                                    {
-                                    self.recover_missing_dot(&mut e);
-                                    auto guar = e.emit_err();
-                                    self.recover_stmt();
-                                    return(guar);
-                                })));
-                }
-                }
-            } break_recover:
-
-            require auto guar = replace_with_err {
-            // We already emitted an error, so don't emit another type error
-            auto sp = expr.span.to(self.prev_token.span);
-            *expr = self.mk_expr_err(sp, guar);
-        }
-        }
             StmtKind::Expr(_) | StmtKind::MacCall(_) => {}
             StmtKind::Let(&mut auto local) => {
-            if(self.try_recover_let_missing_semi(local).is_some()) {
-            return(Ok(stmt));
-        }
-            switch(self.expect_semi()) {
-            Err(mut auto e) => {
-            // We might be at the `,` in `let x = foo<bar, baz>;`. Try to recover.
-            switch(&mut local.kind) {
-                LocalKind::Init(&mut auto expr) |
-                LocalKind::InitElse(&mut auto expr,
-                _) => {
-                self.check_mistyped_turbofish_with_multiple_type_params(e,
-                            expr).map_err((mut auto e) ->
-                            {
-                            self.recover_missing_dot(&mut e);
-                            self.recover_missing_let_else(&mut e, &local.pat,
-                                stmt.span);
-                            return(e);
-                        })?;
-                // We found `foo<bar, baz>`, have we fully recovered?
-                self.expect_semi()?;
-            }
-                LocalKind::Decl => {
-                require auto colon_sp = local.colon_sp {
-                e.span_label(colon_sp,
-                    format!(
-                                        "while parsing the type for {}",
-                                        local.pat.descr().map_or_else(
-                                            () -> "the binding".to_string(),
-                                            (auto n) -> format!("`{n}`")
-                                        )
-                                    ));
-                auto suggest_eq;
-                    {
-                    if(self.token ==
-                        token::Dot) {
-                    switch(self.bump()) {
-                        _ => {
-                        switch(self.create_snapshot_for_diagnostic()) {
-                            mut auto snapshot => {
-                            switch(snapshot.parse_dot_suffix_expr(colon_sp,
-                                        self.mk_expr_err(colon_sp,
-                                            self.dcx().delayed_bug("error during `:` -> `=` recovery"))).map_err(Diag::cancel)) {
-                                Ok(_) => { suggest_eq = true; goto matched11; }
-                                _ => {}
+                if(self.try_recover_let_missing_semi(local).is_some()) {
+                    return(Ok(stmt));
+                }
+                switch(self.expect_semi()) {
+                    Err(mut auto e) => {
+                        // We might be at the `,` in `let x = foo<bar, baz>;`. Try to recover.
+                        switch(&mut local.kind) {
+                            LocalKind::Init(&mut auto expr) |
+                                LocalKind::InitElse(&mut auto expr, _) => {
+                                    self.check_mistyped_turbofish_with_multiple_type_params(e,
+                                        expr).map_err((mut auto e) ->
+                                            {
+                                                self.recover_missing_dot(&mut e);
+                                                self.recover_missing_let_else(&mut e, &local.pat,
+                                                    stmt.span);
+                                                return(e);
+                                            })?;
+                                    // We found `foo<bar, baz>`, have we fully recovered?
+                                    self.expect_semi()?;
+                                }
+                            LocalKind::Decl => {
+                                require auto colon_sp = local.colon_sp {
+                                    e.span_label(colon_sp,
+                                        format!(
+                                            "while parsing the type for {}",
+                                            local.pat.descr().map_or_else(
+                                                () -> "the binding".to_string(),
+                                                (auto n) -> format!("`{n}`")
+                                            )
+                                        ));
+                                    auto suggest_eq;
+                                    {
+                                        if(self.token == token::Dot) {
+                                            switch(self.bump()) {
+                                                _ => {
+                                                    switch(self.create_snapshot_for_diagnostic()) {
+                                                        mut auto snapshot => {
+                                                            switch(snapshot.parse_dot_suffix_expr(colon_sp,
+                                                                self.mk_expr_err(colon_sp,
+                                                                    self.dcx().delayed_bug("error during `:` -> `=` recovery"))).map_err(Diag::cancel)) {
+                                                                Ok(_) => {
+                                                                    suggest_eq = true;
+                                                                    goto matched11;
+                                                                }
+                                                                _ => {}
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        switch(self.check_assoc_op()) {
+                                            Some(auto op) if super::expr::diagnostics::op_can_continue_stmt_expr_unambiguously(op.node) => {
+                                                suggest_eq = true;
+                                            }
+                                            _ => { suggest_eq = false; }
+                                        }
+                                    } matched11:
+                                    if(suggest_eq) {
+                                        switch(&local.ty) {
+                                            Some(&auto ty) => {
+                                                e.span_suggestion_verbose(local.pat.span.between(ty.span),
+                                                    "use `=` if you meant to assign", " = ",
+                                                    Applicability::MaybeIncorrect);
+                                            }
+                                            _ => {}
+                                        }
+                                    }
+                                }
+                                return(Err(e));
                             }
                         }
-                        }
                     }
-                    }
-                }
-                    switch(self.check_assoc_op()) {
-                    Some(auto op) if super::expr::diagnostics::op_can_continue_stmt_expr_unambiguously(op.node) => {
-                    suggest_eq = true;
-                }
-                    _ => { suggest_eq = false; }
-                    }
-                } matched11:
-                if(suggest_eq) {
-                switch(&local.ty) {
-                    Some(&auto ty) => {
-                    e.span_suggestion_verbose(local.pat.span.between(ty.span),
-                        "use `=` if you meant to assign", " = ",
-                        Applicability::MaybeIncorrect);
-                }
                     _ => {}
                 }
+                eat_semi = false;
             }
-            }
-                return(Err(e));
-            }
-            }
-        }
-            _ => {}
-            }
-            eat_semi = false;
-        }
             StmtKind::Empty | StmtKind::Item(_) |
-            StmtKind::Semi(_) => { eat_semi = false; }
+                StmtKind::Semi(_) => { eat_semi = false; }
         }
 
-        if(add_semi_to_stmt ||
-            (eat_semi &&
-                    self.eat(exp!(Semi)))) {
-        stmt = stmt.add_trailing_semicolon();
-    }
+        if(add_semi_to_stmt || (eat_semi && self.eat(exp!(Semi)))) {
+            stmt = stmt.add_trailing_semicolon();
+        }
 
         stmt.span = stmt.span.to(self.prev_token.span);
         return(Ok(stmt));
     }
 
-    pub(super) Box<Block> mk_block(&self, ThinVec<Stmt> stmts,
-        BlockCheckMode rules, Span span) {
+    pub(super) Box<Block> mk_block(&self, ThinVec<Stmt> stmts, BlockCheckMode rules, Span span) {
         return(Box::new(Block { stmts, id = DUMMY_NODE_ID, rules, span }));
     }
 
@@ -1393,12 +1314,10 @@ impl<'a> Parser<'a> {
     }
 
     pub(super) Stmt mk_stmt_err(&self, Span span, ErrorGuaranteed guar) {
-        return(self.mk_stmt(span,
-            StmtKind::Expr(self.mk_expr_err(span, guar))));
+        return(self.mk_stmt(span, StmtKind::Expr(self.mk_expr_err(span, guar))));
     }
 
-    pub(super) Box<Block> mk_block_err(&self, Span span,
-        ErrorGuaranteed guar) {
+    pub(super) Box<Block> mk_block_err(&self, Span span, ErrorGuaranteed guar) {
         return(self.mk_block(thin_vec![self.mk_stmt_err(span, guar)],
             BlockCheckMode::Default, span));
     }

@@ -2,17 +2,20 @@ use rustc_ast::{
     self as ast, AttrVec, DUMMY_NODE_ID, GenericBounds, GenericParam,
     GenericParamKind, TyKind, WhereClause, WherePredicate, token,
 };
+
 use rustc_errors::{Applicability, Diag, PResult};
 use rustc_span::{Ident, Span, kw, sym};
 use thin_vec::ThinVec;
 
 use super::{ForceCollect, Parser, Trailing, UsePreAttrPos};
+
 use crate::diagnostics::{
     self, MultipleWhereClauses,
     UnexpectedDefaultValueForLifetimeInGenericParameters,
     UnexpectedSelfInGenericParameters, WhereClauseBeforeTupleStructBody,
     WhereClauseBeforeTupleStructBodySugg,
 };
+
 use crate::exp;
 
 variant PredicateKindOrStructBody {
@@ -42,66 +45,63 @@ impl<'a> Parser<'a> {
 
         // We might have a typo'd `Const` that was parsed as a type parameter.
         if(self.may_recover() &&
-                ident.name.as_str().to_ascii_lowercase() == kw::Const.as_str()
+            ident.name.as_str().to_ascii_lowercase() == kw::Const.as_str()
             &&
-            self.check_ident()) 
+            self.check_ident())
         // `Const` followed by IDENT
-        {
-        return(self.recover_const_param_with_mistyped_const(preceding_attrs,
-                ident));
-    }
+            {
+            return(self.recover_const_param_with_mistyped_const(preceding_attrs, ident));
+        }
 
         // Parse optional colon and param bounds.
         mut auto colon_span = None;
         auto hoisted1;
-            if(self.eat(exp!(Colon))) {
+        if(self.eat(exp!(Colon))) {
             colon_span = Some(self.prev_token.span);
             // recover from `impl Trait` in type param bound
             if(self.token.is_keyword(kw::Impl)) {
-            auto impl_span = self.token.span;
-            auto snapshot = self.create_snapshot_for_diagnostic();
-            switch(self.parse_ty()) {
-                Ok(auto p) => {
-                switch(&p.kind) {
-                TyKind::ImplTrait(_,
-                &auto bounds) => {
-                auto span = impl_span.to(self.token.span.shrink_to_lo());
-                mut auto err = self.dcx().struct_span_err(span,
-                        "expected trait bound, found `impl Trait` type");
-                err.span_label(span, "not a trait");
-                switch(&bounds[..]) {
-                    auto slice2 => {
-                    if(slice2.len() >=
-                        1) {
-                    auto bound = &slice2[0];
-                    err.span_suggestion_verbose(impl_span.until(bound.span()),
-                        "use the trait bounds directly", String::new(),
-                        Applicability::MachineApplicable);
+                auto impl_span = self.token.span;
+                auto snapshot = self.create_snapshot_for_diagnostic();
+                switch(self.parse_ty()) {
+                    Ok(auto p) => {
+                        switch(&p.kind) {
+                            TyKind::ImplTrait(_, &auto bounds) => {
+                                auto span = impl_span.to(self.token.span.shrink_to_lo());
+                                mut auto err = self.dcx().struct_span_err(span,
+                                    "expected trait bound, found `impl Trait` type");
+                                err.span_label(span, "not a trait");
+                                switch(&bounds[..]) {
+                                    auto slice2 => {
+                                        if(slice2.len() >= 1) {
+                                            auto bound = &slice2[0];
+                                            err.span_suggestion_verbose(impl_span.until(bound.span()),
+                                                "use the trait bounds directly", String::new(),
+                                                Applicability::MachineApplicable);
+                                        }
+                                    }
+                                }
+                                return(Err(err));
+                            }
+                            _ => {}
+                        }
+                    }
+                    Err(auto err) => { err.cancel(); }
                 }
-                }
-                }
-                return(Err(err));
+                self.restore_snapshot(snapshot);
             }
-                _ => {}
-                }
-            }
-                Err(auto err) => { err.cancel(); }
-            }
-            self.restore_snapshot(snapshot);
-        }
             hoisted1 = self.parse_generic_bounds()?;
         } else { hoisted1 = ThinVec::new(); } auto bounds = hoisted1;
 
         auto default = (self.eat(exp!(Eq)) => Some(self.parse_ty()?) else None);
         return(Ok(GenericParam {
-                ident,
-                id = ast::DUMMY_NODE_ID,
-                attrs = preceding_attrs,
-                bounds,
-                kind = GenericParamKind::Type { default },
-                is_placeholder = false,
-                colon_span,
-            }));
+            ident,
+            id = ast::DUMMY_NODE_ID,
+            attrs = preceding_attrs,
+            bounds,
+            kind = GenericParamKind::Type { default },
+            is_placeholder = false,
+            colon_span,
+        }));
     }
 
     pub(crate) PResult<'a,
@@ -111,48 +111,48 @@ impl<'a> Parser<'a> {
         self.expect_keyword(exp!(Const))?;
         auto ident = self.parse_ident()?;
         switch(self.expect(exp!(Colon))) {
-        Err(mut auto err) => {
-        if(self.token.kind == token::Comma ||
-            self.token.kind ==
-                token::Gt) {
-        // Recover parse from `<const N>` where the type is missing.
-        auto span = const_span.to(ident.span);
-        err.span_suggestion_verbose(ident.span.shrink_to_hi(),
-            "you likely meant to write the type of the const parameter here",
-            ": /* Type */".to_string(), Applicability::HasPlaceholders);
-        auto kind = TyKind::Err(err.emit_err());
-        auto ty = self.mk_ty(span, kind);
-        return(Ok(GenericParam {
-                ident,
-                id = ast::DUMMY_NODE_ID,
-                attrs = preceding_attrs,
-                bounds = ThinVec::new(),
-                kind = GenericParamKind::Const { ty, span, default = None },
-                is_placeholder = false,
-                colon_span = None,
-            }));
-    } else { return(Err(err)); }
-    }
-        _ => {}
+            Err(mut auto err) => {
+                if(self.token.kind == token::Comma || self.token.kind == token::Gt) {
+                    // Recover parse from `<const N>` where the type is missing.
+                    auto span = const_span.to(ident.span);
+                    err.span_suggestion_verbose(ident.span.shrink_to_hi(),
+                        "you likely meant to write the type of the const parameter here",
+                        ": /* Type */".to_string(), Applicability::HasPlaceholders);
+                    auto kind = TyKind::Err(err.emit_err());
+                    auto ty = self.mk_ty(span, kind);
+                    return(Ok(GenericParam {
+                        ident,
+                        id = ast::DUMMY_NODE_ID,
+                        attrs = preceding_attrs,
+                        bounds = ThinVec::new(),
+                        kind = GenericParamKind::Const { ty, span, default = None },
+                        is_placeholder = false,
+                        colon_span = None,
+                    }));
+                } else { return(Err(err)); }
+            }
+            _ => {}
         }
         auto ty = self.parse_ty()?;
 
         // Parse optional const generics default value.
         auto default = (self.eat(exp!(Eq)) => Some(self.parse_const_arg()?) else None);
-        auto hoisted3; switch(default) {
+        auto hoisted3;
+        switch(default) {
             Some(ref auto default) => {
-            hoisted3 = const_span.to(default.value.span);
-        } _ => { hoisted3 = const_span.to(ty.span); } } auto span = hoisted3;
+                hoisted3 = const_span.to(default.value.span);
+            } _ => { hoisted3 = const_span.to(ty.span); }
+        } auto span = hoisted3;
 
         return(Ok(GenericParam {
-                ident,
-                id = ast::DUMMY_NODE_ID,
-                attrs = preceding_attrs,
-                bounds = ThinVec::new(),
-                kind = GenericParamKind::Const { ty, span, default },
-                is_placeholder = false,
-                colon_span = None,
-            }));
+            ident,
+            id = ast::DUMMY_NODE_ID,
+            attrs = preceding_attrs,
+            bounds = ThinVec::new(),
+            kind = GenericParamKind::Const { ty, span, default },
+            is_placeholder = false,
+            colon_span = None,
+        }));
     }
 
     pub(crate) PResult<'a,
@@ -164,25 +164,27 @@ impl<'a> Parser<'a> {
 
         // Parse optional const generics default value.
         auto default = (self.eat(exp!(Eq)) => Some(self.parse_const_arg()?) else None);
-        auto hoisted4; switch(default) {
+        auto hoisted4;
+        switch(default) {
             Some(ref auto default) => {
-            hoisted4 = mistyped_const_ident.span.to(default.value.span);
-        } _ => { hoisted4 = mistyped_const_ident.span.to(ty.span); } }
-            auto span = hoisted4;
+                hoisted4 = mistyped_const_ident.span.to(default.value.span);
+            } _ => { hoisted4 = mistyped_const_ident.span.to(ty.span); }
+        }
+        auto span = hoisted4;
         self.dcx().struct_span_err(mistyped_const_ident.span,
-                    format!("`const` keyword was mistyped as `{}`", mistyped_const_ident.as_str())).with_span_suggestion_verbose(mistyped_const_ident.span,
+            format!("`const` keyword was mistyped as `{}`", mistyped_const_ident.as_str())).with_span_suggestion_verbose(mistyped_const_ident.span,
                 "use the `const` keyword", kw::Const,
                 Applicability::MachineApplicable).emit();
 
         return(Ok(GenericParam {
-                ident,
-                id = ast::DUMMY_NODE_ID,
-                attrs = preceding_attrs,
-                bounds = ThinVec::new(),
-                kind = GenericParamKind::Const { ty, span, default },
-                is_placeholder = false,
-                colon_span = None,
-            }));
+            ident,
+            id = ast::DUMMY_NODE_ID,
+            attrs = preceding_attrs,
+            bounds = ThinVec::new(),
+            kind = GenericParamKind::Const { ty, span, default },
+            is_placeholder = false,
+            colon_span = None,
+        }));
     }
 
     /// Parse a (possibly empty) list of generic (lifetime, type, const) parameters.
@@ -199,103 +201,101 @@ impl<'a> Parser<'a> {
         while(!done) {
             auto attrs = self.parse_outer_attributes()?;
             auto param = choose(self.collect_tokens(None, attrs,
-                            ForceCollect::No,
-                            // `Self` as a generic param is invalid. Here we emit the diagnostic and continue parsing
-                            // as if `Self` never existed.
+                ForceCollect::No,
+                // `Self` as a generic param is invalid. Here we emit the diagnostic and continue parsing
+                // as if `Self` never existed.
 
-                            // Eat a trailing comma, if it exists.
+                // Eat a trailing comma, if it exists.
 
-                            // Parse lifetime parameter.
+                // Parse lifetime parameter.
 
-                            // Parse `= 'lifetime`.
-                            // `=`
-                            // `'lifetime`
+                // Parse `= 'lifetime`.
+                // `=`
+                // `'lifetime`
 
-                            // Parse const parameter.
-                            // Parse type parameter.
-                            // Trying to write an associated type bound? (#26271)
-                            // FIXME - try to continue parsing other generics?
-                            // FIXME - maybe we should overwrite 'self' outside of `collect_tokens`?
-                            // Check for trailing attributes and stop parsing.
+                // Parse const parameter.
+                // Parse type parameter.
+                // Trying to write an associated type bound? (#26271)
+                // FIXME - try to continue parsing other generics?
+                // FIXME - maybe we should overwrite 'self' outside of `collect_tokens`?
+                // Check for trailing attributes and stop parsing.
 
-                            // We just ate the comma, so no need to capture the trailing token.
-                            (auto this, auto attrs) ->
-                                {
-                                if(this.eat_keyword_noexpect(kw::SelfUpper)) {
-                                this.dcx().emit_err(UnexpectedSelfInGenericParameters {
-                                        span = this.prev_token.span,
-                                    });
-                                auto _ = this.eat(exp!(Comma));
-                            }
-                                auto param;
-                                    if(this.check_lifetime()) {
-                                    auto lifetime = this.expect_lifetime();
-                                    (auto colon_span,
-                                        auto bounds) = (this.eat(exp!(Colon)) => (Some(this.prev_token.span),
-                                                this.parse_lt_param_bounds()) else (None, ThinVec::new()));
-                                    if(this.check_noexpect(&token::Eq) &&
-                                        this.look_ahead(1,
-                                            (auto t) ->
-                                                t.is_lifetime())) {
-                                    auto lo = this.token.span;
-                                    this.bump();
-                                    this.bump();
-                                    auto span = lo.to(this.prev_token.span);
-                                    this.dcx().emit_err(UnexpectedDefaultValueForLifetimeInGenericParameters {
-                                            span,
-                                        });
-                                }
-                                    param = Some(ast::GenericParam {
-                                            ident = lifetime.ident,
-                                            id = lifetime.id,
-                                            attrs,
-                                            bounds,
-                                            kind = ast::GenericParamKind::Lifetime,
-                                            is_placeholder = false,
-                                            colon_span,
-                                        });
-                                } else if(this.check_keyword(exp!(Const))) {
-                                    param = Some(this.parse_const_param(attrs)?);
-                                } else if(this.check_ident()) {
-                                    param = Some(this.parse_ty_param(attrs)?);
-                                } else if(this.token.can_begin_type()) {
-                                    auto snapshot = this.create_snapshot_for_diagnostic();
-                                    auto lo = this.token.span;
-                                    switch(this.parse_ty_where_predicate_kind()) {
-                                        Ok(_) => {
-                                        this.dcx().emit_err(diagnostics::BadAssocTypeBounds {
-                                                span = lo.to(this.prev_token.span),
-                                            });
-                                    }
-                                        Err(auto err) => {
-                                        err.cancel();
-                                        this.restore_snapshot(snapshot);
-                                    }
-                                    }
-                                    return(Ok((None, Trailing::No, UsePreAttrPos::No)));
-                                } else {
-                                    if(!attrs.is_empty()) {
-                                    if(!params.is_empty()) {
-                                    this.dcx().emit_err(diagnostics::AttrAfterGeneric {
-                                            span = attrs[0].span,
-                                        });
-                                } else {
-                                    this.dcx().emit_err(diagnostics::AttrWithoutGenerics {
-                                            span = attrs[0].span,
-                                        });
-                                }
-                                }
-                                    return(Ok((None, Trailing::No, UsePreAttrPos::No)));
-                                }
-                                if(!this.eat(exp!(Comma))) { done = true; }
-                                return(Ok((param, Trailing::No, UsePreAttrPos::No)));
-                            })) {
-                        Ok(auto param) => param,
-                        Err(auto err) => {
-                        self.parsing_generics = prev;
-                        return(Err(err));
+                // We just ate the comma, so no need to capture the trailing token.
+                (auto this, auto attrs) ->
+                {
+                    if(this.eat_keyword_noexpect(kw::SelfUpper)) {
+                        this.dcx().emit_err(UnexpectedSelfInGenericParameters {
+                            span = this.prev_token.span,
+                        });
+                        auto _ = this.eat(exp!(Comma));
                     }
-                    };
+                    auto param;
+                    if(this.check_lifetime()) {
+                        auto lifetime = this.expect_lifetime();
+                        (auto colon_span,
+                            auto bounds) = (this.eat(exp!(Colon)) => (Some(this.prev_token.span),
+                                this.parse_lt_param_bounds()) else (None, ThinVec::new()));
+                        if(this.check_noexpect(&token::Eq) &&
+                            this.look_ahead(1, (auto t) -> t.is_lifetime())) {
+                            auto lo = this.token.span;
+                            this.bump();
+                            this.bump();
+                            auto span = lo.to(this.prev_token.span);
+                            this.dcx().emit_err(UnexpectedDefaultValueForLifetimeInGenericParameters {
+                                span,
+                            });
+                        }
+                        param = Some(ast::GenericParam {
+                            ident = lifetime.ident,
+                            id = lifetime.id,
+                            attrs,
+                            bounds,
+                            kind = ast::GenericParamKind::Lifetime,
+                            is_placeholder = false,
+                            colon_span,
+                        });
+                    } else if(this.check_keyword(exp!(Const))) {
+                        param = Some(this.parse_const_param(attrs)?);
+                    } else if(this.check_ident()) {
+                        param = Some(this.parse_ty_param(attrs)?);
+                    } else if(this.token.can_begin_type()) {
+                        auto snapshot = this.create_snapshot_for_diagnostic();
+                        auto lo = this.token.span;
+                        switch(this.parse_ty_where_predicate_kind()) {
+                            Ok(_) => {
+                                this.dcx().emit_err(diagnostics::BadAssocTypeBounds {
+                                    span = lo.to(this.prev_token.span),
+                                });
+                            }
+                            Err(auto err) => {
+                                err.cancel();
+                                this.restore_snapshot(snapshot);
+                            }
+                        }
+                        return(Ok((None, Trailing::No, UsePreAttrPos::No)));
+                    } else {
+                        if(!attrs.is_empty()) {
+                            if(!params.is_empty()) {
+                                this.dcx().emit_err(diagnostics::AttrAfterGeneric {
+                                    span = attrs[0].span,
+                                });
+                            } else {
+                                this.dcx().emit_err(diagnostics::AttrWithoutGenerics {
+                                    span = attrs[0].span,
+                                });
+                            }
+                        }
+                        return(Ok((None, Trailing::No, UsePreAttrPos::No)));
+                    }
+                    if(!this.eat(exp!(Comma))) { done = true; }
+                    return(Ok((param, Trailing::No, UsePreAttrPos::No)));
+                })) {
+                Ok(auto param) => param,
+                Err(auto err) => {
+                    self.parsing_generics = prev;
+                    return(Err(err));
+                }
+            };
 
             require auto param = param { params.push(param); } else { break; }
         }
@@ -314,14 +314,14 @@ impl<'a> Parser<'a> {
         // invalid path separator `::` in function definition
         // for example `fn invalid_path_separator::<T>() {}`
         if(self.eat_noexpect(&token::PathSep)) {
-        self.dcx().emit_err(diagnostics::InvalidPathSepInFnDefinition {
+            self.dcx().emit_err(diagnostics::InvalidPathSepInFnDefinition {
                 span = self.prev_token.span,
             });
-    }
+        }
 
         auto span_lo = self.token.span;
         auto hoisted5;
-            if(self.eat_lt()) {
+        if(self.eat_lt()) {
             auto params = self.parse_generic_params()?;
             self.expect_gt_or_maybe_suggest_closing_generics(&params)?;
             hoisted5 = (params, span_lo.to(self.prev_token.span));
@@ -329,14 +329,14 @@ impl<'a> Parser<'a> {
             hoisted5 = (ThinVec::new(), self.prev_token.span.shrink_to_hi());
         } (auto params, auto span) = hoisted5;
         return(Ok(ast::Generics {
-                params,
-                where_clause = WhereClause {
-                    has_where_token = false,
-                    predicates = ThinVec::new(),
-                    span = self.prev_token.span.shrink_to_hi(),
-                },
-                span,
-            }));
+            params,
+            where_clause = WhereClause {
+                has_where_token = false,
+                predicates = ThinVec::new(),
+                span = self.prev_token.span.shrink_to_hi(),
+            },
+            span,
+        }));
     }
 
     /// Parses an experimental fn contract
@@ -347,47 +347,45 @@ impl<'a> Parser<'a> {
         auto ensures = self.parse_contract_ensures()?;
 
         return((requires.is_none() &&
-                ensures.is_none() => Ok(None) else Ok(Some(Box::new(ast::FnContract {
-                            declarations,
-                            requires,
-                            ensures,
-                        })))));
+            ensures.is_none() => Ok(None) else Ok(Some(Box::new(ast::FnContract {
+                declarations,
+                requires,
+                ensures,
+            })))));
     }
 
     PResult<'a,
         (ThinVec<rustc_ast::Stmt>,
         Option<Box<rustc_ast::Expr>>)> parse_contract_requires(&mut self) {
-        auto hoisted6;
-        if(self.eat_keyword_noexpect(exp!(ContractRequires).kw)) {
-        self.psess.gated_spans.gate(sym::contracts_internals,
-            self.prev_token.span);
-        mut auto decls_and_precond = self.parse_block()?;
+            auto hoisted6;
+            if(self.eat_keyword_noexpect(exp!(ContractRequires).kw)) {
+                self.psess.gated_spans.gate(sym::contracts_internals, self.prev_token.span);
+                mut auto decls_and_precond = self.parse_block()?;
 
-        auto precond = choose(decls_and_precond.stmts.pop()) {
+                auto precond = choose(decls_and_precond.stmts.pop()) {
                     Some(auto precond) => choose(precond.kind) {
-                            rustc_ast::StmtKind::Expr(auto expr) => expr,
-                            // Insert dummy node that will be rejected by typechecker to
-                            // avoid reinventing an error
-                            _ => self.mk_unit_expr(decls_and_precond.span),
-                        },
+                        rustc_ast::StmtKind::Expr(auto expr) => expr,
+                        // Insert dummy node that will be rejected by typechecker to
+                        // avoid reinventing an error
+                        _ => self.mk_unit_expr(decls_and_precond.span),
+                    },
                     None => self.mk_unit_expr(decls_and_precond.span),
                 };
-        auto precond = self.mk_closure_expr(precond.span, precond);
-        auto decls = decls_and_precond.stmts;
-        hoisted6 = (decls, Some(precond));
-    } else { hoisted6 = (Default::default(), None); }
-        return(Ok(hoisted6));
-    }
+                auto precond = self.mk_closure_expr(precond.span, precond);
+                auto decls = decls_and_precond.stmts;
+                hoisted6 = (decls, Some(precond));
+            } else { hoisted6 = (Default::default(), None); }
+            return(Ok(hoisted6));
+        }
 
     PResult<'a,
         Option<Box<rustc_ast::Expr>>> parse_contract_ensures(&mut self) {
         auto hoisted7;
         if(self.eat_keyword_noexpect(exp!(ContractEnsures).kw)) {
-        self.psess.gated_spans.gate(sym::contracts_internals,
-            self.prev_token.span);
-        auto postcond = self.parse_expr()?;
-        hoisted7 = Some(postcond);
-    } else { hoisted7 = None; }
+            self.psess.gated_spans.gate(sym::contracts_internals, self.prev_token.span);
+            auto postcond = self.parse_expr()?;
+            hoisted7 = Some(postcond);
+        } else { hoisted7 = None; }
         return(Ok(hoisted7));
     }
 
@@ -397,37 +395,33 @@ impl<'a> Parser<'a> {
     /// where T : Trait<U, V> + 'b, 'a : 'b
     /// ```
     pub(super) PResult<'a, WhereClause> parse_where_clause(&mut self) {
-        return(self.parse_where_clause_common(None).map(((auto clause, _)) ->
-                clause));
+        return(self.parse_where_clause_common(None).map(((auto clause, _)) -> clause));
     }
 
     pub(super) PResult<'a,
-        (WhereClause,
-        Option<ThinVec<ast::FieldDef>>)> parse_struct_where_clause(&mut self,
+        (WhereClause, Option<ThinVec<ast::FieldDef>>)> parse_struct_where_clause(&mut self,
         Ident struct_name, Span body_insertion_point) {
-        return(self.parse_where_clause_common(Some((struct_name,
-                    body_insertion_point))));
+        return(self.parse_where_clause_common(Some((struct_name, body_insertion_point))));
     }
 
     PResult<'a,
-        (WhereClause,
-        Option<ThinVec<ast::FieldDef>>)> parse_where_clause_common(&mut self,
+        (WhereClause, Option<ThinVec<ast::FieldDef>>)> parse_where_clause_common(&mut self,
         Option<(Ident, Span)> struct_) {
         if(!self.eat_keyword(exp!(Where))) {
-        return(Ok((WhereClause {
-                        has_where_token = false,
-                        predicates = ThinVec::new(),
-                        span = self.prev_token.span.shrink_to_hi(),
-                    }, None)));
-    }
+            return(Ok((WhereClause {
+                has_where_token = false,
+                predicates = ThinVec::new(),
+                span = self.prev_token.span.shrink_to_hi(),
+            }, None)));
+        }
 
         if(self.eat_noexpect(&token::Colon)) {
-        auto colon_span = self.prev_token.span;
-        self.dcx().struct_span_err(colon_span,
-                    "unexpected colon after `where`").with_span_suggestion_short(colon_span,
-                "remove the colon", "",
-                Applicability::MachineApplicable).emit();
-    }
+            auto colon_span = self.prev_token.span;
+            self.dcx().struct_span_err(colon_span,
+                "unexpected colon after `where`").with_span_suggestion_short(colon_span,
+                    "remove the colon", "",
+                    Applicability::MachineApplicable).emit();
+        }
 
         auto where_lo = self.prev_token.span;
 
@@ -435,116 +429,111 @@ impl<'a> Parser<'a> {
         // parameter syntax (as in `where<'a>` or `where<T>`. To avoid that being a breaking
         // change we parse those generics now, but report an error.
         if(self.choose_generics_over_qpath(0)) {
-        auto generics = self.parse_generics()?;
-        self.dcx().emit_err(diagnostics::WhereOnGenerics {
+            auto generics = self.parse_generics()?;
+            self.dcx().emit_err(diagnostics::WhereOnGenerics {
                 span = generics.span,
             });
-    }
+        }
 
-        (auto predicates,
-            auto tuple_struct_body) = self.parse_where_clause_predicates(struct_,
-                    where_lo)?;
+        (auto predicates, auto tuple_struct_body) = self.parse_where_clause_predicates(struct_,
+            where_lo)?;
         auto where_clause = WhereClause {
-                has_where_token = true,
-                predicates,
-                span = where_lo.to(self.prev_token.span),
-            };
+            has_where_token = true,
+            predicates,
+            span = where_lo.to(self.prev_token.span),
+        };
         return(Ok((where_clause, tuple_struct_body)));
     }
 
     pub(super) PResult<'a,
         (ThinVec<WherePredicate>,
         Option<ThinVec<ast::FieldDef>>)> parse_where_clause_predicates(&mut self,
-        Option<(Ident, Span)> struct_, Span where_lo) {
-        mut auto predicates = ThinVec::new();
-        mut auto tuple_struct_body = None;
+            Option<(Ident, Span)> struct_, Span where_lo) {
+            mut auto predicates = ThinVec::new();
+            mut auto tuple_struct_body = None;
 
-        loop {
-            auto where_sp = where_lo.to(self.prev_token.span);
-            auto attrs = self.parse_outer_attributes()?;
-            auto pred_lo = self.token.span;
-            auto predicate = self.collect_tokens(None, attrs,
-                        ForceCollect::No,
-                        // Bounds starting with a colon are mandatory, but possibly empty.
-                        (auto this, auto attrs) ->
-                            {
-                            for(auto attr in &attrs) {
-                                self.psess.gated_spans.gate(sym::where_clause_attrs,
-                                    attr.span);
-                            }
-                            auto hoisted8;
-                                if(this.check_lifetime() &&
-                                    this.look_ahead(1,
-                                        (auto t) ->
-                                            !t.is_like_plus())) {
-                                auto lifetime = this.expect_lifetime();
-                                this.expect(exp!(Colon))?;
-                                auto bounds = this.parse_lt_param_bounds();
-                                hoisted8 = Some(ast::WherePredicateKind::RegionPredicate(ast::WhereRegionPredicate {
-                                            lifetime,
-                                            bounds,
-                                        }));
-                            } else if(this.check_type()) {
-                                switch(this.parse_ty_where_predicate_kind_or_recover_tuple_struct_body(struct_,
-                                            pred_lo, where_sp)?) {
-                                    PredicateKindOrStructBody::PredicateKind(auto kind) => {
-                                        hoisted8 = Some(kind);
-                                    }
-                                    PredicateKindOrStructBody::StructBody(auto body) => {
+            loop {
+                auto where_sp = where_lo.to(self.prev_token.span);
+                auto attrs = self.parse_outer_attributes()?;
+                auto pred_lo = self.token.span;
+                auto predicate = self.collect_tokens(None, attrs,
+                    ForceCollect::No,
+                    // Bounds starting with a colon are mandatory, but possibly empty.
+                    (auto this, auto attrs) ->
+                    {
+                        for(auto attr in &attrs) {
+                            self.psess.gated_spans.gate(sym::where_clause_attrs, attr.span);
+                        }
+                        auto hoisted8;
+                        if(this.check_lifetime() &&
+                            this.look_ahead(1, (auto t) -> !t.is_like_plus())) {
+                            auto lifetime = this.expect_lifetime();
+                            this.expect(exp!(Colon))?;
+                            auto bounds = this.parse_lt_param_bounds();
+                            hoisted8 = Some(ast::WherePredicateKind::RegionPredicate(ast::WhereRegionPredicate {
+                                lifetime,
+                                bounds,
+                            }));
+                        } else if(this.check_type()) {
+                            switch(this.parse_ty_where_predicate_kind_or_recover_tuple_struct_body(struct_,
+                                pred_lo, where_sp)?) {
+                                PredicateKindOrStructBody::PredicateKind(auto kind) => {
+                                    hoisted8 = Some(kind);
+                                }
+                                PredicateKindOrStructBody::StructBody(auto body) => {
                                     tuple_struct_body = Some(body);
                                     hoisted8 = None;
                                 }
+                            }
+                        } else {
+                            switch(&attrs[..]) {
+                                auto slice9 => {
+                                    if(slice9.len() >= 1) {
+                                        auto last = &slice9[slice9.len() - 1];
+                                        if(last.is_doc_comment()) {
+                                            this.dcx().emit_err(diagnostics::DocCommentDoesNotDocumentAnything {
+                                                span = last.span,
+                                                missing_comma = None,
+                                            });
+                                        } else {
+                                            this.dcx().emit_err(diagnostics::AttrWithoutWherePredicates {
+                                                span = last.span,
+                                            });
+                                        }
+                                    }
                                 }
-                            } else {
-                                switch(&attrs[..]) {
-                                    auto slice9 => {
-                                    if(slice9.len() >=
-                                        1) {
-                                    auto last = &slice9[slice9.len() - 1];
-                                    if(last.is_doc_comment()) {
-                                    this.dcx().emit_err(diagnostics::DocCommentDoesNotDocumentAnything {
-                                            span = last.span,
-                                            missing_comma = None,
-                                        });
-                                } else {
-                                    this.dcx().emit_err(diagnostics::AttrWithoutWherePredicates {
-                                            span = last.span,
-                                        });
-                                }
-                                }
-                                }
-                                }
-                                hoisted8 = None;
-                            } auto kind = hoisted8;
-                            auto predicate = kind.map((auto kind) ->
-                                        ast::WherePredicate {
-                                            attrs,
-                                            kind,
-                                            id = DUMMY_NODE_ID,
-                                            span = pred_lo.to(this.prev_token.span),
-                                            is_placeholder = false,
-                                        });
-                            return(Ok((predicate, Trailing::No, UsePreAttrPos::No)));
-                        })?;
-            switch(predicate) {
-                Some(auto predicate) => { predicates.push(predicate); }
-                None => { break; }
+                            }
+                            hoisted8 = None;
+                        } auto kind = hoisted8;
+                        auto predicate = kind.map((auto kind) ->
+                            ast::WherePredicate {
+                                attrs,
+                                kind,
+                                id = DUMMY_NODE_ID,
+                                span = pred_lo.to(this.prev_token.span),
+                                is_placeholder = false,
+                            });
+                        return(Ok((predicate, Trailing::No, UsePreAttrPos::No)));
+                    })?;
+                switch(predicate) {
+                    Some(auto predicate) => { predicates.push(predicate); }
+                    None => { break; }
+                }
+
+                auto prev_token = self.prev_token.span;
+                auto ate_comma = self.eat(exp!(Comma));
+
+                if(self.eat_keyword_noexpect(kw::Where)) {
+                    self.dcx().emit_err(MultipleWhereClauses {
+                        span = self.token.span,
+                        previous = pred_lo,
+                        between = prev_token.shrink_to_hi().to(self.prev_token.span),
+                    });
+                } else if(!ate_comma) { break; }
             }
 
-            auto prev_token = self.prev_token.span;
-            auto ate_comma = self.eat(exp!(Comma));
-
-            if(self.eat_keyword_noexpect(kw::Where)) {
-            self.dcx().emit_err(MultipleWhereClauses {
-                    span = self.token.span,
-                    previous = pred_lo,
-                    between = prev_token.shrink_to_hi().to(self.prev_token.span),
-                });
-        } else if(!ate_comma) { break; }
+            return(Ok((predicates, tuple_struct_body)));
         }
-
-        return(Ok((predicates, tuple_struct_body)));
-    }
 
     PResult<'a,
         PredicateKindOrStructBody> parse_ty_where_predicate_kind_or_recover_tuple_struct_body(&mut self,
@@ -552,62 +541,63 @@ impl<'a> Parser<'a> {
         mut auto snapshot = None;
 
         switch(struct_) {
-        Some(auto struct_) if self.may_recover() && self.token ==
-            token::OpenParen => {
-        snapshot = Some((struct_, self.create_snapshot_for_diagnostic()));
-    }
-        _ => {}
+            Some(auto struct_) if self.may_recover() && self.token ==
+                token::OpenParen => {
+                    snapshot = Some((struct_, self.create_snapshot_for_diagnostic()));
+                }
+            _ => {}
         }
         switch(self.parse_ty_where_predicate_kind()) {
             Ok(auto pred) => {
                 return(Ok(PredicateKindOrStructBody::PredicateKind(ast::WherePredicateKind::BoundPredicate(pred))));
             }
             Err(auto type_err) => {
-            (auto struct_name, auto body_insertion_point, mut auto snapshot) = choose(snapshot) { Some(((auto struct_name,
-                auto body_insertion_point),
-                mut auto snapshot)) => (struct_name, body_insertion_point, snapshot), _ => {
-                return(Err(type_err));
-            } };
+                (auto struct_name, auto body_insertion_point, mut auto snapshot) = choose(snapshot) {
+                    Some(((auto struct_name, auto body_insertion_point),
+                        mut auto snapshot)) => (struct_name, body_insertion_point, snapshot), _ => {
+                            return(Err(type_err));
+                        }
+                };
 
-            // Check if we might have encountered an out of place tuple struct body.
-            switch(snapshot.parse_tuple_struct_body()) {
-                // Since we don't know the exact reason why we failed to parse the
-                // predicate (we might have stumbled upon something bogus like `(T): ?`),
-                // employ a simple heuristic to weed out some pathological cases:
-                // Look for a semicolon (strong indicator) or anything that might mark
-                // the end of the item (weak indicator) following the body.
-                Ok(auto body) if matches!(snapshot.token.kind, token::Semi | token::Eof)
-                    ||
-                    snapshot.token.can_begin_item() => {
-                type_err.cancel();
+                // Check if we might have encountered an out of place tuple struct body.
+                switch(snapshot.parse_tuple_struct_body()) {
+                    // Since we don't know the exact reason why we failed to parse the
+                    // predicate (we might have stumbled upon something bogus like `(T): ?`),
+                    // employ a simple heuristic to weed out some pathological cases:
+                    // Look for a semicolon (strong indicator) or anything that might mark
+                    // the end of the item (weak indicator) following the body.
+                    Ok(auto body) if matches!(snapshot.token.kind, token::Semi | token::Eof)
+                        ||
+                        snapshot.token.can_begin_item() => {
+                            type_err.cancel();
 
-                auto body_sp = pred_lo.to(snapshot.prev_token.span);
-                auto map = self.psess.source_map();
+                            auto body_sp = pred_lo.to(snapshot.prev_token.span);
+                            auto map = self.psess.source_map();
 
-                self.dcx().emit_err(WhereClauseBeforeTupleStructBody {
-                        span = where_sp,
-                        name = struct_name.span,
-                        body = body_sp,
-                        sugg = map.span_to_snippet(body_sp).ok().map((auto body) ->
-                                {
-                                return(WhereClauseBeforeTupleStructBodySugg {
-                                    left = body_insertion_point.shrink_to_hi(),
-                                    snippet = body,
-                                    right = map.end_point(where_sp).to(body_sp),
-                                });
-                            }),
-                    });
+                            self.dcx().emit_err(WhereClauseBeforeTupleStructBody {
+                                span = where_sp,
+                                name = struct_name.span,
+                                body = body_sp,
+                                sugg = map.span_to_snippet(body_sp).ok().map((auto body) ->
+                                    {
+                                        return(WhereClauseBeforeTupleStructBodySugg {
+                                            left = body_insertion_point.shrink_to_hi(),
+                                            snippet = body,
+                                            right = map.end_point(where_sp).to(body_sp),
+                                        });
+                                    }),
+                            });
 
-                self.restore_snapshot(snapshot);
-                return(Ok(PredicateKindOrStructBody::StructBody(body)));
+                            self.restore_snapshot(snapshot);
+                            return(Ok(PredicateKindOrStructBody::StructBody(body)));
+                        }
+                    Ok(_) => { return(Err(type_err)); }
+                    Err(auto body_err) => {
+                        body_err.cancel();
+                        return(Err(type_err));
+                    }
+                }
             }
-                Ok(_) => { return(Err(type_err)); }
-                Err(auto body_err) => {
-                body_err.cancel();
-                return(Err(type_err));
-            }
-            }
-        }
         }
     }
 
@@ -625,39 +615,37 @@ impl<'a> Parser<'a> {
         auto ty = self.parse_ty_for_where_clause()?;
 
         if(self.eat(exp!(Colon))) {
-        // The bounds may be empty; we intentionally accept predicates like  `Ty:`.
-        auto bounds = self.parse_generic_bounds()?;
+            // The bounds may be empty; we intentionally accept predicates like  `Ty:`.
+            auto bounds = self.parse_generic_bounds()?;
 
-        return(Ok(ast::WhereBoundPredicate {
-                    bound_generic_params = bound_vars,
-                    bounded_ty = ty,
-                    bounds,
-                }));
-    }
+            return(Ok(ast::WhereBoundPredicate {
+                bound_generic_params = bound_vars,
+                bounded_ty = ty,
+                bounds,
+            }));
+        }
 
         // NOTE: If we ever end up impl'ing and stabilizing equality predicates (#20041),
         //       we need to pick between `=` and `==`, both is not an option!
-        if(self.eat(exp!(Eq)) ||
-            self.eat(exp!(EqEq))) {
-        auto lhs_ty = ty;
-        auto rhs_ty = self.parse_ty()?;
+        if(self.eat(exp!(Eq)) || self.eat(exp!(EqEq))) {
+            auto lhs_ty = ty;
+            auto rhs_ty = self.parse_ty()?;
 
-        // NOTE: If we ever end up impl'ing equality predicates,
-        //       we ought to track the binder in the AST node!
-        auto _ = bound_vars;
+            // NOTE: If we ever end up impl'ing equality predicates,
+            //       we ought to track the binder in the AST node!
+            auto _ = bound_vars;
 
-        mut auto diag = self.dcx().struct_span_err(lhs_ty.span.to(rhs_ty.span),
+            mut auto diag = self.dcx().struct_span_err(lhs_ty.span.to(rhs_ty.span),
                 "general type equality constraints are not supported");
-        diag.note("see issue #20041 <https://github.com/rust-lang/rust/issues/20041> \
+            diag.note("see issue #20041 <https://github.com/rust-lang/rust/issues/20041> \
                  for more information");
-        diag.span(lhs_ty.span.to(rhs_ty.span));
-        diag.span_label(lhs_ty.span.to(rhs_ty.span), "not supported");
+            diag.span(lhs_ty.span.to(rhs_ty.span));
+            diag.span_label(lhs_ty.span.to(rhs_ty.span), "not supported");
 
-        suggest_replacing_equality_pred_with_assoc_item_constraint(&mut diag,
-            *lhs_ty, *rhs_ty);
+            suggest_replacing_equality_pred_with_assoc_item_constraint(&mut diag, *lhs_ty, *rhs_ty);
 
-        return(Err(diag));
-    }
+            return(Err(diag));
+        }
 
         self.maybe_recover_bounds_doubled_colon(&ty)?;
         return(self.unexpected_any());
@@ -683,112 +671,108 @@ impl<'a> Parser<'a> {
         // because this is what almost always expected in practice, qualified paths in impls
         // (`impl <Type>::AssocTy { ... }`) aren't even allowed by type checker at the moment.
         return(self.look_ahead(start, (auto t) -> t == &token::Lt) &&
-            (self.look_ahead(start + 1,
-                            (auto t) -> t == &token::Pound || t == &token::Gt) ||
-                        self.look_ahead(start + 1,
-                                (auto t) -> t.is_lifetime() || t.is_ident()) &&
-                            self.look_ahead(start + 2,
-                                // Recovery-only branch -- this could be removed,
-                                // since it only affects diagnostics currently.
-                                (auto t) ->
-                                    {
-                                    return(matches!(t.kind, token::Gt | token::Comma | token::Colon | token::Eq)
-                                        || t.kind == token::Question);
-                                }) || self.is_keyword_ahead(start + 1, &[kw::Const])));
+            (self.look_ahead(start + 1, (auto t) -> t == &token::Pound || t == &token::Gt) ||
+                self.look_ahead(start + 1, (auto t) -> t.is_lifetime() || t.is_ident()) &&
+                self.look_ahead(start + 2,
+                    // Recovery-only branch -- this could be removed,
+                    // since it only affects diagnostics currently.
+                    (auto t) ->
+                    {
+                        return(matches!(t.kind, token::Gt | token::Comma | token::Colon | token::Eq)
+                            || t.kind == token::Question);
+                    }) || self.is_keyword_ahead(start + 1, &[kw::Const])));
     }
 }
 
 void suggest_replacing_equality_pred_with_assoc_item_constraint(&mut Diag<'_> diag,
     ast::Ty lhs_ty, ast::Ty rhs_ty) {
-    (auto qself, auto segments) = choose(lhs_ty.kind) { TyKind::Path(auto qself,
-        ast::Path { auto segments, ..
-        }) => (qself, segments), _ => { return; } };
+    (auto qself, auto segments) = choose(lhs_ty.kind) {
+        TyKind::Path(auto qself,
+            ast::Path { auto segments, .. }) => (qself, segments), _ => { return; }
+    };
 
     mut auto parts = Vec::new();
     auto applicability;
-        {
-            switch(qself) {
-                // We have something like `Ty::Item<i32> = Rhs`.
-                None => {
+    {
+        switch(qself) {
+            // We have something like `Ty::Item<i32> = Rhs`.
+            None => {
                 switch(&segments[..]) {
                     auto slice11 => {
-                    if(slice11.len() ==
-                        2) {
-                    auto self_ty_seg = &slice11[0];
-                    auto assoc_item_seg = &slice11[1];
-                    if(self_ty_seg.ident.name !=
-                        kw::PathRoot) {
-                    parts.push((self_ty_seg.span().between(assoc_item_seg.span()),
-                            ": /* Trait */</* ... */".into()));
-                    applicability = Applicability::HasPlaceholders;
-                    goto matched10;
-                }
-                }
-                }
+                        if(slice11.len() == 2) {
+                            auto self_ty_seg = &slice11[0];
+                            auto assoc_item_seg = &slice11[1];
+                            if(self_ty_seg.ident.name != kw::PathRoot) {
+                                parts.push((self_ty_seg.span().between(assoc_item_seg.span()),
+                                    ": /* Trait */</* ... */".into()));
+                                applicability = Applicability::HasPlaceholders;
+                                goto matched10;
+                            }
+                        }
+                    }
                 }
             }
-                _ => {}
-            }
-            switch(&qself) {
-                Some(&auto qself_ref) => {
+            _ => {}
+        }
+        switch(&qself) {
+            Some(&auto qself_ref) => {
                 switch(&segments[qself_ref.position..]) {
                     auto slice12 => {
-                    if(slice12.len() ==
-                        1) {
-                    auto assoc_item_seg = &slice12[0];
-                    switch(qself) {
-                        Some(auto qself) => {
-                        parts.push((lhs_ty.span.until(qself.ty.span),
-                                String::new()));
+                        if(slice12.len() == 1) {
+                            auto assoc_item_seg = &slice12[0];
+                            switch(qself) {
+                                Some(auto qself) => {
+                                    parts.push((lhs_ty.span.until(qself.ty.span), String::new()));
 
-                        // We have something like `<Option<usize> as self::Trait<i32>>::Item = Rhs`.
-                        {
-                        switch(&segments[..qself.position]) {
-                            auto slice14 => {
-                            auto trait_segs = slice14;
-                            if(slice14.len() >=
-                                1) {
-                            auto final_trait_seg = &slice14[slice14.len() - 1];
-                            parts.push((qself.ty.span.between(trait_segs[0].span()),
-                                    ": ".into()));
-                            (auto span,
-                                auto snippet) = choose(&final_trait_seg.args) {
-                                        Some(&auto args) => {
-                                        auto args = choose(args) { ast::GenericArgs::AngleBracketed(&auto args) => args, _ => {
-                                            return;
-                                        } };
-                                        require auto args = args.args.last() else { return; }
-                                        yield (args.span(), ", ");
-                                    }
-                                        None => (final_trait_seg.span(), "<"),
-                                    };
-                            parts.push((span.between(assoc_item_seg.span()),
-                                    snippet.into()));
-                            applicability = Applicability::MaybeIncorrect;
-                            goto matched13;
-                        }
-                        }
-                        }
+                                    // We have something like `<Option<usize> as self::Trait<i32>>::Item = Rhs`.
+                                    {
+                                        switch(&segments[..qself.position]) {
+                                            auto slice14 => {
+                                                auto trait_segs = slice14;
+                                                if(slice14.len() >= 1) {
+                                                    auto final_trait_seg = &slice14[slice14.len() - 1];
+                                                    parts.push((qself.ty.span.between(trait_segs[0].span()),
+                                                        ": ".into()));
+                                                    (auto span,
+                                                        auto snippet) = choose(&final_trait_seg.args) {
+                                                            Some(&auto args) => {
+                                                                auto args = choose(args) {
+                                                                    ast::GenericArgs::AngleBracketed(&auto args) => args, _ => {
+                                                                        return;
+                                                                    }
+                                                                };
+                                                                require auto args = args.args.last() else { return; }
+                                                                yield (args.span(), ", ");
+                                                            }
+                                                            None => (final_trait_seg.span(), "<"),
+                                                        };
+                                                    parts.push((span.between(assoc_item_seg.span()),
+                                                        snippet.into()));
+                                                    applicability = Applicability::MaybeIncorrect;
+                                                    goto matched13;
+                                                }
+                                            }
+                                        }
 
-                        // We have something like `<[u8]>::Item == Rhs`.
-                        {
-                        parts.push((qself.ty.span.between(assoc_item_seg.span()),
-                                ": /* Trait */</* ... */".into()));
-                        applicability = Applicability::HasPlaceholders;
+                                        // We have something like `<[u8]>::Item == Rhs`.
+                                        {
+                                            parts.push((qself.ty.span.between(assoc_item_seg.span()),
+                                                ": /* Trait */</* ... */".into()));
+                                            applicability = Applicability::HasPlaceholders;
+                                        }
+                                    } matched13:
+                                    goto matched10;
+                                }
+                                _ => {}
+                            }
+                        }
                     }
-                    } matched13:
-                        goto matched10;
-                    }
-                        _ => {}
-                    }
-                }
-                }
                 }
             }
-                _ => {}
-            }
-            return;
-        } matched10:
+            _ => {}
+        }
+        return;
+    } matched10:
 
     parts.push((lhs_ty.span.between(rhs_ty.span), " = ".into()));
     parts.push((rhs_ty.span.shrink_to_hi(), ">".into()));
