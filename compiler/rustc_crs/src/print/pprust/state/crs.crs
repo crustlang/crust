@@ -41,6 +41,21 @@ pub(crate) bool is_unsafe_block(&ast::Expr e) {
             });
 }
 
+/// Does the statement begin with an unsafe value? unsafe { *p }.abs(); would be read as an unsafe statement and
+/// then a stray .abs(), so the value gets parentheses: (unsafe { yield *p; }).abs();
+/// 문장이 unsafe 값으로 시작하는가. 그대로 두면 unsafe 문장으로 읽히니 그 값에 괄호를 친다.
+pub(crate) bool starts_with_unsafe(&ast::Expr e) {
+    return(choose(&e.kind) {
+                ast::ExprKind::MethodCall(&auto call) => is_unsafe_block(&call.receiver) || starts_with_unsafe(&call.receiver),
+                ast::ExprKind::Field(&auto first, _) | ast::ExprKind::Cast(&auto first, _) |
+                ast::ExprKind::Index(&auto first, _, _) | ast::ExprKind::Call(&auto first, _) |
+                ast::ExprKind::Binary(_, &auto first, _) | ast::ExprKind::Assign(&auto first, _, _) |
+                ast::ExprKind::AssignOp(_, &auto first, _) | ast::ExprKind::Try(&auto first) |
+                ast::ExprKind::Await(&auto first, _) => is_unsafe_block(first) || starts_with_unsafe(first),
+                _ => false,
+            });
+}
+
 pub(crate) bool needs_sink(&ast::Expr e) {
     return(choose(&e.kind) {
                 ast::ExprKind::Block(_, None) => true,
@@ -204,6 +219,9 @@ pub(crate) void hoistable<'e>(&'e ast::Expr e, bool top,
         Ret(Some(&auto inner)) if top => { hoistable(inner, true, out); }
         Assign(&auto lhs, &auto rhs,
         _) if top && needs_sink(rhs) => { hoistable(lhs, false, out); }
+        // unsafe { yield v; } is a value wherever it stands: it stays in its place.
+        // unsafe { yield v; } 는 어디에 있든 값이다. 제자리에 둔다.
+        Block(_, None) if is_unsafe_block(e) => {}
         Block(_, None) => { out.push(e); }
         If(..) if !is_simple_if(e) && !if_value(e) => { out.push(e); }
         If(&auto cond, ..) => { hoistable(cond, false, out); }
@@ -605,6 +623,11 @@ impl<'a> State<'a> {
         }
             _ => {
             switch(&sink) {
+                Sink::Drop if starts_with_unsafe(e) => {
+                self.unsafe_first = true;
+                self.print_expr(e, FixupContext::default());
+                self.unsafe_first = false;
+            }
                 Sink::Drop => { self.print_expr(e, FixupContext::default()); }
                 Sink::Return => {
                 self.word("return(");
@@ -882,6 +905,18 @@ impl<'a> State<'a> {
     /// 앞으로 뺄 수 없는 자리의 값 블록.
     pub(crate) void print_value_block(&mut self, &ast::Expr e,
         &ast::Block blk) {
+        // if(unsafe { yield code(x); } < 0): the unsafe block hands its value out by itself.
+        // unsafe 블록은 스스로 값을 낸다.
+        if(is_unsafe_block(e)) {
+            // The one a statement begins with: (unsafe { yield *p; }).abs();
+            // 문장 맨 앞의 것은 괄호 안에 쓴다.
+            bool first = std::mem::replace(&mut self.unsafe_first, false);
+
+            if(first) { self.popen(); }
+            self.print_unsafe_value(e);
+            if(first) { self.pclose(); }
+            return;
+        }
         require auto value = lone_value(blk) {
         if(!needs_sink(value)) {
         self.popen();

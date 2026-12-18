@@ -1,0 +1,51 @@
+// An unsafe block that gives a value stays where it stands: in a condition, among the arguments of a call, on
+// either side of an operator. Only the one a statement begins with gets parentheses around it.
+// 값을 내는 unsafe 블록은 제자리에 남는다. 조건, 호출의 인자, 연산자의 양쪽 어디든. 문장 맨 앞의 것만 괄호를 친다.
+use std::ffi::{CStr, c_char};
+
+unsafe extern "C" {
+    i32 abs(i32 value);
+    usize strlen(*const c_char text);
+}
+
+i32 add(i32 left, i32 right) { return(left + right); }
+
+bool far(i32 value) {
+    if(unsafe { yield abs(value); } > 10) { return(true); }
+    return(false);
+}
+
+i32 steps(i32 start) {
+    mut auto value = start;
+    mut auto count = 0;
+    while(unsafe { yield abs(value); } != 0) {
+        value -= value.signum();
+        count += 1;
+    }
+    return(count);
+}
+
+&'static str kind(i32 value) {
+    return(choose(unsafe { yield abs(value); }) {
+        0 => "zero",
+        1 => "one",
+        _ => "many",
+    });
+}
+
+bool longer(&CStr left, &CStr right) {
+    return(!left.is_empty() &&
+        unsafe { yield strlen(left.as_ptr()); } >
+        unsafe { yield strlen(right.as_ptr()); });
+}
+
+void main() {
+    mut auto number = -4;
+    *mut i32 place = &mut number;
+    auto total = add(unsafe { yield abs(-2); }, 3) +
+        unsafe { yield abs(-5); };
+
+    (unsafe { yield &mut *place; }).clone_from(&-7);
+    println!("{} {} {} {}", far(-12), far(3), steps(-3), kind(-1));
+    println!("{} {} {}", total, number, longer(c"crust", c"rust"));
+}
