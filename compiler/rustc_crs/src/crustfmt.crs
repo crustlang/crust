@@ -447,13 +447,18 @@ void tidyBlankLines(&str source, &mut Vec<Piece> pieces) {
 // The indent of the line every piece stands on. Inside a bracket a line goes four spaces deeper than the line
 // the bracket opened on, and a closer that starts a line goes back to that line's indent. Directly in a block,
 // a line that goes on with the statement above it (the line before did not end in ; { } or ,) goes four more.
+// So does a line that carries on a type broken inside its < … >, in a block or in a bracket.
 // 조각마다 그것이 선 줄의 들여쓰기. 괄호 안의 줄은 그 괄호가 열린 줄보다 네 칸 더 들어가고, 줄을 여는 닫는
 // 괄호는 그 줄의 들여쓰기로 돌아간다. 블록 바로 안에서 윗줄의 문장을 잇는 줄(윗줄이 ; { } , 로 끝나지 않음)은
-// 네 칸 더 들어간다.
+// 네 칸 더 들어간다. < … > 안에서 끊긴 타입을 잇는 줄도, 블록 안이든 괄호 안이든, 네 칸 더 들어간다.
 Vec<usize> indentsOf(&str source, &[Piece] pieces, &[Option<usize>] partner) {
     mut Vec<usize> indents = vec![0; pieces.len()];
+    // The indent of each line without the step for a type carried on: what a bracket opened on it hands inside.
+    // 타입을 잇느라 들어간 칸을 뺀 줄의 들여쓰기. 그 줄에서 열린 괄호가 안쪽에 넘겨주는 값이다.
+    mut Vec<usize> bases = vec![0; pieces.len()];
     mut Vec<(usize, usize)> open = Vec::new();
     mut usize line = 0;
+    mut usize base = 0;
     mut Option<usize> previous = None;
 
     for(usize at in 0..pieces.len()) {
@@ -463,15 +468,19 @@ Vec<usize> indentsOf(&str source, &[Piece] pieces, &[Option<usize>] partner) {
             usize outer = open.last().map_or(0, ((auto _, &auto base)) -> *base);
             usize inner = open.last().map_or(0, ((auto _, &auto base)) -> *base + INDENT);
             bool inBlock = open.last().map_or(true, ((&auto bracket, auto _)) -> isPunctuation(source, &pieces[*bracket], "{"));
-            bool goesOn = !closer && !isComment(&pieces[at]) && inBlock && continues(source, pieces, partner, previous);
+            bool starts = !closer && !isComment(&pieces[at]);
+            bool goesOn = starts && inBlock && continues(source, pieces, partner, previous);
+            bool typeGoesOn = starts && insideTypeArguments(source, pieces, partner, previous);
 
-            line = closer => outer else (goesOn => inner + INDENT else inner);
+            base = closer => outer else (goesOn => inner + INDENT else inner);
+            line = typeGoesOn => base + INDENT else base;
         }
 
         indents[at] = line;
+        bases[at] = base;
 
         if(isOpener(source, &pieces[at])) {
-            open.push((at, blockBase(source, pieces, partner, &indents, previous, at, line)));
+            open.push((at, blockBase(source, pieces, partner, &bases, previous, at, base)));
         } else if(closer) {
             open.pop();
         }
@@ -520,6 +529,40 @@ bool continues(&str source, &[Piece] pieces, &[Option<usize>] partner, Option<us
     }
 
     return(goesOn);
+}
+
+// Does the line before end in a , that stands inside type arguments still open: Map<String,⏎ Vec<u8>> names? Then
+// this line carries the type on. A < with no space in front of it opens type arguments (a < b compares). On the
+// way back a bracket group is stepped over, and the look back ends at a ; or at the bracket the line stands in.
+// 윗줄이 아직 안 닫힌 타입 인자 안의 , 로 끝났는가. 그러면 이 줄은 그 타입을 잇는다. 앞에 공백이 없는 < 가 타입
+// 인자를 연다(a < b 는 비교다). 거슬러 가며 만나는 괄호 묶음은 건너뛰고, ; 나 이 줄을 품은 괄호에서 멈춘다.
+bool insideTypeArguments(&str source, &[Piece] pieces, &[Option<usize>] partner, Option<usize> previous) {
+    mut bool inside = false;
+
+    require usize before = previous {
+        mut usize at = before;
+        mut usize closed = 0;
+        mut bool looking = isPunctuation(source, &pieces[before], ",");
+
+        while(looking && !inside && at > 0) {
+            at -= 1;
+
+            &str word = (pieces[at].kind == Kind::Punctuation => text(source, &pieces[at]) else "");
+
+            if(word in [")", "]", "}"]) {
+                at = partner[at].unwrap_or(0);
+            } else if(word in ["(", "[", "{", ";"]) {
+                looking = false;
+            } else if(word == ">" || word == ">>") {
+                closed += word.len();
+            } else if(word == "<" && pieces[at].breaks == 0 && pieces[at].gap.is_empty()) {
+                inside = closed == 0;
+                closed = closed.saturating_sub(1);
+            }
+        }
+    }
+
+    return(inside);
 }
 
 // Is this piece the * , + or ? that closes a $( … ) of a define (with one separator before it, ),* )? Then it

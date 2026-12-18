@@ -1,0 +1,24 @@
+// A type too long for its line is broken inside its < … >; the line that carries it on goes one step in, and a
+// bracket opened on that line still takes the indent of the statement.
+use std::collections::HashMap;
+
+struct Holder {
+    std::collections::HashMap<String,
+        std::collections::HashMap<String, Vec<u8>>> field;
+}
+
+std::collections::HashMap<String,
+    std::collections::HashMap<String,
+    Vec<u8>>> take(std::collections::HashMap<String,
+        std::collections::HashMap<String, Vec<u8>>> map,
+    std::collections::HashMap<String,
+        std::collections::HashMap<String, Vec<u8>>> other) {
+    return(map);
+}
+
+void main() {
+    std::collections::HashMap<String,
+        std::collections::HashMap<String, Vec<u8>>> map = HashMap::new();
+    auto other = std::collections::HashMap::<String,
+        std::collections::HashMap<String, Vec<u8>>>::new();
+}
