@@ -16,7 +16,7 @@ void main() {
     println!("{}", is(2));
     bool is = s.is(1);
     println!("{is}");
-    println!("{}", (s.n is 1) => "op" else "no");
+    println!("{}", (Some(s.n) is Some(1)) => "op" else "no");
     require u32 catch = "x".parse::<u32>() catch(auto e) {
         println!("{}", s.catch);
         return;

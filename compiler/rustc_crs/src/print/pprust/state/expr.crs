@@ -1021,7 +1021,7 @@ String reconstruct_format_args_template_string(&[FormatArgsPiece] pieces) {
             FormatArgsPiece::Literal(&auto s) => {
                 for(auto c in s.as_str().chars()) {
                     template.extend(c.escape_debug());
-                    if(c is '{' | '}') { template.push(c); }
+                    if(c in ['{', '}']) { template.push(c); }
                 }
             }
             FormatArgsPiece::Placeholder(&auto p) => {

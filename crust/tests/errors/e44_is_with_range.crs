@@ -1,0 +1,9 @@
+// error: is 는 모양
+// fix: in 0..=9
+// One range after is: the fix writes it after in as it stands, with no list round it.
+// is 뒤의 범위 하나: 고칠 방법은 목록으로 감싸지 않고 in 뒤에 그대로 쓴다.
+void main() {
+    u32 n = 7;
+
+    if(n is 0..=9) { println!("digit"); }
+}

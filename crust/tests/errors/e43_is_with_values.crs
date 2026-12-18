@@ -1,0 +1,10 @@
+// error: is 는 모양
+// fix: in ['a'..='z', '_']
+// is asks about a shape. Whether a value is one of some characters or ranges is asked with in: the fix writes it.
+// is 는 모양을 묻는다. 값이 어떤 문자나 범위 가운데 하나인지는 in 으로 묻는다. 고칠 방법이 그렇게 써 준다.
+void main() {
+    char c = 'k';
+    bool letter = c is 'a'..='z' | '_';
+
+    println!("{letter}");
+}

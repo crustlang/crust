@@ -1,0 +1,35 @@
+// expect: true true false|true false|true 1|true 2|true true true|true true|shape
+// in asks whether a value is one of some values. Whole numbers, characters, bytes and ranges of them are tested
+// as one rustc pattern: the value on the left is worked out once, a reference is looked through, and the test
+// works in a const function. Names, calls, text and floating point numbers are compared with ==. is asks about a
+// shape only (Some(_), Kind::Name(_)); a range may still stand inside a shape.
+// in 은 값이 어떤 값들 가운데 하나인지 묻는다. 정수, 문자, 바이트와 그 범위는 rustc 패턴 하나로 검사한다. 왼쪽
+// 값은 한 번만 계산되고, 참조는 풀어서 보고, const 함수 안에서도 된다. 이름, 호출, 문자열, 실수는 == 로
+// 비교한다. is 는 모양만 묻는다. 범위는 모양 안에는 여전히 올 수 있다.
+const bool digit(char c) {
+    return(c in '0'..='9');
+}
+
+u32 calls(&mut u32 count) {
+    *count += 1;
+    return(*count);
+}
+
+void main() {
+    char c = 'k';
+    &char r = &c;
+    u8 byte = b'x';
+    mut u32 count = 0;
+    u32 limit = 5;
+    String name = String::from("b");
+    Option<u32> found = Some(7);
+
+    println!("{} {} {}", digit('7'), c in ['a'..='z', '_'], r in ['a'..='f']);
+    println!("{} {}", byte in [b'a'..=b'z'], byte ~in [0, 10..]);
+    println!("{} {}", calls(&mut count) in [1, 2, 3], count);
+    println!("{} {}", calls(&mut count) in [7, limit, 2], count);
+    println!("{} {} {}", -3 in [-5..=-1], 300 in 256..=511, 1.5 in [1.5, 2.5]);
+    println!("{} {}", name in ["a", "b"], 9usize in [1usize, 9usize]);
+
+    if(found is Some(1..=9)) { println!("shape"); }
+}

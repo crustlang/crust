@@ -8,7 +8,7 @@ pub const usize kib(usize n) {
 }
 
 const bool isSmall(u32 n) {
-    return(n is 0..=9);
+    return(n in 0..=9);
 }
 
 const u32 EIGHT = two() * 4;

@@ -45,6 +45,7 @@ use rustc_span::{BytePos, FileName, Ident, Span, Symbol, kw, respan, sym};
 use thin_vec::ThinVec;
 
 use crate::parser::{self, Parser};
+use crate::patterns::plainValue;
 use crate::token::{Kind, Token};
 use crate::tree::{Node, NodeId};
 
@@ -3164,7 +3165,7 @@ impl<'a> Bridge<'a> {
     // name!(…) of a macro that takes values. An argument written the way Rust writes it stays as
     // written. An argument in a form of ours is made into rustc's tree first and bound to a hidden
     // name, and the macro is given that name:
-    //   println!("{}", n is 0..=9)  →  match (&(match n { 0..=9 => true, _ => false }),) { (__crs0,) => println!("{}", *__crs0) }
+    //   println!("{}", n in 0..=9)  →  match (&(match n { 0..=9 => true, _ => false }),) { (__crs0,) => println!("{}", *__crs0) }
     // println!, format!, assert_eq! and the like only borrow what they are given, so they get a
     // reference. vec! and dbg! keep it, and so does the writer of write!: they get the value.
     Box<ast::Expr> macro_call(&self, usize first, usize last, Token name, &[NodeId] arguments) {
@@ -4401,6 +4402,10 @@ impl<'a> Bridge<'a> {
         auto at = self.span(operator);
         auto value = self.grouped(left);
 
+        // One range of whole numbers or characters with no [ ] round it: code in 0xAC00..=0xD7A3.
+        // [ ] 없이 쓴 정수나 문자의 범위 하나.
+        if(self.shape_item(right)) { return(self.shape_test(value, &[right])); }
+
         auto items = choose(&self.state.nodes[right]) {
             Node::Array { &auto items } => items, _ => {
                 auto holder = self.grouped(right);
@@ -4423,8 +4428,23 @@ impl<'a> Bridge<'a> {
                 return(self.made(ExprKind::Binary(respan(at, kind), a, b), span));
             };
         mut Option<Box<ast::Expr>> whole = None;
+        // The items rustc can test as a pattern go into one match, which is what Rust's matches! is: the value
+        // is worked out once, a reference is looked through, and it works in a const function. The others
+        // (names, calls, text) are compared with == one by one, as before.
+        // rustc 가 패턴으로 검사할 수 있는 항목은 match 하나로 모은다(Rust 의 matches! 와 같다). 값은 한 번만
+        // 계산되고, 참조는 풀어서 보고, const 함수 안에서도 된다. 나머지(이름, 호출, 문자열)는 전처럼 == 로
+        // 하나씩 비교한다.
+        mut Vec<NodeId> shapes = Vec::new();
 
         for(auto item in items.iter()) {
+            if(self.shape_item(*item)) { shapes.push(*item); }
+        }
+
+        if(shapes.is_empty() == false) { whole = Some(self.shape_test(value.clone(), &shapes)); }
+
+        for(auto item in items.iter()) {
+            if(self.shape_item(*item)) { continue; }
+
             auto test = choose(&self.state.nodes[*item]) {
                 // A range in the list asks the range: (0x80..=0xFF).contains(&x). Spelled out as two
                 // comparisons, one of them can be always true (x <= 0xFF for a u8) and rustc warns of it.
@@ -4459,6 +4479,73 @@ impl<'a> Bridge<'a> {
             None => self.made(ExprKind::Lit(token::Lit::new(token::LitKind::Bool,
                 kw::False, None)), span),
         });
+    }
+
+    // An item of an in list that rustc can test as a pattern: a whole number, a character, a byte, or a range
+    // between them ('a'..='z', 10.., ..=3). The parser has the same question for what may not follow is.
+    // in 목록의 항목 가운데 rustc 가 패턴으로 검사할 수 있는 것: 정수, 문자, 바이트, 또는 그 사이의 범위.
+    // 파서가 is 뒤에 올 수 없는 것을 가릴 때 쓰는 것과 같은 물음이다.
+    bool shape_item(&self, NodeId id) {
+        return(plainValue(&self.state, id));
+    }
+
+    // The rustc pattern of such an item.
+    // 그런 항목의 rustc 패턴.
+    ast::Pat shape_pat(&self, NodeId id) {
+        auto ended = (Token operator) ->
+            (self.text(operator) == "..=" => RangeEnd::Included(RangeSyntax::DotDotEq) else RangeEnd::Excluded);
+        (PatKind kind, Span span) = choose(&self.state.nodes[id]) {
+            Node::Binary { &auto operator, &auto left, &auto right } => {
+                auto low = self.expr(*left);
+                auto high = self.expr(*right);
+                auto span = low.span.to(high.span);
+                yield (PatKind::Range(Some(low), Some(high), respan(self.span(*operator), ended(*operator))), span);
+            }
+            Node::OpenRange { &auto from, &auto operator, &auto to } => {
+                auto low = from.map((auto found) -> self.expr(found));
+                auto high = to.map((auto found) -> self.expr(found));
+                auto mark = self.span(*operator);
+                auto first = low.as_ref().map((auto found) -> found.span).unwrap_or(mark);
+                auto last = high.as_ref().map((auto found) -> found.span).unwrap_or(mark);
+                yield (PatKind::Range(low, high, respan(mark, ended(*operator))), first.to(last));
+            }
+            _ => {
+                auto value = self.expr(id);
+                auto span = value.span;
+                yield (PatKind::Expr(value), span);
+            }
+        };
+
+        return(ast::Pat { id = DUMMY_NODE_ID, kind, span });
+    }
+
+    // value in [shapes]: match value { a | b..=c => true, _ => false }.
+    Box<ast::Expr> shape_test(&self, Box<ast::Expr> value, &[NodeId] items) {
+        auto span = value.span;
+        mut ThinVec<ast::Pat> each = ThinVec::new();
+
+        for(auto item in items.iter()) { each.push(self.shape_pat(*item)); }
+
+        auto pat = (each.len() == 1) => Box::new(each.remove(0)) else Box::new(ast::Pat {
+            id = DUMMY_NODE_ID,
+            kind = PatKind::Or(each),
+            span,
+        });
+        auto yes = self.made(ExprKind::Lit(token::Lit::new(token::LitKind::Bool, kw::True, None)), span);
+        auto no = self.made(ExprKind::Lit(token::Lit::new(token::LitKind::Bool, kw::False, None)), span);
+        auto wild = Box::new(ast::Pat { id = DUMMY_NODE_ID, kind = PatKind::Wild, span });
+        auto arm = (Box<ast::Pat> pat, Box<ast::Expr> body) -> ast::Arm {
+            attrs = AttrVec::new(),
+            pat,
+            guard = None,
+            body = Some(body),
+            span,
+            id = DUMMY_NODE_ID,
+            is_placeholder = false,
+        };
+        auto arms = ThinVec::from([arm(pat, yes), arm(wild, no)]);
+
+        return(self.made(ExprKind::Match(value, arms, MatchKind::Prefix), span));
     }
 
     // A node as one piece. In rustc's tree the shape itself says what binds to what, so no ( ) is

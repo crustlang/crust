@@ -97,6 +97,97 @@ pub bool hasBinding(&Parser parser, NodeId id) {
     });
 }
 
+// Is this pattern made of plain values alone: whole numbers, characters, bytes and ranges of them (3, 'a'..='z',
+// 0 | 10..)? Such a pattern names no shape. After is it is an error: that test is written with in.
+// 이 패턴이 값으로만 되어 있는가: 정수, 문자, 바이트, 그리고 그 범위. 그런 패턴은 모양이 아니다. is 뒤에서는
+// 에러이고, 그 검사는 in 으로 쓴다.
+pub bool valuesOnly(&Parser parser, NodeId id) {
+    return(choose(&parser.nodes[id]) {
+        Node::PatternOr { &auto items } => items.iter().all((&NodeId item) -> valuesOnly(parser, *item)),
+        Node::PatternValue { &auto value } => plainValue(parser, *value),
+        _ => false,
+    });
+}
+
+// A scalar, or a range whose ends are scalars: 12, 'a'..='z', 10.., ..=3.
+// 스칼라, 또는 양 끝이 스칼라인 범위.
+pub bool plainValue(&Parser parser, NodeId id) {
+    return(choose(&parser.nodes[id]) {
+        Node::Binary { &auto operator, &auto left, &auto right } => (textOf(parser, *operator) in ["..", "..="]) &&
+            scalar(parser, *left) && scalar(parser, *right),
+        Node::OpenRange { &auto from, &auto to, .. } => (from.is_some() || to.is_some()) &&
+            from.map_or(true, (NodeId end) -> scalar(parser, end)) && to.map_or(true, (NodeId end) -> scalar(parser, end)),
+        _ => scalar(parser, id),
+    });
+}
+
+// A whole number, a character or a byte as written: 12, 0xFF, -3, 'a', b'x'. Not 1.5, not a name, not text.
+// 쓴 그대로의 정수, 문자, 바이트. 1.5 도, 이름도, 문자열도 아니다.
+bool scalar(&Parser parser, NodeId id) {
+    return(choose(&parser.nodes[id]) {
+        Node::Leaf { &auto token } => choose(token.kind) {
+            Kind::Char | Kind::Byte => true,
+            Kind::Number => wholeNumber(textOf(parser, *token)),
+            _ => false,
+        },
+        Node::Prefix { &auto operator, &auto operand } => textOf(parser, *operator) == "-" &&
+            (parser.nodes[*operand] is Node::Leaf { .. }) && scalar(parser, *operand),
+        _ => false,
+    });
+}
+
+// Is this number text a whole number? A dot, an f32 or f64 at the end, or an exponent (1e9) makes it a floating
+// point one. The e of usize and the e among hex digits are no exponent.
+// 이 숫자 글이 정수인가? 점, 끝의 f32/f64, 지수(1e9)가 있으면 실수다. usize 의 e 나 16진수 자리의 e 는 지수가
+// 아니다.
+pub bool wholeNumber(&str text) {
+    &[u8] bytes = text.as_bytes();
+    bool hex = text.starts_with("0x") || text.starts_with("0X");
+    mut bool whole = text.contains('.') == false && text.ends_with("f32") == false && text.ends_with("f64") == false;
+
+    if(whole && hex == false) {
+        for(usize at in 1..bytes.len().saturating_sub(1)) {
+            bool mark = bytes[at] == b'e' || bytes[at] == b'E';
+            bool before = bytes[at - 1].is_ascii_digit() || bytes[at - 1] == b'_';
+            bool after = bytes[at + 1].is_ascii_digit() || bytes[at + 1] == b'+' || bytes[at + 1] == b'-';
+
+            if(mark && before && after) {
+                whole = false;
+            }
+        }
+    }
+
+    return(whole);
+}
+
+// value is 'a'..='z' | '_': the same test written with in, for the fix. One range stands alone (in 'a'..='z');
+// anything else goes into a list (in ['a'..='z', '_'], in [3]). first is the place of is, last the last token
+// of the pattern.
+// 같은 검사를 in 으로 쓴 것(고친 모양). 범위 하나는 그대로 쓰고, 나머지는 목록에 넣는다. first 는 is 의
+// 자리, last 는 패턴의 마지막 토큰이다.
+pub String valuesWithIn(&Parser parser, usize first, usize last) {
+    mut Vec<String> items = Vec::new();
+    mut usize start = first + 1;
+
+    for(usize at in first + 1..=last) {
+        if(textOf(parser, parser.tokens[at]) == "|") {
+            if(at > start) {
+                items.push(sourceOf(parser, start, at - 1));
+            }
+
+            start = at + 1;
+        }
+    }
+
+    if(start <= last) {
+        items.push(sourceOf(parser, start, last));
+    }
+
+    bool range = items.len() == 1 && items[0].contains("..");
+
+    return(range => format!("in {}", items[0]) else format!("in [{}]", items.join(", ")));
+}
+
 // One shape. The first token picks the reader.
 // 모양 하나. 첫 토큰이 읽을 함수를 고른다.
 pub NodeId single(&mut Parser parser) {

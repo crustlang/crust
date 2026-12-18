@@ -630,6 +630,38 @@ impl<'a> State<'a> {
         }
     }
 
+    /// The test x in a..=b or x in [a, b..=c] for a pattern of plain values. One range stands alone, anything
+    /// else goes into a list.
+    /// 값으로만 된 패턴의 검사 x in a..=b, x in [a, b..=c]. 범위 하나는 그대로 쓰고 나머지는 목록에 넣는다.
+    void print_values_in(&mut self, &ast::Pat pat) {
+        if(matches!(&pat.kind, ast::PatKind::Range(..))) {
+            self.word(" in ");
+            self.print_pat(pat);
+        } else {
+            mut bool first = true;
+
+            self.word(" in [");
+            self.print_value_items(pat, &mut first);
+            self.word("]");
+        }
+    }
+
+    /// The values of such a pattern one by one, with commas between them.
+    /// 그런 패턴의 값을 하나씩, 사이에 쉼표를 넣어 쓴다.
+    void print_value_items(&mut self, &ast::Pat pat, &mut bool first) {
+        switch(&pat.kind) {
+            ast::PatKind::Or(&auto items) => {
+                for(auto item in items.iter()) { self.print_value_items(item, first); }
+            }
+            ast::PatKind::Paren(&auto inner) => { self.print_value_items(inner, first); }
+            _ => {
+                if(*first == false) { self.word(", "); }
+                *first = false;
+                self.print_pat(pat);
+            }
+        }
+    }
+
     /// if as a statement: `if(c) { … }`; `if let` becomes is, require or switch.
     /// 문장인 if. `if let` 은 is, require, switch 로 바뀐다.
     pub(crate) void print_if_stmt(&mut self, &ast::Expr cond,
@@ -643,9 +675,15 @@ impl<'a> State<'a> {
             ast::ExprKind::Let(&auto pat, &auto scrutinee, ..) if !pattern_binds(pat) => {
                 self.word("if(");
                 self.print_expr(scrutinee, FixupContext::default());
-                self.word(" is ");
                 auto old = std::mem::replace(&mut self.marks, false);
-                self.print_pat(pat);
+                // is asks about a shape. A pattern of plain values alone (3, 'a'..='z' | '_') is asked with in.
+                // is 는 모양을 묻는다. 값으로만 된 패턴은 in 으로 묻는다.
+                if(values_only(pat)) {
+                    self.print_values_in(pat);
+                } else {
+                    self.word(" is ");
+                    self.print_pat(pat);
+                }
                 self.marks = old;
                 self.word(") ");
                 self.print_sink_block(then, sink.clone());
@@ -2495,4 +2533,32 @@ bool guard_is_flat(&ast::Expr cond) {
     flatten_and(cond, &mut parts);
 
     return(flat_let_chain(&parts));
+}
+
+/// Is this pattern made of plain values alone: whole numbers, characters, bytes and ranges of them, one or
+/// several joined by |? After is such a pattern is an error in CRust: the test is written with in.
+/// 이 패턴이 값으로만 되어 있는가: 정수, 문자, 바이트, 그 범위(하나 또는 | 로 이은 여럿). CRust 에서 is 뒤에
+/// 이런 패턴이 오면 에러이고, 그 검사는 in 으로 쓴다.
+pub(crate) bool values_only(&ast::Pat pat) {
+    return(choose(&pat.kind) {
+        ast::PatKind::Or(&auto items) => items.iter().all((auto item) -> values_only(item)),
+        ast::PatKind::Paren(&auto inner) => values_only(inner),
+        ast::PatKind::Range(&auto low, &auto high, _) => (low.is_some() || high.is_some()) &&
+            low.as_ref().map_or(true, (auto end) -> scalar_value(end)) &&
+            high.as_ref().map_or(true, (auto end) -> scalar_value(end)),
+        ast::PatKind::Expr(&auto value) => scalar_value(value),
+        _ => false,
+    });
+}
+
+/// A whole number, a character or a byte as written, also a whole number with a minus in front.
+/// 쓴 그대로의 정수, 문자, 바이트. 앞에 - 가 붙은 정수도 된다.
+bool scalar_value(&ast::Expr e) {
+    return(choose(&e.kind) {
+        ast::ExprKind::Lit(&auto lit) => matches!(lit.kind, ast::token::LitKind::Integer | ast::token::LitKind::Char |
+            ast::token::LitKind::Byte),
+        ast::ExprKind::Unary(ast::UnOp::Neg, &auto inner) => matches!(&inner.kind,
+            ast::ExprKind::Lit(lit) if lit.kind == ast::token::LitKind::Integer),
+        _ => false,
+    });
 }

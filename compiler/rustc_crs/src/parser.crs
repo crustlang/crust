@@ -22,7 +22,7 @@ use crate::token::{Kind, Token};
 use crate::tree::{Node, NodeId, Problem, Text};
 use crate::generics::{genericParams, whereClause};
 use crate::items::{afterPub, alias, attributes, constant, enumeration, externBlock, implItem, isMacroItem, keptItem, macroItem, moduleItem, publicWord, structItem, traitItem};
-use crate::patterns::{hasBinding, headPattern, pattern, single};
+use crate::patterns::{hasBinding, headPattern, pattern, single, valuesOnly, valuesWithIn};
 use crate::types::{isDeclaration, isFunction, isRequireList, isTypeFirst, isTypedClosure, qualifiedValue, typeList, typeNode, voidInFront};
 
 // What the parser holds while it works: the source and its tokens (both only looked at),
@@ -2364,7 +2364,18 @@ pub NodeId expression(&mut Parser parser, u8 floor) {
 
             left = add(parser, Node::Cast { value = left, target });
         } else if(textOf(parser, operator) == "is") {
+            usize word = parser.at - 1;
             NodeId shape = pattern(parser);
+
+            // is asks about a shape. Whether a value is one of some numbers, characters or ranges is asked
+            // with in, so one test is written one way.
+            // is 는 모양을 묻는다. 값이 어떤 숫자, 문자, 범위 가운데 하나인지는 in 으로 묻는다. 그래서 한 가지
+            // 검사는 한 가지로 쓴다.
+            if(valuesOnly(parser, shape)) {
+                String fix = valuesWithIn(parser, word, parser.at - 1);
+
+                reportFix(parser, word, parser.at - 1, words("is 는 모양(shape)을 묻습니다. 숫자, 문자, 범위에 드는지는 in 으로 묻습니다", "is asks about a shape; whether a value is one of some numbers, characters or ranges is asked with in"), words("in 으로 이렇게 씁니다", "write it with in"), Some(fix));
+            }
 
             if(hasBinding(parser, shape)) {
                 explain(parser, words("is 는 모양만 묻습니다(pattern test). 여기서 이름을 꺼낼 수는 없습니다", "is only asks about the shape: it cannot take names out here"), words("안 쓸 자리는 `_`로 씁니다. 값을 꺼내려면 switch, choose, require 를 씁니다", "write `_` for the parts you leave out; to take values out, use switch, choose or require"));

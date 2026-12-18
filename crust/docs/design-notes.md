@@ -337,11 +337,12 @@ bool_comparison = "allow"
 | `return(v)`, `break`, `continue` | 그대로 | 정확 |
 | `(T a) -> 몸통` | 클로저 | 정확 |
 | `const u32 f()`, `async`, `unsafe`, `extern "C"` 함수 | `const fn` 등 그대로 | 정확 |
-| `x in [a, b..=c]`, `x in list` | `x == a \|\| (b <= x && x <= c)`, `list.contains(&x)` | 정의 |
+| `x in [3, 'a'..='z']`, `x in 0..=9` (정수, 문자, 바이트와 그 범위) | `match x { 3 \| 'a'..='z' => true, _ => false }` (= `matches!`) | 정확 (2026-12-19부터) |
+| `x in [a, name, "text"]`, `x in list` (그 밖의 값) | `x == a \|\| x == name`, `list.contains(&x)` | 정의 |
 | `require T x = v else { }`, `require T x = v { }` | `let <_>::crs_require(x) = v else { }`, `if let …` (타입 검사가 `Some`/`Ok`를 고른다) | 정확 (2026-12-17부터) |
 | `require T x = v catch(E e) { }` | `match v { Ok(x) => …, Err(e) => { } }` | 정확 |
 | 패턴 안에서 타입을 적은 이름: `for (&String s in …)`, `Some(u32 n) =>`, `while (Some(u32 n) = …)` | 이름만 묶고 블록 첫머리에 `let n: u32 = n;`, rustc가 그 let을 변환 없이 검사한다 | 정확 (2026-12-17부터) |
-| 매크로 인자 안의 `is`: `println!("{}", n is 0..=9)` | `match (&(match n { … }),) { (__crs0,) => println!("{}", *__crs0) }` | **흉내** |
+| 매크로 인자 안의 `is`와 `in`: `println!("{}", n in 0..=9)` | `match (&(match n { … }),) { (__crs0,) => println!("{}", *__crs0) }` | **흉내** |
 
 흉내였다가 옮긴 것:
 
@@ -1407,10 +1408,16 @@ bool known = word in words;                  // 조건 밖에서도 값이다
 
 Rust로는 이렇게 바뀐다.
 
-- 직접 적은 목록 `[A, B, 0..=31]`이나 `(A, B)`는 비교로 펼친다: `x == A || x == B || (0..=31).contains(&x)`.
+- **정수, 문자, 바이트와 그 범위**(`3`, `'a'`, `b'x'`, `0..=31`, `10..`)는 rustc 패턴 하나로 검사한다(2026-12-19):
+  `x in [0..=31, 127]` → `match x { 0..=31 | 127 => true, _ => false }`. Rust의 `matches!`와 같다.
+  - x는 한 번만 계산된다. 참조(`&char`)는 풀어서 본다. const 함수 안에서도 된다.
+  - 이런 값의 검사는 `in`으로만 쓴다. `is` 뒤에 오면 에러다(10.1.5).
+- 직접 적은 목록의 나머지 항목(이름, 호출, 문자열, 실수)은 비교로 펼친다: `x == A || x == B`.
+  끝이 이름인 범위(`low..=high`)는 `(low..=high).contains(&x)`다.
   - 그래서 String을 `"tom"` 같은 글자 값과 바로 견줄 수 있다.
   - 목록 안의 이름은 비교된다. 상수든 지역 변수든 같다. `matches!`처럼 패턴이 되어 새 변수로 묶이는 일이 없다.
-  - x는 항목마다 다시 적힌다. x 자리에 함수 호출을 두면 항목 수만큼 불리니(C 매크로와 같다), 값으로 받아 두고 쓴다.
+  - 비교로 펼치는 항목에서는 x가 항목마다 다시 적힌다. x 자리에 함수 호출을 두면 그 수만큼 불리니(C 매크로와
+    같다), 값으로 받아 두고 쓴다.
 - 그 밖(변수, 범위)은 `.contains`를 부른다: `x in words` → `words.contains(&x)`, `x in 0..=31` → `(0..=31).contains(&x)`.
   Vec, slice, 배열, 범위, HashSet처럼 `contains`가 있는 건 다 된다.
 - in의 왼쪽은 `= , ; ! | && :` 나 `return` 같은 키워드에서, 오른쪽은 `, ; | && == != =>` 나 `{ }` 블록에서 끊는다.
@@ -1539,7 +1546,7 @@ if (loud && tree is Tree::Group(_)) { … }           // 보통 조건과 &&, ||
 while (rest.peek() is Some(Tree::Leaf(_))) { … }
 
 bool wall = thing is Thing::Wall;                   // 어디서나 bool 값이다
-bool small = n is 0..=9;
+bool small = found is Some(0..=9);                  // 모양 안에는 범위가 올 수 있다
 if (!(one is Tree::Leaf(_) | Tree::Nothing)) { … }  // !로 뒤집는다
 ```
 
@@ -1548,7 +1555,16 @@ if (!(one is Tree::Leaf(_) | Tree::Nothing)) { … }  // !로 뒤집는다
 - **꺼내지 않는다.** 패턴 안에 꺼낼 이름을 쓰면(`tree is Tree::Leaf(n)`) 그 이름에 에러가 난다:
   "is는 모양만 묻습니다. 여기서 이름을 꺼낼 수는 없습니다(안 쓸 자리는 `_`). 값을 꺼내려면 switch, choose, require를 쓰세요".
   대문자로 시작하는 이름(`None`, `LIMIT`)은 이미 있는 것을 가리키니 된다. Rust도 그렇게 읽는다.
-- 패턴은 `switch` 갈래의 패턴과 같다. `A | B`, 범위(`0..=9`), 상수, 구조체 꼴(`Tree::Line { from = Point { x = 0, .. }, .. }`).
+- 패턴은 `switch` 갈래의 패턴과 같다. `A | B`, 상수, 구조체 꼴(`Tree::Line { from = Point { x = 0, .. }, .. }`).
+- **`is`는 모양만 묻는다(2026-12-19, 형님: "범위는 in 으로만 쓰게 하고 is는 모양만 검사").** 패턴 전체가 값으로만
+  되어 있으면(정수, 문자, 바이트, 그 범위, 그것들을 `|`로 이은 것) 에러이고, 고칠 방법이 `in`으로 써 준다:
+  `c is 'a'..='z' | '_'` → `c in ['a'..='z', '_']`, `n is 0..=9` → `n in 0..=9`. 한 가지 검사를 두 가지로 쓸 수
+  있던 자리를 없앤 것이다. 두 낱말의 일이 갈린다: `is`는 모양, `in`은 값.
+  - 모양 안에 든 범위는 된다: `found is Some(0..=9)`. `in`으로 쓸 방법이 없기 때문이다.
+  - 이름은 `is`에 그대로 둔다: `x is LIMIT`과 `x is Kind::Done`은 파서가 보기에 같은 글이다(값인지 variant인지는
+    이름을 찾아봐야 안다). 문자열과 실수도 그대로 둔다(`in`에서는 `==`로 비교되어 뜻이 다를 수 있다).
+  - `switch`, `choose`의 갈래와 `while`, `with`의 패턴 자리는 그대로다. 거기는 패턴 자리이고 `in`과 겹치지 않는다.
+  - 변환기는 꺼내는 것 없는 `if let 'a'..='z' = c`를 `if(c in 'a'..='z')`로 쓴다.
 - Rust로는 `matches!(값, 패턴)`이다.
 - 꺼내는 일은 따로 맡은 낱말이 한다:
 

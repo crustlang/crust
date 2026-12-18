@@ -1,0 +1,18 @@
+// A test with `if let` that takes nothing out. When the pattern is plain values (numbers, characters, ranges),
+// CRust asks with `in`; when it is a shape, with `is`.
+
+&'static str kind(char c) {
+    if(c in ['a'..='z', 'A'..='Z', '_']) { return("letter"); }
+    if(c in '0'..='9') { return("digit"); }
+    return("other");
+}
+
+void main() {
+    i32 n = -2;
+    Option<u32> found = Some(4);
+
+    println!("{} {} {}", kind('k'), kind('7'), kind('+'));
+    if(n in [-3, -2, -1]) { println!("just under zero"); }
+    if(n in [7]) { println!("seven"); }
+    if(found is Some(1..=9)) { println!("a small one inside"); }
+}
