@@ -3387,12 +3387,18 @@ impl<'a> Bridge<'a> {
                     (index == 0 &&
                             matches!(self.text(name), "write" | "writeln"));
             auto hidden = Symbol::intern(&format!("__crs{}", bound.len()));
+            // write!(&mut buf[..], …): what is written to is lent as &mut, since write_fmt changes it. The name
+            // bound to it then needs no mut of its own, whatever the value is (a place, a &mut, a new value).
+            // write! 의 첫 인자는 &mut 로 빌려 준다. write_fmt 가 그것을 바꾸기 때문이다.
+            auto target = index == 0 && matches!(self.text(name), "write" | "writeln");
+            auto made = self.expr(*value);
+            auto place = Span::with_root_ctxt(lo, hi);
             bound.push(Bound {
                     lo,
                     hi,
                     hidden,
-                    span = Span::with_root_ctxt(lo, hi),
-                    value = self.expr(*value),
+                    span = place,
+                    value = (target => self.made(ExprKind::AddrOf(BorrowKind::Ref, Mutability::Mut, made), place) else made),
                     by_value,
                     written = false,
                 });

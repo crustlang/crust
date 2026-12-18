@@ -1507,11 +1507,43 @@ pub(crate) Vec<(bool, Ident)> pattern_names(&ast::Pat pat) {
                 names.push((m.is_mut(), *ident));
             }
             }
+                // err_ub!(DanglingIntPointer { addr, .. }): the names are inside the macro's tokens
+                PatKind::MacCall(&auto mac) => {
+                mut Vec<Ident> found = Vec::new();
+                macro_names(&mac.args.tokens, &mut found);
+                for(auto ident in found) { names.push((false, ident)); }
+            }
                 _ => {}
                 }
                 return(true);
             });
     return(names);
+}
+
+/// The names a macro pattern most likely makes: the words among its tokens that start small and are not a
+/// path or a field's own name (a :, a ::, a ! or a bracket after them). The converter sees no further than
+/// the tokens; the compiler checks the result.
+/// 매크로 패턴이 만들 법한 이름들: 소문자로 시작하고, 경로나 필드 이름이 아닌 낱말.
+void macro_names(&rustc_ast::tokenstream::TokenStream stream, &mut Vec<Ident> out) {
+    Vec<rustc_ast::tokenstream::TokenTree> trees = stream.iter().cloned().collect();
+
+    for(usize at in 0..trees.len()) {
+        switch(&trees[at]) {
+            rustc_ast::tokenstream::TokenTree::Delimited(_, _, _, &auto inner) => { macro_names(inner, out); }
+            rustc_ast::tokenstream::TokenTree::Token(&auto token, _) => {
+                bool named = choose(trees.get(at + 1)) {
+                    Some(rustc_ast::tokenstream::TokenTree::Token(&auto next, _)) => matches!(next.kind, rustc_ast::token::Colon | rustc_ast::token::PathSep | rustc_ast::token::Bang),
+                    Some(rustc_ast::tokenstream::TokenTree::Delimited(..)) => true,
+                    None => false,
+                };
+                with(Some((auto ident, _)) = token.ident()) {
+                    if(!named && !ident.is_reserved() && ident.name.as_str() != "_" && is_binding_name(ident)) {
+                        out.push(ident);
+                    }
+                }
+            }
+        }
+    }
 }
 
 impl<'a> State<'a> {

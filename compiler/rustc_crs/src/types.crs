@@ -255,7 +255,9 @@ pub bool isTypedClosure(&Parser parser) {
     usize start = isAt(parser, "move") => parser.at + 1 else parser.at;
 
     return(choose(skipType(parser, Look { at = start, half = false })) {
-        Some(auto after) => after.half == false && textIn(parser, after) == "(" && isClosureAt(parser, after.at),
+        // &mut move (auto c, _) -> … is a borrowed closure: move is the closure's own word, not the end of a type
+        // &mut move (…) -> … 는 빌린 클로저다. move 는 타입의 끝이 아니라 클로저의 낱말이다.
+        Some(auto after) => after.half == false && textIn(parser, after) == "(" && isClosureAt(parser, after.at) && textOf(parser, parser.tokens[after.at - 1]) != "move",
         None => false,
     });
 }
@@ -606,7 +608,7 @@ Option<Look> skipPath(&Parser parser, Look start) {
 
         // Token![,]: a macro where a type goes; its bracket group is skipped whole.
         // 타입 자리의 매크로. 괄호 묶음을 통째로 건너뛴다.
-        if(textIn(parser, look) == "!" && (textIn(parser, past(look)) in ["(", "[", "{"])) {
+        if(textIn(parser, look) == "!" && (textIn(parser, past(look)) in ["(", "["])) {
             return(Some(Look { at = bracketClose(parser, past(look).at) + 1, half = false }));
         }
 
@@ -1008,8 +1010,9 @@ NodeId pathType(&mut Parser parser) {
     }
 
     // Token![,]: a macro that stands for a type. It is kept as written, as a macro call where a value goes is.
+    // Only with ( ) or [ ]: name! { … } is an item or a statement of its own, and what follows it is the next one.
     // 타입 자리의 매크로. 값 자리의 매크로 호출처럼 쓴 그대로 둔다.
-    if(names.is_empty() == false && isAt(parser, "!") && (nextText(parser) in ["(", "[", "{"])) {
+    if(names.is_empty() == false && isAt(parser, "!") && (nextText(parser) in ["(", "["])) {
         parser.at++;
 
         usize last = skipGroup(parser);

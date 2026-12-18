@@ -12,6 +12,15 @@ impl Sized2 for u8 {
     typedef u32 Size;
 }
 
+macro_rules! nothing {
+    () => {};
+}
+
+// name! { … } as an item ends there: the pub(crate) after it starts the next item, not a function of that type
+nothing! {}
+
+pub(crate) struct After {}
+
 usize width<T>() {
     return(std::mem::size_of::<<u8 as Sized2>::Size>());
 }
@@ -27,6 +36,6 @@ void main() {
     &[u8] two = &[2];
     println!("{} {}", rpo.len(), two[0]);
     println!("{}", width::<u8>());
-    usize size = std::mem::size_of::<(Rank, Other, u8[3])>();
+    usize size = std::mem::size_of::<(Rank, Other, After, u8[3])>();
     println!("{size}");
 }
