@@ -284,6 +284,16 @@ pub NodeId alias(&mut Parser parser) {
 
     parser.at++;
 
+    // typedef Name; : a name alone, the type of an extern block made elsewhere.
+    // 이름만 있는 typedef: 다른 데서 만든 extern 블록의 타입.
+    if(isKindAt(parser, Kind::Identifier) && nextText(parser) == ";") {
+        Token name = parser.tokens[parser.at];
+
+        parser.at += 2;
+
+        return(add(parser, Node::ExternType { public, name }));
+    }
+
     NodeId found = typeNode(parser);
     Token name = expectName(parser);
     Vec<NodeId> generics = genericParams(parser);
@@ -358,6 +368,14 @@ pub NodeId moduleItem(&mut Parser parser) {
 // generics and the where it reads as Rust does: Trait for Type, or !Trait for Type for a negative impl.
 // 파서는 그 첫 단어에 서 있다. 제네릭과 where 사이는 Rust 처럼 읽는다: Trait for Type, 부정 impl 은 !Trait for Type.
 pub NodeId implItem(&mut Parser parser) {
+    // const impl: the functions of this impl can run while compiling.
+    // 이 impl 의 함수들은 컴파일하는 동안 돌 수 있다.
+    bool constant = isAt(parser, "const");
+
+    if(constant) {
+        parser.at++;
+    }
+
     bool unchecked = isAt(parser, "unsafe");
     mut Option<NodeId> implemented = None;
 
@@ -389,7 +407,7 @@ pub NodeId implItem(&mut Parser parser) {
         report(parser, words("! 는 트레이트 앞에만 옵니다: impl !Trait for Type", "! goes only in front of a trait: impl !Trait for Type"));
     }
 
-    return(add(parser, Node::Impl { unchecked, negative, generics, implemented, target, wheres, items }));
+    return(add(parser, Node::Impl { constant, unchecked, negative, generics, implemented, target, wheres, items }));
 }
 
 // [pub] [unsafe] trait Name<…> [: Supertraits] [where …] { items }: the parser is at its first word.

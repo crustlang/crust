@@ -112,6 +112,12 @@ pub bool isFunction(&Parser parser) {
         look = Look { at = afterPub(parser, look.at), half = false };
     }
 
+    // default void encode(…): a function a more specific impl may replace.
+    // 더 구체적인 impl 이 바꿀 수 있는 함수.
+    if(textIn(parser, look) == "default") {
+        look = past(look);
+    }
+
     // const u32 two() { … } is a function too: one that can be worked out while compiling.
     // const u32 two() { … } 도 함수다. 컴파일할 때 계산할 수 있는 함수.
     if(textIn(parser, look) == "const") {
@@ -126,7 +132,7 @@ pub bool isFunction(&Parser parser) {
 
     // unsafe u8 peeked(…): the one who calls it answers for what the compiler cannot check.
     // 부르는 쪽이 컴파일러가 검사할 수 없는 것을 책임진다.
-    if(textIn(parser, look) == "unsafe") {
+    if(textIn(parser, look) == "unsafe" || textIn(parser, look) == "safe") {
         look = past(look);
     }
 

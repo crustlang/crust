@@ -1991,6 +1991,28 @@ u8 code;
   길어지면 함수로 빼서 `return`으로 쓰는 쪽이 낫다.
 - Rust 꼴(`'done: { … break 'done 값; }`)도 그대로 지나간다.
 
+### 10.5.2 Rust 실험 기능의 형태 [구현, 2026-12-18]
+
+컴파일러 자신의 코드가 쓰는 Rust 실험 기능(nightly)은 rustc 의 구조와 1:1 로 맞는 Rust 낱말을 그대로 받는다(내가 정함,
+2026-12-18 시험의 97개 실패 분석 뒤). 쓰려면 Rust 처럼 `#![feature(…)]`가 있어야 하고, 기능 게이트는 bridge 가
+rustc 의 파서처럼 알린다(`psess.gated_spans`).
+
+| 형태 | Rust | 기능 |
+|---|---|---|
+| `default String name(&self) { … }` (impl 안) | `default fn name(&self) -> String` | min_specialization |
+| `gen { … yield x; … }`, `gen move { … }` | gen 블록 | gen_blocks |
+| `do yeet 값;` | `do yeet 값` | yeet_expr |
+| `const impl Default for T { … }` | `impl const Default for T` | const_trait_impl |
+| extern 블록 안의 `typedef Name;` | `extern { type Name; }` | extern_types |
+| unsafe extern 블록 안의 `safe i32 abs(i32 n);` | `safe fn abs(n: i32) -> i32;` | (안정) |
+
+- `gen` 블록 안의 `yield`는 Rust 의 yield(다음 항목을 내놓기)다. gen 과 async 블록은 클로저 몸통처럼 따로 노는
+  곳이라, 바깥 choose 갈래의 yield 나 break 가 안으로 이어지지 않는다.
+- `typedef Name;`은 C 의 불완전 타입(`typedef struct Foo Foo;`)처럼 크기를 모르는 타입이다.
+- 함수 안의 `unsafe extern "C" i32 f(…) { … }`도 함수로 읽는다(전에는 unsafe 로 시작하는 문장을 식으로 읽었다).
+- 아직 안 정한 것: `unsafe auto trait`(auto 가 "타입은 컴파일러가 정한다"와 뜻이 둘이 된다), `macro` 2.0(define 과
+  hygiene 이 다르다). 형님 몫이다. 시험 89.
+
 ### 10.6 define: 본문이 CRust인 매크로 [구현, 2026-12-18]
 
 ```c

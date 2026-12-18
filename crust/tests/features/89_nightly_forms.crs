@@ -1,0 +1,73 @@
+// expect: byte|base|0 1 2|too big|7|3|8|8
+// Forms of Rust's experimental features that the compiler's own code uses, taken as Rust has them: default in
+// front of a function (specialization), gen blocks whose yield hands out the next item, do yeet, const impl,
+// typedef Name; in an extern block (an extern type), safe functions in an unsafe extern block, and an
+// unsafe extern "C" function made inside a function.
+// 컴파일러 코드가 쓰는 Rust 실험 기능의 형태를 Rust 그대로 받는다: 함수 앞의 default, yield 가 다음 항목을 내는
+// gen 블록, do yeet, const impl, extern 블록 안의 typedef Name;, unsafe extern 블록의 safe 함수, 함수 안의 함수.
+
+#![feature(specialization, gen_blocks, yeet_expr, const_trait_impl, const_default, extern_types)]
+#![allow(incomplete_features)]
+
+trait Named {
+    String name(&self);
+}
+
+impl<T> Named for T {
+    default String name(&self) {
+        return(String::from("base"));
+    }
+}
+
+impl Named for u8 {
+    String name(&self) {
+        return(String::from("byte"));
+    }
+}
+
+Result<u32, String> checked(u32 n) {
+    if(n > 9) { do yeet String::from("too big"); }
+    return(Ok(n));
+}
+
+struct Seven {
+    u32 n;
+}
+
+const impl Default for Seven {
+    Self default() {
+        return(Seven { n = 7 });
+    }
+}
+
+unsafe extern "C" {
+    typedef Handle;
+    safe i32 abs(i32 n);
+}
+
+void main() {
+    println!("{}", 1u8.name());
+    println!("{}", "x".name());
+
+    auto counted = gen {
+        mut u32 i = 0;
+        while(i < 3) {
+            yield i;
+            i += 1;
+        }
+    };
+    Vec<String> said = counted.map((u32 n) -> n.to_string()).collect();
+    println!("{}", said.join(" "));
+
+    println!("{}", checked(12).unwrap_err());
+    println!("{}", Seven::default().n);
+    println!("{}", abs(-3));
+
+    unsafe extern "C" i32 twice(i32 n) {
+        return(n * 2);
+    }
+    i32 doubled;
+    unsafe { doubled = twice(4); }
+    println!("{doubled}");
+    println!("{}", std::mem::size_of::<&Handle>());
+}

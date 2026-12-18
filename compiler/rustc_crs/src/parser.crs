@@ -426,7 +426,7 @@ NodeId attributedItem(&mut Parser parser, Vec<NodeId> marks) {
         "struct"                => structItem(parser),
         "enum" | "variant"      => enumeration(parser),
         "typedef"               => alias(parser),
-        "const"                 => (isFunction(parser) => function(parser) else constant(parser)),
+        "const"                 => (isFunction(parser) => function(parser) else (nextText(parser) == "impl" => implItem(parser) else constant(parser))),
         "impl"                  => (isFunction(parser) => function(parser) else implItem(parser)),
         "trait"                 => traitItem(parser),
         "extern"                => (isFunction(parser) => function(parser) else (isExternCrate(parser) => verbatimItem(parser) else externBlock(parser))),
@@ -546,6 +546,14 @@ NodeId otherItem(&mut Parser parser) {
 pub NodeId function(&mut Parser parser) {
     Option<Token> public = publicWord(parser);
 
+    // default void encode(…) in an impl: a more specific impl may replace it (Rust's specialization).
+    // impl 안의 default: 더 구체적인 impl 이 바꿀 수 있다.
+    bool special = isAt(parser, "default");
+
+    if(special) {
+        parser.at++;
+    }
+
     bool constant = isAt(parser, "const");
 
     if(constant) {
@@ -561,6 +569,14 @@ pub NodeId function(&mut Parser parser) {
     bool unchecked = isAt(parser, "unsafe");
 
     if(unchecked) {
+        parser.at++;
+    }
+
+    // safe bool f(…) in an unsafe extern block: safe to call.
+    // unsafe extern 블록 안의 safe: 불러도 안전하다.
+    bool safe = isAt(parser, "safe");
+
+    if(safe) {
         parser.at++;
     }
 
@@ -594,7 +610,7 @@ pub NodeId function(&mut Parser parser) {
         body = Some(braced(parser));
     }
 
-    return(add(parser, Node::Function { public, constant, waits, unchecked, abi, returns, name, generics, params, wheres, body }));
+    return(add(parser, Node::Function { public, special, constant, waits, unchecked, safe, abi, returns, name, generics, params, wheres, body }));
 }
 
 // ( Type a, mut Type b ): the parser is at the ( .
@@ -743,6 +759,21 @@ NodeId asyncBlock(&mut Parser parser) {
     return(add(parser, Node::AsyncBlock { keyword, moving, block = inside }));
 }
 
+// do yeet [value]: the parser is at the do.
+// 파서는 do 에 서 있다.
+NodeId yeet(&mut Parser parser) {
+    Token keyword = parser.tokens[parser.at + 1];
+    mut Option<NodeId> value = None;
+
+    parser.at += 2;
+
+    if(endsRange(parser) == false) {
+        value = Some(expression(parser, ABOVE_ASSIGNMENT));
+    }
+
+    return(add(parser, Node::Yeet { keyword, value }));
+}
+
 // unsafe { … }: the parser is at the unsafe.
 // 파서는 unsafe 에 서 있다.
 // const { value }: the parser is at the const. Inside the braces stands one value, as Rust writes it.
@@ -879,7 +910,7 @@ NodeId statement(&mut Parser parser) {
         // 매크로 이름이 이 언어의 낱말과 같을 수 있다(require!(…)). ! 가 매크로라고 말한다.
         _ if isKindAt(parser, Kind::Identifier) && nextText(parser) == "!" => simple(parser),
         "{"      => labeledBlock(parser),
-        "unsafe" => ((nextText(parser) == "{") => unsafeBlock(parser) else simple(parser)),
+        "unsafe" => ((nextText(parser) == "{") => unsafeBlock(parser) else (isFunction(parser) => topLevel(parser) else simple(parser))),
         "require" => requireStatement(parser),
         "if"     => ifStatement(parser),
         "while"  => whileStatement(parser),
@@ -2685,6 +2716,8 @@ NodeId operand(&mut Parser parser, Token token) {
         Kind::Identifier if text == "try" && nextText(parser) == "{" => tryBlock(parser),
         Kind::Identifier if text == "const" && nextText(parser) == "{" => constBlock(parser),
         Kind::Identifier if text == "async" && (nextText(parser) in ["{", "move"]) => asyncBlock(parser),
+        Kind::Identifier if text == "gen" && (nextText(parser) in ["{", "move"]) => asyncBlock(parser),
+        Kind::Identifier if text == "do" && nextText(parser) == "yeet" => yeet(parser),
         Kind::Identifier if text == "switch" && nextText(parser) == "(" => switchAsValue(parser),
         Kind::Identifier if text == "match" => refusedMatch(parser, true),
         Kind::Punctuation if text in ["|", "||"] => barClosure(parser),

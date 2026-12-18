@@ -859,7 +859,8 @@ impl<'a> Bridge<'a> {
 
     // [unsafe] impl<…> [Trait for] Type [where …] { items }
     Box<ast::Item> impl_item(&self, NodeId id) {
-        (auto unchecked, auto negative, auto generics, auto implemented, auto target, auto wheres, auto items) = choose(&self.state.nodes[id]) { Node::Impl {
+        (auto constant, auto unchecked, auto negative, auto generics, auto implemented, auto target, auto wheres, auto items) = choose(&self.state.nodes[id]) { Node::Impl {
+            &auto constant,
             &auto unchecked,
             &auto negative,
             &auto generics,
@@ -867,7 +868,7 @@ impl<'a> Bridge<'a> {
             &auto target,
             &auto wheres,
             &auto items
-            } => (unchecked, negative, generics, implemented, target, wheres, items), _ => {
+            } => (constant, unchecked, negative, generics, implemented, target, wheres, items), _ => {
             self.psess.dcx().fatal("this is not an impl");
         } };
         auto self_ty = self.ty(*target);
@@ -890,9 +891,13 @@ impl<'a> Bridge<'a> {
                 });
         ThinVec<Box<ast::AssocItem>> items = items.iter().map((auto found) ->
                         self.assoc_item(*found)).collect();
+        // const impl  →  impl const
+        if(*constant) {
+        self.psess.gated_spans.gate(sym::const_trait_impl, span);
+    }
         auto kind = ItemKind::Impl(ast::Impl {
                     generics = self.generics(generics, wheres, span),
-                    constness = ast::Const::No,
+                    constness = (*constant => ast::Const::Yes(span.shrink_to_lo()) else ast::Const::No),
                     of_trait,
                     self_ty,
                     items,
@@ -1024,6 +1029,7 @@ impl<'a> Bridge<'a> {
                         auto kind = choose(kind) {
                                     ItemKind::Fn(auto found) => ast::ForeignItemKind::Fn(found),
                                     ItemKind::Static(auto found) => ast::ForeignItemKind::Static(found),
+                                    ItemKind::TyAlias(auto found) => ast::ForeignItemKind::TyAlias(found),
                                     ItemKind::MacCall(auto found) => ast::ForeignItemKind::MacCall(found),
                                     _ => self.psess.dcx().span_fatal(span,
                                         say("extern 블록 안에는 함수와 static 이 옵니다",
@@ -2135,7 +2141,7 @@ impl<'a> Bridge<'a> {
                     ..
                     } => Some(self.define_item(id)),
                     Node::Struct { .. } | Node::Enumeration { .. } |
-                    Node::Alias { .. } | Node::Constant { ..
+                    Node::Alias { .. } | Node::ExternType { .. } | Node::Constant { ..
                     } => Some(self.declared_item(id)),
                     Node::Impl {
                     ..
@@ -2641,6 +2647,21 @@ impl<'a> Bridge<'a> {
                         };
                     yield (public, ident, ItemKind::TyAlias(Box::new(alias)));
                 }
+                    // typedef Name; in an extern block  →  type Name;
+                    Node::ExternType {
+                    &auto public, &auto name
+                    } => {
+                    auto ident = self.ident(*name);
+                    auto alias = TyAlias {
+                            defaultness = Defaultness::Implicit,
+                            ident,
+                            generics = Default::default(),
+                            after_where_clause = Default::default(),
+                            bounds = ThinVec::new(),
+                            ty = None,
+                        };
+                    yield (public, ident, ItemKind::TyAlias(Box::new(alias)));
+                }
                     // typedef [bounds] Name; in a trait  →  type Name[: bounds];
                     Node::TraitType {
                     &auto bounds, &auto name, &auto generics, &auto fallback, &auto wheres
@@ -2964,11 +2985,13 @@ impl<'a> Bridge<'a> {
 
     // [pub] ReturnType name(Type a, mut Type b) { … }  →  [pub] fn name(a: Type, mut b: Type) -> ReturnType { … }
     Box<ast::Item> function(&self, NodeId id) {
-        (auto public, auto constant, auto waits, auto unchecked, auto abi, auto returns, auto name, auto generics, auto params, auto wheres, auto body) = choose(&self.state.nodes[id]) { Node::Function {
+        (auto public, auto special, auto constant, auto waits, auto unchecked, auto safe, auto abi, auto returns, auto name, auto generics, auto params, auto wheres, auto body) = choose(&self.state.nodes[id]) { Node::Function {
             &auto public,
+            &auto special,
             &auto constant,
             &auto waits,
             &auto unchecked,
+            &auto safe,
             &auto abi,
             &auto returns,
             &auto name,
@@ -2976,7 +2999,7 @@ impl<'a> Bridge<'a> {
             &auto params,
             &auto wheres,
             &auto body
-            } => (public, constant, waits, unchecked, abi, returns, name, generics, params, wheres, body), _ => {
+            } => (public, special, constant, waits, unchecked, safe, abi, returns, name, generics, params, wheres, body), _ => {
             self.psess.dcx().fatal("this is not a function");
         } };
         auto ident = self.ident(*name);
@@ -3003,6 +3026,10 @@ impl<'a> Bridge<'a> {
         if(*unchecked) {
         header.safety = Safety::Unsafe(ident.span.shrink_to_lo());
     }
+        // safe bool f(…) in an unsafe extern block  →  safe fn f(…) -> bool
+        if(*safe) {
+        header.safety = Safety::Safe(ident.span.shrink_to_lo());
+    }
         // extern "C" u32 doubled(…)  →  extern "C" fn doubled(…) -> u32
         require &auto found = abi {
         auto span = self.span(*found);
@@ -3022,8 +3049,13 @@ impl<'a> Bridge<'a> {
                 decl = Box::new(FnDecl { inputs, output }),
                 span = ident.span,
             };
+        // default void encode(…)  →  default fn encode(…). The feature gate is told, as rustc's parser does.
+        // 기능 게이트에 알린다. rustc 의 파서가 하듯이.
+        if(*special) {
+        self.psess.gated_spans.gate(sym::min_specialization, ident.span);
+    }
         auto function = ast::Fn {
-                defaultness = Defaultness::Implicit,
+                defaultness = (*special => Defaultness::Default(ident.span.shrink_to_lo()) else Defaultness::Implicit),
                 ident,
                 generics = self.generics(generics, wheres, ident.span),
                 sig,
@@ -4350,14 +4382,39 @@ impl<'a> Bridge<'a> {
                     Node::AsyncBlock {
                     &auto keyword, &auto moving, &auto block
                     } => {
+                    // The block is a world of its own, as a closure body is: a yield inside a gen block hands
+                    // out the next item (Rust's yield), and nothing inside can leave to a block outside.
+                    // 클로저 몸통처럼 따로 논다. gen 블록 안의 yield 는 다음 항목을 내놓는다(Rust 의 yield).
+                    auto labels = self.labels.replace(Vec::new());
+                    auto label_used = self.label_used.replace(Vec::new());
+                    auto loops = self.loops.replace(Vec::new());
+                    self.closures.set(self.closures.get() + 1);
                     auto block = self.block(*block);
+                    self.closures.set(self.closures.get() - 1);
+                    self.labels.replace(labels);
+                    self.label_used.replace(label_used);
+                    self.loops.replace(loops);
                     auto at = self.span(*keyword);
                     auto span = at.to(block.span);
                     auto capture = (*moving => ast::CaptureBy::Value {
                                 move_kw = at,
                             } else ast::CaptureBy::Ref);
-                    yield self.made(ExprKind::Gen(capture, block,
-                            ast::CoroutineKind::Async, span), span);
+                    // gen { … } and gen move { … } make an iterator, as async { … } makes a future.
+                    auto kind = (self.text(*keyword) == "gen" => ast::CoroutineKind::Gen else ast::CoroutineKind::Async);
+                    if(kind == ast::CoroutineKind::Gen) {
+                    self.psess.gated_spans.gate(sym::gen_blocks, span);
+                }
+                    yield self.made(ExprKind::Gen(capture, block, kind, span), span);
+                }
+                    // do yeet value  →  do yeet value
+                    Node::Yeet {
+                    &auto keyword, &auto value
+                    } => {
+                    auto value = value.map((auto found) -> self.expr(found));
+                    auto at = self.span(*keyword);
+                    auto span = value.as_ref().map((auto found) -> at.to(found.span)).unwrap_or(at);
+                    self.psess.gated_spans.gate(sym::yeet_expr, span);
+                    yield self.made(ExprKind::Yeet(value), span);
                 }
                     Node::Unsafe {
                     &auto keyword, &auto block
