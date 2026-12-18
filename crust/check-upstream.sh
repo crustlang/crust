@@ -22,6 +22,27 @@ git fetch -q --depth 50 origin main && git checkout -q --detach FETCH_HEAD || ex
 echo "rust-lang $(git log -1 --format='%h %cd' --date=short), version $(cat src/version)"
 echo "crust     $(env -u LD_LIBRARY_PATH "${TOOLCHAIN}/bin/rustc" -V)"
 
+# What an older toolchain built there cannot be read by a newer one (the metadata format moves with crust), and
+# the build then stops with a compiler panic, "invalid enum variant tag while decoding". So when the toolchain is
+# not the one of the last run, what was built is put away first (moved, not deleted: the trash folder is emptied
+# by hand).
+# 예전 툴체인이 만든 산출물은 새 툴체인이 읽지 못한다(메타데이터 형식이 crust 와 함께 바뀐다). 툴체인이 지난번과
+# 다르면 만들어 둔 것을 먼저 치운다(지우지 않고 옮긴다).
+STAMP="${WORK}/toolchain.stamp"
+NOW="$(stat -c '%Y %s' "${TOOLCHAIN}/bin/rustc")"
+if [ "$(cat "${STAMP}" 2> /dev/null)" != "${NOW}" ]; then
+    BUILT="${UPSTREAM}/build/x86_64-unknown-linux-gnu"
+    AWAY="${HOME}/tmp/_trash-$(date +%Y%m%d)/upstream-build-$(date +%H%M%S)"
+    for part in stage0-sysroot stage0-rustc stage1 stage1-rustc stage1-std stage1-tools stage1-tools-bin stage0-tools stage0-tools-bin bootstrap-tools; do
+        if [ -e "${BUILT}/${part}" ]; then
+            mkdir -p "${AWAY}"
+            mv "${BUILT}/${part}" "${AWAY}/"
+        fi
+    done
+    [ -d "${AWAY}" ] && echo "put away what an older toolchain built: ${AWAY}"
+    echo "${NOW}" > "${STAMP}"
+fi
+
 # 2. the crust toolchain as stage 0 (bootstrap.toml is not tracked there, so the source stays untouched)
 printf 'profile = "compiler"\nchange-id = "ignore"\n\n[build]\nrustc = "%s"\ncargo = "%s"\nlocal-rebuild = true\n' \
     "${TOOLCHAIN}/bin/rustc" "${CARGO}" > bootstrap.toml
