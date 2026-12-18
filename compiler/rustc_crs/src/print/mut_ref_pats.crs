@@ -72,6 +72,59 @@ impl MutVisitor for MutRefPats<'_> {
         }
         mut_visit::walk_expr(self, e);
     }
+
+    // A &mut deeper in a pattern, whose names are all taken by reference (ref, ref mut) or which takes no name:
+    //   Some(&mut (ref mut a, ref mut b))  →  Some((a, b))
+    // The names then come through the reference, as Rust gives them when a pattern goes through one (a and b are
+    // references still), which CRust writes &mut auto a. A name taken by value under the &mut is left alone.
+    // 패턴 깊은 곳의 &mut: 이름을 모두 참조로 받거나(ref, ref mut) 이름이 없으면 &mut 를 떼고 이름을 그냥 둔다.
+    // 그러면 이름이 참조를 거쳐 들어온다(여전히 참조다). 값으로 받는 이름이 있으면 그대로 둔다.
+    void visit_pat(&mut self, &mut ast::Pat pat) {
+        mut Option<ast::Pat> taken = None;
+
+        with(ast::PatKind::Ref(&auto inner, ast::Pinnedness::Not, ast::Mutability::Mut) = &pat.kind) {
+            if(only_by_reference(inner)) {
+                mut ast::Pat found = (**inner).clone();
+
+                mut auto through = ThroughReference {};
+
+                through.visit_pat(&mut found);
+                taken = Some(found);
+            }
+        }
+        require ast::Pat found = taken { *pat = found; }
+        mut_visit::walk_pat(self, pat);
+    }
+}
+
+// Turns ref and ref mut names into plain ones: the reference the pattern goes through gives them their kind.
+// ref, ref mut 이름을 그냥 이름으로 바꾼다. 패턴이 거쳐 가는 참조가 그 종류를 정한다.
+struct ThroughReference {}
+
+impl MutVisitor for ThroughReference {
+    void visit_pat(&mut self, &mut ast::Pat pat) {
+        with(ast::PatKind::Ident(&mut auto mode, _, _) = &mut pat.kind) {
+            mode.0 = ast::ByRef::No;
+        }
+        mut_visit::walk_pat(self, pat);
+    }
+}
+
+// Whether no name in the pattern is taken by value (a new name starts with a small letter or _).
+// 패턴 안에 값으로 받는 이름이 하나도 없는가(새 이름은 소문자나 _ 로 시작한다).
+bool only_by_reference(&ast::Pat pat) {
+    mut bool fine = true;
+
+    pat.walk(&mut (&ast::Pat one) -> {
+        with(ast::PatKind::Ident(ast::BindingMode(ast::ByRef::No, _), &auto ident, _) = &one.kind) {
+            char first = ident.name.as_str().chars().next().unwrap_or('A');
+
+            if(first == '_' || first.is_lowercase()) { fine = false; }
+        }
+        return(true);
+    });
+
+    return(fine);
 }
 
 impl MutRefPats<'_> {

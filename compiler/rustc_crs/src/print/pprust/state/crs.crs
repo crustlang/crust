@@ -565,9 +565,10 @@ impl<'a> State<'a> {
                 Sink::Drop => {
                 self.print_value_label_block(blk, label, sink);
             }
+            // A loop left with break value where the value is not wanted (the loop is a statement): the value is
+            // worked out and dropped, then a plain break.
             Loop(&auto body, &auto label,
-            _) if sink != Sink::Drop &&
-                breaks_with_value(body,
+            _) if breaks_with_value(body,
                     label.as_ref()) => { self.print_value_loop(e, sink); }
             While(..) | ForLoop(..) | Loop(..) |
             Block(_,
