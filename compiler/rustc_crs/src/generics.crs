@@ -11,7 +11,7 @@ use crate::parser::{add, expect, expectName, isAt, isKindAt, nextText, prefix, r
 use crate::items::{attributes, marked};
 use crate::token::{Kind, Token};
 use crate::tree::{Node, NodeId};
-use crate::types::{closeAngle, typeNode};
+use crate::types::{closeAngle, plainType, typeNode};
 
 // <…> after the name of a function, a struct, a variant or an impl. None at all when there is no < .
 // 함수, 구조체, variant, impl 의 이름 뒤의 <…>. < 가 없으면 하나도 없다.
@@ -219,7 +219,9 @@ NodeId boundItem(&mut Parser parser) {
 
         found = add(parser, Node::TypeMaybe { mark, inner });
     } else {
-        found = typeNode(parser);
+        // A bound is a trait or a lifetime, never an array, so a [ after it starts the type: where ToOwned [A].
+        // 범위는 trait 나 라이프타임이지 배열이 아니다. 뒤의 [ 는 타입의 시작이다.
+        found = plainType(parser);
     }
 
     return(found);

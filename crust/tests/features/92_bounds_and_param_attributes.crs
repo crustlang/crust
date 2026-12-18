@@ -1,0 +1,21 @@
+// expect: 3|4|7
+// A bound is a trait or a lifetime, never an array, so in a where clause a [ after the bound starts the type it
+// is asked of: where ToOwned [T] (the slice [T] must have ToOwned). And an attribute in front of a parameter
+// stays with it: #[cfg(…)] u32 extra.
+// 범위는 trait 나 라이프타임이지 배열이 아니다. where 절에서 범위 뒤의 [ 는 타입의 시작이다(where ToOwned [T]).
+// 매개변수 앞의 속성은 그 매개변수에 붙는다.
+
+usize owned_len<Clone T>(&[T] items) where ToOwned<Owned = Vec<T>> [T] {
+    Vec<T> copy = items.to_owned();
+    return(copy.len());
+}
+
+u32 total(u32 base, #[cfg(all())] u32 extra, #[cfg(any())] u32 never) {
+    return(base + extra);
+}
+
+void main() {
+    println!("{}", owned_len(&[1, 2, 3]));
+    println!("{}", owned_len(&["a", "b", "c", "d"]));
+    println!("{}", total(3, 4));
+}

@@ -3108,6 +3108,12 @@ impl<'a> Bridge<'a> {
     }
 
     ast::Param param(&self, NodeId id) {
+        // #[cfg(debug_assertions)] Option<DepNode> node: the parameter keeps its attributes.
+        with(Node::Attributed { &auto attributes, &auto item } = &self.state.nodes[id]) {
+        mut auto found = self.param(*item);
+        found.attrs.extend(attributes.iter().map((auto mark) -> self.attribute(*mark)));
+        return(found);
+    }
         // &self, &mut self, self, mut self
         switch(&self.state.nodes[id]) {
         Node::SelfParam {

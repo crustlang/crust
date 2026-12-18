@@ -640,7 +640,12 @@ Vec<NodeId> parameters(&mut Parser parser) {
 // Point Point { x, y = top }. A pattern with the types inside needs no type in front: (i32 a, i32 b).
 // [mut] Type name, 또는 타입 뒤에 값을 풀어 받는 패턴. 안에 타입을 적은 패턴은 앞에 타입이 필요 없다.
 NodeId parameter(&mut Parser parser) {
-    return(isSelf(parser) => selfParam(parser) else valueParameter(parser));
+    // #[cfg(…)] in front of a parameter stays with it.
+    // 매개변수 앞의 속성은 그 매개변수에 붙는다.
+    Vec<NodeId> marks = attributes(parser);
+    NodeId found = isSelf(parser) => selfParam(parser) else valueParameter(parser);
+
+    return(marks.is_empty() => found else add(parser, Node::Attributed { attributes = marks, item = found }));
 }
 
 NodeId valueParameter(&mut Parser parser) {

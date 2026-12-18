@@ -749,7 +749,7 @@ Option<Token> paramName(&mut Parser parser) {
 
 // One type with no fn after it.
 // 뒤에 fn 이 붙지 않은 타입 하나.
-NodeId plainType(&mut Parser parser) {
+pub NodeId plainType(&mut Parser parser) {
     NodeId found;
 
     if(isKindAt(parser, Kind::Lifetime)) {

@@ -428,13 +428,24 @@ pub String doc_comment_to_string(tk::DocFragmentKind fragment_kind,
 /// A piece copied as written (a macro call) may hold Rust raw strings, r#"…"#, which the crust lexer does not
 /// read: this language writes them $$…$$. They become plain strings of the same text, as in attributes.
 /// 쓴 그대로 옮기는 조각(매크로 호출) 안의 Rust 날 문자열은 crust 렉서가 못 읽으니 같은 글의 보통 문자열로 바꾼다.
+/// Also, $name$(…) in a macro body would read as the start of a raw string $name$ … $name$, so a space goes
+/// between them: $name $(…), which rustc reads the same.
+/// 또 매크로 본문의 $name$(…) 는 날 문자열 $name$ … $name$ 의 시작으로 읽히니 사이에 빈칸을 둔다. rustc 에게는 같다.
 pub(crate) String plain_raw_strings(&str text) {
     mut String out = String::with_capacity(text.len());
     mut usize pos = 0;
+    // The kinds of the last two tokens, to find $ name $ with nothing between.
+    // 바로 앞 두 토큰의 종류. 사이에 아무것도 없는 $ name $ 을 찾는다.
+    mut (Option<rustc_lexer::TokenKind>, Option<rustc_lexer::TokenKind>) before = (None, None);
 
     for(auto token in rustc_lexer::tokenize(text, rustc_lexer::FrontmatterAllowed::No)) {
         usize end = pos + token.len as usize;
         &str piece = &text[pos..end];
+
+        if(token.kind == rustc_lexer::TokenKind::Dollar && before == (Some(rustc_lexer::TokenKind::Dollar), Some(rustc_lexer::TokenKind::Ident))) {
+            out.push(' ');
+        }
+        before = (before.1, Some(token.kind));
         Option<&str> lead = choose(token.kind) {
                     rustc_lexer::TokenKind::Literal { kind = rustc_lexer::LiteralKind::RawStr { .. }, .. } => Some(""),
                     rustc_lexer::TokenKind::Literal { kind = rustc_lexer::LiteralKind::RawByteStr { .. }, .. } => Some("b"),
