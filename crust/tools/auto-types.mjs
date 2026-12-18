@@ -101,11 +101,19 @@ function errorPlaces(printed) {
     return places
 }
 
+// The first errors of a failed build, for the person to read.
+function errorText(printed) {
+    const lines = printed.split('\n')
+    const at = lines.findIndex(line => /^error/.test(line))
+    return (at < 0 ? lines.slice(-15) : lines.slice(at, at + 25)).join('\n')
+}
+
 // One build from start to end. Returns the numbers for the report.
 function work({ name, command }) {
     const first = build(command)
     if (!first.ok) {
         console.error(`${name}: it does not build, so nothing was changed`)
+        console.error(errorText(first.printed))
         return { files: 0, wrote: 0, back: 0, long: new Map() }
     }
     const { edits, long } = found()
@@ -146,6 +154,7 @@ function work({ name, command }) {
     if (!passed && !build(command).ok) {
         for (const [file, one] of state) writeFileSync(file, one.before)
         console.error(`${name}: it did not build with the types written in, so every file was put back`)
+        console.error(errorText(build(command).printed))
         return { files: 0, wrote: 0, back: wrote, long }
     }
     const kept = count()

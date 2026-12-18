@@ -687,6 +687,8 @@ impl Session {
             || self.prof.is_args_recording_enabled()
             || self.opts.output_types.contains_key(&OutputType::Mir)
             || std::env::var_os("RUSTC_LOG").is_some()
+            // CRust: the tool that writes types out reads short type names from a log file, with no diagnostic
+            || std::env::var_os("CRUST_AUTO_TYPES_LOG").is_some()
         {
             return;
         }
