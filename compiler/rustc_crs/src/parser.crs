@@ -259,6 +259,34 @@ i32 bracketStep(&Parser parser, usize at) {
     });
 }
 
+// The text right after the bracket group the parser is at ("" at the end).
+// 파서가 선 괄호 묶음 바로 뒤의 글("" 이면 끝).
+&'a str afterGroup<'a>(&Parser<'a> parser) {
+    usize next = bracketClose(parser, parser.at) + 1;
+
+    return((next < parser.tokens.len()) => textOf(parser, parser.tokens[next]) else "");
+}
+
+// Whether the { the parser is at holds statements rather than one value: a ; right inside it, or a word
+// that starts a statement first.
+// 파서가 선 { 가 값 하나가 아니라 문장을 담는가: 바로 안에 ; 가 있거나, 문장을 여는 낱말이 맨 앞에 온다.
+bool holdsStatements(&Parser parser) {
+    usize open = parser.at;
+    usize close = bracketClose(parser, open);
+    mut i32 depth = 0;
+    mut bool found = open + 1 < parser.tokens.len() && (textOf(parser, parser.tokens[open + 1]) in ["if", "while", "for", "loop", "switch", "with", "require", "return", "mut", "auto"]);
+
+    for(usize at in open..close) {
+        depth += bracketStep(parser, at);
+
+        if(depth == 1 && textOf(parser, parser.tokens[at]) == ";") {
+            found = true;
+        }
+    }
+
+    return(found);
+}
+
 // The bracket that closes the one at `open`, by ( ), [ ] and { } alone.
 // open 의 괄호를 닫는 괄호. ( ), [ ], { } 만 센다.
 usize bracketClose(&Parser parser, usize open) {
@@ -723,13 +751,23 @@ NodeId constBlock(&mut Parser parser) {
     Token keyword = parser.tokens[parser.at];
     bool outer = parser.noStruct;
 
-    parser.at += 2;
     parser.noStruct = false;
+    parser.at++;
 
-    NodeId value = expression(parser, ABOVE_ASSIGNMENT);
+    // const { a; b; } holds statements, as a block does: const { mut auto i = 1; while(…) { … } }.
+    // const { value } holds one value.
+    // 문장이 든 const { } 는 블록처럼 읽는다. 값 하나만 든 const { 값 } 은 값이다.
+    NodeId value;
+
+    if(holdsStatements(parser)) {
+        value = block(parser);
+    } else {
+        parser.at++;
+        value = expression(parser, ABOVE_ASSIGNMENT);
+        expect(parser, "}");
+    }
 
     parser.noStruct = outer;
-    expect(parser, "}");
 
     return(add(parser, Node::ConstBlock { keyword, value }));
 }
@@ -837,6 +875,9 @@ Vec<NodeId> statementsUntil(&mut Parser parser, &str close) {
 // 필요 없고, 나머지는 필요하다.
 NodeId statement(&mut Parser parser) {
     return(isKindAt(parser, Kind::DocComment) => attributedStatement(parser) else choose(textAt(parser)) {
+        // A macro may be named like a word of this language, require!(…): the ! says it is a macro.
+        // 매크로 이름이 이 언어의 낱말과 같을 수 있다(require!(…)). ! 가 매크로라고 말한다.
+        _ if isKindAt(parser, Kind::Identifier) && nextText(parser) == "!" => simple(parser),
         "{"      => labeledBlock(parser),
         "unsafe" => ((nextText(parser) == "{") => unsafeBlock(parser) else simple(parser)),
         "require" => requireStatement(parser),
@@ -1933,6 +1974,9 @@ bool isNamed(&Parser parser, NodeId id) {
     bool named = choose(&parser.nodes[id]) {
         Node::Leaf { &auto token } => token.kind == Kind::Identifier,
         Node::Path { .. } => true,
+        // LocalDecl::<'tcx> { … }: a path with generic arguments.
+        // 제네릭 인자가 붙은 경로.
+        Node::Generic { &auto object, .. } => isNamed(parser, *object),
         _ => false,
     };
 
@@ -2306,7 +2350,7 @@ pub NodeId prefix(&mut Parser parser) {
         return(add(parser, Node::Attributed { attributes = marks, item = inner }));
     }
 
-    bool operator = textAt(parser) in ["-", "!", "&", "*"];
+    bool operator = textAt(parser) in ["-", "!", "&", "&&", "*"];
     bool range = textAt(parser) in ["..", "..="];
     NodeId found;
 
@@ -2324,7 +2368,10 @@ pub NodeId prefix(&mut Parser parser) {
 
 NodeId prefixed(&mut Parser parser) {
     Token operator = parser.tokens[parser.at];
-    bool borrow = textOf(parser, operator) == "&";
+    // && in front of a value is two borrows, &&x, as in Rust.
+    // 값 앞의 && 는 Rust 처럼 두 번 빌리는 것이다.
+    bool twice = textOf(parser, operator) == "&&";
+    bool borrow = twice || textOf(parser, operator) == "&";
     // raw is a keyword only right before const or mut, as in Rust: &raw alone borrows a value named raw.
     // raw 는 Rust 처럼 const 나 mut 바로 앞에서만 키워드다. &raw 만 있으면 raw 라는 값을 빌린다.
     &str after = (parser.at + 2 < parser.tokens.len()) => textOf(parser, parser.tokens[parser.at + 2]) else "";
@@ -2340,8 +2387,9 @@ NodeId prefixed(&mut Parser parser) {
     }
 
     NodeId operand = prefix(parser);
+    NodeId found = borrow => add(parser, Node::Borrow { operator, raw, mutable, operand }) else add(parser, Node::Prefix { operator, operand });
 
-    return(borrow => add(parser, Node::Borrow { operator, raw, mutable, operand }) else add(parser, Node::Prefix { operator, operand }));
+    return(twice => add(parser, Node::Borrow { operator, raw = false, mutable = false, operand = found }) else found);
 }
 
 // An operand, and then whatever is hung on it, for as long as something is: list[i].size.max(4)(x)++
@@ -2725,7 +2773,10 @@ NodeId closure(&mut Parser parser) {
         // (&(i32, i32) (a, b)) -> …, (&_ *found) -> …: a & in front of ( [ or _ starts a type, since no pattern
         // starts that way; the pattern comes after it, as in a function's parameter.
         // & 뒤에 ( [ _ 가 오면 패턴이 아니라 타입이다. 함수 매개변수에서처럼 패턴이 그 뒤에 온다.
-        bool typed = isAt(parser, "&") && (nextText(parser) in ["(", "[", "_"]);
+        // ((String, Option<String>) (acc, prev)) -> …: a ( group with a pattern after it is a tuple type.
+        // 뒤에 패턴이 오는 ( 묶음은 튜플 타입이다.
+        bool tuple = isAt(parser, "(") && (afterGroup(parser) ~in [",", ")"]);
+        bool typed = tuple || (isAt(parser, "&") && (nextText(parser) in ["(", "[", "_"]));
 
         params.push((typed => valueParameter(parser) else single(parser)));
 

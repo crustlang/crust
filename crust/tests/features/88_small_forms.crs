@@ -1,0 +1,45 @@
+// expect: true|7 0|3|a0b1|checked
+// Small forms met in the compiler's own code: &&x (two borrows), a struct value with generic arguments
+// (Pair::<u8> { … }), const { } holding statements, a closure parameter that is a tuple type and then a pattern,
+// and a macro named like a word of this language (require!).
+// 컴파일러 코드에서 만난 작은 형태들: &&x(두 번 빌리기), 제네릭 인자가 붙은 구조체 값, 문장이 든 const { },
+// 튜플 타입 다음에 패턴이 오는 클로저 매개변수, 이 언어의 낱말과 이름이 같은 매크로(require!).
+
+struct Pair<T> {
+    T left;
+    T right;
+}
+
+const u8 SORTED[3] = [1, 2, 3];
+
+macro_rules! require {
+    ($cond:expr) => { assert!($cond) };
+}
+
+usize sorted_len() {
+    const {
+        mut auto i = 1;
+        while(i < SORTED.len()) {
+            assert!(SORTED[i - 1] < SORTED[i]);
+            i += 1;
+        }
+    };
+    return(SORTED.len());
+}
+
+void main() {
+    &str word = "b";
+    println!("{}", ["a", "b"].contains(&&word[..]));
+
+    auto pair = Pair::<u8> { left = 7, right = 0 };
+    println!("{} {}", pair.left, pair.right);
+
+    println!("{}", sorted_len());
+
+    Vec<(String, u8)> items = vec![(String::from("a"), 0), (String::from("b"), 1)];
+    String joined = items.into_iter().map(((String, u8) (name, n)) -> format!("{name}{n}")).collect();
+    println!("{joined}");
+
+    require!(joined.len() > 2);
+    println!("checked");
+}
