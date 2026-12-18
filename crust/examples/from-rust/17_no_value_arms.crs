@@ -1,0 +1,46 @@
+// 값이 없는 갈래 · Arms that give no value
+// 대입과 for 는 값을 내지 않습니다. Rust 의 match 갈래나 if 갈래에 그것들이 오면 CRust 는 switch 와 문장으로 씁니다.
+// An assignment or a for gives no value. When a Rust match arm or if branch is one, CRust writes a switch and statements.
+use std::fmt::Write;
+
+Option<u32> first_even(&[u32] list) {
+    mut auto found = None;
+    list.iter().for_each((auto n) ->
+        {
+            switch(n % 2) {
+                0 if found.is_none() => { found = Some(*n); }
+                _ => {}
+            }
+        });
+    return(found);
+}
+
+String tally(&[&str] words, bool loud) {
+    mut auto out = String::new();
+    if(loud) {
+        out += "LOUD";
+    } else { for(auto word in words) { out += word; } }
+    return(out);
+}
+
+String label(u32 n) {
+    mut auto text = String::new();
+    choose(n) {
+        0 => write!(text, "zero"),
+        _ => write!(text, "{n}"),
+    }.unwrap();
+    return(text);
+}
+
+void main() {
+    println!("{:?}", first_even(&[3, 8, 6]));
+    println!("{} {}", tally(&["a", "b"], false), tally(&["a"], true));
+    mut auto count = 0;
+    for(auto n in [1, 2, 3]) {
+        switch(n) {
+            2 => { count += 10; }
+            _ => { count += 1; }
+        }
+    }
+    println!("{count} {} {}", label(0), label(7));
+}

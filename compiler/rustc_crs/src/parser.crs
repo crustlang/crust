@@ -2254,6 +2254,16 @@ Option<String> functionFix(&Parser parser, usize first, usize last) {
 // choose(…) { … }; standing alone: the value it picks goes nowhere.
 // 홀로 선 choose: 고른 값이 갈 데가 없다.
 NodeId chosenAlone(&mut Parser parser) {
+    // choose(…) { … }.unwrap(); or choose(…) { … }?; : the value goes on to what follows it.
+    // 고른 값이 뒤따르는 것으로 이어진다.
+    usize head = bracketClose(parser, parser.at + 1);
+    usize next = (head + 1 < parser.tokens.len()) => bracketClose(parser, head + 1) + 1 else head;
+    bool used = next < parser.tokens.len() && (textOf(parser, parser.tokens[next]) in [".", "?"]);
+
+    if(used) {
+        return(simple(parser));
+    }
+
     explain(parser, words("choose 식(choose expression)이 고른 값이 갈 데가 없습니다", "the value this choose expression picks goes nowhere"), words("고른 값을 담거나(`u32 n = choose(값) { … };`) 돌려주세요. 일을 가르려면 switch 를 씁니다", "store it (`u32 n = choose(value) { … };`) or return it; to branch, use switch"));
 
     return(simple(parser));

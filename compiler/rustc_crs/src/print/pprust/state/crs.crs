@@ -594,6 +594,14 @@ impl<'a> State<'a> {
             self.print_expr(e, FixupContext::default());
             self.word(";");
         }
+            // An assignment gives (), so where a value would be yielded or returned it is a statement:
+            // *node = x; and not yield *node = x;.
+            // 대입은 () 를 내니, 값을 내보낼 자리에서도 문장이다.
+            Assign(..) |
+            AssignOp(..) if sink == Sink::Yield || sink == Sink::Return => {
+            self.print_expr(e, FixupContext::default());
+            self.word(";");
+        }
             _ => {
             switch(&sink) {
                 Sink::Drop => { self.print_expr(e, FixupContext::default()); }
@@ -858,8 +866,10 @@ impl<'a> State<'a> {
     /// statement here, so it goes in a block too: else { return; }
     /// 값인 if 의 갈래 하나: 값 하나면 그대로, 아니면 블록. 빠져나가는 것(return, break)은 문장이라 블록에 넣는다.
     void print_branch_value(&mut self, &ast::Block b) {
+        // else { for … } keeps its braces: a loop gives no value.
+        // 값을 내지 않는 loop 는 중괄호 안에 둔다.
         require auto value = lone_value(b) {
-        if(!needs_sink(value) && !leaves(value)) {
+        if(!needs_sink(value) && !leaves(value) && !is_statement_like(value)) {
         self.print_expr(value, FixupContext::default());
         return;
     }
@@ -1202,6 +1212,12 @@ impl<'a> State<'a> {
                 needs_sink(body) => {
                 self.print_braced_tail(body, Sink::Return);
             }
+            // A match whose arms are statements (an assignment, a loop) gives no value: a switch in braces.
+            // 갈래가 문장(대입, loop)인 match 는 값을 내지 않는다. 중괄호 안의 switch 로 쓴다.
+            ast::ExprKind::Match(_, &auto arms,
+            _) if arms.iter().any((auto arm) -> arm.body.as_deref().is_some_and(is_statement_like)) => {
+            self.print_braced_tail(body, Sink::Drop);
+        }
             _ => { self.print_expr(body, FixupContext::default()); }
         }
     }
@@ -1257,11 +1273,13 @@ bool arms_simple(&[ast::Arm] arms) {
                     }));
 }
 
-/// Loops and macros that are written as statements in an arm.
+/// Loops and assignments: they give no value, so in an arm or a branch they are written as statements.
+/// 값을 내지 않는 loop 와 대입. 갈래 안에서는 문장으로 쓴다.
 bool is_statement_like(&ast::Expr e) {
     return(matches!(
         e.kind,
-        ast::ExprKind::While(..) | ast::ExprKind::ForLoop(..) | ast::ExprKind::Loop(..)
+        ast::ExprKind::While(..) | ast::ExprKind::ForLoop(..) | ast::ExprKind::Loop(..) |
+        ast::ExprKind::Assign(..) | ast::ExprKind::AssignOp(..)
     ));
 }
 
