@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An app with no Java in it: Android's own NativeActivity loads lib/<abi>/libhello_crust.so and calls
+     ANativeActivity_onCreate there. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.crust.hello"
+    android:versionCode="1"
+    android:versionName="0.1">
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="37" />
+    <application
+        android:label="Hello CRust"
+        android:hasCode="false"
+        android:extractNativeLibs="true">
+        <activity
+            android:name="android.app.NativeActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|keyboardHidden">
+            <meta-data android:name="android.app.lib_name" android:value="hello_crust" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

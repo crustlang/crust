@@ -13,6 +13,7 @@ The language tests (`crust/tests/run.sh`) build and run them too, so they always
 | `strings.crs`: UTF-8 text: bytes against chars, char boundaries, upper case that grows (ß → SS) · 문자열 | loops over `chars()` and `char_indices()`; slicing only on a boundary | a `Text` whose methods think in chars (`first(n)`, `reversed()`), the byte view under its own names | every answer an iterator over the chars: `count`, `rev`, `take`, `find` |
 | `echo/` | a tokio echo server, a cargo crate: `cargo +crust run`, then `nc 127.0.0.1 7000` | tokio 에코 서버 |
 | `itertools_rayon/` | itertools and rayon from crust, a cargo crate: `cargo +crust run --release`; rayon spreads a prime count over every core, itertools adds chunk_by, tuple_windows, cartesian_product, minmax, unique, counts. It runs the same with itertools built from .crs (`crust/crates/crs.sh`) | itertools 와 rayon 을 crust 에서 |
+| `android/hello/` | an Android app with a screen and no Java: `NativeActivity` loads the library, the app paints the window pixel by pixel with a font of its own and counts taps. `bash build.sh` packs the .apk | 화면이 있는 안드로이드 앱. Java 없이 창의 픽셀을 직접 칠하고, 누른 횟수를 센다 |
 
 ## One task, three styles · 일 하나, 스타일 셋
 

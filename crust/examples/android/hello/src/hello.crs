@@ -1,0 +1,348 @@
+// Hello, CRust on Android: an app with a screen and no library but Android's own.
+// Android hands the app a window, the app asks for the window's pixels and paints them itself: a colour for the
+// back, and letters from a small font kept in this file. A tap adds one to the count and paints again.
+
+use std::ffi::c_void;
+use std::ptr;
+use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
+
+// ------------------------------------------------------------------
+// 1. What Android gives us (android/native_activity.h, native_window.h, input.h, looper.h)
+// ------------------------------------------------------------------
+
+#[repr(C)]
+pub struct ANativeWindow {
+    u8 _opaque[0];
+}
+
+#[repr(C)]
+pub struct AInputQueue {
+    u8 _opaque[0];
+}
+
+#[repr(C)]
+pub struct AInputEvent {
+    u8 _opaque[0];
+}
+
+#[repr(C)]
+pub struct ALooper {
+    u8 _opaque[0];
+}
+
+typedef
+    unsafe extern "C" void fn(*mut ANativeActivity, *mut ANativeWindow) WindowCall;
+
+typedef
+    unsafe extern "C" void fn(*mut ANativeActivity, *mut AInputQueue) QueueCall;
+
+typedef unsafe extern "C" i32 fn(i32, i32, *mut c_void) LooperCall;
+
+// The calls Android makes into the app. The ones this app does not answer stay empty.
+#[repr(C)]
+pub struct Callbacks {
+    *const c_void on_start;
+    *const c_void on_resume;
+    *const c_void on_save_instance_state;
+    *const c_void on_pause;
+    *const c_void on_stop;
+    *const c_void on_destroy;
+    *const c_void on_window_focus_changed;
+    Option<WindowCall> on_native_window_created;
+    *const c_void on_native_window_resized;
+    Option<WindowCall> on_native_window_redraw_needed;
+    Option<WindowCall> on_native_window_destroyed;
+    Option<QueueCall> on_input_queue_created;
+    Option<QueueCall> on_input_queue_destroyed;
+    *const c_void on_content_rect_changed;
+    *const c_void on_configuration_changed;
+    *const c_void on_low_memory;
+}
+
+// Only the first field is used here; the rest of the struct is Android's.
+#[repr(C)]
+pub struct ANativeActivity {
+    *mut Callbacks callbacks;
+}
+
+// The pixels of a window while it is locked.
+#[repr(C)]
+pub struct Buffer {
+    i32 width;
+    i32 height;
+    i32 stride;
+    i32 format;
+    *mut c_void bits;
+    u32 reserved[6];
+}
+
+const i32 FORMAT_RGBA_8888 = 1;
+const i32 EVENT_MOTION = 2;
+const i32 ACTION_MASK = 0xff;
+const i32 ACTION_DOWN = 0;
+
+#[link(name = "android")]
+unsafe extern "C" {
+    i32 ANativeWindow_setBuffersGeometry(*mut ANativeWindow window, i32 width,
+        i32 height, i32 format);
+    i32 ANativeWindow_lock(*mut ANativeWindow window, *mut Buffer buffer, *mut c_void dirty);
+    i32 ANativeWindow_unlockAndPost(*mut ANativeWindow window);
+    *mut ALooper ALooper_forThread();
+    void AInputQueue_attachLooper(*mut AInputQueue queue, *mut ALooper looper,
+        i32 ident, Option<LooperCall> callback, *mut c_void data);
+    void AInputQueue_detachLooper(*mut AInputQueue queue);
+    i32 AInputQueue_getEvent(*mut AInputQueue queue, *mut *mut AInputEvent event);
+    i32 AInputQueue_preDispatchEvent(*mut AInputQueue queue, *mut AInputEvent event);
+    void AInputQueue_finishEvent(*mut AInputQueue queue, *mut AInputEvent event, i32 handled);
+    i32 AInputEvent_getType(*const AInputEvent event);
+    i32 AMotionEvent_getAction(*const AInputEvent event);
+}
+
+// The calls above, each behind a plain function: the rest of the file has no `unsafe` to read around.
+
+// Takes hold of the window's pixels. False when Android does not let go of them now.
+bool lock(*mut ANativeWindow window, &mut Buffer buffer) {
+    i32 code = unsafe {
+        yield ANativeWindow_lock(window, buffer, ptr::null_mut());
+    };
+
+    return(code == 0);
+}
+
+// Hands the pixels back, and they are shown.
+void unlock(*mut ANativeWindow window) {
+    unsafe { ANativeWindow_unlockAndPost(window); }
+}
+
+// The touch or key that waits next in the queue, or null when the queue is empty.
+*mut AInputEvent next_event(*mut AInputQueue queue) {
+    mut *mut AInputEvent event = ptr::null_mut();
+    i32 code = unsafe { yield AInputQueue_getEvent(queue, &mut event); };
+
+    if(code < 0) { event = ptr::null_mut(); }
+    return(event);
+}
+
+// The keyboard on the screen gets the first look at a key. True when it took the key for itself.
+bool taken_by_keyboard(*mut AInputQueue queue, *mut AInputEvent event) {
+    i32 code = unsafe { yield AInputQueue_preDispatchEvent(queue, event); };
+
+    return(code != 0);
+}
+
+// Whether the event is a touch (and not a key).
+bool is_touch(*mut AInputEvent event) {
+    i32 kind = unsafe { yield AInputEvent_getType(event); };
+
+    return(kind == EVENT_MOTION);
+}
+
+// Whether a touch is a finger coming down.
+bool is_down(*mut AInputEvent event) {
+    i32 action = unsafe { yield AMotionEvent_getAction(event); };
+
+    return(action & ACTION_MASK == ACTION_DOWN);
+}
+
+// Hands an event back to Android, and says whether the app used it.
+void finish(*mut AInputQueue queue, *mut AInputEvent event, bool used) {
+    unsafe { AInputQueue_finishEvent(queue, event, used as i32); }
+}
+
+// ------------------------------------------------------------------
+// 2. The screen: a block of pixels to paint on
+// ------------------------------------------------------------------
+
+struct Screen<'a> {
+    &'a mut [u32] pixels;
+    usize width;
+    usize height;
+    usize stride;
+}
+
+// One pixel is four bytes in the order red, green, blue, alpha.
+u32 rgb(u32 red, u32 green, u32 blue) {
+    return(0xff00_0000 | (blue << 16) | (green << 8) | red);
+}
+
+impl Screen<'_> {
+    void fill(&mut self, u32 colour) { self.pixels.fill(colour); }
+
+    // A filled square of `size` pixels with its corner at (left, top). What falls off the screen is left out.
+    void square(&mut self, usize left, usize top, usize size, u32 colour) {
+        for(usize y in top..(top + size).min(self.height)) {
+            for(usize x in left..(left + size).min(self.width)) {
+                self.pixels[y * self.stride + x] = colour;
+            }
+        }
+    }
+
+    // One letter: every bit that is set in the font becomes a square of `scale` pixels.
+    void letter(&mut self, char letter, usize left, usize top, usize scale, u32 colour) {
+        u8 rows[7] = glyph(letter);
+
+        for((usize y, &u8 row) in rows.iter().enumerate()) {
+            for(usize x in 0..5) {
+                if(row & (0b10000 >> x) != 0) {
+                    self.square(left + x * scale, top + y * scale, scale, colour);
+                }
+            }
+        }
+    }
+
+    // A line of letters, set in the middle of the screen from side to side. A letter is 5 wide with 1 between.
+    void line(&mut self, &str text, usize top, usize scale, u32 colour) {
+        usize wide = text.chars().count() * 6 * scale;
+        usize left = self.width.saturating_sub(wide) / 2;
+
+        for((usize at, char letter) in text.chars().enumerate()) {
+            self.letter(letter, left + at * 6 * scale, top, scale, colour);
+        }
+    }
+}
+
+// The font: 7 rows of 5 bits for each letter this app writes. A letter it does not know comes out empty.
+u8[7] glyph(char letter) {
+    u8 rows[7] = choose(letter) {
+        'A' => [0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
+        'C' => [0b01110, 0b10001, 0b10000, 0b10000, 0b10000, 0b10001, 0b01110],
+        'E' => [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111],
+        'H' => [0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
+        'L' => [0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b11111],
+        'O' => [0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
+        'P' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000, 0b10000],
+        'R' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001],
+        'S' => [0b01111, 0b10000, 0b10000, 0b01110, 0b00001, 0b00001, 0b11110],
+        'T' => [0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100],
+        'U' => [0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
+        '0' => [0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110],
+        '1' => [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
+        '2' => [0b01110, 0b10001, 0b00001, 0b00010, 0b00100, 0b01000, 0b11111],
+        '3' => [0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110],
+        '4' => [0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010],
+        '5' => [0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110],
+        '6' => [0b00110, 0b01000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110],
+        '7' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000],
+        '8' => [0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110],
+        '9' => [0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100],
+        _ => {0, 7},
+    };
+
+    return(rows);
+}
+
+// ------------------------------------------------------------------
+// 3. The app: what it keeps, and what it paints
+// ------------------------------------------------------------------
+
+// The window Android gave us (none while the app is out of sight), and how many taps came in.
+static AtomicPtr<ANativeWindow> WINDOW = AtomicPtr::new(ptr::null_mut());
+static AtomicU32 TAPS = AtomicU32::new(0);
+
+// What the screen shows: the greeting, the count, and a back colour that moves on with every tap.
+void paint(&mut Screen<'_> screen, u32 taps) {
+    u32 backs[4] = [rgb(24, 32, 56), rgb(20, 70, 60), rgb(90, 40, 30), rgb(60, 30, 90)];
+    usize scale = (screen.width / 80).max(1);
+    usize middle = screen.height / 2;
+
+    screen.fill(backs[taps as usize % backs.len()]);
+    screen.line("HELLO CRUST", middle.saturating_sub(12 * scale), scale, rgb(250, 204, 21));
+    screen.line(&format!("TAPS {taps}"), middle + 4 * scale, scale, rgb(255, 255, 255));
+}
+
+// Locks the window's pixels, paints them, and hands them back to be shown.
+void draw() {
+    *mut ANativeWindow window = WINDOW.load(Ordering::Acquire);
+    mut Buffer buffer = Buffer {
+        width = 0,
+        height = 0,
+        stride = 0,
+        format = 0,
+        bits = ptr::null_mut(),
+        reserved = {0},
+    };
+
+    if(!window.is_null() && lock(window, &mut buffer)) {
+        usize length = buffer.stride as usize * buffer.height as usize;
+        &mut [u32] pixels = unsafe {
+            yield std::slice::from_raw_parts_mut(buffer.bits as *mut u32, length);
+        };
+        mut Screen<'_> screen = Screen {
+            pixels,
+            width = buffer.width as usize,
+            height = buffer.height as usize,
+            stride = buffer.stride as usize,
+        };
+
+        paint(&mut screen, TAPS.load(Ordering::Relaxed));
+        unlock(window);
+    }
+}
+
+// ------------------------------------------------------------------
+// 4. The calls Android makes
+// ------------------------------------------------------------------
+
+unsafe extern "C" void window_created(*mut ANativeActivity _activity, *mut ANativeWindow window) {
+    unsafe {
+        ANativeWindow_setBuffersGeometry(window, 0, 0, FORMAT_RGBA_8888);
+    }
+    WINDOW.store(window, Ordering::Release);
+    draw();
+}
+
+unsafe extern "C" void window_redraw(*mut ANativeActivity _activity, *mut ANativeWindow _window) {
+    draw();
+}
+
+unsafe extern "C" void window_destroyed(*mut ANativeActivity _activity,
+    *mut ANativeWindow _window) {
+    WINDOW.store(ptr::null_mut(), Ordering::Release);
+}
+
+// Android calls this when touches or keys wait in the queue. Every one of them has to be handed back, or Android
+// takes the app for a frozen one. A finger coming down counts as a tap.
+unsafe extern "C" i32 input_ready(i32 _fd, i32 _events, *mut c_void data) {
+    *mut AInputQueue queue = data as *mut AInputQueue;
+    mut *mut AInputEvent event = next_event(queue);
+
+    while(!event.is_null()) {
+        if(!taken_by_keyboard(queue, event)) {
+            bool touch = is_touch(event);
+
+            if(touch && is_down(event)) {
+                TAPS.fetch_add(1, Ordering::Relaxed);
+                draw();
+            }
+            // a key we do not use (the back key) goes on to Android
+            finish(queue, event, touch);
+        }
+        event = next_event(queue);
+    }
+    // 1: keep calling
+    return(1);
+}
+
+unsafe extern "C" void queue_created(*mut ANativeActivity _activity, *mut AInputQueue queue) {
+    unsafe {
+        AInputQueue_attachLooper(queue, ALooper_forThread(), 1, Some(input_ready),
+            queue as *mut c_void);
+    }
+}
+
+unsafe extern "C" void queue_destroyed(*mut ANativeActivity _activity, *mut AInputQueue queue) {
+    unsafe { AInputQueue_detachLooper(queue); }
+}
+
+// Where the app starts: Android loads the library and calls this once. We tell it which calls we answer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" void ANativeActivity_onCreate(*mut ANativeActivity activity,
+    *mut c_void _saved, usize _size) {
+    &mut Callbacks callbacks = unsafe { yield &mut *(*activity).callbacks; };
+
+    callbacks.on_native_window_created = Some(window_created);
+    callbacks.on_native_window_redraw_needed = Some(window_redraw);
+    callbacks.on_native_window_destroyed = Some(window_destroyed);
+    callbacks.on_input_queue_created = Some(queue_created);
+    callbacks.on_input_queue_destroyed = Some(queue_destroyed);
+}
