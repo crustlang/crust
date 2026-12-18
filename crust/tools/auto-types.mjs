@@ -14,18 +14,24 @@
 //
 //   node auto-types.mjs [--max 40] <rustc> <file.crs>...          one file at a time, each a program of its own
 //   node auto-types.mjs [--max 40] [--dir <folder>] -- <command>  a build of many files: cargo check, x.py check
+//   --keep <folder>: keeps what each build printed there (to look into why a type went back to auto)
 import { spawnSync } from 'node:child_process'
-import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
+import { readFileSync, writeFileSync, appendFileSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 // A tree of crates is built in order, so an error far down only shows once the ones before it are gone
-const ROUNDS = 40
+const ROUNDS = 120
+// How far from an error a written type may stand and still be taken for its cause: on either side, and above
+const CLOSE = 3
+const NEAR = 40
 const args = process.argv.slice(2)
 let max = 40
 let dir = process.cwd()
-while (args[0] === '--max' || args[0] === '--dir') {
+let keep = null
+while (args[0] === '--max' || args[0] === '--dir' || args[0] === '--keep') {
     if (args[0] === '--max') max = Number(args[1])
+    else if (args[0] === '--keep') keep = args[1]
     else dir = args[1]
     args.splice(0, 2)
 }
@@ -47,6 +53,8 @@ if (builds.length === 0 || builds.some(b => b.command.length === 0) || !(max > 0
     process.exit(2)
 }
 
+let builtCount = 0
+
 // One build. What the compiler found goes to the log file; what it printed comes back for the error places.
 function build(command) {
     writeFileSync(log, '')
@@ -56,7 +64,10 @@ function build(command) {
         env: { ...process.env, CRUST_LANG: 'en', CRUST_AUTO_TYPES: String(max), CRUST_AUTO_TYPES_LOG: log, LD_LIBRARY_PATH: '' },
         maxBuffer: 1 << 30,
     })
-    return { ok: run.status === 0, printed: `${run.stdout || ''}\n${run.stderr || ''}` }
+    const printed = `${run.stdout || ''}\n${run.stderr || ''}`
+    // --keep <folder>: what each build printed is kept there, to look into why types went back to auto
+    if (keep) writeFileSync(join(keep, `build-${String(++builtCount).padStart(2, '0')}.txt`), printed)
+    return { ok: run.status === 0, printed }
 }
 
 // What the log holds: the types to write, a file at a time, and the long types that have no typedef.
@@ -88,17 +99,28 @@ function written(before, edits) {
 }
 const lineOf = (buffer, at) => buffer.subarray(0, at).toString('utf8').split('\n').length
 
-// The places the errors of a failed build point at: "  --> path:line:column" under an error.
+// The places the errors of a failed build show: the file after "-->" (or ":::") and every source line printed
+// under it ("123 | code"). An error about a closure, say, points at the call and shows the parameter two lines
+// down: both lines count. One entry an error: { path, line (the one after "-->"), lines (all shown) }.
 function errorPlaces(printed) {
     const places = []
-    let inError = false
+    let now = null
     for (const line of printed.split('\n')) {
-        if (/^error/.test(line)) inError = true
-        else if (/^(warning|note|help)/.test(line)) inError = false
-        const at = inError && line.match(/^\s*-->\s+(.+?):(\d+):\d+\s*$/)
-        if (at) places.push({ path: at[1], line: Number(at[2]) })
+        if (/^(error|warning|note|help)/.test(line)) {
+            now = null
+            if (/^error/.test(line)) {
+                now = { files: [] }
+                places.push(now)
+            }
+            continue
+        }
+        if (!now) continue
+        const at = line.match(/^\s*(?:-->|:::)\s+(.+?):(\d+):\d+\s*$/)
+        if (at) now.files.push({ path: at[1], line: Number(at[2]), lines: new Set([Number(at[2])]) })
+        const shown = line.match(/^\s*(\d+)\s+\|/)
+        if (shown && now.files.length > 0) now.files[now.files.length - 1].lines.add(Number(shown[1]))
     }
-    return places
+    return places.flatMap(error => error.files)
 }
 
 // The first errors of a failed build, for the person to read.
@@ -139,16 +161,30 @@ function work({ name, command }) {
             break
         }
         let undone = 0
+        const by = [0, 0, 0, 0]
         for (const place of errorPlaces(again.printed)) {
             for (const [file, one] of state) {
                 if (file !== place.path && !file.endsWith(`/${place.path.replace(/^\.\//, '')}`)) continue
-                const kept = one.edits.filter(edit => edit.line !== place.line)
-                const gone = kept.length < one.edits.length ? one.edits.length - kept.length : one.edits.length
-                one.edits = kept.length < one.edits.length ? kept : []
-                undone += gone
+                // The types on the lines the error shows go back. With none there: the ones a few lines around,
+                // then the ones further up (the error is most likely about a name made before it), then the file.
+                const far = edit => Math.abs(edit.line - place.line)
+                const steps = [
+                    edit => place.lines.has(edit.line),
+                    edit => far(edit) <= CLOSE,
+                    edit => edit.line < place.line && far(edit) <= NEAR,
+                    () => true,
+                ]
+                const step = steps.findIndex(test => one.edits.some(test))
+                if (step < 0) continue
+                const hit = one.edits.filter(steps[step])
+                one.edits = one.edits.filter(edit => !hit.includes(edit))
+                undone += hit.length
+                by[step] += hit.length
             }
         }
         for (const [file, one] of state) writeFileSync(file, written(one.before, one.edits))
+        // --keep: how each round went (on the lines shown, close by, further up, whole files)
+        if (keep) appendFileSync(join(keep, 'rounds.txt'), `round ${round + 1}: back ${undone} (shown ${by[0]}, close ${by[1]}, above ${by[2]}, file ${by[3]})\n`)
         if (undone === 0) break
     }
     if (!passed && !build(command).ok) {
