@@ -961,6 +961,9 @@ NodeId statement(&mut Parser parser) {
         // A macro may be named like a word of this language, require!(…): the ! says it is a macro.
         // 매크로 이름이 이 언어의 낱말과 같을 수 있다(require!(…)). ! 가 매크로라고 말한다.
         _ if isKindAt(parser, Kind::Identifier) && nextText(parser) == "!" => simple(parser),
+        // emit value; in a gen block: looked at before a function is (emit for_each(a, b) has a function's shape)
+        // gen 블록 안의 emit 값; 은 함수보다 먼저 본다(emit for_each(a, b) 는 함수와 모양이 같다)
+        "emit" if parser.gens > 0 && (nextText(parser) ~in [".", "=", "::", "!"]) => simple(parser),
         "{"      => labeledBlock(parser),
         "unsafe" => ((nextText(parser) == "{") => unsafeBlock(parser) else (isFunction(parser) => topLevel(parser) else simple(parser))),
         "require" => requireStatement(parser),
@@ -2794,6 +2797,9 @@ NodeId operand(&mut Parser parser, Token token) {
         Kind::Identifier if text == "async" && (nextText(parser) in ["{", "move"]) => asyncBlock(parser),
         Kind::Identifier if text == "gen" && (nextText(parser) in ["{", "move"]) => asyncBlock(parser),
         Kind::Identifier if text == "do" && nextText(parser) == "yeet" => yeet(parser),
+        // emit value where a value goes (an arm of a switch in a gen block): it hands the item out there too
+        // 값 자리의 emit 값(gen 블록 안 갈래): 거기서도 항목을 내놓는다
+        Kind::Identifier if text == "emit" && parser.gens > 0 && (nextText(parser) ~in [".", "=", "::", "!", ",", ")", ";"]) => jump(parser),
         Kind::Identifier if text == "switch" && nextText(parser) == "(" => switchAsValue(parser),
         Kind::Identifier if text == "match" => refusedMatch(parser, true),
         Kind::Punctuation if text in ["|", "||"] => barClosure(parser),

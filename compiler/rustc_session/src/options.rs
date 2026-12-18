@@ -2825,6 +2825,8 @@ options! {
         "the directory the NLL facts are dumped into (default: `nll-facts`)"),
     no_analysis: bool = (false, parse_no_value, [UNTRACKED],
         "parse and expand the source, but run no analysis"),
+    crs_typeck_only: bool = (false, parse_no_value, [UNTRACKED],
+        "CRust: check the types of every body (HIR, typeck), then stop: no MIR, borrow check, lints or output"),
     no_codegen: bool = (false, parse_no_value, [TRACKED_NO_CRATE_HASH],
         "run all passes except codegen; no output"),
     no_generate_arange_section: bool = (false, parse_no_value, [TRACKED],

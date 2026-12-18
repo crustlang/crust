@@ -3161,7 +3161,7 @@ impl<'a> Bridge<'a> {
     // Is the piece that starts at token `first` an item (use, mod, pub …) rather than a macro call?
     bool is_item(&self, usize first, usize last) {
         auto tokens = &self.state.tokens;
-        auto word = matches!(self.text(tokens[first]), "use" | "mod" | "pub" | "union" | "extern");
+        auto word = matches!(self.text(tokens[first]), "use" | "mod" | "pub" | "union" | "extern" | "macro");
         // name! { … }, std::thread_local! { … }, macro_rules! name { … }, or name!( … ); kept with
         // its ; (inside an impl)
         auto called = choose(self.bang_of(first, last)) {

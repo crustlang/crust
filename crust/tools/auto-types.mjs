@@ -25,7 +25,8 @@ const scratch = mkdtempSync(join(process.env.CRUST_TMP || tmpdir(), 'auto-types-
 
 // The fixes of one compile: each auto that can be written out, and the type to put there.
 function fixesOf(file) {
-    const run = spawnSync(rustc, ['--edition', '2024', '--error-format=json', '--emit=metadata', '-o', join(scratch, 'out'), file], {
+    // -Zcrs-typeck-only: the compiler stops once the types are known (no borrow check, no output file)
+    const run = spawnSync(rustc, ['--edition', '2024', '--error-format=json', '-Zcrs-typeck-only', '--out-dir', scratch, file], {
         encoding: 'utf8',
         env: { ...process.env, CRUST_LANG: 'en', CRUST_AUTO_TYPES: String(max), LD_LIBRARY_PATH: '' },
         maxBuffer: 1 << 28,

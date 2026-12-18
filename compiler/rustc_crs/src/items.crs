@@ -615,9 +615,34 @@ bool headIs(&Parser parser, &str word) {
 // A call with ( ) at the top of a script is a statement, println!("…"), so only these two shapes count.
 // 미리 본다: 항목 자리의 매크로 호출이 여기서 시작하는가? 스크립트 맨 위의 ( ) 호출은 문장이므로 이 두
 // 모양만 친다.
+// Where the ! of a macro call stands when a name or a path of names starts at the parser: name!, a::b::name!.
+// None when what stands there is no such call.
+// 파서 자리에서 이름이나 경로가 시작할 때 매크로 호출의 ! 가 있는 자리. 그런 호출이 아니면 None.
+Option<usize> bangAt(&Parser parser) {
+    mut usize at = parser.at;
+    mut Option<usize> found = None;
+    mut bool more = true;
+
+    while(more && at + 1 < parser.tokens.len() && parser.tokens[at].kind == Kind::Identifier) {
+        &str next = textOf(parser, parser.tokens[at + 1]);
+
+        if(next == "!") {
+            found = Some(at + 1);
+            more = false;
+        } else if(next == "::") {
+            at += 2;
+        } else {
+            more = false;
+        }
+    }
+
+    return(found);
+}
+
 pub bool isMacroItem(&Parser parser) {
-    bool called = isKindAt(parser, Kind::Identifier) && nextText(parser) == "!";
-    usize after = parser.at + 2;
+    require usize bang = bangAt(parser) else { return(false); }
+    bool called = true;
+    usize after = bang + 1;
     bool shaped = after < parser.tokens.len() && (textOf(parser, parser.tokens[after]) == "{" || parser.tokens[after].kind == Kind::Identifier);
 
     return(called && shaped);
@@ -629,8 +654,9 @@ pub bool isMacroItem(&Parser parser) {
 // 미리 본다: impl, trait, extern 블록 안의 name!( … ); 나 name![ … ];. (파일 맨 바깥에서는 스크립트가 그것으로
 // 출력할 수 있어서 문장으로 읽고, 실행할 문장이 없는 파일이면 다리가 항목으로 받는다.)
 pub bool isCalledMacro(&Parser parser) {
-    bool called = isKindAt(parser, Kind::Identifier) && nextText(parser) == "!";
-    usize after = parser.at + 2;
+    require usize bang = bangAt(parser) else { return(false); }
+    bool called = true;
+    usize after = bang + 1;
 
     return(called && after < parser.tokens.len() && (textOf(parser, parser.tokens[after]) in ["(", "["]));
 }
@@ -642,7 +668,8 @@ pub NodeId macroItem(&mut Parser parser) {
     usize first = parser.at;
     mut usize last = parser.at;
 
-    parser.at += 2;
+    // past the name (or the path) and its !
+    parser.at = bangAt(parser).map((usize bang) -> bang + 1).unwrap_or(parser.at + 2);
 
     if(isKindAt(parser, Kind::Identifier)) {
         parser.at++;

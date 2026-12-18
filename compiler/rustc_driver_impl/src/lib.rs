@@ -334,6 +334,14 @@ pub fn compiler_entrypoint(at_args: &[String], callbacks: &mut (dyn Callbacks + 
                 return None;
             }
 
+            // -Zcrs-typeck-only (CRust): the types of every body are worked out (collecting, well-formedness,
+            // coherence, typeck), and that is all. The tool that writes types in the place of auto needs no more,
+            // so it gets its answer sooner, and for code the borrow checker would still turn down.
+            if sess.opts.unstable_opts.crs_typeck_only {
+                rustc_hir_analysis::check_crate(tcx);
+                return None;
+            }
+
             rustc_interface::passes::full_analysis(tcx);
 
             if callbacks.after_analysis(compiler, tcx) == Compilation::Stop {
