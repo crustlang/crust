@@ -4,7 +4,7 @@
 
 void merge(&mut Vec<(u32, u32)> runs, u32 start, u32 end) {
     switch(runs.last_mut()) {
-        Some((&mut auto _from, &mut auto to)) if *to == start => { *to = end; }
+        Some((&mut u32 _from, &mut u32 to)) if *to == start => { *to = end; }
         _ => { runs.push((start, end)); }
     }
 }

@@ -12,7 +12,7 @@ String describe(bool first, &[&str] names) {
 
 u32 only(Option<&[u32]> found) {
     return(choose(found) {
-        Some([&auto one]) => *one,
+        Some([&u32 one]) => *one,
         _ => 0,
     });
 }

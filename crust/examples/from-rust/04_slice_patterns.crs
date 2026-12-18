@@ -5,8 +5,8 @@
 String ends(&[u32] list) {
     return(choose(list) {
         [] => String::from("empty"),
-        [&auto one] => format!("only {one}"),
-        [&auto first, .., &auto last] => format!("{first} .. {last}"),
+        [&u32 one] => format!("only {one}"),
+        [&u32 first, .., &u32 last] => format!("{first} .. {last}"),
     });
 }
 

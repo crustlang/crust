@@ -1257,6 +1257,22 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
         let place = ident.span.with_lo(at).with_hi(at);
         let mark = if mutbl.is_mut() { "&mut " } else { "&" };
         let ty = self.deeply_resolve_ignoring_regions_with_obligations(expected);
+        // The fix writes the type itself in the place of `auto`, `&String x`, so the reader sees what the name
+        // is (the user, 2026-12-18). A type that has no name to write (a closure, an impl, one not worked out
+        // yet) or that this language writes another way (an array, a function pointer) keeps `&auto x`.
+        let name = rustc_middle::ty::print::with_forced_trimmed_paths!(ty.to_string());
+        let named = !ty.has_infer()
+            && !ty.references_error()
+            && !["; ", "fn(", "{", "impl ", "!", "@"].iter().any(|part| name.contains(part));
+        let (place, fix, help) = if named {
+            (
+                ident.span.with_lo(at).with_hi(at + BytePos("auto".len() as u32)),
+                format!("{mark}{name}"),
+                "write the type",
+            )
+        } else {
+            (place, mark.to_string(), "write the reference")
+        };
         // A forced warning: -A warnings, --cap-lints and #![allow] leave it on.
         let forced = rustc_errors::Level::Warning(Some(rustc_errors::EmissionOverride::Forced {
             lint_id: None,
@@ -1269,12 +1285,7 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
             ),
         )
         .with_span(ident.span)
-        .with_span_suggestion_verbose(
-                place,
-            "write the reference",
-            mark,
-            Applicability::MachineApplicable,
-        )
+        .with_span_suggestion_verbose(place, help, fix, Applicability::MachineApplicable)
         .emit();
     }
 

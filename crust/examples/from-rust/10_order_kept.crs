@@ -24,7 +24,7 @@ void main() {
 
     auto report = (&[u32] list) ->
         choose(list) {
-            [&auto first, ..] if *first > 10 => {}
+            [&u32 first, ..] if *first > 10 => {}
             _ => println!("small or empty"),
         };
     report(&[20, 1]);

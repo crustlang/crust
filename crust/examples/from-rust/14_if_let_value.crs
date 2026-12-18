@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 &Path folder(&Option<PathBuf> given) {
     auto found = choose(()) {
         _ => {
-            with (Some(&auto dir) = given) {
+            with (Some(&PathBuf dir) = given) {
                 yield dir;
             } else { yield Path::new("."); }
         }

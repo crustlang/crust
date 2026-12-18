@@ -15,16 +15,16 @@ variant Shape {
 
 f64 area(&Shape shape) {
     return(choose(shape) {
-        Shape::Circle(&auto r) => 3.0 * r * r,
-        Shape::Rect { &auto w, &auto h } => w * h,
+        Shape::Circle(&f64 r) => 3.0 * r * r,
+        Shape::Rect { &f64 w, &f64 h } => w * h,
         Shape::Empty => 0.0,
     });
 }
 
 void describe(&Shape shape) {
     switch(shape) {
-        Shape::Circle(&auto r) => { println!("circle {r}"); }
-        Shape::Rect { &auto w, &auto h } => { println!("rect {w} x {h}"); }
+        Shape::Circle(&f64 r) => { println!("circle {r}"); }
+        Shape::Rect { &f64 w, &f64 h } => { println!("rect {w} x {h}"); }
         Shape::Empty => {}
     }
 }
