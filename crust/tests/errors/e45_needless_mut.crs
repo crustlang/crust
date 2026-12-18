@@ -1,0 +1,16 @@
+// error: 가변일 필요가 없습니다
+// fix: ----^^^^^^^^^^^
+// rustc's fix for a mut that is not needed takes the word mut off (the ---- under it) and leaves the type and
+// the name (the ^^^). A mut that belongs to the type, as in &mut u8, is not the one it means.
+// 필요 없는 mut 을 지우는 rustc 의 고침은 mut 낱말만 지우고(그 아래의 ----) 타입과 이름은 남긴다(^^^).
+// &mut u8 처럼 타입에 속한 mut 은 그 대상이 아니다.
+#![deny(unused_mut)]
+
+void main() {
+    mut Vec<u8> out = Vec::new();
+    mut u8 held = 1;
+    mut &mut u8 slot = &mut held;
+
+    *slot = 2;
+    println!("{} {}", out.len(), slot);
+}

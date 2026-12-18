@@ -1821,8 +1821,8 @@ impl<'a> Bridge<'a> {
                 auto taken = (*mutable && !self.retyped.borrow().contains(&id) => Mutability::Mut else Mutability::Not);
                 auto mode = (*byRef => BindingMode(ByRef::Yes(Pinnedness::Not, changing),
                     Mutability::Not) else BindingMode(ByRef::No, taken));
-                yield (PatKind::Ident(mode, ident,
-                    shape.map((auto found) -> self.pat(found))), ident.span);
+                auto place = (taken == Mutability::Mut => self.mutable_span(*name) else ident.span);
+                yield (PatKind::Ident(mode, ident, shape.map((auto found) -> self.pat(found))), place);
             }
             Node::PatternValue { &auto value } => choose(&self.state.nodes[*value]) {
                 Node::Leaf { &auto token } if token.kind == Kind::Identifier &&
@@ -3554,7 +3554,7 @@ impl<'a> Bridge<'a> {
                 auto pat = Box::new(ast::Pat {
                     id = DUMMY_NODE_ID,
                     kind,
-                    span = ident.span,
+                    span = (*mutable => self.mutable_span(*name) else ident.span),
                 });
                 auto ty = declared.map((auto found) -> self.ty(found));
                 auto kind = choose(value) {
@@ -3607,8 +3607,42 @@ impl<'a> Bridge<'a> {
         return(Box::new(ast::Pat {
             id = DUMMY_NODE_ID,
             kind = PatKind::Ident(mode, ident, None),
-            span = ident.span,
+            span = (mutable => self.mutable_span(name) else ident.span),
         }));
+    }
+
+    // The place of a name made with mut: from the word mut to the name, mut Vec<u8> out. rustc takes the first
+    // word of such a place for the mut (in Rust the place is `mut out`), and its fix for a mut that is not
+    // needed takes that word off. With the name alone as the place, the fix took the name off. A mut that
+    // belongs to the type (&mut T, *mut T, &'a mut T, &raw mut) is stepped over on the way back.
+    // mut 으로 만든 이름의 자리: mut 부터 이름까지. rustc 는 그 자리의 첫 낱말을 mut 으로 보고(Rust 에서는
+    // `mut out`), 필요 없는 mut 을 지우는 고침이 그 낱말을 지운다. 자리가 이름뿐이면 이름이 지워졌다.
+    // 타입에 속한 mut(&mut T, *mut T, &'a mut T, &raw mut)은 거슬러 가면서 건너뛴다.
+    Span mutable_span(&self, Token name) {
+        auto tokens = self.state.tokens;
+        mut usize at = tokens.partition_point((&Token token) -> token.start < name.start);
+        mut Span span = self.span(name);
+        mut bool looking = true;
+
+        while(looking && at > 0) {
+            at -= 1;
+
+            &str text = self.text(tokens[at]);
+
+            if(text in [";", "{", "}"]) {
+                looking = false;
+            } else if(text == "mut") {
+                bool typed = at > 0 && ((self.text(tokens[at - 1]) in ["&", "&&", "*", "raw"]) ||
+                    tokens[at - 1].kind == Kind::Lifetime);
+
+                if(typed == false) {
+                    span = self.span(tokens[at]).to(span);
+                    looking = false;
+                }
+            }
+        }
+
+        return(span);
     }
 
     // A type of ours as rustc's.
