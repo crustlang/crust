@@ -337,7 +337,7 @@ impl<'a> State<'a> {
         require auto text = comments.sm.span_to_snippet(span) else {
             return(false);
         }
-        self.word(text);
+        self.word(super::plain_raw_strings(&text));
         // The comments inside went out with the text: skip over them.
         while(Some(auto found) = self.comments.as_ref().and_then((auto c) ->
                     c.peek())) {

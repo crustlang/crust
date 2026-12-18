@@ -2291,7 +2291,10 @@ void stepOver(&mut Parser parser) {
 // a * b + c: + 는 * 가 오른쪽에 요구하는 것보다 약하므로 * 는 b 만 가져간다.
 pub NodeId expression(&mut Parser parser, u8 floor) {
     mut NodeId left = prefix(parser);
-    mut u8 power = powerAt(parser);
+    // make! { … } ends there, as in Rust: a & or a * after it starts the next statement.
+    // { } 로 감싼 매크로 호출은 Rust 처럼 거기서 끝난다. 뒤의 & 나 * 는 다음 문장의 시작이다.
+    bool braced = (parser.nodes[left] is Node::Verbatim { .. }) && parser.at > 0 && textOf(parser, parser.tokens[parser.at - 1]) == "}";
+    mut u8 power = braced => 0 else powerAt(parser);
 
     while(power != 0 && power >= floor) {
         Token operator = parser.tokens[parser.at];
@@ -2529,7 +2532,7 @@ NodeId member(&mut Parser parser, NodeId object) {
                 } else {
                     node = add(parser, Node::Field { object, name });
                 }
-            } else if(path && name.kind == Kind::Punctuation && textOf(parser, name) == "<") {
+            } else if(path && name.kind == Kind::Punctuation && (textOf(parser, name) in ["<", "<<"])) {
                 // ::<Type, …> after a path or a method: its generic arguments, text.parse::<u32>().
                 // 경로나 메서드 뒤의 ::<Type, …>: 그 제네릭 인자.
                 Vec<NodeId> arguments = typeList(parser, ">");
@@ -2647,10 +2650,18 @@ NodeId keptMacro(&mut Parser parser, usize first) {
         parser.at++;
     }
 
+    bool defines = textOf(parser, parser.tokens[first]) == "macro_rules";
+
     if(textAt(parser) in ["(", "[", "{"]) {
         last = skipGroup(parser);
     } else {
         report(parser, words("매크로 호출에는 ( 가 와야 합니다", "expected `(` after the macro name"));
+    }
+
+    // macro_rules! name( … ); : with ( ) or [ ] the ; belongs to the definition, which rustc reads whole.
+    // ( ) 나 [ ] 로 쓴 macro_rules! 는 ; 까지가 정의다. rustc 가 통째로 읽는다.
+    if(defines && isAt(parser, ";") && textOf(parser, parser.tokens[last]) != "}") {
+        last = parser.at;
     }
 
     return(add(parser, Node::Verbatim { first, last }));

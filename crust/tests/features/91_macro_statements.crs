@@ -1,0 +1,32 @@
+// expect: 1 2|4|3
+// A macro call in { } ends its statement, so a & that follows starts the next one (as in Rust), and
+// ::<<T as Trait>::Name> opens generic arguments with a qualified type.
+// { } 로 감싼 매크로 호출은 문장을 끝내니 뒤의 & 는 다음 문장의 시작이다(Rust 처럼).
+// ::<<T as Trait>::Name> 은 제네릭 인자를 한정 타입으로 연다.
+
+trait Sized2 {
+    typedef Size;
+}
+
+impl Sized2 for u8 {
+    typedef u32 Size;
+}
+
+usize width<T>() {
+    return(std::mem::size_of::<<u8 as Sized2>::Size>());
+}
+
+void main() {
+    macro_rules! make {
+        ($name:ident) => { struct $name {} };
+    }
+
+    make! { Rank }
+    &[u8] rpo = &[1];
+    make! { Other }
+    &[u8] two = &[2];
+    println!("{} {}", rpo.len(), two[0]);
+    println!("{}", width::<u8>());
+    usize size = std::mem::size_of::<(Rank, Other, u8[3])>();
+    println!("{size}");
+}
