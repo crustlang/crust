@@ -2664,11 +2664,12 @@ usize first_tail(&[ast::Stmt] stmts) {
     return(at);
 }
 
-// A value left without ; that has attributes in front of it, such as #[cfg(…)].
-// ; 없이 남은 값인데 앞에 #[cfg(…)] 같은 속성이 붙은 것.
+// A value left without ; that #[cfg(…)] picks. Only cfg makes one of several last values: a statement under
+// another attribute (#[allow(…)] if … { } else { }) is a statement, and what follows it still runs.
+// ; 없이 남은 값인데 #[cfg(…)] 로 고르는 것. 다른 속성(#[allow(…)])이 붙은 문장은 그냥 문장이고, 뒤의 코드도 돈다.
 bool marked_value(&ast::Stmt st) {
     bool found = choose(&st.kind) {
-        ast::StmtKind::Expr(&auto e) => !e.attrs.is_empty(),
+        ast::StmtKind::Expr(&auto e) => e.attrs.iter().any((auto attr) -> attr.has_name(rustc_span::sym::cfg)),
         _ => false,
     };
 
