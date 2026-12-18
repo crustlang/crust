@@ -6,11 +6,17 @@ endif
 syn case match
 
 " Words that steer the flow.
-syn keyword crustFlow       if else while for in loop break continue return switch choose yield goto is
+syn keyword crustFlow       if else while for in loop break continue return switch choose yield goto is try gen
+" emit value; is a word only in that place: elsewhere emit may be a plain name.
+syn match   crustFlow       "\<emit\ze\s\+[^=;,.)]"
 syn keyword crustTake       require catch
 " Words that say how a thing is kept or seen.
 syn keyword crustStorage    auto mut const static typedef pub ref extern unsafe async await move dyn impl where as
-syn keyword crustStructure  struct enum union trait mod use fn
+syn keyword crustStructure  struct enum variant union trait mod use fn
+" define name( … ), hygienic define, automatic trait: words only in front of what they belong to.
+syn match   crustStructure  "\<define\ze\s\+\h"
+syn match   crustStructure  "\<hygienic\ze\s\+define\>"
+syn match   crustStructure  "\<automatic\ze\s\+trait\>"
 syn keyword crustSelf       self Self super crate
 syn keyword crustBoolean    true false
 syn keyword crustConstant   None Some Ok Err
@@ -27,8 +33,15 @@ syn match   crustFunction   "\<\l\w*\ze\s*("
 syn match   crustFunction   "\<\l\w*\ze::<"
 syn match   crustMacro      "\<\w\+!\ze\s*[({\[]"
 syn match   crustMacro      "\<macro_rules!"
+" with ( … ) is a word only in front of its bracket: elsewhere with may be a plain name. It stands after the
+" rule for name( … ), since of two matches at one place Vim takes the later one.
+syn match   crustFlow       "\<with\ze\s*("
 
+" => picks one of several, -> flows on: (auto x) -> x + 1 is a closure, and its arrow is what tells it from a
+" plain ( ) at a glance. ~in is in turned over.
 syn match   crustArrow      "=>"
+syn match   crustClosure    "->"
+syn match   crustFlow       "\~\zein\>"
 syn match   crustPath       "::"
 syn match   crustLabel      "\(goto\s\+\)\@<=\l\w*"
 syn match   crustLabel      "}\s*\zs\l\w*\ze:\s*$"
@@ -63,6 +76,7 @@ hi def link crustType       Type
 hi def link crustFunction   Function
 hi def link crustMacro      Macro
 hi def link crustArrow      Operator
+hi def link crustClosure    Function
 hi def link crustPath       Delimiter
 hi def link crustLabel      Label
 hi def link crustLifetime   Special
@@ -96,6 +110,9 @@ function! s:LikeVim() abort
     for l:group in ['crustFlow', 'crustTake', 'crustArrow', 'crustLabel']
         call s:Bold(l:group, 'Statement')
     endfor
+
+    " The closure arrow takes the color of a function, in bold: a closure is a function written in place.
+    call s:Bold('crustClosure', 'Function')
 endfunction
 
 if has('nvim') && hlexists('@variable.parameter')
