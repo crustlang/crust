@@ -33,7 +33,7 @@ An Android app with a screen. No Java, no Gradle and no outside library: `src/he
   Android:
 
   ```
-  ./x build --stage 1 library --target x86_64-linux-android,aarch64-linux-android \
+  ./x build --stage 1 library --target x86_64-unknown-linux-gnu,x86_64-linux-android,aarch64-linux-android \
       --set build.android-ndk=<ndk> \
       --set target.x86_64-linux-android.ar=<ndk bin>/llvm-ar \
       --set target.x86_64-linux-android.cc=<ndk bin>/x86_64-linux-android24-clang \
@@ -42,6 +42,12 @@ An Android app with a screen. No Java, no Gradle and no outside library: `src/he
       --set target.aarch64-linux-android.cc=<ndk bin>/aarch64-linux-android24-clang \
       --set target.aarch64-linux-android.linker=<ndk bin>/aarch64-linux-android24-clang
   ```
+
+호스트 타깃(`x86_64-unknown-linux-gnu`)을 빼면 호스트용 표준 라이브러리가 사라져서 보통 프로그램이 빌드되지 않습니다.
+반대로 안드로이드 타깃 없이 다시 빌드하면 안드로이드용이 사라집니다. 셋을 함께 적습니다.
+
+Leave the host target out and the host's own standard library goes away, so plain programs stop building; build
+again without the Android targets and theirs go away. Name all three together.
 
 경로는 `build.sh` 맨 위에 있습니다 · The paths are at the top of `build.sh`.
 
