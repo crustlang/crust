@@ -1,7 +1,7 @@
 # Copy this to bootstrap.toml at the top of the repository, and set the two paths to the toolchain
 # unpacked from a release (the official Rust compiler cannot read the .crs files of compiler/rustc_crs,
-# compiler/rustc_lexer and compiler/rustc_parse). Use 0.1.2 or newer: the crust parser uses ~in (step 28) in its
-# own code, and rustc_lexer has attributes on the fields of a struct value (step 29).
+# compiler/rustc_lexer and compiler/rustc_parse). Use the newest release: the sources use forms that older
+# toolchains cannot read (main as of 2026-12-19 was built from a clean checkout with 0.2.0).
 profile = "compiler"
 change-id = "ignore"
 
