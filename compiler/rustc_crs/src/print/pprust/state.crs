@@ -2507,7 +2507,7 @@ impl<'a> State<'a> {
 
     void print_is_auto(&mut self, ast::IsAuto s) {
         switch(s) {
-            ast::IsAuto::Yes => { self.word_nbsp("auto"); }
+            ast::IsAuto::Yes => { self.word_nbsp("automatic"); }
             ast::IsAuto::No => {}
         }
     }

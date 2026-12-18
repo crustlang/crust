@@ -1,9 +1,9 @@
 // expect: byte|base|0 1 2|too big|7|3|8|8
 // Forms of Rust's experimental features that the compiler's own code uses, taken as Rust has them: default in
-// front of a function (specialization), gen blocks whose yield hands out the next item, do yeet, const impl,
+// front of a function (specialization), gen blocks whose emit hands out the next item, do yeet, const impl,
 // typedef Name; in an extern block (an extern type), safe functions in an unsafe extern block, and an
 // unsafe extern "C" function made inside a function.
-// 컴파일러 코드가 쓰는 Rust 실험 기능의 형태를 Rust 그대로 받는다: 함수 앞의 default, yield 가 다음 항목을 내는
+// 컴파일러 코드가 쓰는 Rust 실험 기능의 형태를 Rust 그대로 받는다: 함수 앞의 default, emit 이 다음 항목을 내는
 // gen 블록, do yeet, const impl, extern 블록 안의 typedef Name;, unsafe extern 블록의 safe 함수, 함수 안의 함수.
 
 #![feature(specialization, gen_blocks, yeet_expr, const_trait_impl, const_default, extern_types)]
@@ -52,7 +52,7 @@ void main() {
     auto counted = gen {
         mut u32 i = 0;
         while(i < 3) {
-            yield i;
+            emit i;
             i += 1;
         }
     };

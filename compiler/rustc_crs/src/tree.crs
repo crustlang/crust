@@ -97,7 +97,10 @@ pub variant Node {
     // first..=last, from the define to the last } ; the bridge writes each body as Rust and hands rustc a
     // macro_rules! (bridge.crs, define_item).
     // 본문이 CRust 인 매크로. define 부터 마지막 } 까지의 토큰. 다리가 본문을 Rust 로 써서 macro_rules! 로 넘긴다.
-    Define { usize first; usize last; },
+    // hygienic: hygienic define name(…) { … }, Rust's macro 2.0: the names in its body are looked up where the
+    // macro is written, not where it is used. first is the place of the word define.
+    // hygienic: Rust 의 macro 2.0. 본문의 이름을 매크로가 쓰인 곳이 아니라 정의된 곳에서 찾는다.
+    Define { Option<Token> public; bool hygienic; usize first; usize last; },
     // Attributes in front of an item, #[derive(Debug)]: each one is a Verbatim.
     // 항목 앞의 속성들. 하나하나가 Verbatim 이다.
     Attributed { Vec<NodeId> attributes; NodeId item; },
@@ -297,7 +300,10 @@ pub variant Node {
 
     // [pub] [unsafe] trait Name<…> [: Supertraits] [where …] { items }: what a type can promise to have.
     // 타입이 갖추겠다고 약속할 수 있는 것.
-    Trait { Option<Token> public; bool unchecked; Token name; Vec<NodeId> generics; Vec<NodeId> supers; Vec<NodeId> wheres; Vec<NodeId> items; },
+    // automatic: automatic trait Name { }, a trait every type has unless it says not (Rust's auto trait; auto
+    // is this language's word for "the compiler works the type out", so the trait gets the whole word).
+    // automatic: 따로 말하지 않으면 모든 타입이 갖는 트레이트(Rust 의 auto trait).
+    Trait { Option<Token> public; bool unchecked; bool automatic; Token name; Vec<NodeId> generics; Vec<NodeId> supers; Vec<NodeId> wheres; Vec<NodeId> items; },
     // typedef [bounds] Name[<…>] [where …]; in a trait: a type each impl names.
     // trait 안의 typedef: impl 마다 정하는 타입.
     TraitType { Vec<NodeId> bounds; Token name; Vec<NodeId> generics; Option<NodeId> fallback; Vec<NodeId> wheres; },

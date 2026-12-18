@@ -54,6 +54,9 @@ pub struct Parser<'a> {
     // yield there, and with return anywhere else.
     // 파서가 들어가 있는 choose 갈래 블록의 수. 블록 끝에 남은 값은 거기서는 yield, 다른 데서는 return 으로 낸다.
     pub usize           arms;
+    // How many gen blocks the parser is in: there emit value; hands out the next item (Rust's yield).
+    // 파서가 들어가 있는 gen 블록의 수. 거기서 emit 값; 은 다음 항목을 내놓는다(Rust 의 yield).
+    pub usize           gens;
     pub Vec<Node>       nodes;
     pub Vec<Problem>    problems;
 }
@@ -114,7 +117,7 @@ const Infix INFIX[35] = [
 // A parser at the first token, with nothing made yet.
 // 첫 토큰에 서 있고 아직 아무것도 만들지 않은 파서.
 pub Parser<'a> start<'a>(&'a str source, &'a [Token] tokens) {
-    return(Parser { source, tokens, at = 0, half = false, openHalf = false, noStruct = false, bare = false, arms = 0, nodes = Vec::new(), problems = Vec::new() });
+    return(Parser { source, tokens, at = 0, half = false, openHalf = false, noStruct = false, bare = false, arms = 0, gens = 0, nodes = Vec::new(), problems = Vec::new() });
 }
 
 // The text of a token: its bytes in the source.
@@ -429,6 +432,11 @@ NodeId attributedItem(&mut Parser parser, Vec<NodeId> marks) {
         "const"                 => (isFunction(parser) => function(parser) else (nextText(parser) == "impl" => implItem(parser) else constant(parser))),
         "impl"                  => (isFunction(parser) => function(parser) else implItem(parser)),
         "trait"                 => traitItem(parser),
+        "automatic"             => ((nextWordIs(parser, "trait")) => traitItem(parser) else otherItem(parser)),
+        // Rust's macro 2.0 written the Rust way is kept as written, as macro_rules! is; the CRust way is
+        // hygienic define.
+        // Rust 식으로 쓴 macro 2.0 은 macro_rules! 처럼 쓴 그대로 둔다. CRust 식은 hygienic define 이다.
+        "macro"                 => keptItem(parser),
         "extern"                => (isFunction(parser) => function(parser) else (isExternCrate(parser) => verbatimItem(parser) else externBlock(parser))),
         "union"                 => keptItem(parser),
         "unsafe"                => unsafeItem(parser),
@@ -475,17 +483,31 @@ NodeId unsafeItem(&mut Parser parser) {
     // unsafe extern "C" u32 doubled(…) 는 extern 블록이 아니라 함수다.
     return(choose(word) {
         "impl" => implItem(parser),
-        "trait" => traitItem(parser),
+        "trait" | "automatic" => traitItem(parser),
         "extern" if isFunction(parser) == false => externBlock(parser),
         _ => otherItem(parser),
     });
+}
+
+// Whether the word after the item's first word ([pub] word next) is `next`.
+// 항목 첫 단어 다음 단어가 next 인가.
+bool nextWordIs(&Parser parser, &str next) {
+    usize at = (isAt(parser, "pub") => afterPub(parser, parser.at) else parser.at) + 1;
+
+    return(at < parser.tokens.len() && textOf(parser, parser.tokens[at]) == next);
 }
 
 // Looks ahead: define name( or define name { , a macro whose bodies are CRust? define is a word only in this
 // shape, so a name define stays free to use.
 // 미리 본다: define 이름( 또는 define 이름 { 인가? define 은 이 모양에서만 낱말이라, define 이라는 이름은 그대로 쓸 수 있다.
 bool isDefine(&Parser parser) {
-    usize at = parser.at;
+    // [pub] [hygienic] define name
+    mut usize at = isAt(parser, "pub") => afterPub(parser, parser.at) else parser.at;
+
+    if(at < parser.tokens.len() && textOf(parser, parser.tokens[at]) == "hygienic") {
+        at++;
+    }
+
     bool word = at + 2 < parser.tokens.len() && textOf(parser, parser.tokens[at]) == "define" && parser.tokens[at + 1].kind == Kind::Identifier;
 
     return(word && (textOf(parser, parser.tokens[at + 2]) in ["(", "{"]));
@@ -495,6 +517,21 @@ bool isDefine(&Parser parser) {
 // bodies (bridge.crs, define_item). The parser is at define.
 // 여기서는 토큰으로 둔다. 본문은 다리가 읽는다. 파서는 define 에 서 있다.
 NodeId defineItem(&mut Parser parser) {
+    usize start = parser.at;
+    Option<Token> public = publicWord(parser);
+    bool hygienic = isAt(parser, "hygienic");
+
+    if(hygienic) {
+        parser.at++;
+    }
+
+    // A plain define is seen like macro_rules! (after it is written, or with #[macro_export]); only a hygienic
+    // one is an item with a place of its own that pub can open.
+    // 그냥 define 은 macro_rules! 처럼 보인다. pub 은 hygienic define 에만 붙는다.
+    if(public.is_some() && hygienic == false) {
+        reportFix(parser, start, parser.at, words("pub 은 hygienic define 에만 붙습니다", "pub goes only on a hygienic define"), words("define 은 쓴 자리 뒤에서 보입니다. 밖으로 내보내려면 #[macro_export] 를 씁니다", "a define is seen after the place it is written; #[macro_export] hands it out"), None);
+    }
+
     usize first = parser.at;
 
     parser.at += 2;
@@ -509,7 +546,7 @@ NodeId defineItem(&mut Parser parser) {
 
     usize last = skipGroup(parser);
 
-    return(add(parser, Node::Define { first, last }));
+    return(add(parser, Node::Define { public, hygienic, first, last }));
 }
 
 // A function, a macro call at the place of an item, or (in a script) a statement.
@@ -759,7 +796,17 @@ NodeId asyncBlock(&mut Parser parser) {
         parser.at++;
     }
 
+    bool generates = textOf(parser, keyword) == "gen";
+
+    if(generates) {
+        parser.gens++;
+    }
+
     NodeId inside = block(parser);
+
+    if(generates) {
+        parser.gens--;
+    }
 
     return(add(parser, Node::AsyncBlock { keyword, moving, block = inside }));
 }
@@ -929,7 +976,7 @@ NodeId statement(&mut Parser parser) {
         // Items inside a function, as in Rust: they are seen only in this block.
         // 함수 안의 항목. 이 블록 안에서만 보인다.
         "const"  => ((nextText(parser) == "{") => simple(parser) else topLevel(parser)),
-        "static" | "use" | "struct" | "variant" | "enum" | "typedef" | "impl" | "trait" | "mod" => topLevel(parser),
+        "static" | "use" | "struct" | "variant" | "enum" | "typedef" | "impl" | "trait" | "mod" | "macro" => topLevel(parser),
         "#"      => attributedStatement(parser),
         _        => (isFunction(parser) => topLevel(parser) else simple(parser)),
     });
@@ -942,6 +989,9 @@ NodeId simple(&mut Parser parser) {
     usize first = parser.at;
     NodeId found = choose(textAt(parser)) {
         "return" | "break" | "continue" | "yield" => jump(parser),
+        // emit is a word only inside a gen block; anywhere else it is a name like any other
+        // emit 은 gen 블록 안에서만 낱말이다. 다른 곳에서는 여느 이름이다.
+        "emit" if parser.gens > 0 && (nextText(parser) ~in [".", "=", "::", "!"]) => jump(parser),
         "goto" => gotoStatement(parser),
         _ => unpackOr(parser),
     };
@@ -962,7 +1012,7 @@ NodeId simple(&mut Parser parser) {
 // A value at the end of a block with no ; after it: not a jump, not a declaration.
 // 블록 끝에 ; 없이 남은 값: 점프도 선언도 아닌 것.
 bool isTail(&Parser parser, usize first, NodeId found) {
-    bool jump = textOf(parser, parser.tokens[first]) in ["return", "break", "continue", "yield", "goto"];
+    bool jump = textOf(parser, parser.tokens[first]) in ["return", "break", "continue", "yield", "goto", "emit"];
     bool declared = parser.nodes[found] is Node::Declaration { .. } || parser.nodes[found] is Node::Unpack { .. };
 
     return(jump == false && declared == false);
@@ -1480,7 +1530,7 @@ NodeId jump(&mut Parser parser) {
 
     parser.at++;
 
-    if((textOf(parser, keyword) in ["return", "yield"]) && isAt(parser, ";") == false) {
+    if((textOf(parser, keyword) in ["return", "yield", "emit"]) && isAt(parser, ";") == false) {
         value = Some(expression(parser, ABOVE_ASSIGNMENT));
     }
 

@@ -1,0 +1,46 @@
+// expect: true|25 7|small 1,big 20,small 3|9
+// Three words for Rust's forms whose own words mean something else here. automatic trait is Rust's auto trait
+// (auto is this language's "the compiler works the type out"). hygienic define is Rust's macro 2.0: a define whose
+// names are looked up where it is written. emit hands out the next item of a gen block (Rust's yield), so yield
+// keeps its one job, the value of a choose arm, inside a gen block too.
+// Rust 의 낱말이 여기서는 다른 뜻이라 따로 정한 세 낱말. automatic trait 는 auto trait, hygienic define 은 macro 2.0,
+// emit 은 gen 블록에서 다음 항목을 내놓는다. yield 는 gen 블록 안에서도 choose 갈래의 값만 낸다.
+
+#![feature(auto_traits, decl_macro, gen_blocks)]
+
+automatic trait Plain {}
+
+bool is_plain<Plain T>(&T _value) {
+    return(true);
+}
+
+hygienic define square($x:expr) {
+    $x * $x
+}
+
+pub hygienic define pick {
+    (first $a:expr, $b:expr) => { $a };
+    (second $a:expr, $b:expr) => { $b }
+}
+
+void main() {
+    println!("{}", is_plain(&3u8));
+    println!("{} {}", square!(2 + 3), pick!(second 1, 7));
+
+    auto sized = gen {
+        for(u32 n in [1, 20, 3]) {
+            String said = choose(n > 9) {
+                true => {
+                    yield format!("big {n}");
+                }
+                false => format!("small {n}"),
+            };
+            emit said;
+        }
+    };
+    Vec<String> all = sized.collect();
+    println!("{}", all.join(","));
+
+    u32 emit = 4;
+    println!("{}", emit + 5);
+}

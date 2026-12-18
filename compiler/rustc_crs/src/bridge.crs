@@ -915,19 +915,24 @@ impl<'a> Bridge<'a> {
 
     // [pub] [unsafe] trait Name<…> [: Supers] [where …] { items }
     Box<ast::Item> trait_item(&self, NodeId id) {
-        (auto public, auto unchecked, auto name, auto generics, auto supers, auto wheres, auto items) = choose(&self.state.nodes[id]) { Node::Trait {
+        (auto public, auto unchecked, auto automatic, auto name, auto generics, auto supers, auto wheres, auto items) = choose(&self.state.nodes[id]) { Node::Trait {
             &auto public,
             &auto unchecked,
+            &auto automatic,
             &auto name,
             &auto generics,
             &auto supers,
             &auto wheres,
             &auto items
-            } => (public, unchecked, name, generics, supers, wheres, items), _ => {
+            } => (public, unchecked, automatic, name, generics, supers, wheres, items), _ => {
             self.psess.dcx().fatal("this is not a trait");
         } };
         auto ident = self.ident(*name);
         auto span = ident.span;
+        // automatic trait  ->  auto trait (the feature gate is told, as rustc's parser does)
+        if(*automatic) {
+        self.psess.gated_spans.gate(sym::auto_traits, span);
+    }
         auto made = ast::Trait {
                 impl_restriction = ast::ImplRestriction {
                     kind = ast::RestrictionKind::Unrestricted,
@@ -935,7 +940,7 @@ impl<'a> Bridge<'a> {
                 },
                 constness = ast::Const::No,
                 safety = (*unchecked => Safety::Unsafe(span.shrink_to_lo()) else Safety::Default),
-                is_auto = ast::IsAuto::No,
+                is_auto = (*automatic => ast::IsAuto::Yes else ast::IsAuto::No),
                 ident,
                 generics = self.generics(generics, wheres, span),
                 bounds = supers.iter().map((auto found) ->
@@ -3212,8 +3217,8 @@ impl<'a> Bridge<'a> {
     // rustc 의 macro_rules! 로, 토큰은 쓴 그대로, crs 표시를 단다. 펼칠 때 rustc 는 그 토큰을 제 파서가 아니라 우리
     // 파서에게 넘긴다(read_fragment). 화살표 없는 갈래 하나는 여기서 => 를 넣는다.
     Box<ast::Item> define_item(&self, NodeId id) {
-        (usize first, usize last) = choose(&self.state.nodes[id]) {
-                    Node::Define { &auto first, &auto last } => (*first, *last),
+        (auto public, bool hygienic, usize first, usize last) = choose(&self.state.nodes[id]) {
+                    Node::Define { &auto public, &auto hygienic, &auto first, &auto last } => (public, *hygienic, *first, *last),
                     _ => { self.psess.dcx().fatal("this is not a define"); }
                 };
         auto tokens = &self.state.tokens;
@@ -3228,20 +3233,32 @@ impl<'a> Bridge<'a> {
         } else {
             arms.extend(self.piece_stream(tokens[open].end, tokens[last].start).iter().cloned());
         }
+        // hygienic define is rustc's macro 2.0, whose arms are parted by commas: the ; written between the arms
+        // of a define becomes a comma.
+        // hygienic define 은 rustc 의 macro 2.0 이고 갈래를 쉼표로 가른다. 갈래 사이의 ; 는 쉼표가 된다.
+        if(hygienic) {
+            arms = arms.into_iter().map((TokenTree tree) -> choose(&tree) {
+                            TokenTree::Token(&auto found, &auto spacing) if found.kind == token::TokenKind::Semi => TokenTree::Token(token::Token::new(token::TokenKind::Comma, found.span), *spacing),
+                            _ => tree,
+                        }).collect();
+        }
 
         auto span = self.span(tokens[first]).to(self.span(tokens[last]));
+        if(hygienic) {
+            self.psess.gated_spans.gate(sym::decl_macro, span);
+        }
         auto body = Box::new(ast::DelimArgs {
                     dspan = DelimSpan::from_single(span),
                     delim = token::Delimiter::Brace,
                     tokens = TokenStream::new(arms),
                 });
-        auto made = ast::MacroDef { body, macro_rules = true, crs = true, eii_declaration = None };
+        auto made = ast::MacroDef { body, macro_rules = hygienic == false, crs = true, eii_declaration = None };
 
         return(Box::new(ast::Item {
                     attrs = AttrVec::new(),
                     id = DUMMY_NODE_ID,
                     span,
-                    vis = Visibility { kind = VisibilityKind::Inherited, span = span.shrink_to_lo() },
+                    vis = self.visibility(public, span.shrink_to_lo()),
                     kind = ItemKind::MacroDef(self.ident(tokens[first + 1]), made),
                     tokens = None,
                 }));
@@ -4344,6 +4361,9 @@ impl<'a> Bridge<'a> {
                     auto kind = choose(self.text(*keyword)) {
                                 "return" => ExprKind::Ret(value.map((auto found) ->
                                             self.expr(self.unwrapped(found)))),
+                                // emit value; in a gen block hands out the next item: Rust's yield
+                                "emit" => ExprKind::Yield(ast::YieldKind::Prefix(value.map((auto found) ->
+                                            self.expr(self.unwrapped(found))))),
                                 "yield" if self.labels.borrow().is_empty() && self.closures.get() > 0 => ExprKind::Yield(ast::YieldKind::Prefix(value.map((auto found) ->
                                             self.expr(self.unwrapped(found))))),
                                 "yield" => {
@@ -4431,9 +4451,9 @@ impl<'a> Bridge<'a> {
                     auto labels = self.labels.replace(Vec::new());
                     auto label_used = self.label_used.replace(Vec::new());
                     auto loops = self.loops.replace(Vec::new());
-                    self.closures.set(self.closures.get() + 1);
+                    // In a gen block emit hands out the next item; yield keeps its one job, the value of a choose arm.
+                    // gen 블록에서는 emit 이 항목을 내놓고, yield 는 갈래 값만 낸다.
                     auto block = self.block(*block);
-                    self.closures.set(self.closures.get() - 1);
                     self.labels.replace(labels);
                     self.label_used.replace(label_used);
                     self.loops.replace(loops);

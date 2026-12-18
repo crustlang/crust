@@ -656,7 +656,14 @@ impl<'a> State<'a> {
             auto ib = self.ibox(0);
             self.sink = Some(crs::Sink::Return);
             auto outer = std::mem::replace(&mut self.value_fn, false);
-            self.print_block_with_attrs(blk, attrs, cb, ib);
+            // In a gen block Rust's own yield is emit; the yields this printer makes for arm values stay yield.
+            // The real ones are marked first (as the postfix form, which no source here uses).
+            // gen 블록 안의 Rust yield 는 emit 이다. 먼저 표시해 둔다.
+            mut auto marked = (**blk).clone();
+            if(!matches!(kind, ast::CoroutineKind::Async)) {
+                rustc_ast::mut_visit::MutVisitor::visit_block(&mut crs::GenYields {}, &mut marked);
+            }
+            self.print_block_with_attrs(&marked, attrs, cb, ib);
             self.value_fn = outer;
         }
             ast::ExprKind::Await(&auto expr,
@@ -875,11 +882,10 @@ impl<'a> State<'a> {
             self.print_expr(expr, fixup.rightmost_subexpression());
         }
         }
+            // a gen block's yield, marked by GenYields
             ast::ExprKind::Yield(YieldKind::Postfix(&auto e)) => {
-            self.print_expr_cond_paren(e,
-                e.precedence() < ExprPrecedence::Unambiguous,
-                fixup.leftmost_subexpression_with_dot());
-            self.word(".yield");
+            self.word_nbsp("emit");
+            self.print_expr(e, fixup.rightmost_subexpression());
         }
             ast::ExprKind::Try(&auto e) => {
             self.print_expr_cond_paren(e,

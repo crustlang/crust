@@ -422,6 +422,13 @@ pub NodeId traitItem(&mut Parser parser) {
         parser.at++;
     }
 
+    // automatic trait Name { }: Rust's auto trait
+    bool automatic = isAt(parser, "automatic");
+
+    if(automatic) {
+        parser.at++;
+    }
+
     parser.at++;
 
     Token name = expectName(parser);
@@ -447,7 +454,7 @@ pub NodeId traitItem(&mut Parser parser) {
         Vec<NodeId> wheres = whereClause(parser);
         Vec<NodeId> items = innerItems(parser, true);
 
-        found = add(parser, Node::Trait { public, unchecked, name, generics, supers, wheres, items });
+        found = add(parser, Node::Trait { public, unchecked, automatic, name, generics, supers, wheres, items });
     }
 
     return(found);

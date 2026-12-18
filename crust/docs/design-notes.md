@@ -2037,8 +2037,29 @@ rustc 의 파서처럼 알린다(`psess.gated_spans`).
   곳이라, 바깥 choose 갈래의 yield 나 break 가 안으로 이어지지 않는다.
 - `typedef Name;`은 C 의 불완전 타입(`typedef struct Foo Foo;`)처럼 크기를 모르는 타입이다.
 - 함수 안의 `unsafe extern "C" i32 f(…) { … }`도 함수로 읽는다(전에는 unsafe 로 시작하는 문장을 식으로 읽었다).
-- 아직 안 정한 것: `unsafe auto trait`(auto 가 "타입은 컴파일러가 정한다"와 뜻이 둘이 된다), `macro` 2.0(define 과
-  hygiene 이 다르다). 형님 몫이다. 시험 89.
+- 시험 89.
+
+### 10.5.3 Rust 낱말이 여기서는 다른 뜻인 세 가지 [구현, 2026-12-18]
+
+| Rust | CRust | 왜 |
+|---|---|---|
+| `auto trait Send {}` | `automatic trait Send {}` | `auto` 는 "타입은 컴파일러가 정한다"는 선언 표시다. 낱말 하나에 일 하나. |
+| `macro name($x:expr) { … }` (macro 2.0) | `hygienic define name($x:expr) { … }` | 매크로는 `define` 하나로 모으고, 앞에 붙는 말로 종류를 가른다. |
+| gen 블록의 `yield 값` | `emit 값;` | `yield` 는 choose 갈래의 값을 내는 낱말이다. |
+
+형님이 정했다(2026-12-18, 표로: "auto trait → automatic trait, macro_rules! → define, macro 2.0 → hygienic define",
+yield 는 "좀 난감하긴 하군" 뒤에 emit 으로).
+
+- **`automatic trait`**: `[pub] [unsafe] automatic trait Name { }`. rustc 의 `IsAuto::Yes` 로 내리고 `auto_traits` 게이트를 알린다.
+- **`hygienic define`**: `[pub] hygienic define name(…) { … }` 또는 갈래 여럿 `{ (…) => { … }; … }`. `define` 과 같은 길로
+  가되 `macro_rules = false`(rustc 의 macro 2.0)이고, 본문은 CRust 다. `pub` 은 hygienic define 에만 붙는다(그냥 define 은
+  macro_rules! 처럼 쓴 자리 뒤에서 보인다). 갈래 사이의 `;` 는 rustc 가 원하는 쉼표로 바꿔 넘긴다. `decl_macro` 게이트.
+  `hygienic` 은 `define` 앞에서만 낱말이다.
+- **Rust 식 `macro` 는 쓴 그대로 받는다**: `pub macro name(…) { … }` 은 `macro_rules!` 처럼 rustc 가 읽는다(본문이 Rust).
+  변환기는 매크로 정의를 옮기지 않고 그대로 두기 때문이다. CRust 로 새로 쓸 때는 `hygienic define` 이다.
+- **`emit`**: gen 블록 안에서만 낱말이고(`emit 값;`), 밖에서는 여느 이름이다(`u32 emit = 4;`). rustc 의 yield 로 내린다.
+  gen 블록 안에 choose 가 있어도 `yield` 는 갈래의 값, `emit` 은 항목으로 갈린다. 변환기는 gen 블록 안의 Rust
+  `yield` 를 `emit` 으로 쓴다. 시험 94.
 
 ### 10.6 define: 본문이 CRust인 매크로 [구현, 2026-12-18]
 

@@ -2209,6 +2209,27 @@ impl<'a> State<'a> {
     }
 }
 
+/// Marks the yields of a gen block (not those of a closure or a gen block inside it) as the postfix form, which
+/// the printer writes emit value.
+/// gen 블록의 yield 를 표시한다(안쪽 클로저나 gen 블록의 것은 빼고). 출력할 때 emit 값 이 된다.
+pub(crate) struct GenYields {}
+
+impl rustc_ast::mut_visit::MutVisitor for GenYields {
+    void visit_expr(&mut self, &mut ast::Expr e) {
+        switch(&e.kind) {
+            ast::ExprKind::Closure(..) | ast::ExprKind::Gen(..) => { return; }
+            _ => {}
+        }
+        rustc_ast::mut_visit::walk_expr(self, e);
+        auto span = e.span;
+        auto value = choose(&e.kind) {
+                    ast::ExprKind::Yield(ast::YieldKind::Prefix(&auto value)) => value.clone(),
+                    _ => { return; }
+                };
+        e.kind = ast::ExprKind::Yield(ast::YieldKind::Postfix(value.unwrap_or_else(() -> Box::new(made(ast::ExprKind::Tup(thin_vec::ThinVec::new()), span)))));
+    }
+}
+
 /// Turns the breaks that give the loop its value into a value set where it goes, then a plain break.
 /// loop 에 값을 주는 break 를 "값을 넣고 그냥 break" 로 바꾼다.
 struct ValueBreaks {
