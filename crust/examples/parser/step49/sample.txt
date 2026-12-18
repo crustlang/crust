@@ -1,0 +1,17 @@
+automatic trait Plain { }
+
+hygienic define twice($x:expr) { $x + $x }
+
+void main() {
+    auto evens = gen {
+        for(u32 n in 0..10) { emit n * 2; }
+    };
+
+    switch(n) {
+        ..0 => { below(); }
+        10.. => { above(); }
+        _ => { }
+    }
+
+    Token![,] comma = next();
+}

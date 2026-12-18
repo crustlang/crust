@@ -1,0 +1,7 @@
+void main() {
+    switch(&kind) { Kind::Name(&auto name) => { use(name); } _ => { } }
+    for(*(u32 a, u32 b) in pairs.iter()) { use(a + b); }
+    require &auto first = &list.first else { return; }
+    with (Some(&mut auto slot) = map.get_mut(key)) { *slot += 1; }
+    for(&(u32 a, u32 b) in pairs.iter()) { use(a + b); }
+}

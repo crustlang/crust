@@ -1,0 +1,10 @@
+void main() {
+    u8[4] magic = header();
+    u8[3][4] grid = rows();
+    &u8[4] four = refs();
+    &(u8[4]) whole = &magic;
+    switch(done) { Ok(void) => { } Err(auto e) => { say(e); } }
+    [u8; 4] old = header();
+}
+
+u8 first(u8 buf[16]) { return(buf[0]); }

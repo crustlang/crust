@@ -136,7 +136,7 @@ PATH=/path/to/crust-toolchain/bin:$PATH bash crust/tests/run.sh   # the language
 | place | what is there |
 |---|---|
 | `compiler/rustc_crs` | the parser, the bridge to rustc's tree (`bridge.crs`), the converter's printer and crustfmt, all `.crs` |
-| `crust/examples` | examples to read first (a tour of every form, a Korean initial-consonant search, a tokio server), the same programs in three styles (procedural, object oriented, functional), Rust and its converted pair side by side (`from-rust`), an Android app, and the parser itself step by step, from a bare lexer (step 1) to step 42 |
+| `crust/examples` | examples to read first (a tour of every form, a Korean initial-consonant search, a tokio server), the same programs in three styles (procedural, object oriented, functional), Rust and its converted pair side by side (`from-rust`), an Android app, and the parser itself step by step, from a bare lexer (step 1) to the one in the compiler (step 50) |
 | `crust/tests` | the language tests: programs and their output, and errors with the fix they must suggest |
 | `crust/docs` | design notes, in Korean, kept from the start (when CRust was still a macro) |
 | `crust/macros` | helper macros the tests use (`xprintln!` and friends) |
@@ -198,7 +198,7 @@ Debian 13, Fedora 40 이후)에서 돕니다. Rust처럼 C 링커(`cc`)가 필�
 
 처음 읽을 것은 `crust/examples`입니다. 모든 형태를 보여 주는 둘러보기, 한글 초성 검색, tokio 서버, 같은 프로그램을
 세 가지 스타일(절차, 객체, 함수)로 쓴 예제, Rust 와 변환한 CRust 를 나란히 둔 예제(`from-rust`), 안드로이드 앱이
-있고, CRust의 파서를 렉서만 있던 1단계부터 42단계까지 단계별로 남겨 두었습니다.
+있고, CRust의 파서를 렉서만 있던 1단계부터 컴파일러 안에 든 50단계까지 단계별로 남겨 두었습니다.
 
 설계 기록(`crust/docs/design-notes.md`)은 CRust가 아직 매크로이던 때부터 적은 것이라 지금과 다른 이야기도 들어 있습니다.
 

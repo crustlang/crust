@@ -3,6 +3,12 @@
 // before const or mut.
 // 파서 38단계: C 와 일할 때 쓰는 Rust 형태를 Rust 처럼 읽는다: c"text"(끝에 0 이 붙은 문자열), &raw const v 와
 // &raw mut v(참조를 거치지 않는 raw 포인터). raw 는 const 나 mut 앞에서만 키워드다.
+// The tree keeps the places of its tokens (the keyword of a form, the open and close of a bracket) for the
+// compiler: the bridge makes rustc's spans from them. This step on its own only prints the tree, so rustc would
+// call them dead code.
+// 트리는 토큰의 자리(형태의 키워드, 괄호의 열고 닫는 곳)를 담는다. 컴파일러에서는 브리지가 그것으로 rustc 의
+// span 을 만든다. 이 단계만으로는 트리를 찍기만 해서 rustc 가 쓰지 않는 코드라고 한다.
+#![allow(dead_code)]
 mod generics;
 mod items;
 mod lexer;

@@ -1,0 +1,5 @@
+void main() {
+    while(at != start, Some(Cell before) = came_from[at]) { at = before; }
+    while(Some(auto line) = lines.next(), line.is_empty() == false, Some(auto word) = first(line)) { use(word); }
+    while(ready) { step(); }
+}

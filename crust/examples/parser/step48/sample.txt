@@ -1,0 +1,7 @@
+void main() {
+    u8 buf[16] = {0};
+    auto bytes = (u8[16]){255};
+    auto make = (usize n) -> {n, 2};
+    send({0u8, 16});
+    send((u8[4]){0});
+}

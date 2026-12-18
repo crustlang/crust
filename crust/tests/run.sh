@@ -3,6 +3,8 @@
 #   features/NN_name.crs  (and ../examples/*.crs, ../examples/{procedural,object_oriented,functional}/<theme>/*.crs) first line "// expect: a|b|c": compiled, run, and its output lines compared
 #   errors/eNN_name.crs   first line "// error: word": the compiler must stop, its first error naming the word;
 #                         a second line "// fix: text" asks for that text in the fix it suggests
+#   ../examples/parser/stepNN   the parser as it stood at each step: it must build with no warning at all and
+#                         read its own sample.txt (the examples are the evidence, so they stay clean)
 #   fmt/NN_name.crs       crustfmt must lay it out as NN_name.expected.crs; the hand-written files must already be laid out
 # The rustc is $RUSTC, or the fork's latest build when it is not set:
 #   bash tests/run.sh                                  the fork just built
@@ -49,6 +51,24 @@ for file in "${HERE}"/features/*.crs "${HERE}"/../examples/*.crs "${HERE}"/../ex
         echo "ok   ${name}"
     else
         echo "DIFF ${name}: want [${want}] got [${got}]"
+    fi
+done
+
+# The parser, step by step (examples/parser): every step builds with today's compiler, with no warning, and runs
+# on its own sample.txt. Warnings are not hidden here: a warning in an example is a failure.
+# 단계별 파서 예제. 단계마다 지금 컴파일러로 경고 없이 빌드되고 제 sample.txt 를 읽어야 한다. 여기서는 경고를
+# 숨기지 않는다. 예제의 경고는 실패다.
+for step in "${HERE}"/../examples/parser/step*/; do
+    name="parser-$(basename "${step}")"
+    if ! (cd "${step}" && "${RUSTC}" --edition 2024 --extern "xen_macros=${LIB}" src/main.crs -o "${OUT}/${name}") > "${OUT}/${name}.log" 2>&1; then
+        first="$(grep -m1 -E '^error' -A2 "${OUT}/${name}.log" | tr '\n' ' ' | tr -s ' ' | cut -c1-150)"
+        echo "FAIL ${name}: ${first}"
+    elif [ -s "${OUT}/${name}.log" ]; then
+        echo "WARN ${name}: $(grep -c -E '^warning' "${OUT}/${name}.log") warnings, first: $(grep -m1 -E '^warning' "${OUT}/${name}.log" | cut -c1-110)"
+    elif ! (cd "${step}" && timeout 5 "${OUT}/${name}" > "${OUT}/${name}.out" 2>&1); then
+        echo "FAIL ${name}: it did not run on its sample.txt"
+    else
+        echo "ok   ${name}"
     fi
 done
 

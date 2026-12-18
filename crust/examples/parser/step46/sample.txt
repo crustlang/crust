@@ -1,0 +1,10 @@
+define square($x:expr) { $x * $x }
+
+define sum {
+    ($a:expr) => { $a };
+    ($a:expr, $b:expr) => { $a + $b };
+}
+
+void main() {
+    println!("{}", square!(3) + sum!(1, 2));
+}

@@ -1,6 +1,12 @@
 // The parser, step 29: a field of a struct value may carry attributes, as in Rust:
 // Cursor { chars = input.chars(), #[cfg(debug_assertions)] prev = EOF_CHAR }. rustc_lexer needs it.
 // 파서 29단계: 구조체 값의 필드에 속성을 붙일 수 있다(Rust 와 같다). rustc_lexer 가 쓴다.
+// The tree keeps the places of its tokens (the keyword of a form, the open and close of a bracket) for the
+// compiler: the bridge makes rustc's spans from them. This step on its own only prints the tree, so rustc would
+// call them dead code.
+// 트리는 토큰의 자리(형태의 키워드, 괄호의 열고 닫는 곳)를 담는다. 컴파일러에서는 브리지가 그것으로 rustc 의
+// span 을 만든다. 이 단계만으로는 트리를 찍기만 해서 rustc 가 쓰지 않는 코드라고 한다.
+#![allow(dead_code)]
 mod generics;
 mod items;
 mod lexer;

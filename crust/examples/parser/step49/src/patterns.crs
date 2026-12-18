@@ -1,0 +1,563 @@
+// Patterns: the shapes in the arms of switch and choose, and after is.
+// 패턴: switch 와 choose 의 갈래, 그리고 is 뒤에 오는 모양.
+//
+//   pattern()    one shape, or several joined by |               (모양 하나, 또는 | 로 이은 여럿)
+//   single()     one shape; the first token picks the reader      (모양 하나. 첫 토큰이 읽을 함수를 고른다)
+//   binding()    [ref] [mut] (Type | auto) name [@ shape]         (여기서 생기는 이름)
+//   valueOf()    a literal, or a range of them: b'0'..=b'9'       (리터럴, 또는 그 범위)
+//   pathShape()  None, Kind::Num(…), Node::Leaf { … }            (경로로 시작하는 모양)
+//   [ … ]        [auto first, .., auto last]                      (배열이나 슬라이스를 푼다)
+//
+// A name is made in a pattern only where a type or auto marks it, as everywhere else. A name with no
+// mark is something that is there already (None, LIMIT), held up against the value.
+// 패턴에서도 이름은 다른 곳처럼 타입이나 auto 가 표시한 자리에서만 생긴다. 표시 없는 이름은 이미 있는
+// 것(None, LIMIT)이고, 값과 견준다.
+use crate::parser::{add, arrayType, current, expect, expectName, isAt, isBareName, isKindAt, nextText, report, reportFix, skipGroup, sourceOf, textAt, textOf, words, Parser};
+use crate::token::{Kind, Token};
+use crate::tree::{Node, NodeId};
+use crate::types::{isBinding, typeNode, typeList};
+
+// The pattern in the head of a for or a while, and in a declaration. Every name in it carries its own mark:
+// (auto a, auto b), Some(auto item). One auto in front for all of them, auto (a, b), is an error: the fix puts
+// an auto on each plain name. The pattern is read on all the same.
+// for 와 while 의 머리, 그리고 선언에서의 패턴. 안의 이름마다 제 표시가 붙는다. 앞의 auto 하나로 전부를 덮는
+// auto (a, b) 는 에러이고, 고친 모양은 표시 없는 이름마다 auto 를 붙인다. 패턴은 그래도 끝까지 읽는다.
+pub NodeId headPattern(&mut Parser parser) {
+    bool whole = isAt(parser, "auto") && isBinding(parser) == false;
+    usize first = parser.at;
+
+    if(whole) {
+        parser.at++;
+        parser.bare = true;
+    }
+
+    NodeId found = pattern(parser);
+
+    parser.bare = false;
+
+    if(whole) {
+        usize last = parser.at - 1;
+
+        reportFix(parser, first, last, words("auto 하나로 여러 이름을 만들지 않습니다. 이름마다 제 표시를 붙입니다", "one auto does not make several names: each name carries its own mark"), words("(auto a, auto b), Some(auto item) 처럼 씁니다", "write (auto a, auto b), Some(auto item)"), Some(eachMarked(parser, first + 1, last + 1)));
+    }
+
+    return(found);
+}
+
+// Tokens start..end as written, with auto in front of each plain name they make.
+// start..end 토큰을 쓴 그대로, 표시 없는 이름마다 앞에 auto 를 붙여서.
+String eachMarked(&Parser parser, usize start, usize end) {
+    mut String found = String::new();
+
+    for(usize at in start..end) {
+        Token token = parser.tokens[at];
+
+        if(at > start) {
+            found.push_str(&parser.source[parser.tokens[at - 1].end..token.start]);
+        }
+
+        if(isBareName(parser, at, start, end)) {
+            found.push_str("auto ");
+        }
+
+        found.push_str(textOf(parser, token));
+    }
+
+    return(found);
+}
+
+// One shape, or several joined by | : 0 | b'\'' | b'\n'.
+// 모양 하나, 또는 | 로 이은 여럿.
+pub NodeId pattern(&mut Parser parser) {
+    NodeId first = single(parser);
+    mut Vec<NodeId> items = Vec::new();
+
+    items.push(first);
+
+    while(isAt(parser, "|")) {
+        parser.at++;
+        items.push(single(parser));
+    }
+
+    return((items.len() == 1) => first else add(parser, Node::PatternOr { items }));
+}
+
+// Does the shape make a new name anywhere in it?
+// 모양 안 어딘가에서 새 이름이 생기는가?
+pub bool hasBinding(&Parser parser, NodeId id) {
+    return(choose(&parser.nodes[id]) {
+        Node::PatternBinding { .. } => true,
+        Node::PatternTuple { &auto items, .. } => items.iter().any((&NodeId item) -> hasBinding(parser, *item)),
+        Node::PatternSlice { &auto items } => items.iter().any((&NodeId item) -> hasBinding(parser, *item)),
+        Node::PatternOr { &auto items } => items.iter().any((&NodeId item) -> hasBinding(parser, *item)),
+        Node::PatternStruct { &auto fields, .. } => fields.iter().any((&NodeId field) -> hasBinding(parser, *field)),
+        Node::PatternField { &auto pattern, .. } => hasBinding(parser, *pattern),
+        Node::PatternReference { &auto inner, .. } => hasBinding(parser, *inner),
+        _ => false,
+    });
+}
+
+// One shape. The first token picks the reader.
+// 모양 하나. 첫 토큰이 읽을 함수를 고른다.
+pub NodeId single(&mut Parser parser) {
+    NodeId found;
+
+    if(isBinding(parser)) {
+        found = binding(parser);
+    } else if(parser.bare && (textAt(parser) in ["mut", "ref"])) {
+        found = bareBinding(parser);
+    } else if(isAt(parser, "void")) {
+        // Ok(void): the empty value, as void is written for it elsewhere; Rust's ().
+        // 빈 값. 다른 자리에서처럼 void 로 쓴다. Rust 의 ().
+        parser.at++;
+        found = add(parser, Node::PatternTuple { path = None, items = Vec::new() });
+    } else if(isAt(parser, "_")) {
+        Token token = parser.tokens[parser.at];
+
+        parser.at++;
+        found = add(parser, Node::PatternWild { token });
+    } else if(isAt(parser, "*")) {
+        found = derefShape(parser);
+    } else if(isAt(parser, "&") || isAt(parser, "&&")) {
+        // & in a pattern builds a reference type (&auto x, &String x); taking a reference apart is written
+        // with *. An & with a shape after it is an error, and the fix writes the *.
+        // 패턴의 & 는 참조 타입을 만든다. 참조를 푸는 것은 * 로 쓴다. 뒤에 모양이 오는 & 는 에러이고, 고치는 법이 * 로 쓴다.
+        bool twice = isAt(parser, "&&");
+        usize ampersand = parser.at;
+
+        parser.at++;
+
+        bool mutable = isAt(parser, "mut");
+
+        if(mutable) {
+            reportFix(parser, ampersand, parser.at, words("가변 참조를 푸는 패턴은 없습니다", "there is no pattern that takes a mutable reference apart"),
+                words("가변 참조를 이름으로 받은 뒤(&mut auto r) 역참조(*r)나 필드(r.0)로 씁니다", "take the mutable reference by name (&mut auto r), then use *r or its fields (r.0)"), None);
+            parser.at++;
+        } else {
+            reportFix(parser, ampersand, ampersand, words("참조를 푸는 패턴은 * 로 씁니다", "a pattern that takes a reference apart is written with *"),
+                words("& 는 참조 타입을 만듭니다(&auto x, &String x)", "& builds a reference type (&auto x, &String x)"), Some(String::from(twice => "**" else "*")));
+        }
+
+        NodeId inner = single(parser);
+        NodeId reference = add(parser, Node::PatternReference { mutable, inner });
+
+        found = twice => add(parser, Node::PatternReference { mutable = false, inner = reference }) else reference;
+    } else if(isAt(parser, "..=") || (isAt(parser, "..") && nextText(parser) ~in [",", ")", "]", "}", "|"])) {
+        // ..=9 or ..9: a range with no start. A .. that something other than a range end follows stands
+        // for the rest, as in (auto first, ..).
+        // 시작이 없는 범위. 범위 끝이 아닌 것이 뒤따르는 .. 는 (auto first, ..) 처럼 나머지를 뜻한다.
+        Token operator = parser.tokens[parser.at];
+
+        parser.at++;
+
+        NodeId to = literal(parser);
+        NodeId range = add(parser, Node::OpenRange { from = None, operator, to = Some(to) });
+
+        found = add(parser, Node::PatternValue { value = range });
+    } else if(isAt(parser, "..")) {
+        Token token = parser.tokens[parser.at];
+
+        parser.at++;
+        found = add(parser, Node::PatternRest { token });
+    } else if(isAt(parser, "[")) {
+        // [auto first, .., auto last]: an array or a slice taken apart, item by item.
+        // 배열이나 슬라이스를 원소마다 푼다.
+        Vec<NodeId> items = patternList(parser, "]");
+
+        found = add(parser, Node::PatternSlice { items });
+    } else if(isAt(parser, "(")) {
+        Vec<NodeId> items = patternList(parser, ")");
+        bool trailing = textOf(parser, parser.tokens[parser.at - 2]) == ",";
+
+        // (shape) only groups, as in Rust: &(mut n). A tuple of one is written (shape,).
+        // (모양) 은 Rust 처럼 묶기만 한다. 원소 하나짜리 튜플은 (모양,) 으로 쓴다.
+        found = (items.len() == 1 && trailing == false) => items[0] else add(parser, Node::PatternTuple { path = None, items });
+    } else if(isKindAt(parser, Kind::Identifier)) {
+        found = pathShape(parser);
+    } else {
+        found = valueOf(parser);
+    }
+
+    return(found);
+}
+
+// ref or mut on a plain name after a whole auto: auto (mut a, b). The name has no mark of its own then,
+// so it is an error, and the fix gives it one: auto (mut auto a, b). It is read on as that binding.
+// 통째로 붙은 auto 뒤의 표시 없는 이름에 붙은 ref 나 mut. 그러면 이름에 제 표시가 없으니 에러이고, 고친
+// 모양은 표시를 붙인다. 파서는 그 이름으로 읽고 이어 간다.
+NodeId bareBinding(&mut Parser parser) {
+    usize first = parser.at;
+    bool byRef = isAt(parser, "ref");
+    mut Option<NodeId> shape = None;
+
+    if(byRef) {
+        parser.at++;
+    }
+
+    bool mutable = isAt(parser, "mut");
+
+    if(mutable) {
+        parser.at++;
+    }
+
+    usize at = parser.at;
+    Token name = expectName(parser);
+    String fix = format!("{} auto {}", sourceOf(parser, first, at - 1), textOf(parser, name));
+
+    reportFix(parser, first, at, words("mut 이나 ref 가 붙는 이름에는 제 표시를 붙입니다 (pattern binding)", "a name with mut or ref takes a mark of its own"), words("`mut auto 이름`이나 `mut 타입 이름`으로 씁니다", "write `mut auto name` or `mut Type name`"), Some(fix));
+
+    if(isAt(parser, "@")) {
+        parser.at++;
+        shape = Some(single(parser));
+    }
+
+    return(add(parser, Node::PatternBinding { byRef, mutable, declared = None, name, shape }));
+}
+
+// [ref] [mut] (Type | auto) name [@ shape]. isBinding() has looked ahead, so the name is there.
+// isBinding() 이 미리 봐 두었으므로 이름이 있다.
+NodeId binding(&mut Parser parser) {
+    bool byRef = isAt(parser, "ref");
+    mut Option<NodeId> declared = None;
+    mut Option<NodeId> shape = None;
+
+    if(byRef) {
+        parser.at++;
+    }
+
+    bool mutable = isAt(parser, "mut");
+
+    if(mutable) {
+        parser.at++;
+    }
+
+    if(isAt(parser, "auto")) {
+        parser.at++;
+    } else if(isAt(parser, "&") || isAt(parser, "&&")) {
+        declared = Some(referenceToAuto(parser).unwrap_or_else(() -> typeNode(parser)));
+    } else {
+        declared = Some(typeNode(parser));
+    }
+
+    // Type _ takes the value and gives it no name.
+    // Type _ 는 값을 받되 이름을 붙이지 않는다.
+    Token name = isAt(parser, "_") => parser.tokens[parser.at] else expectName(parser);
+
+    if(textOf(parser, name) == "_") {
+        parser.at++;
+    }
+
+    // for((usize i, &u8 row[4]) in …): sizes after the name belong to the type, as in a declaration.
+    // 이름 뒤의 크기는 선언에서처럼 타입의 것이다.
+    if(isAt(parser, "[")) {
+        require NodeId found = declared { declared = Some(arrayType(parser, found)); }
+    }
+
+    // u32 small @ 1..=9: the name takes the whole value, and what follows @ says what shape it must have.
+    // 이름이 값 전체를 받고, @ 뒤가 그 값이 가져야 할 모양을 말한다.
+    if(isAt(parser, "@")) {
+        parser.at++;
+        shape = Some(single(parser));
+    }
+
+    return(add(parser, Node::PatternBinding { byRef, mutable, declared, name, shape }));
+}
+
+// *(u32 d, &str w), *auto x, *[auto a, ..]: a shared reference taken apart; what follows the * is the shape
+// of what it points at (as C's int *p says that *p is an int). The parser is at the *. There is no such
+// pattern for a mutable reference: *mut is an error.
+// 공유 참조를 푼다. * 뒤는 참조가 가리키는 것의 모양이다(C 의 int *p 가 *p 는 int 라고 말하듯). 파서는 * 에 서 있다.
+// 가변 참조를 푸는 패턴은 없다: *mut 는 에러다.
+NodeId derefShape(&mut Parser parser) {
+    usize star = parser.at;
+
+    parser.at++;
+
+    if(isAt(parser, "mut")) {
+        reportFix(parser, star, parser.at, words("가변 참조를 푸는 패턴은 없습니다", "there is no pattern that takes a mutable reference apart"),
+            words("가변 참조를 이름으로 받은 뒤(&mut auto r) 역참조(*r)나 필드(r.0)로 씁니다", "take the mutable reference by name (&mut auto r), then use *r or its fields (r.0)"), None);
+        parser.at++;
+    }
+
+    NodeId inner = single(parser);
+
+    return(add(parser, Node::PatternReference { mutable = false, inner }));
+}
+
+// &auto x, &mut auto x, &'a auto x: a name whose type is a reference to what auto works out; the parser is at
+// the first &. None when no auto follows the & marks (nothing is read then).
+// 타입이 참조인 이름(auto 가 가리키는 쪽을 알아낸다). 파서는 첫 & 에 서 있다. & 뒤에 auto 가 없으면 None.
+Option<NodeId> referenceToAuto(&mut Parser parser) {
+    usize start = parser.at;
+    mut Vec<(Token, Option<Token>, bool)> marks = Vec::new();
+    mut Option<NodeId> found = None;
+
+    while(isAt(parser, "&") || isAt(parser, "&&")) {
+        Token ampersand = parser.tokens[parser.at];
+        bool twice = isAt(parser, "&&");
+        mut Option<Token> lifetime = None;
+
+        parser.at++;
+
+        if(isKindAt(parser, Kind::Lifetime)) {
+            lifetime = Some(parser.tokens[parser.at]);
+            parser.at++;
+        }
+
+        bool mutable = isAt(parser, "mut");
+
+        if(mutable) {
+            parser.at++;
+        }
+
+        if(twice) {
+            marks.push((ampersand, None, false));
+        }
+
+        marks.push((ampersand, lifetime, mutable));
+    }
+
+    if(isAt(parser, "auto")) {
+        mut NodeId ty = add(parser, Node::TypeInfer { token = parser.tokens[parser.at] });
+
+        parser.at++;
+
+        for((Token ampersand, Option<Token> lifetime, bool mutable) in marks.into_iter().rev()) {
+            ty = add(parser, Node::TypeReference { ampersand, lifetime, mutable, inner = ty });
+        }
+
+        found = Some(ty);
+    } else {
+        parser.at = start;
+    }
+
+    return(found);
+}
+
+// A literal (maybe with - in front), or a range of literals: b'0'..=b'9', -5..0.
+// 리터럴(앞에 - 가 붙을 수 있다), 또는 리터럴의 범위.
+NodeId valueOf(&mut Parser parser) {
+    NodeId first = literal(parser);
+    NodeId value = rangeAfter(parser, first);
+
+    return(add(parser, Node::PatternValue { value }));
+}
+
+// The rest of a range after its first end, when a .. or ..= stands there: 1..=9, b'a'..LAST, and 1.. with no
+// end (Rust's half-open range). With neither, the value comes back as it is.
+// 첫 끝 뒤에 .. 나 ..= 가 서 있으면 범위의 나머지. 1.. 처럼 끝이 없을 수도 있다(Rust 의 반쯤 열린 범위).
+// 둘 다 없으면 값을 그대로 돌려준다.
+NodeId rangeAfter(&mut Parser parser, NodeId value) {
+    mut NodeId found = value;
+
+    if(textAt(parser) in ["..=", ".."]) {
+        Token operator = parser.tokens[parser.at];
+
+        parser.at++;
+
+        if(textOf(parser, operator) == ".." && rangeEndsHere(parser)) {
+            found = add(parser, Node::OpenRange { from = Some(value), operator, to = None });
+        } else {
+            NodeId right = literal(parser);
+
+            found = add(parser, Node::Binary { operator, left = value, right });
+        }
+    }
+
+    return(found);
+}
+
+// Whether no end of a range stands at the parser, only what follows a pattern.
+// 파서 자리에 범위의 끝이 없고, 패턴 뒤에 오는 것만 있는가.
+bool rangeEndsHere(&Parser parser) {
+    return(parser.at >= parser.tokens.len() || (textAt(parser) in [")", ",", "]", "}", "=>", "|", "=", "if"]));
+}
+
+// One literal, or a name standing for a constant (the end of a range: b'a'..=LAST).
+// 리터럴 하나, 또는 상수를 가리키는 이름(범위의 끝 자리).
+NodeId literal(&mut Parser parser) {
+    NodeId found;
+
+    if(isAt(parser, "-")) {
+        Token operator = parser.tokens[parser.at];
+
+        parser.at++;
+
+        NodeId operand = literal(parser);
+
+        found = add(parser, Node::Prefix { operator, operand });
+    } else {
+        Token token = current(parser).unwrap_or(parser.tokens[parser.tokens.len() - 1]);
+
+        if(current(parser).is_some()) {
+            parser.at++;
+        } else {
+            report(parser, words("패턴이 와야 합니다", "expected a pattern"));
+        }
+
+        found = add(parser, Node::Leaf { token });
+    }
+
+    return(found);
+}
+
+// A shape that starts with a path: None, LIMIT, Kind::Num(…), Node::Leaf { … }, Kind::A..=Kind::B.
+// A plain name with no mark is something that is there already; a small first letter means the
+// writer most likely meant a new name, and forgot the mark. After a whole auto (parser.bare) such a
+// name is a new one.
+// 경로로 시작하는 모양. 표시 없는 이름은 이미 있는 것이다. 첫 글자가 소문자이면 새 이름을 뜻하고 표시를
+// 빠뜨렸을 가능성이 크다. 통째로 붙은 auto 뒤(parser.bare)에서는 그런 이름이 새 이름이다.
+NodeId pathShape(&mut Parser parser) {
+    usize start = parser.at;
+    Token first = parser.tokens[parser.at];
+    mut NodeId path = add(parser, Node::Leaf { token = first });
+    mut bool long = false;
+    NodeId found;
+
+    parser.at++;
+
+    while(isAt(parser, "::")) {
+        parser.at++;
+
+        // ty::OutlivesClause::<_, _>(auto a, auto b): generic arguments in the path of a shape.
+        // 모양의 경로에 붙은 제네릭 인자.
+        if(isAt(parser, "<") || isAt(parser, "<<")) {
+            Vec<NodeId> arguments = typeList(parser, ">");
+
+            path = add(parser, Node::Generic { object = path, arguments });
+        } else {
+            Token name = expectName(parser);
+
+            path = add(parser, Node::Path { object = path, name });
+        }
+
+        long = true;
+    }
+
+    if(isAt(parser, "!") && (nextText(parser) in ["(", "[", "{"])) {
+        // err_ub!(…): a macro that stands for a pattern, kept as written.
+        // 패턴 자리의 매크로. 쓴 그대로 둔다.
+        parser.at++;
+
+        usize last = skipGroup(parser);
+
+        found = add(parser, Node::Verbatim { first = start, last });
+    } else if(isAt(parser, "(")) {
+        Vec<NodeId> items = patternList(parser, ")");
+
+        found = add(parser, Node::PatternTuple { path = Some(path), items });
+    } else if(isAt(parser, "{")) {
+        found = structShape(parser, path);
+    } else {
+        &str text = textOf(parser, first);
+        // _unused is a name too, as a small first letter is.
+        // _unused 도 소문자로 시작하는 이름처럼 이름이다.
+        char lead = text.chars().next().unwrap_or('A');
+        bool small = long == false && text ~in ["true", "false"] && ((lead in ['a'..='z']) || lead == '_');
+
+        if(small && parser.bare) {
+            found = add(parser, Node::PatternBinding { byRef = false, mutable = false, declared = None, name = first, shape = None });
+        } else {
+            if(small) {
+                reportFix(parser, parser.at - 1, parser.at - 1, words("패턴에서 생기는 이름(pattern binding)은 선언합니다", "a name made in a pattern must be declared"), words("`타입 이름`이나 `auto 이름`으로 씁니다", "write `Type name` or `auto name`"), Some(format!("auto {text}")));
+            }
+
+            NodeId value = rangeAfter(parser, path);
+
+            found = add(parser, Node::PatternValue { value });
+        }
+    }
+
+    return(found);
+}
+
+// Path { name = pattern, Type name, auto name, .. }: the parser is at the { .
+// 구조체 모양. 파서는 { 에 서 있다.
+NodeId structShape(&mut Parser parser, NodeId path) {
+    mut Vec<NodeId> fields = Vec::new();
+    mut bool rest = false;
+    mut bool more = true;
+
+    parser.at++;
+
+    while(more && parser.at < parser.tokens.len() && isAt(parser, "}") == false) {
+        if(isAt(parser, "..")) {
+            parser.at++;
+            rest = true;
+        } else {
+            fields.push(structField(parser));
+        }
+
+        if(isAt(parser, ",")) {
+            parser.at++;
+        } else {
+            more = false;
+        }
+    }
+
+    expect(parser, "}");
+
+    return(add(parser, Node::PatternStruct { path, fields, rest }));
+}
+
+// name = pattern, or a binding that takes the field's own name: auto token, Point from.
+// name = pattern, 또는 필드 이름 그대로 받는 바인딩.
+NodeId structField(&mut Parser parser) {
+    NodeId found;
+
+    if(isBinding(parser)) {
+        NodeId bound = binding(parser);
+        Token name = choose(&parser.nodes[bound]) {
+            Node::PatternBinding { &auto name, .. } => *name,
+            _ => parser.tokens[parser.at - 1],
+        };
+
+        found = add(parser, Node::PatternField { name, pattern = bound, shorthand = true });
+    } else if(parser.bare && (nextText(parser) in [",", "}"])) {
+        // Point { x, y = top } after a whole auto or a parameter's type: x takes the field's own name.
+        // 통째로 붙은 auto 나 매개변수 타입 뒤의 Point { x, y = top }: x 는 필드 이름 그대로 받는다.
+        Token name = expectName(parser);
+        NodeId bound = add(parser, Node::PatternBinding { byRef = false, mutable = false, declared = None, name, shape = None });
+
+        found = add(parser, Node::PatternField { name, pattern = bound, shorthand = true });
+    } else {
+        Token name = expectName(parser);
+
+        expect(parser, "=");
+
+        NodeId inner = pattern(parser);
+
+        found = add(parser, Node::PatternField { name, pattern = inner, shorthand = false });
+    }
+
+    return(found);
+}
+
+// ( pattern, pattern, … ): the parser is at the ( .
+// 파서는 ( 에 서 있다.
+Vec<NodeId> patternList(&mut Parser parser, &str close) {
+    mut Vec<NodeId> items = Vec::new();
+    mut bool more = true;
+
+    parser.at++;
+
+    while(more && parser.at < parser.tokens.len() && isAt(parser, close) == false) {
+        usize before = parser.at;
+
+        items.push(pattern(parser));
+
+        if(isAt(parser, ",")) {
+            parser.at++;
+        } else {
+            more = false;
+        }
+
+        if(parser.at == before) {
+            parser.at++;
+        }
+    }
+
+    expect(parser, close);
+
+    return(items);
+}

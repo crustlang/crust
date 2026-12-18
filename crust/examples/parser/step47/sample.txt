@@ -1,0 +1,16 @@
+void main() {
+    while(auto parent = up[at], parent != at) { at = parent; }
+
+    switch(text) {
+        auto word if (Ok(u32 n) = word.parse(), n > 3) => { use(n); }
+        _ => { }
+    }
+
+    String said = choose(found) {
+        Some(auto n) => {
+            if(n == 0) { goto arm(String::from("zero")); }
+            yield String::from("some");
+        } arm:
+        None => String::from("none"),
+    };
+}

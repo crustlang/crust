@@ -3,6 +3,12 @@
 // auto (mut auto a, b), and a plain mut a there is an error with that fix.
 // 파서 25단계: 패턴의 (모양) 은 타입의 (타입) 처럼 묶기만 한다. 통째 auto 안에서도 mut 이나 ref 가 붙는
 // 이름은 제 표시를 단다(auto (mut auto a, b)). 표시 없는 mut a 는 그렇게 고치라는 에러다.
+// The tree keeps the places of its tokens (the keyword of a form, the open and close of a bracket) for the
+// compiler: the bridge makes rustc's spans from them. This step on its own only prints the tree, so rustc would
+// call them dead code.
+// 트리는 토큰의 자리(형태의 키워드, 괄호의 열고 닫는 곳)를 담는다. 컴파일러에서는 브리지가 그것으로 rustc 의
+// span 을 만든다. 이 단계만으로는 트리를 찍기만 해서 rustc 가 쓰지 않는 코드라고 한다.
+#![allow(dead_code)]
 mod generics;
 mod items;
 mod lexer;

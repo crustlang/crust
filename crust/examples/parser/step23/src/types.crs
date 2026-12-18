@@ -274,7 +274,7 @@ Option<Look> skipPlainType(&Parser parser, Look look) {
 Option<Look> skipQualified(&Parser parser, Look start) {
     mut Look look = past(start);
     mut usize depth = 1;
-    mut bool open = (textIn(parser, start) == "<<" && start.half == false);
+    bool open = (textIn(parser, start) == "<<" && start.half == false);
 
     if(open) {
         // << with nothing opened before it: both halves open here, <<A as B>::C as D>::E.

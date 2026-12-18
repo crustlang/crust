@@ -240,10 +240,12 @@ lexer (`compiler/rustc_lexer`, written over into crust) is object oriented.
 ## The parser, step by step · 파서, 단계별로
 
 CRust's own parser, kept as it stood at the end of each step. Every step is a crate that builds with today's
-compiler and prints what it read from its `sample.txt`: `cd parser/step04 && cargo +crust run`. Step 37 is the
-parser inside the compiler (`compiler/rustc_crs`), less its bridge to rustc.
+compiler and prints what it read from its `sample.txt`: `cd parser/step04 && cargo +crust run`. Step 50 is the
+parser inside the compiler (`compiler/rustc_crs`), less its bridge to rustc. The language tests build every step
+and take a warning in one as a failure.
 CRust 의 파서를 단계마다 끝난 모습 그대로 남겼습니다. 단계마다 지금 컴파일러로 빌드되는 크레이트이고, 제
-`sample.txt`를 읽은 결과를 찍습니다. 42단계가 컴파일러 안(`compiler/rustc_crs`)에 들어 있는 파서입니다.
+`sample.txt`를 읽은 결과를 찍습니다. 50단계가 컴파일러 안(`compiler/rustc_crs`)에 들어 있는 파서입니다. 언어 시험이
+단계마다 빌드하고, 경고가 하나라도 나면 실패로 칩니다.
 
 | step | added | 더한 것 |
 |---|---|---|
@@ -289,3 +291,11 @@ CRust 의 파서를 단계마다 끝난 모습 그대로 남겼습니다. 단계
 | 40 | with that may not be there: with (Some(auto x) = v, x > 0) { … } else { … }, catch(E e) for a Result; Rust's if let, so what the test made is let go before else | 잡히지 않을 수 있는 with: else 와 catch. Rust 의 if let 이라 검사의 임시값은 else 전에 놓인다 |
 | 41 | a branch of cond => a else b may be a block that gives its value with yield: n == 0 => Box::new([]) else { …; yield all; }; it is rustc's If with block branches | => … else 의 갈래는 yield 로 값을 내는 블록이어도 된다. rustc 의 If 와 블록 갈래 그대로 |
 | 42 | Rust corners the compiler's own code uses: typedef Result = void; (a type in a trait used when an impl names none), try { …; yield v; }, use<> on an impl type, for<'a> keeps its place | 컴파일러 코드가 쓰는 Rust 의 구석: trait 의 기본 타입, try 블록, use<>, for<'a> 의 자리 |
+| 43 | array types where a type stands, T[N] with the size after the type as C writes it (& and * bind first, &(u8[4]) is a reference to an array); [T; N] is an error with a fix; void as the empty pattern | 타입 자리의 배열 타입 T[N], 크기는 C 처럼 타입 뒤; [T; N] 은 오류; 빈 패턴 void |
+| 44 | references in patterns, one rule each: &auto x holds a reference, * takes a shared one apart (*(u32 a, u32 b)), no pattern takes a mutable one apart; the old &(…) pattern is an error whose fix writes * | 패턴의 참조 규칙: &auto x 는 참조를 담고, * 는 공유 참조를 풀고, 가변 참조를 푸는 패턴은 없다 |
+| 45 | while with patterns and conditions in any place, tried in the order written: while(at != start, Some(Cell before) = came_from[at]) | while 의 패턴과 조건은 어느 자리에나, 쓴 순서대로 |
+| 46 | define, a macro whose bodies are CRust: define square($x:expr) { $x * $x }, several arms with => | define: 본문이 CRust 인 매크로, 갈래가 여럿이면 => |
+| 47 | while with declarations beside its other items, arm guards that take values out (if (Ok(u32 n) = v.parse(), n > 3)), goto label(value) | while 의 선언 항목, 값을 꺼내는 갈래 가드, goto 라벨(값) |
+| 48 | an array filled with one value where no type gives the length: {value, count}, and (T[N]){value} as C99's compound literal | 길이를 줄 타입이 없는 자리의 채운 배열: {값, 개수}, (T[N]){값} |
+| 49 | automatic trait, hygienic define, emit in gen blocks; range patterns with one end (10.., ..=3); a macro call where a type or a pattern goes; with these every file of the compiler reads back | automatic trait, hygienic define, gen 블록의 emit, 한쪽 끝만 있는 범위 패턴; 컴파일러의 모든 파일이 다시 읽힌다 |
+| 50 | is asks about a shape, in about values: numbers, characters and ranges alone after is are an error whose fix writes in (c in ['a'..='z', '_']) | is 는 모양, in 은 값: 숫자·문자·범위만 is 뒤에 오면 오류, 고친 모양은 in |

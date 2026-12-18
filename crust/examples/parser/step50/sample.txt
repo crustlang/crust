@@ -1,0 +1,8 @@
+void main() {
+    bool letter = c in ['a'..='z', '_'];
+    bool digit = n in 0..=9;
+    bool small = found is Some(0..=9);
+    bool done = kind is Kind::Done | Kind::Failed;
+    bool wrong = c is 'a'..='z' | '_';
+    bool also = n is 0..=9;
+}

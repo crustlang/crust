@@ -1,0 +1,784 @@
+// The parser, step 43: an array type is written T[N] where a type stands, the size after the type as C writes
+// int[4]. & and * bind first (&u8[4] is four references, &(u8[4]) one reference to an array), sizes in a row
+// read as C reads them, and [T; N] is an error with a fix. void is the empty pattern: Ok(void).
+// 파서 43단계: 배열 타입은 타입 자리에서 T[N] 으로 쓴다(C 의 int[4] 처럼 크기가 타입 뒤). & 와 * 가 먼저
+// 묶이고, 잇달아 쓴 크기는 C 처럼 읽는다. [T; N] 은 에러이고 고친 모양을 낸다. 빈 패턴은 void 다.
+// The tree keeps the places of its tokens (the keyword of a form, the open and close of a bracket) and the lexer
+// keeps scanAll for the compiler: the bridge makes rustc's spans from them and crustfmt reads the comments. This
+// step on its own only prints the tree, so rustc would call them dead code.
+// 트리는 토큰의 자리(형태의 키워드, 괄호의 열고 닫는 곳)를 담고 렉서는 scanAll 을 둔다. 컴파일러에서는 브리지가
+// 그것으로 rustc 의 span 을 만들고 crustfmt 가 주석을 읽는다. 이 단계만으로는 트리를 찍기만 해서 rustc 가 쓰지
+// 않는 코드라고 한다.
+#![allow(dead_code)]
+mod generics;
+mod items;
+mod lexer;
+mod parser;
+mod patterns;
+mod token;
+mod tree;
+mod types;
+
+use crate::parser::{parse, start, textOf, Parser};
+use crate::token::Token;
+use crate::tree::{Node, NodeId, Problem};
+use xen_macros::xprintln;
+
+// The file that is parsed. It is read from the folder the program is run in.
+// 파싱할 파일. 프로그램을 실행한 폴더에서 읽는다.
+const &str SAMPLE = "sample.txt";
+
+void main() {
+    String source = std::fs::read_to_string(SAMPLE).expect(SAMPLE);
+    Vec<Token> tokens = lexer::scan(&source);
+    mut Parser parser = start(&source, &tokens);
+    Vec<NodeId> statements = parse(&mut parser);
+
+    for(&NodeId statement in statements.iter()) {
+        show(&parser, *statement, 0);
+        println!();
+    }
+
+    for(&Problem problem in parser.problems.iter()) {
+        xprintln!("{SAMPLE}:{problem.line}:{problem.column}: {problem.message.ko}");
+        xprintln!("    ({problem.message.en})");
+
+        if(problem.help.ko.is_empty() == false) {
+            xprintln!("    help: {problem.help.ko}");
+            xprintln!("    ({problem.help.en})");
+        }
+        require &String fix = &problem.fix {
+            xprintln!("    고친 모양: {fix}");
+        }
+    }
+}
+
+// Prints a node and, under it and one step further in, the nodes it is made of.
+// 노드 하나를 찍고, 그 아래에 한 단계 들여서 그것을 이루는 노드들을 찍는다.
+void show(&Parser parser, NodeId id, usize depth) {
+    String indent = "    ".repeat(depth);
+
+    switch(&parser.nodes[id]) {
+        Node::Leaf { &Token token } => {
+            &str text = textOf(parser, *token);
+
+            xprintln!("{indent}{token.kind:?} {text}");
+        }
+        Node::Group { &usize inner } => {
+            xprintln!("{indent}Group ( )");
+            show(parser, *inner, depth + 1);
+        }
+        Node::Array { &Vec<usize> items } => {
+            xprintln!("{indent}Array [ ]");
+            showAll(parser, items, depth + 1);
+        }
+        Node::Prefix { &Token operator, &usize operand } => {
+            &str text = textOf(parser, *operator);
+
+            xprintln!("{indent}Prefix {text}");
+            show(parser, *operand, depth + 1);
+        }
+        Node::Postfix { &Token operator, &usize operand } => {
+            &str text = textOf(parser, *operator);
+
+            xprintln!("{indent}Postfix {text}");
+            show(parser, *operand, depth + 1);
+        }
+        Node::Binary { &Token operator, &usize left, &usize right } => {
+            &str text = textOf(parser, *operator);
+
+            xprintln!("{indent}Binary {text}");
+            show(parser, *left, depth + 1);
+            show(parser, *right, depth + 1);
+        }
+        Node::Call { &usize callee, &Vec<usize> arguments } => {
+            xprintln!("{indent}Call");
+            show(parser, *callee, depth + 1);
+            showAll(parser, arguments, depth + 1);
+        }
+        Node::Index { &usize object, &usize index } => {
+            xprintln!("{indent}Index");
+            show(parser, *object, depth + 1);
+            show(parser, *index, depth + 1);
+        }
+        Node::Field { &usize object, &Token name } => {
+            &str text = textOf(parser, *name);
+
+            xprintln!("{indent}Field .{text}");
+            show(parser, *object, depth + 1);
+        }
+        Node::Path { &usize object, &Token name } => {
+            &str text = textOf(parser, *name);
+
+            xprintln!("{indent}Path ::{text}");
+            show(parser, *object, depth + 1);
+        }
+        Node::Choice { &usize condition, &usize chosen, &usize otherwise } => {
+            xprintln!("{indent}Choice => else");
+            show(parser, *condition, depth + 1);
+            show(parser, *chosen, depth + 1);
+            show(parser, *otherwise, depth + 1);
+        }
+        Node::Block { &Vec<usize> statements } => {
+            xprintln!("{indent}Block {{ }}");
+            showAll(parser, statements, depth + 1);
+        }
+        Node::If { &usize condition, &usize then, &Option<usize> otherwise } => {
+            xprintln!("{indent}If");
+            show(parser, *condition, depth + 1);
+            show(parser, *then, depth + 1);
+            showMaybe(parser, *otherwise, "(no else)", depth + 1);
+        }
+        Node::While { &usize condition, &usize body } => {
+            xprintln!("{indent}While");
+            show(parser, *condition, depth + 1);
+            show(parser, *body, depth + 1);
+        }
+        Node::For { &usize pattern, &usize iterable, &usize body } => {
+            xprintln!("{indent}For … in");
+            show(parser, *pattern, depth + 1);
+            show(parser, *iterable, depth + 1);
+            show(parser, *body, depth + 1);
+        }
+        Node::Scoped { &Vec<usize> declarations, &usize body } => {
+            xprintln!("{indent}Scoped");
+            showAll(parser, declarations, depth + 1);
+            show(parser, *body, depth + 1);
+        }
+        Node::WithIf { &Vec<usize> items, &usize body, &Option<usize> otherwise, &Option<usize> error } => {
+            xprintln!("{indent}With … else");
+            showAll(parser, items, depth + 1);
+            show(parser, *body, depth + 1);
+            showMaybe(parser, *error, "(no catch)", depth + 1);
+            showMaybe(parser, *otherwise, "(no else)", depth + 1);
+        }
+        Node::Take { &usize pattern, &usize value } => {
+            xprintln!("{indent}Take");
+            show(parser, *pattern, depth + 1);
+            show(parser, *value, depth + 1);
+        }
+        Node::Unpack { &usize pattern, &usize value } => {
+            xprintln!("{indent}Unpack");
+            show(parser, *pattern, depth + 1);
+            show(parser, *value, depth + 1);
+        }
+        Node::WhileMatches { &usize pattern, &usize value, &Vec<usize> guards, &usize body } => {
+            xprintln!("{indent}While matches");
+            show(parser, *pattern, depth + 1);
+            show(parser, *value, depth + 1);
+            showAll(parser, guards, depth + 1);
+            show(parser, *body, depth + 1);
+        }
+        Node::Borrow { &Token operator, &bool raw, &bool mutable, &usize operand } => {
+            &str text = textOf(parser, *operator);
+            &str kind = *raw => " raw" else "";
+            &str mark = *mutable => " mut" else (*raw => " const" else "");
+
+            xprintln!("{indent}Borrow {text}{kind}{mark}");
+            show(parser, *operand, depth + 1);
+        }
+        Node::Closure { &bool moving, &Option<usize> returns, &Vec<usize> params, &usize body, .. } => {
+            &str mark = *moving => "move " else "";
+
+            xprintln!("{indent}Closure {mark}( ) ->");
+            showMaybe(parser, *returns, "(gives back what its body gives)", depth + 1);
+            showAll(parser, params, depth + 1);
+            show(parser, *body, depth + 1);
+        }
+        Node::Require { &Vec<usize> list, &Option<usize> body, &Option<usize> error, &Option<usize> otherwise } => {
+            xprintln!("{indent}Require");
+            showAll(parser, list, depth + 1);
+            showMaybe(parser, *body, "(no block to run)", depth + 1);
+            showMaybe(parser, *error, "(no catch)", depth + 1);
+            showMaybe(parser, *otherwise, "(no else)", depth + 1);
+        }
+        Node::Required { &usize pattern, &usize value } => {
+            xprintln!("{indent}Required");
+            show(parser, *pattern, depth + 1);
+            show(parser, *value, depth + 1);
+        }
+        Node::Goto { &Token keyword, &Token label } => {
+            &str word = textOf(parser, *keyword);
+            &str text = textOf(parser, *label);
+
+            xprintln!("{indent}{word} {text}");
+        }
+        Node::Labeled { &usize block, &Token label } => {
+            &str text = textOf(parser, *label);
+
+            xprintln!("{indent}Labeled {text}:");
+            show(parser, *block, depth + 1);
+        }
+        Node::MacroCall { &usize first, &usize last, &Token name, &Vec<usize> arguments } => {
+            &str text = textOf(parser, *name);
+            usize count = *last - *first + 1;
+
+            xprintln!("{indent}Macro {text}! ({count} tokens)");
+            showAll(parser, arguments, depth + 1);
+        }
+        Node::MacroArgument { &usize first, &usize last, &usize value } => {
+            usize start = parser.tokens[*first].start;
+            usize end = parser.tokens[*last].end;
+            &str text = &parser.source[start..end];
+
+            xprintln!("{indent}Argument {text}");
+            show(parser, *value, depth + 1);
+        }
+        Node::Tuple { &Vec<usize> items } => {
+            xprintln!("{indent}Tuple ( , )");
+            showAll(parser, items, depth + 1);
+        }
+        Node::Generic { &usize object, &Vec<usize> arguments } => {
+            xprintln!("{indent}Generic ::< >");
+            show(parser, *object, depth + 1);
+            showAll(parser, arguments, depth + 1);
+        }
+        Node::PatternReference { &bool mutable, &usize inner } => {
+            &str mark = *mutable => "&mut" else "&";
+
+            xprintln!("{indent}Pattern {mark}");
+            show(parser, *inner, depth + 1);
+        }
+        Node::Jump { &Token keyword, &Option<usize> value } => {
+            &str text = textOf(parser, *keyword);
+
+            xprintln!("{indent}{text}");
+
+            switch(value) {
+                Some(&usize found) => {
+                    show(parser, *found, depth + 1);
+                }
+                None => {}
+            }
+        }
+        Node::Function { &Option<Token> public, &bool constant, &bool waits, &bool unchecked, &Option<Token> abi, &usize returns, &Token name, &Vec<usize> generics, &Vec<usize> params, &Vec<usize> wheres, &Option<usize> body } => {
+            &str text = textOf(parser, *name);
+            &str mark = public.is_some() => "pub " else "";
+            &str fixed = *constant => "const " else "";
+            &str later = *waits => "async " else "";
+            &str risky = *unchecked => "unsafe " else "";
+            String other = choose(abi) {
+                Some(&Token found) => format!("extern {} ", textOf(parser, *found)),
+                None => String::new(),
+            };
+
+            xprintln!("{indent}Function {mark}{fixed}{later}{risky}{other}{text}");
+            showAll(parser, generics, depth + 1);
+            show(parser, *returns, depth + 1);
+            showAll(parser, params, depth + 1);
+            showAll(parser, wheres, depth + 1);
+            showMaybe(parser, *body, "(declared only)", depth + 1);
+        }
+        Node::SelfParam { &bool reference, &bool mutable, &Option<Token> lifetime, &Token token } => {
+            &str text = textOf(parser, *token);
+            &str borrowed = *reference => "&" else "";
+            &str changing = *mutable => "mut " else "";
+            &str living = choose(lifetime) {
+                Some(&Token found) => textOf(parser, *found),
+                None => "",
+            };
+
+            xprintln!("{indent}Self {borrowed}{living} {changing}{text}");
+        }
+        Node::Loop { &Token keyword, &usize body } => {
+            &str text = textOf(parser, *keyword);
+
+            xprintln!("{indent}{text}");
+            show(parser, *body, depth + 1);
+        }
+        Node::Await { &usize value, &Token keyword } => {
+            &str text = textOf(parser, *keyword);
+
+            xprintln!("{indent}.{text}");
+            show(parser, *value, depth + 1);
+        }
+        Node::Try { &usize value, &Token mark } => {
+            &str text = textOf(parser, *mark);
+
+            xprintln!("{indent}Postfix {text}");
+            show(parser, *value, depth + 1);
+        }
+        Node::AsyncBlock { &Token keyword, &bool moving, &usize block } => {
+            &str text = textOf(parser, *keyword);
+            &str mark = *moving => " move" else "";
+
+            xprintln!("{indent}{text}{mark}");
+            show(parser, *block, depth + 1);
+        }
+        Node::Unsafe { &Token keyword, &usize block } => {
+            &str text = textOf(parser, *keyword);
+
+            xprintln!("{indent}{text}");
+            show(parser, *block, depth + 1);
+        }
+        Node::TryBlock { &Token keyword, &usize block } => {
+            &str text = textOf(parser, *keyword);
+
+            xprintln!("{indent}{text}");
+            show(parser, *block, depth + 1);
+        }
+        Node::UseBound { &Vec<Token> names, .. } => {
+            Vec<&str> said = names.iter().map((auto name) -> textOf(parser, *name)).collect();
+
+            String joined = said.join(", ");
+
+            xprintln!("{indent}May capture use<{joined}>");
+        }
+        Node::GenericLifetime { &Token name, &Vec<usize> bounds } => {
+            &str text = textOf(parser, *name);
+
+            xprintln!("{indent}Generic {text}");
+            showAll(parser, bounds, depth + 1);
+        }
+        Node::GenericType { &Vec<usize> bounds, &Token name, &Option<usize> fallback } => {
+            &str text = textOf(parser, *name);
+
+            xprintln!("{indent}Generic {text}");
+            showAll(parser, bounds, depth + 1);
+            showMaybe(parser, *fallback, "(no default)", depth + 1);
+        }
+        Node::GenericConst { &usize declared, &Token name, &Option<usize> fallback } => {
+            &str text = textOf(parser, *name);
+
+            xprintln!("{indent}Generic const {text}");
+            show(parser, *declared, depth + 1);
+            showMaybe(parser, *fallback, "(no default)", depth + 1);
+        }
+        Node::WherePredicate { &Vec<usize> bounds, &usize bounded } => {
+            xprintln!("{indent}Where");
+            show(parser, *bounded, depth + 1);
+            showAll(parser, bounds, depth + 1);
+        }
+        Node::TypePointer { &bool mutable, &usize inner } => {
+            &str mark = *mutable => "*mut" else "*const";
+
+            xprintln!("{indent}Type {mark}");
+            show(parser, *inner, depth + 1);
+        }
+        Node::TypeInfer { &Token token } => {
+            &str text = textOf(parser, *token);
+
+            xprintln!("{indent}Type {text}");
+        }
+        Node::TypeTrait { &bool dynamic, &Vec<usize> bounds } => {
+            &str word = *dynamic => "dyn" else "impl";
+
+            xprintln!("{indent}Type {word}");
+            showAll(parser, bounds, depth + 1);
+        }
+        Node::Module { &Option<Token> public, &Token name, &Vec<usize> items } => {
+            &str text = textOf(parser, *name);
+            &str mark = public.is_some() => "pub " else "";
+
+            xprintln!("{indent}Module {mark}{text}");
+            showAll(parser, items, depth + 1);
+        }
+        Node::TupleMember { &Option<Token> public, &usize declared } => {
+            &str mark = public.is_some() => "pub " else "";
+
+            xprintln!("{indent}Member {mark}");
+            show(parser, *declared, depth + 1);
+        }
+        Node::Trait { &Option<Token> public, &bool unchecked, &Token name, &Vec<usize> generics, &Vec<usize> supers, &Vec<usize> wheres, &Vec<usize> items } => {
+            &str text = textOf(parser, *name);
+            &str mark = public.is_some() => "pub " else "";
+            &str risky = *unchecked => "unsafe " else "";
+
+            xprintln!("{indent}{mark}{risky}Trait {text}");
+            showAll(parser, generics, depth + 1);
+            showAll(parser, supers, depth + 1);
+            showAll(parser, wheres, depth + 1);
+            showAll(parser, items, depth + 1);
+        }
+        Node::TraitType { &Vec<usize> bounds, &Token name, &Vec<usize> generics, &Option<usize> fallback, &Vec<usize> wheres } => {
+            &str text = textOf(parser, *name);
+
+            xprintln!("{indent}Asks for type {text}");
+            showAll(parser, bounds, depth + 1);
+            showAll(parser, generics, depth + 1);
+            require &usize found = fallback {
+                xprintln!("{indent}  used when an impl names none:");
+                show(parser, *found, depth + 2);
+            }
+            showAll(parser, wheres, depth + 1);
+        }
+        Node::TraitAlias { &Option<Token> public, &Token name, &Vec<usize> generics, &Vec<usize> bounds, &Vec<usize> wheres } => {
+            &str text = textOf(parser, *name);
+            &str mark = public.is_some() => "pub " else "";
+
+            xprintln!("{indent}Trait alias {mark}{text}");
+            showAll(parser, generics, depth + 1);
+            showAll(parser, bounds, depth + 1);
+            showAll(parser, wheres, depth + 1);
+        }
+        Node::Extern { &bool unchecked, &Token abi, &Vec<usize> items } => {
+            &str text = textOf(parser, *abi);
+            &str risky = *unchecked => "unsafe " else "";
+
+            xprintln!("{indent}{risky}Extern {text}");
+            showAll(parser, items, depth + 1);
+        }
+        Node::Impl { &bool unchecked, &bool negative, &Vec<usize> generics, &Option<usize> implemented, &usize target, &Vec<usize> wheres, &Vec<usize> items } => {
+            &str mark = *unchecked => "unsafe " else "";
+            &str not = *negative => " (negative)" else "";
+
+            xprintln!("{indent}{mark}Impl{not}");
+            showAll(parser, generics, depth + 1);
+            showMaybe(parser, *implemented, "(no trait)", depth + 1);
+            show(parser, *target, depth + 1);
+            showAll(parser, wheres, depth + 1);
+            showAll(parser, items, depth + 1);
+        }
+        Node::TypeGroup { &usize inner, .. } => {
+            xprintln!("{indent}TypeGroup");
+            show(parser, *inner, depth + 1);
+        }
+        Node::ForLifetimes { &Vec<usize> params, &usize inner, .. } => {
+            xprintln!("{indent}For");
+            for(auto param in params) {
+                show(parser, *param, depth + 1);
+            }
+            show(parser, *inner, depth + 1);
+        }
+        Node::TypeQualified { &usize target, &Option<usize> traitPath, &Vec<Token> names, &Vec<usize> arguments } => {
+            xprintln!("{indent}TypeQualified");
+            show(parser, *target, depth + 1);
+            require auto found = *traitPath {
+                show(parser, found, depth + 1);
+            }
+            for(auto found in names) {
+                &str text = textOf(parser, *found);
+
+                xprintln!("{indent}  ::{text}");
+            }
+            for(auto argument in arguments) {
+                show(parser, *argument, depth + 1);
+            }
+        }
+        Node::PathRoot { .. } => {
+            xprintln!("{indent}PathRoot");
+        }
+        Node::ConstArgument { &usize value } => {
+            xprintln!("{indent}Const");
+            show(parser, *value, depth + 1);
+        }
+        Node::TypeConstraint { &Token name, &usize value } => {
+            &str text = textOf(parser, *name);
+
+            xprintln!("{indent}Type {text} =");
+            show(parser, *value, depth + 1);
+        }
+        Node::TypeBound { &Token name, &Vec<usize> bounds } => {
+            &str text = textOf(parser, *name);
+
+            xprintln!("{indent}Type {text}:");
+            showAll(parser, bounds, depth + 1);
+        }
+        Node::TypeMaybe { &usize inner, .. } => {
+            xprintln!("{indent}Maybe ?");
+            show(parser, *inner, depth + 1);
+        }
+        Node::TypeCallable { &Vec<Token> names, &Vec<usize> inputs, &Option<usize> output } => {
+            String text = joined(parser, names, "::");
+
+            xprintln!("{indent}Type {text}( )");
+            showAll(parser, inputs, depth + 1);
+            showMaybe(parser, *output, "(gives nothing back)", depth + 1);
+        }
+        Node::Param { &Option<usize> declared, &usize pattern } => {
+            xprintln!("{indent}Param");
+            showMaybe(parser, *declared, "(types in the pattern)", depth + 1);
+            show(parser, *pattern, depth + 1);
+        }
+        Node::Verbatim { &usize first, &usize last } => {
+            usize start = parser.tokens[*first].start;
+            usize end = parser.tokens[*last].end;
+            String text = parser.source[start..end].replace('\n', " ");
+
+            xprintln!("{indent}Verbatim {text}");
+        }
+        Node::Attributed { &Vec<usize> attributes, &usize item } => {
+            xprintln!("{indent}Attributed");
+            showAll(parser, attributes, depth + 1);
+            show(parser, *item, depth + 1);
+        }
+        Node::AttributesAlone { &Vec<usize> attributes } => {
+            xprintln!("{indent}Attributes alone");
+            showAll(parser, attributes, depth + 1);
+        }
+        Node::Struct { &Option<Token> public, &Token name, &Vec<usize> generics, &Vec<usize> fields, &bool tuple, &bool unit, &Vec<usize> wheres } => {
+            &str text = textOf(parser, *name);
+            &str mark = public.is_some() => "pub " else "";
+            &str form = *tuple => " ( )" else (*unit => " ;" else "");
+
+            xprintln!("{indent}Struct {mark}{text}{form}");
+            showAll(parser, generics, depth + 1);
+            showAll(parser, fields, depth + 1);
+            showAll(parser, wheres, depth + 1);
+        }
+        Node::Member { &Option<Token> public, &usize declared, &Token name, &Option<usize> fallback } => {
+            &str text = textOf(parser, *name);
+            &str mark = public.is_some() => "pub " else "";
+
+            xprintln!("{indent}Member {mark}{text}");
+            show(parser, *declared, depth + 1);
+            require auto found = *fallback {
+                show(parser, found, depth + 1);
+            }
+        }
+        Node::SpreadFields { &usize base, .. } => {
+            xprintln!("{indent}SpreadFields ...");
+            show(parser, *base, depth + 1);
+        }
+        Node::RestOfFields { .. } => {
+            xprintln!("{indent}RestOfFields ..");
+        }
+        Node::Enumeration { &Option<Token> public, &bool plain, &Token name, &Vec<usize> generics, &Vec<usize> cases, .. } => {
+            &str text = textOf(parser, *name);
+            &str mark = public.is_some() => "pub " else "";
+
+            &str word = *plain => "enum" else "variant";
+
+            xprintln!("{indent}Enumeration {mark}{word} {text}");
+            showAll(parser, generics, depth + 1);
+            showAll(parser, cases, depth + 1);
+        }
+        Node::Case { &Token name, &Vec<usize> fields, &Vec<usize> types, &Option<usize> value } => {
+            &str text = textOf(parser, *name);
+
+            xprintln!("{indent}Case {text}");
+            showAll(parser, fields, depth + 1);
+            showAll(parser, types, depth + 1);
+
+            switch(value) {
+                Some(&usize found) => {
+                    show(parser, *found, depth + 1);
+                }
+                None => {}
+            }
+        }
+        Node::Alias { &Option<Token> public, &usize target, &Token name, &Vec<usize> generics, &Vec<usize> wheres } => {
+            &str text = textOf(parser, *name);
+            &str mark = public.is_some() => "pub " else "";
+
+            xprintln!("{indent}Alias {mark}{text}");
+            show(parser, *target, depth + 1);
+            showAll(parser, generics, depth + 1);
+            showAll(parser, wheres, depth + 1);
+        }
+        Node::Constant { &Option<Token> public, &Token keyword, &bool mutable, &usize declared, &Token name, &Option<usize> value } => {
+            &str text = textOf(parser, *name);
+            &str word = textOf(parser, *keyword);
+            &str mark = public.is_some() => "pub " else "";
+            &str changing = *mutable => "mut " else "";
+
+            xprintln!("{indent}Constant {mark}{word} {changing}{text}");
+            show(parser, *declared, depth + 1);
+            showMaybe(parser, *value, "(no value)", depth + 1);
+        }
+        Node::Braced { &Vec<usize> items } => {
+            xprintln!("{indent}Braced {{ }}");
+            showAll(parser, items, depth + 1);
+        }
+        Node::Named { &Token name, &Option<usize> value } => {
+            &str text = textOf(parser, *name);
+
+            xprintln!("{indent}Named {text}");
+            showMaybe(parser, *value, "(the variable of that name)", depth + 1);
+        }
+        Node::StructValue { &usize path, &Vec<usize> fields } => {
+            xprintln!("{indent}StructValue");
+            show(parser, *path, depth + 1);
+            showAll(parser, fields, depth + 1);
+        }
+        Node::OpenRange { &Option<usize> from, &Token operator, &Option<usize> to } => {
+            &str text = textOf(parser, *operator);
+
+            xprintln!("{indent}OpenRange {text}");
+            showMaybe(parser, *from, "(open)", depth + 1);
+            showMaybe(parser, *to, "(open)", depth + 1);
+        }
+        Node::Lifetime { &Token token } => {
+            &str text = textOf(parser, *token);
+
+            xprintln!("{indent}Lifetime {text}");
+        }
+        Node::TypeFunction { &usize returns, &Vec<usize> params, &Vec<Option<Token>> names, &bool unchecked, &Option<Token> abi } => {
+            String named = names.iter().map((auto found) -> found.map((auto token) -> textOf(parser, token)).unwrap_or("_")).collect::<Vec<&str>>().join(", ");
+            &str risky = *unchecked => "unsafe " else "";
+            String called = abi.map((auto token) -> format!("{} ", textOf(parser, token))).unwrap_or_default();
+
+            xprintln!("{indent}Type {risky}{called}fn ({named})");
+            show(parser, *returns, depth + 1);
+            showAll(parser, params, depth + 1);
+        }
+        Node::Switch { &usize value, &Vec<usize> arms } => {
+            xprintln!("{indent}Switch");
+            show(parser, *value, depth + 1);
+            showAll(parser, arms, depth + 1);
+        }
+        Node::Choose { &usize value, &Vec<usize> arms } => {
+            xprintln!("{indent}Choose");
+            show(parser, *value, depth + 1);
+            showAll(parser, arms, depth + 1);
+        }
+        Node::Arm { &Vec<usize> attributes, &usize pattern, &Option<usize> guard, &usize body } => {
+            xprintln!("{indent}Arm");
+            showAll(parser, attributes, depth + 1);
+            show(parser, *pattern, depth + 1);
+            showMaybe(parser, *guard, "(no guard)", depth + 1);
+            show(parser, *body, depth + 1);
+        }
+        Node::ConstBlock { &usize value, .. } => {
+            xprintln!("{indent}Const block");
+            show(parser, *value, depth + 1);
+        }
+        Node::Is { &usize value, &usize pattern } => {
+            xprintln!("{indent}Is");
+            show(parser, *value, depth + 1);
+            show(parser, *pattern, depth + 1);
+        }
+        Node::PatternWild { &Token token } => {
+            &str text = textOf(parser, *token);
+
+            xprintln!("{indent}Pattern {text}");
+        }
+        Node::PatternBinding { &bool byRef, &bool mutable, &Option<usize> declared, &Token name, &Option<usize> shape } => {
+            &str text = textOf(parser, *name);
+            &str reference = *byRef => "ref " else "";
+            &str changing = *mutable => "mut " else "";
+
+            xprintln!("{indent}Pattern binds {reference}{changing}{text}");
+            showMaybe(parser, *declared, "auto", depth + 1);
+
+            switch(shape) {
+                Some(&usize found) => {
+                    show(parser, *found, depth + 1);
+                }
+                None => {}
+            }
+        }
+        Node::PatternValue { &usize value } => {
+            xprintln!("{indent}Pattern value");
+            show(parser, *value, depth + 1);
+        }
+        Node::PatternSlice { &Vec<usize> items } => {
+            xprintln!("{indent}Slice [ ]");
+            showAll(parser, items, depth + 1);
+        }
+        Node::PatternTuple { &Option<usize> path, &Vec<usize> items } => {
+            xprintln!("{indent}Pattern ( )");
+            showMaybe(parser, *path, "(no path)", depth + 1);
+            showAll(parser, items, depth + 1);
+        }
+        Node::PatternStruct { &usize path, &Vec<usize> fields, &bool rest } => {
+            &str more = *rest => " .." else "";
+
+            xprintln!("{indent}Pattern {{ }}{more}");
+            show(parser, *path, depth + 1);
+            showAll(parser, fields, depth + 1);
+        }
+        Node::PatternField { &Token name, &usize pattern, &bool shorthand } => {
+            &str text = textOf(parser, *name);
+            &str own = *shorthand => " (its own name)" else "";
+
+            xprintln!("{indent}Field {text}{own}");
+            show(parser, *pattern, depth + 1);
+        }
+        Node::PatternOr { &Vec<usize> items } => {
+            xprintln!("{indent}Pattern |");
+            showAll(parser, items, depth + 1);
+        }
+        Node::PatternRest { &Token token } => {
+            &str text = textOf(parser, *token);
+
+            xprintln!("{indent}Pattern {text}");
+        }
+        Node::Cast { &usize value, &usize target } => {
+            xprintln!("{indent}Cast as");
+            show(parser, *value, depth + 1);
+            show(parser, *target, depth + 1);
+        }
+        Node::Invalid { &Token token } => {
+            &str text = textOf(parser, *token);
+
+            xprintln!("{indent}Invalid {text}");
+        }
+        Node::Declaration { &bool mutable, &Option<usize> declared, &Token name, &Option<usize> value } => {
+            &str text = textOf(parser, *name);
+            &str mark = *mutable => "mut " else "";
+
+            xprintln!("{indent}Declaration {mark}{text}");
+            showMaybe(parser, *declared, "auto", depth + 1);
+            showMaybe(parser, *value, "(no value)", depth + 1);
+        }
+        Node::TypePath { &Vec<Token> names, &Vec<usize> arguments } => {
+            mut Vec<&str> parts = Vec::new();
+
+            for(&Token name in names.iter()) {
+                parts.push(textOf(parser, *name));
+            }
+
+            String path = parts.join("::");
+
+            xprintln!("{indent}Type {path}");
+            showAll(parser, arguments, depth + 1);
+        }
+        Node::TypeReference { &Option<Token> lifetime, &bool mutable, &usize inner, .. } => {
+            &str named = choose(lifetime) {
+                Some(&Token token) => textOf(parser, *token),
+                None => "",
+            };
+            &str mark = *mutable => " mut" else "";
+
+            xprintln!("{indent}Type &{named}{mark}");
+            show(parser, *inner, depth + 1);
+        }
+        Node::TypeSlice { &usize element } => {
+            xprintln!("{indent}Type [ ]");
+            show(parser, *element, depth + 1);
+        }
+        Node::TypeArray { &usize element, &usize length } => {
+            xprintln!("{indent}Type [ ; ]");
+            show(parser, *element, depth + 1);
+            show(parser, *length, depth + 1);
+        }
+        Node::TypeTuple { &Vec<usize> items } => {
+            xprintln!("{indent}Type ( )");
+            showAll(parser, items, depth + 1);
+        }
+    }
+}
+
+// A node that may be missing: the node, or `missing` in its place.
+// 없을 수도 있는 노드: 노드, 아니면 그 자리에 missing 을 찍는다.
+void showMaybe(&Parser parser, Option<NodeId> id, &str missing, usize depth) {
+    switch(id) {
+        Some(auto found) => {
+            show(parser, found, depth);
+        }
+        None => {
+            String indent = "    ".repeat(depth);
+
+            xprintln!("{indent}{missing}");
+        }
+    }
+}
+
+// The texts of some tokens, joined.
+// 토큰 몇 개의 텍스트를 이어 붙인다.
+String joined(&Parser parser, &[Token] tokens, &str between) {
+    mut Vec<&str> parts = Vec::new();
+
+    for(&Token token in tokens.iter()) {
+        parts.push(textOf(parser, *token));
+    }
+
+    return(parts.join(between));
+}
+
+void showAll(&Parser parser, &[NodeId] ids, usize depth) {
+    for(&NodeId id in ids.iter()) {
+        show(parser, *id, depth);
+    }
+}
