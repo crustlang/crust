@@ -1,0 +1,25 @@
+// expect: 7|3 4|12
+// Generic arguments may stand in the path of a shape (Pair::<_, _>(auto a, auto b)), and a closure parameter may
+// be a type and then a shape that starts with a path (Point Point { x, y }), as a function parameter is.
+// 모양의 경로에 제네릭 인자가 올 수 있고, 클로저 매개변수도 함수 매개변수처럼 타입 다음에 경로로 시작하는
+// 모양을 쓸 수 있다.
+
+struct Pair<A, B>(A, B);
+
+struct Point {
+    i32 x;
+    i32 y;
+}
+
+void main() {
+    auto pair = Pair(3, 4);
+    Pair::<_, _>(auto a, auto b) = pair;
+    println!("{}", a + b);
+
+    Vec<Point> points = vec![Point { x = 3, y = 4 }];
+    Vec<String> said = points.into_iter().map((Point Point { x, y }) -> format!("{x} {y}")).collect();
+    println!("{}", said.join(","));
+
+    auto area = (Point Point { x, y }) -> x * y;
+    println!("{}", area(Point { x = 3, y = 4 }));
+}

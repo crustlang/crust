@@ -15,7 +15,7 @@
 use crate::parser::{add, arrayType, current, expect, expectName, isAt, isBareName, isKindAt, nextText, report, reportFix, skipGroup, sourceOf, textAt, textOf, words, Parser};
 use crate::token::{Kind, Token};
 use crate::tree::{Node, NodeId};
-use crate::types::{isBinding, typeNode};
+use crate::types::{isBinding, typeNode, typeList};
 
 // The pattern in the head of a for or a while, and in a declaration. Every name in it carries its own mark:
 // (auto a, auto b), Some(auto item). One auto in front for all of them, auto (a, b), is an error: the fix puts
@@ -419,9 +419,18 @@ NodeId pathShape(&mut Parser parser) {
     while(isAt(parser, "::")) {
         parser.at++;
 
-        Token name = expectName(parser);
+        // ty::OutlivesClause::<_, _>(auto a, auto b): generic arguments in the path of a shape.
+        // 모양의 경로에 붙은 제네릭 인자.
+        if(isAt(parser, "<") || isAt(parser, "<<")) {
+            Vec<NodeId> arguments = typeList(parser, ">");
 
-        path = add(parser, Node::Path { object = path, name });
+            path = add(parser, Node::Generic { object = path, arguments });
+        } else {
+            Token name = expectName(parser);
+
+            path = add(parser, Node::Path { object = path, name });
+        }
+
         long = true;
     }
 

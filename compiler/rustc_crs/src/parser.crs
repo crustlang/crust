@@ -2835,7 +2835,7 @@ NodeId closure(&mut Parser parser) {
         // ((String, Option<String>) (acc, prev)) -> …: a ( group with a pattern after it is a tuple type.
         // 뒤에 패턴이 오는 ( 묶음은 튜플 타입이다.
         bool tuple = isAt(parser, "(") && (afterGroup(parser) ~in [",", ")"]);
-        bool typed = tuple || (isAt(parser, "&") && (nextText(parser) in ["(", "[", "_"]));
+        bool typed = tuple || (isAt(parser, "&") && (nextText(parser) in ["(", "[", "_"])) || isTypeThenShape(parser);
 
         params.push((typed => valueParameter(parser) else single(parser)));
 
@@ -3131,6 +3131,32 @@ NodeId group(&mut Parser parser) {
     }
 
     parser.noStruct = outer;
+
+    return(found);
+}
+
+// Whether a type and then a shape that starts with a path stand at the parser, as in a closure's parameter
+// (ExpectedFound<Ty> ExpectedFound { expected, found }) -> … . The parser reads ahead and goes back.
+// 파서 자리에 타입과, 경로로 시작하는 모양이 차례로 서 있는가. 앞을 읽어 본 뒤 제자리로 돌아간다.
+bool isTypeThenShape(&mut Parser parser) {
+    mut bool found = false;
+
+    if(isKindAt(parser, Kind::Identifier)) {
+        usize at = parser.at;
+        usize nodes = parser.nodes.len();
+        usize problems = parser.problems.len();
+        bool half = parser.half;
+        bool openHalf = parser.openHalf;
+
+        typeNode(parser);
+        found = parser.problems.len() == problems && isKindAt(parser, Kind::Identifier) && (nextText(parser) in ["{", "(", "::"]);
+
+        parser.nodes.truncate(nodes);
+        parser.problems.truncate(problems);
+        parser.half = half;
+        parser.openHalf = openHalf;
+        parser.at = at;
+    }
 
     return(found);
 }
