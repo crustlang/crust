@@ -1,0 +1,29 @@
+// expect: 1 2|zero|other|9
+// A macro call may stand where a type goes (Pair!() p, as syn writes Token![,]) and where a pattern goes
+// (zero!() =>). Like any macro call it is kept as written and rustc expands it.
+// 매크로 호출이 타입 자리(Pair!() p, syn 의 Token![,] 처럼)와 패턴 자리(zero!() =>)에 올 수 있다. 다른 매크로
+// 호출처럼 쓴 그대로 두고 rustc 가 펼친다.
+
+macro_rules! Pair {
+    () => { (u8, u8) };
+}
+
+macro_rules! zero {
+    () => { 0 };
+}
+
+&'static str name_of(u8 n) {
+    return(choose(n) {
+        zero!() => "zero",
+        _ => "other",
+    });
+}
+
+void main() {
+    Pair!() pair = (1, 2);
+    println!("{} {}", pair.0, pair.1);
+    println!("{}", name_of(0));
+    println!("{}", name_of(5));
+    Vec<Pair!()> pairs = vec![(4, 5)];
+    println!("{}", pairs[0].0 + pairs[0].1);
+}

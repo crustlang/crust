@@ -13,7 +13,7 @@
 // the parser takes it in two halves.
 // 렉서는 >> 를 토큰 하나(시프트 연산자)로 자른다. Vec<Vec<u8>> 에서는 그것이 < 둘을 한꺼번에 닫으므로,
 // 파서가 반씩 나눠 가져간다.
-use crate::parser::{add, arrayType, current, expect, isClosureAt, expression, isAt, isKindAt, nextText, report, reportFix, sourceOf, textAt, textOf, words, ABOVE_ASSIGNMENT, ABOVE_COMPARISON, Parser};
+use crate::parser::{add, arrayType, bracketClose, current, expect, isClosureAt, expression, isAt, isKindAt, nextText, report, reportFix, skipGroup, sourceOf, textAt, textOf, words, ABOVE_ASSIGNMENT, ABOVE_COMPARISON, Parser};
 use crate::token::{Kind, Token, KEYWORDS};
 use crate::generics::{boundList, genericParams};
 use crate::items::afterPub;
@@ -604,6 +604,12 @@ Option<Look> skipPath(&Parser parser, Look start) {
             look = past(past(look));
         }
 
+        // Token![,]: a macro where a type goes; its bracket group is skipped whole.
+        // 타입 자리의 매크로. 괄호 묶음을 통째로 건너뛴다.
+        if(textIn(parser, look) == "!" && (textIn(parser, past(look)) in ["(", "[", "{"])) {
+            return(Some(Look { at = bracketClose(parser, past(look).at) + 1, half = false }));
+        }
+
         // Fn(&T) -> bool: what can be called, with its arguments in ( ) and what it gives back after -> .
         // 부를 수 있는 것. 인자는 ( ) 안에, 돌려주는 것은 -> 뒤에.
         bool callable = textOf(parser, parser.tokens[look.at - 1]) in ["Fn", "FnMut", "FnOnce"];
@@ -982,6 +988,7 @@ usize openOf(&Parser parser, usize close) {
 // i32, String, std::collections::HashMap<String, u32>: the parser is at the first name.
 // 경로 타입. 파서는 첫 이름에 서 있다.
 NodeId pathType(&mut Parser parser) {
+    usize first = parser.at;
     mut Vec<Token> names = Vec::new();
     mut Vec<NodeId> arguments = Vec::new();
 
@@ -998,6 +1005,16 @@ NodeId pathType(&mut Parser parser) {
     while(names.is_empty() == false && isAt(parser, "::")) {
         parser.at++;
         name(parser, &mut names);
+    }
+
+    // Token![,]: a macro that stands for a type. It is kept as written, as a macro call where a value goes is.
+    // 타입 자리의 매크로. 값 자리의 매크로 호출처럼 쓴 그대로 둔다.
+    if(names.is_empty() == false && isAt(parser, "!") && (nextText(parser) in ["(", "[", "{"])) {
+        parser.at++;
+
+        usize last = skipGroup(parser);
+
+        return(add(parser, Node::Verbatim { first, last }));
     }
 
     if(names.is_empty() == false && (isAt(parser, "<<") || isAt(parser, "<")) && isQualifiedAhead(parser) == false) {

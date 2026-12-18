@@ -289,7 +289,7 @@ bool holdsStatements(&Parser parser) {
 
 // The bracket that closes the one at `open`, by ( ), [ ] and { } alone.
 // open 의 괄호를 닫는 괄호. ( ), [ ], { } 만 센다.
-usize bracketClose(&Parser parser, usize open) {
+pub usize bracketClose(&Parser parser, usize open) {
     mut i32 depth = 0;
     mut usize at = open;
     mut Option<usize> found = None;

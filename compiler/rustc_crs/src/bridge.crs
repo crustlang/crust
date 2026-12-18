@@ -1847,6 +1847,10 @@ impl<'a> Bridge<'a> {
 
     // A pattern of ours as rustc's.
     Box<ast::Pat> pat(&self, NodeId id) {
+        // err_ub!(…): a macro where a pattern goes, handed to rustc as written.
+        if(self.state.nodes[id] is Node::Verbatim { .. }) {
+        return(self.verbatim_pat(id));
+    }
         (auto kind,
             auto span) = choose(&self.state.nodes[id]) {
                     Node::PatternWild {
@@ -3545,6 +3549,29 @@ impl<'a> Bridge<'a> {
                 }));
     }
 
+    Box<ast::Ty> verbatim_ty(&self, NodeId id) {
+        mut auto parser = self.rust_parser(id);
+
+        return(parser.parse_ty().unwrap_or_else((auto error) ->
+                    {
+                    error.emit();
+                    self.psess.dcx().abort_if_errors();
+                    return(self.psess.dcx().fatal("rustc could not read this piece"));
+                }));
+    }
+
+    Box<ast::Pat> verbatim_pat(&self, NodeId id) {
+        mut auto parser = self.rust_parser(id);
+        auto found = parser.parse_pat_no_top_alt(None, None).unwrap_or_else((auto error) ->
+                    {
+                    error.emit();
+                    self.psess.dcx().abort_if_errors();
+                    return(self.psess.dcx().fatal("rustc could not read this piece"));
+                });
+
+        return(Box::new(found));
+    }
+
     Box<ast::Expr> verbatim_expr(&self, NodeId id) {
         mut auto parser = self.rust_parser(id);
 
@@ -3835,6 +3862,10 @@ impl<'a> Bridge<'a> {
     }
 
     Box<ast::Ty> ty(&self, NodeId id) {
+        // Token![,]: a macro where a type goes, handed to rustc as written (a macro call is tokens anyway).
+        if(self.state.nodes[id] is Node::Verbatim { .. }) {
+        return(self.verbatim_ty(id));
+    }
         (auto kind,
             auto span) = choose(&self.state.nodes[id]) {
                     // <Type as Trait>::Name<…>
