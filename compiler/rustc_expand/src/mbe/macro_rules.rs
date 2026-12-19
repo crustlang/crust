@@ -1654,7 +1654,7 @@ fn check_matcher_core<'tt>(
                                     name,
                                     kind: NonterminalKind::Pat(PatParam { inferred: false }),
                                 });
-                                err.span_suggestion(
+                                err.span_suggestion_verbose(
                                     span,
                                     "try a `pat_param` fragment specifier instead",
                                     suggestion,

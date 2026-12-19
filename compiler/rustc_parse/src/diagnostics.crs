@@ -1,7 +1,6 @@
 // ignore-tidy-file-filelength
 
 use std::borrow::Cow;
-use std::path::PathBuf;
 
 use rustc_ast::token::{self, InvisibleOrigin, MetaVarKind, Token};
 use rustc_ast_pretty::pprust;
@@ -3442,12 +3441,12 @@ pub(crate) struct KwBadCase<'a> {
 pub(crate) variant Case { Upper, Lower, Mixed, }
 
 impl IntoDiagArg for Case {
-    DiagArgValue into_diag_arg(self, &mut Option<PathBuf> path) {
+    DiagArgValue full_string(self) {
         return(choose(self) {
             Case::Upper => "uppercase",
             Case::Lower => "lowercase",
             Case::Mixed => "the correct case",
-        }.into_diag_arg(path));
+        }.full_string());
     }
 }
 
@@ -3815,6 +3814,14 @@ pub(crate) struct MisspelledKw {
     #[primary_span]
     pub Span span;
     pub bool is_incorrect_case;
+}
+
+#[derive(Debug, rustc_macros::Subdiagnostic)]
+#[suggestion("write `else if` to add another condition", applicability =
+    "machine-applicable", code = "else if", style = "verbose")]
+pub(crate) struct ElseIfTypo {
+    #[primary_span]
+    pub Span span;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -29,8 +29,8 @@ Option<(Span, String)> crs_last_token(&TokenStream inner) {
     });
 }
 
-use rustc_ast::util::classify::{self, TrailingBrace};
-use rustc_ast::util::parser::AssocOp;
+use rustc_ast::classify::{self, TrailingBrace};
+use rustc_ast::parser::AssocOp;
 use rustc_ast::visit::{Visitor, walk_expr};
 
 use rustc_ast::{

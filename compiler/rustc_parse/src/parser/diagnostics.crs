@@ -2,8 +2,9 @@ use std::mem::take;
 use std::ops::{Deref, DerefMut};
 
 use ast::token::IdentKind;
+use rustc_ast::parser::{AssocOp, ExprPrecedence};
 use rustc_ast::token::{self, Lit, LitKind, Token, TokenKind};
-use rustc_ast::util::parser::{AssocOp, ExprPrecedence};
+use rustc_ast::visit::{Visitor, walk_ty};
 
 use rustc_ast::{
     self as ast, AngleBracketedArg, AngleBracketedArgs, AnonConst, AttrVec,
@@ -42,8 +43,8 @@ use crate::diagnostics::{
     AwaitSuggestion, BadQPathStage2, BadTypePlus, BadTypePlusSub, ColonAsSemi,
     ComparisonOperatorsCannotBeChained,
     ComparisonOperatorsCannotBeChainedSugg, DocCommentDoesNotDocumentAnything,
-    DoubleColonInBound, ExpectedIdentifier, ExpectedSemi, ExpectedSemiSugg,
-    ExprParenthesesNeeded, FoundPathInGenerics,
+    DoubleColonInBound, ElseIfTypo, ExpectedIdentifier, ExpectedSemi,
+    ExpectedSemiSugg, ExprParenthesesNeeded, FoundPathInGenerics,
     GenericParamsWithoutAngleBrackets, GenericParamsWithoutAngleBracketsSugg,
     HelpIdentifierStartsWithNumber, HelpUseLatestEdition, InInTypo,
     IncorrectAwait, IncorrectSemicolon, IncorrectUseOfAwait,
@@ -163,6 +164,18 @@ Option<MisspelledKw> find_similar_kw(Ident lookup, &[Symbol] candidates) {
             is_incorrect_case,
             span = lookup.span,
         }));
+}
+
+/// `elseif`, `elsif` and `elif` are how other languages write `else if`.
+bool is_else_if_typo(Ident ident) {
+    return(matches!(ident.name, sym::elif | sym::elseif | sym::elsif));
+}
+
+void suggest_else_if(&mut Diag<'_> err, Ident ident) {
+    err.primary_message("misspelled `else if`");
+    err.span(ident.span);
+    err.subdiagnostic(ElseIfTypo { span = ident.span });
+    err.seal_suggestions();
 }
 
 /// SnapshotParser is used to create a snapshot of the parser
@@ -699,6 +712,10 @@ impl<'a> Parser<'a> {
         // code like `async Move {}`, misspelled `if` in match guard, misspelled `else` in
         // `if`-`else` and misspelled `where` in a where clause.
         {
+            if(expected_keywords.contains(&kw::Else) && is_else_if_typo(curr_ident)) {
+                suggest_else_if(err, curr_ident);
+                goto matched4;
+            }
             if(!expected_keywords.is_empty() && !curr_ident.is_used_keyword()) {
                 switch(find_similar_kw(curr_ident, &expected_keywords)) {
                     Some(auto misspelled_kw) => {
@@ -713,6 +730,10 @@ impl<'a> Parser<'a> {
             }
             switch(self.prev_token.ident()) {
                 Some((auto prev_ident, _)) if !prev_ident.is_used_keyword() => {
+                    if(is_else_if_typo(prev_ident)) {
+                        suggest_else_if(err, prev_ident);
+                        return;
+                    }
                     // We generate a list of all keywords at runtime rather than at compile time
                     // so that it gets generated only when the diagnostic needs it.
                     // Also, it is unlikely that this list is generated multiple times because the
@@ -2162,13 +2183,55 @@ impl<'a> Parser<'a> {
                         auto type_sugg, auto self_span, auto param_span,
                         auto type_span) = hoisted10;
 
+                    // Only associated functions can take `self` or name `Self`.
+                    auto in_assoc_fn = matches!(fn_parse_mode.context, FnContext::Trait | FnContext::Impl);
+                    // `fn foo(Box<self>)`: a type path that is just `self` is a misspelled `Self`.
+                    // Parse the generic args on a snapshot to find them, so that `self::Foo` and `self`
+                    // in expressions are left alone.
+                    mut Vec<Span> self_ty_spans = vec![];
+                    if(in_assoc_fn && self.token == token::Lt) {
+                        struct SelfTyFinder(Vec<Span>);
+
+                        impl<'ast> Visitor<'ast> for SelfTyFinder {
+                            void visit_ty(&mut self, &'ast Ty ty) {
+                                with (TyKind::Path(None, &auto path) = &ty.kind,
+                                    [&auto segment] = &path.segments[..],
+                                    segment.ident.name == kw::SelfLower) {
+                                    self.0.push(segment.ident.span);
+                                }
+                                walk_ty(self, ty);
+                            }
+                        }
+
+                        mut auto snapshot = self.create_snapshot_for_diagnostic();
+                        snapshot.bump(); // `<`
+                        switch(snapshot.parse_angle_args(None)) {
+                            Ok(auto args) => {
+                                mut auto finder = SelfTyFinder(vec![]);
+                                for(auto arg in &args) {
+                                    switch(arg) {
+                                        AngleBracketedArg::Arg(&auto arg) => {
+                                            finder.visit_generic_arg(arg);
+                                        }
+                                        AngleBracketedArg::Constraint(&auto constraint) => {
+                                            finder.visit_assoc_item_constraint(constraint);
+                                        }
+                                    }
+                                }
+                                self_ty_spans = finder.0;
+                            }
+                            Err(auto err) => { err.cancel(); }
+                        }
+                    }
+                    auto with_self_ty_fixes = (Span span, &str sugg) -> {
+                        return([(span, sugg.to_string())].into_iter().chain(self_ty_spans.iter().map(
+                            (*auto span) -> (span, "Self".to_string()))).collect());
+                    };
+
                     // `fn foo(a, b) {}`, `fn foo(a<x>, b<y>) {}` or `fn foo(usize, usize) {}`
-                    if(first_param &&
-                        // Only when the fn is a method, we emit this suggestion.
-                        matches!(fn_parse_mode.context, FnContext::Trait | FnContext::Impl)) {
-                        err.span_suggestion_verbose(self_span,
-                            "if this is a `self` type, give it a parameter name",
-                            self_sugg, Applicability::MaybeIncorrect);
+                    if(first_param && in_assoc_fn) {
+                        err.multipart_suggestion("if this is a `self` type, give it a parameter name",
+                            with_self_ty_fixes(self_span, self_sugg), Applicability::MaybeIncorrect);
                     }
                     // Avoid suggesting that `fn foo(HashMap<u32>)` is fixed with a change to
                     // `fn foo(HashMap: TypeName<u32>)`.
@@ -2177,9 +2240,8 @@ impl<'a> Parser<'a> {
                             "if this is a parameter name, give it a type", param_sugg,
                             Applicability::HasPlaceholders);
                     }
-                    err.span_suggestion_verbose(type_span,
-                        "if this is a type, explicitly ignore the parameter name",
-                        type_sugg, Applicability::MachineApplicable);
+                    err.multipart_suggestion("if this is a type, explicitly ignore the parameter name",
+                        with_self_ty_fixes(type_span, type_sugg), Applicability::MachineApplicable);
                     maybe_emit_anon_params_note(self, err);
 
                     // Don't attempt to recover by using the `X` in `X<Y>` as the parameter name.

@@ -9,11 +9,6 @@ use rustc_ast::token::{
 };
 
 use rustc_ast::tokenstream::TokenStream;
-
-use rustc_ast::util::unicode::{
-    TEXT_FLOW_CONTROL_CHARS, contains_text_flow_control_chars,
-};
-
 use rustc_errors::codes::*;
 use rustc_errors::{Applicability, Diag, DiagCtxtHandle, Diagnostic, StashKey};
 
@@ -1481,6 +1476,40 @@ pub Symbol nfc_normalize(&str string) {
         _ => {
             String normalized_str = string.chars().nfc().collect();
             return(Symbol::intern(&normalized_str));
+        }
+    }
+}
+
+const &[char] TEXT_FLOW_CONTROL_CHARS =
+    &['\u{202A}', '\u{202B}', '\u{202D}', '\u{202E}', '\u{2066}', '\u{2067}',
+        '\u{2068}', '\u{202C}', '\u{2069}'];
+
+#[inline]
+bool contains_text_flow_control_chars(&str s) {
+    // Char   - UTF-8
+    // U+202A - E2 80 AA
+    // U+202B - E2 80 AB
+    // U+202C - E2 80 AC
+    // U+202D - E2 80 AD
+    // U+202E - E2 80 AE
+    // U+2066 - E2 81 A6
+    // U+2067 - E2 81 A7
+    // U+2068 - E2 81 A8
+    // U+2069 - E2 81 A9
+    mut auto bytes = s.as_bytes();
+    loop {
+        switch(memchr::memchr(0xE2, bytes)) {
+            Some(auto idx) => {
+                // bytes are valid UTF-8 -> E2 must be followed by two bytes
+                auto ch = &bytes[idx..idx + 3];
+                switch(ch) {
+                    [_, 0x80, 0xAA..=0xAE] |
+                        [_, 0x81, 0xA6..=0xA9] => { return(true); }
+                    _ => {}
+                }
+                bytes = &bytes[idx + 3..];
+            }
+            None => { return(false); }
         }
     }
 }

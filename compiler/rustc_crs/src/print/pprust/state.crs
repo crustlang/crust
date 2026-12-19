@@ -12,8 +12,8 @@ use std::sync::Arc;
 
 use rustc_ast::attr::AttrIdGenerator;
 use rustc_ast::tokenstream::{Spacing, TokenStream, TokenTree};
-use rustc_ast::util::classify;
-use rustc_ast::util::comments::{Comment, CommentStyle};
+use rustc_ast::classify;
+use rustc_ast::comments::{Comment, CommentStyle};
 
 use rustc_ast::{
     self as ast, AttrArgs, AttrKind, BindingMode, BlockCheckMode, ByRef,

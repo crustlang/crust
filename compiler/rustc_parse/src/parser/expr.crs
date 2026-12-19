@@ -7,15 +7,12 @@ use ast::mut_visit::{self, MutVisitor};
 use ast::token::IdentKind;
 use ast::{ForLoopKind, MatchKind, Pat, Path, PathSegment, Recovered};
 
-use rustc_ast::token::{
-    self, Delimiter, InvisibleOrigin, MetaVarKind, Token, TokenKind,
+use rustc_ast::parser::{
+    AssocOp, ExprPrecedence, Fixity, prec_let_scrutinee_needs_par,
 };
 
-use rustc_ast::util::case::Case;
-use rustc_ast::util::classify;
-
-use rustc_ast::util::parser::{
-    AssocOp, ExprPrecedence, Fixity, prec_let_scrutinee_needs_par,
+use rustc_ast::token::{
+    self, Case, Delimiter, InvisibleOrigin, MetaVarKind, Token, TokenKind,
 };
 
 use rustc_ast::visit::{Visitor, walk_expr};
@@ -25,7 +22,7 @@ use rustc_ast::{
     BinOp, BinOpKind, BlockCheckMode, CaptureBy, ClosureBinder, CoroutineKind,
     DUMMY_NODE_ID, Expr, ExprField, ExprKind, FnDecl, FnRetTy, ForLoop, Guard,
     Label, MacCall, MetaItemLit, Movability, Param, RangeLimits, RescopeKind,
-    StmtKind, Ty, TyKind, UnOp, UnsafeBinderCastKind, YieldKind,
+    StmtKind, Ty, TyKind, UnOp, UnsafeBinderCastKind, YieldKind, classify,
 };
 
 use rustc_ast_pretty::pprust;
@@ -1903,6 +1900,8 @@ impl<'a> Parser<'a> {
                         yield (auto this) ->
                             this.parse_expr_unsafe_binder_cast(UnsafeBinderCastKind::Unwrap);
                     }
+                    kw::ViewProjection => (auto this) ->
+                        this.parse_expr_view_projection(),
                     kw::WrapBinder => {
                         yield (auto this) ->
                             this.parse_expr_unsafe_binder_cast(UnsafeBinderCastKind::Wrap);
@@ -1933,6 +1932,14 @@ impl<'a> Parser<'a> {
         self.expect(exp!(FatArrow))?;
         auto expr = self.parse_expr()?;
         return(Ok(ExprKind::Rescope(kind, label, expr)));
+    }
+
+    PResult<'a, ExprKind> parse_expr_view_projection(&mut self) {
+        auto expr = self.parse_expr_path_start()?;
+        self.expect(exp!(Dot))?;
+        (auto fields, _) = self.parse_delim_comma_seq(exp!(OpenBrace), exp!(CloseBrace),
+            (auto p) -> p.parse_field_name())?;
+        return(Ok(ExprKind::ViewProjection(expr, fields)));
     }
 
     /// Returns a string literal if the next token is a string literal.
@@ -2122,8 +2129,7 @@ impl<'a> Parser<'a> {
                 switch(MetaItemLit::from_token_lit(token_lit, span)) {
                     Ok(auto lit) => { return(lit); }
                     Err(auto err) => {
-                        auto guar = report_lit_error(&self.psess, err, token_lit,
-                            uninterpolated_span);
+                        auto guar = report_lit_error(&self.psess, err, uninterpolated_span);
                         auto suffixless_lit = token::Lit::new(token_lit.kind,
                             token_lit.symbol, None);
                         auto symbol = Symbol::intern(&suffixless_lit.to_string());
@@ -4235,6 +4241,8 @@ impl MutVisitor for CondChecker<'_> {
                         goto matched26;
                         // These would forbid any let expressions they contain already.
                     }
+                // FIXME(scrabsha):
+                ExprKind::ViewProjection(_, _) => { unimplemented!(); }
                 _ => {}
             }
             unreachable!();

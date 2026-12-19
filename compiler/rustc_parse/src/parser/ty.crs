@@ -1,5 +1,5 @@
 use rustc_ast::token::{self, IdentKind, MetaVarKind, Token, TokenKind};
-use rustc_ast::util::case::Case;
+use rustc_ast::token::Case;
 
 use rustc_ast::{
     self as ast, BoundAsyncness, BoundConstness, BoundPolarity, DUMMY_NODE_ID,
