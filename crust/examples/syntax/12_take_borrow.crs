@@ -1,0 +1,60 @@
+// expect: borrowed crust|still here: crust!|taken crust!|ana 7|bo 12|10|ana 7 3
+// Taking out or borrowing, where a value is looked into
+// 값을 들여다볼 때: 꺼내기와 빌리기
+// When `switch`, `with`, `for` and the like look into a value, a name in the pattern either takes what is
+// inside out (it moves there, and the value is used up) or borrows it (the value stays whole). The line itself
+// says which: `auto x` takes, `&auto x` borrows, `&mut auto x` borrows to change. Leave the mark out where the
+// name is in fact borrowed, and the compiler warns: "`x` becomes a reference, with no mark".
+// `switch`, `with`, `for` 같은 것이 값을 들여다볼 때, 패턴 속 이름은 안에 든 것을 꺼내거나(그쪽으로 옮겨 가고 값은
+// 다 쓴 것이 된다) 빌린다(값은 그대로 남는다). 어느 쪽인지 그 줄이 말해 준다. `auto x` 는 꺼내고, `&auto x` 는
+// 빌리고, `&mut auto x` 는 바꾸려고 빌린다. 실제로는 빌리는 이름에 표시를 빼면 컴파일러가 경고한다:
+// "`x` becomes a reference, with no mark".
+
+void main() {
+    mut Option<String> name = Some(String::from("crust"));
+
+    // Looking into `&name`, a borrowed value: what is inside can only be borrowed. `name` is whole afterwards.
+    // 빌린 값 `&name` 을 들여다본다. 안에 든 것도 빌릴 수만 있다. 그 뒤에도 `name` 은 그대로다.
+    switch(&name) {
+        Some(&auto text) => { println!("borrowed {text}"); }
+        None => {}
+    }
+
+    // Through `&mut name` it is borrowed to be changed.
+    // `&mut name` 을 통해서는 바꾸려고 빌린다.
+    switch(&mut name) {
+        Some(&mut auto text) => { text.push('!'); }
+        None => {}
+    }
+
+    // The type may stand in the place of `auto`.
+    // `auto` 자리에 타입을 써도 된다.
+    with (Some(&String text) = &name) { println!("still here: {text}"); }
+
+    // Looking into `name` itself: the text is taken out, and `name` is used up by this.
+    // `name` 자체를 들여다본다. 글을 꺼내 가고, 이것으로 `name` 은 다 쓴 것이 된다.
+    switch(name) {
+        Some(auto text) => { println!("taken {text}"); }
+        None => {}
+    }
+
+    // The same in a `for`: `iter()` lends each item, so the names carry the mark.
+    // `for` 에서도 같다. `iter()` 는 항목을 빌려주므로 이름에 표시가 붙는다.
+    Vec<(String, u32)> scores = Vec::from([(String::from("ana"), 7), (String::from("bo"), 12)]);
+
+    for((&String who, &u32 score) in scores.iter()) { println!("{who} {score}"); }
+
+    // `*( … )` takes a lent item apart into copies, when what is inside is small plain values.
+    // `*( … )` 는 빌린 항목을 풀어서 복사해 받는다. 안에 든 것이 작고 단순한 값일 때 쓴다.
+    Vec<(u32, u32)> points = Vec::from([(1, 2), (3, 4)]);
+    u32 total = points.iter().map((*(u32 x, u32 y)) -> x + y).sum();
+
+    println!("{total}");
+
+    // Where a declaration or a parameter takes a lent value apart, the mark alone is written.
+    // 선언이나 매개변수에서 빌린 값을 풀어 받을 때는 표시만 쓴다.
+    (&auto first, &auto points_of_first) = &scores[0];
+    usize longest = scores.iter().map(((&auto who, _)) -> who.len()).max().unwrap_or(0);
+
+    println!("{first} {points_of_first} {longest}");
+}

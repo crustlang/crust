@@ -1,0 +1,89 @@
+// expect: crust has 5 letters|hello!|crust crust|4|apple|2
+// Borrowing: using a value without owning it
+// 빌려 쓰기: 주인이 되지 않고 값 쓰기
+// Giving a value away each time you want to use it would be a bother: the name you gave it from could not be
+// used again. So a value can be lent. A reference, written `&`, lets someone look at a value while its owner
+// keeps it, and `&mut` lets them change it. The compiler keeps two rules. While a value is lent out to be
+// changed, nobody else may look at it or change it; and a reference may never live longer than the value it
+// refers to. So nobody reads a value that someone else is changing, or one that is already gone.
+// 값을 쓸 때마다 넘겨주면 번거롭다. 넘겨준 이름을 다시 쓸 수 없기 때문이다. 그래서 값을 빌려줄 수 있다. `&` 로
+// 쓰는 참조는 주인이 값을 가진 채로 남이 그 값을 보게 해 주고, `&mut` 는 바꾸게 해 준다. 컴파일러는 두 가지 규칙을
+// 지킨다. 값을 바꾸라고 빌려준 동안에는 다른 누구도 그 값을 보거나 바꿀 수 없다. 그리고 참조는 그것이 가리키는
+// 값보다 오래 살 수 없다. 그래서 남이 바꾸고 있는 값이나 이미 사라진 값을 읽는 일이 없다.
+
+void main() {
+    // `&name` lends `name` to the function for the time of the call. `name` is still the owner, and still
+    // good afterwards.
+    // `&name` 은 호출하는 동안 `name` 을 함수에 빌려준다. 주인은 여전히 `name` 이고, 호출 뒤에도 그대로 쓸 수 있다.
+    String name = String::from("crust");
+    usize letters = length_of(&name);
+
+    println!("{name} has {letters} letters");
+
+    // `&mut text` lends it to be changed. The value must be `mut` itself, and the `&mut` is written where it
+    // is lent, so you can see at the call that the function may change it.
+    // `&mut text` 는 바꾸라고 빌려준다. 값 자체가 `mut` 이어야 하고, 빌려주는 자리에 `&mut` 를 쓴다. 그래서 호출하는
+    // 줄만 봐도 그 함수가 값을 바꿀 수 있음을 알 수 있다.
+    mut String text = String::from("hello");
+
+    shout(&mut text);
+    println!("{text}");
+
+    // Any number may look at a value at the same time.
+    // 보기만 하는 쪽은 동시에 몇이든 될 수 있다.
+    &String first = &name;
+    &String second = &name;
+
+    println!("{first} {second}");
+
+    // Only one may change it, and nobody else may use it meanwhile. Here `writer` is done after its `push`,
+    // so `list` can be read again on the next line. Put the `println!` between the two lines above it and the
+    // build stops with "cannot borrow `list` as immutable because it is also borrowed as mutable".
+    // 바꾸는 쪽은 하나뿐이고, 그동안에는 다른 누구도 쓸 수 없다. 여기서 `writer` 는 `push` 로 할 일이 끝나므로
+    // 다음 줄에서 `list` 를 다시 읽을 수 있다. `println!` 을 위의 두 줄 사이로 옮기면 빌드가 "cannot borrow
+    // `list` as immutable because it is also borrowed as mutable" 이라고 하며 멈춘다.
+    mut Vec<u32> list = Vec::from([1, 2, 3]);
+    &mut Vec<u32> writer = &mut list;
+
+    writer.push(4);
+    println!("{list.len()}");
+
+    // A function may hand a reference back. The answer of `longer` is one of the two texts it was lent, so it
+    // may be used only as long as they are there.
+    // 함수는 참조를 돌려줄 수 있다. `longer` 의 답은 빌려 받은 두 글 가운데 하나다. 그래서 그 글들이 있는 동안에만
+    // 쓸 수 있다.
+    &str fruit = longer("apple", "fig");
+
+    println!("{fruit}");
+
+    // `*` reaches the value behind a reference: `add_one` changes the number it was lent.
+    // `*` 는 참조 뒤의 값에 닿는다. `add_one` 은 빌려 받은 수를 바꾼다.
+    mut u32 count = 1;
+
+    add_one(&mut count);
+    println!("{count}");
+}
+
+// The parameter is a reference: the function only looks.
+// 매개변수가 참조다. 이 함수는 보기만 한다.
+usize length_of(&String text) {
+    return(text.len());
+}
+
+void shout(&mut String text) {
+    text.push('!');
+}
+
+void add_one(&mut u32 n) {
+    *n += 1;
+}
+
+// `'a` is a name for how long the lent texts are there. Writing it on both parameters and on the answer says:
+// the answer lives as long as both of them do. Most functions need no such name; this one does, because the
+// compiler cannot tell which of the two the answer comes from.
+// `'a` 는 빌려 받은 글들이 살아 있는 동안에 붙인 이름이다. 두 매개변수와 답에 같이 쓰면 "답은 그 둘이 다 살아
+// 있는 동안 산다" 는 뜻이다. 대부분의 함수에는 이런 이름이 필요 없다. 이 함수는 답이 둘 중 어느 쪽에서 오는지
+// 컴파일러가 알 수 없어서 필요하다.
+&'a str longer<'a>(&'a str a, &'a str b) {
+    return((a.len() >= b.len()) => a else b);
+}

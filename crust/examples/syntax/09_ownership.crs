@@ -1,0 +1,72 @@
+// expect: hello|7 7|5|copy me copy me|hi, ana|gone soon
+// One owner: moving a value
+// 주인은 하나: 값의 이동
+// Every value has one owner: the name that holds it. When the owner goes away (its block ends), the value is
+// cleaned up by itself, with nothing for you to free by hand and no collector running behind. Because there
+// is one owner, giving a value to another name moves it there, and the old name can no longer be used. The
+// compiler checks this while it builds, so a value is never cleaned up twice and never used after it is gone.
+// 모든 값에는 주인이 하나 있다. 그 값을 가진 이름이 주인이다. 주인이 사라지면(그 블록이 끝나면) 값은 저절로
+// 정리된다. 손으로 해제할 것도 없고, 뒤에서 도는 수거기도 없다. 주인이 하나이므로, 값을 다른 이름에 주면 값이
+// 그쪽으로 옮겨 가고 옛 이름은 더 쓸 수 없다. 컴파일러가 빌드할 때 이것을 검사한다. 그래서 값이 두 번 정리되거나,
+// 사라진 뒤에 쓰이는 일이 없다.
+
+void main() {
+    // A `String` is text that keeps its letters in memory of its own. `first` is its owner.
+    // `String` 은 글자를 제 메모리에 담아 두는 글이다. `first` 가 그 주인이다.
+    String first = String::from("hello");
+
+    // Giving it to another name moves it. From here on `second` is the owner. `first` can no longer be used:
+    // a `println!("{first}")` after this line stops the build with "borrow of moved value: `first`".
+    // 다른 이름에 주면 값이 옮겨 간다. 여기서부터 주인은 `second` 다. `first` 는 더 쓸 수 없다. 이 줄 뒤에
+    // `println!("{first}")` 를 쓰면 빌드가 "borrow of moved value: `first`" 라고 하며 멈춘다.
+    String second = first;
+
+    println!("{second}");
+
+    // Small plain values (numbers, `bool`, `char`) are copied when they are given away: both names stay good.
+    // 작고 단순한 값(수, `bool`, `char`)은 줄 때 복사된다. 두 이름 다 그대로 쓸 수 있다.
+    u32 a = 7;
+    u32 b = a;
+
+    println!("{a} {b}");
+
+    // Handing a value to a function moves it too: the function is its owner now, and cleans it up when it
+    // ends. `name` cannot be used after this call.
+    // 값을 함수에 넘겨도 옮겨 간다. 이제 함수가 주인이고, 함수가 끝날 때 값이 정리된다. 이 호출 뒤에는 `name` 을
+    // 쓸 수 없다.
+    String name = String::from("crust");
+    usize length = length_of(name);
+
+    println!("{length}");
+
+    // When two are needed, make a copy and say so: `clone()`. Each name then owns its own text.
+    // 둘이 필요하면 복사하겠다고 적는다: `clone()`. 그러면 이름마다 제 글을 가진다.
+    String original = String::from("copy me");
+    String copy = original.clone();
+
+    println!("{original} {copy}");
+
+    // A function hands a value back the same way: whoever takes the answer is its owner.
+    // 함수가 값을 돌려줄 때도 같다. 답을 받는 쪽이 주인이 된다.
+    String made = greeting("ana");
+
+    println!("{made}");
+
+    // A block of its own: what it owns is cleaned up where the block ends, at the `}`.
+    // 블록을 따로 두면, 그 안에서 가진 것은 블록이 끝나는 `}` 에서 정리된다.
+    {
+        String short_lived = String::from("gone soon");
+
+        println!("{short_lived}");
+    }
+}
+
+// The parameter is a `String`, not a reference to one: calling this function gives the text away.
+// 매개변수가 `String` 이다(참조가 아니다). 이 함수를 부르면 글을 넘겨주게 된다.
+usize length_of(String text) {
+    return(text.len());
+}
+
+String greeting(&str who) {
+    return(format!("hi, {who}"));
+}

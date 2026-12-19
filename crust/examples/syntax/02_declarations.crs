@@ -1,0 +1,62 @@
+// expect: 3 items|ratio 1.5|big false|grade B|doubled 6|total 5|limit 10
+// Names and types
+// 이름과 타입
+// To keep a value and use it later, you give it a name. The line that makes a name always says first what kind
+// of value it holds: its type. `u32 count = 3;` reads "count is a whole number, and it is 3". A name is never
+// made silently: wherever one shows up for the first time, a type stands in front of it.
+// 값을 두었다가 나중에 쓰려면 이름을 붙인다. 이름을 만드는 줄은 그 값이 어떤 종류인지(타입)를 맨 앞에 쓴다.
+// `u32 count = 3;` 은 "count 는 정수이고 값은 3" 이라고 읽는다. 이름은 말없이 생기지 않는다. 이름이 처음 나오는
+// 자리에는 늘 타입이 앞에 서 있다.
+
+// A value that never changes and is known before the program runs is a constant: `const`, and a name in
+// capitals. It stands outside the functions, so every function can use it.
+// 바뀌지 않고, 프로그램이 돌기 전에 이미 정해진 값은 상수다. `const` 를 쓰고 이름은 대문자로 쓴다. 함수 밖에
+// 두므로 모든 함수가 쓸 수 있다.
+const u32 LIMIT = 10;
+
+void main() {
+    // The type, then the name, then the value. These are the types you meet most.
+    //   u32    a whole number, 0 or more
+    //   i32    a whole number that may be below 0
+    //   f64    a number with a decimal point
+    //   bool   true or false
+    //   char   one character, in single quotes
+    //   &str   a piece of text, in double quotes
+    // 타입, 이름, 값의 순서로 쓴다. 가장 자주 만나는 타입은 이렇다.
+    //   u32    0 이상의 정수
+    //   i32    0 보다 작을 수도 있는 정수
+    //   f64    소수점이 있는 수
+    //   bool   참(true) 또는 거짓(false)
+    //   char   글자 하나, 작은따옴표로 쓴다
+    //   &str   글, 큰따옴표로 쓴다
+    u32 count = 3;
+    f64 ratio = 1.5;
+    bool big = count > 5;
+    char grade = 'B';
+    &str label = "items";
+
+    // `auto` in the place of the type leaves it to the compiler, which works it out from the value. The name
+    // still has one fixed type; you only did not write it. It is good where the type is long.
+    // 타입 자리에 `auto` 를 쓰면 컴파일러가 값을 보고 타입을 알아낸다. 그래도 이름의 타입은 하나로 정해져 있다.
+    // 쓰지 않았을 뿐이다. 타입이 길 때 쓰면 좋다.
+    auto doubled = count * 2;
+
+    // A name keeps its first value for good, unless `mut` stands in front: then it may change. Take the `mut`
+    // away here and the build stops with "cannot assign twice to immutable variable `total`". So when you see
+    // a name without `mut`, you know that nothing further down changes it.
+    // 이름은 처음 받은 값을 끝까지 가진다. 앞에 `mut` 를 붙여야 바꿀 수 있다. 여기서 `mut` 를 빼면 빌드가
+    // "cannot assign twice to immutable variable `total`" 이라고 하며 멈춘다. 그래서 `mut` 없는 이름을 보면,
+    // 아래 어디에서도 그 값이 바뀌지 않는다는 것을 알 수 있다.
+    mut u32 total = 0;
+
+    total += count;
+    total += 2;
+
+    println!("{count} {label}");
+    println!("ratio {ratio}");
+    println!("big {big}");
+    println!("grade {grade}");
+    println!("doubled {doubled}");
+    println!("total {total}");
+    println!("limit {LIMIT}");
+}

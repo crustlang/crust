@@ -1,0 +1,55 @@
+// expect: cold|-7: odd minus|0: even zero|12: even plus|size big|middle 8
+// Choosing by a condition
+// 조건으로 고르기
+// A program often does one thing or another by a test that is true or false. There are two forms. `if` does
+// work: it runs a block or not. `condition => this else that` picks a value: it gives one of two values back.
+// 프로그램은 참이나 거짓으로 나오는 검사에 따라 이 일을 하거나 저 일을 한다. 형태는 둘이다. `if` 는 일을 한다.
+// 블록을 실행하거나 하지 않는다. `조건 => 이것 else 저것` 은 값을 고른다. 두 값 가운데 하나를 내준다.
+
+void main() {
+    // `if` runs its block when the test in the parentheses is true. `else if` tries another test, and `else`
+    // takes what is left. Tests are written with `==` (the same), `!=` (not the same), `<`, `>`, `<=`, `>=`,
+    // and joined with `&&` (and) and `||` (or).
+    // `if` 는 괄호 안의 검사가 참이면 그 블록을 실행한다. `else if` 는 다른 검사를 해 보고, `else` 는 나머지를
+    // 받는다. 검사는 `==`(같다), `!=`(다르다), `<`, `>`, `<=`, `>=` 로 쓰고, `&&`(그리고)와 `||`(또는)로 잇는다.
+    i32 degrees = 3;
+
+    if(degrees > 25) {
+        println!("hot");
+    } else if(degrees > 10 && degrees <= 25) {
+        println!("mild");
+    } else {
+        println!("cold");
+    }
+
+    for(i32 n in [-7, 0, 12]) {
+        // To get a value by a test, write the test, `=>`, the value when it is true, `else`, and the value
+        // when it is not. Both values must be of the same type.
+        // 검사로 값을 얻으려면 검사, `=>`, 참일 때의 값, `else`, 거짓일 때의 값을 차례로 쓴다. 두 값은 타입이
+        // 같아야 한다.
+        &str parity = (n % 2 == 0) => "even" else "odd";
+
+        // One after another: the first test that is true picks.
+        // 잇달아 쓰면 처음 참인 검사가 고른다.
+        &str sign = (n < 0) => "minus" else (n == 0) => "zero" else "plus";
+
+        println!("{n}: {parity} {sign}");
+    }
+
+    // Inside the parentheses of a call it takes parentheses of its own.
+    // 호출의 괄호 안에서는 제 괄호로 감싼다.
+    u32 count = 40;
+
+    println!("size {}", (count > 10 => "big" else "small"));
+
+    // When a branch needs several steps to work its value out, it is a block, and `yield` hands the value out.
+    // 값을 내는 데 여러 단계가 필요한 갈래는 블록으로 쓰고, `yield` 가 값을 내준다.
+    Vec<u32> list = Vec::from([4, 8, 15]);
+    u32 middle = list.is_empty() => 0 else {
+        usize at = list.len() / 2;
+
+        yield list[at];
+    };
+
+    println!("middle {middle}");
+}

@@ -1,0 +1,58 @@
+// expect: 9|2 1 99|10|ababab
+// Code that writes code: define
+// 코드를 써 주는 코드: define
+// A macro is a piece of code that writes code for you: where it is called, the compiler puts its body in.
+// It can do what a function cannot, such as taking a whole block or swapping two names. `define` makes one,
+// and a macro is called with a `!` after its name. An argument comes in as one piece, so `square!(1 + 2)` is
+// `(1 + 2) * (1 + 2)` with no parentheses written, and a name made inside the body does not run into the
+// names where it is called.
+// 매크로는 코드를 대신 써 주는 코드다. 부른 자리에 컴파일러가 그 몸통을 넣는다. 블록을 통째로 받거나 두 이름을
+// 맞바꾸는 것처럼 함수가 못 하는 일을 할 수 있다. `define` 으로 만들고, 부를 때는 이름 뒤에 `!` 를 붙인다. 인자는
+// 한 덩어리로 들어온다. 그래서 괄호를 쓰지 않아도 `square!(1 + 2)` 는 `(1 + 2) * (1 + 2)` 다. 몸통 안에서 만든
+// 이름은 부른 자리의 이름과 섞이지 않는다.
+
+// `$x:expr` takes one value and calls it `$x`; `expr` says what kind of piece it is (a value).
+// `$x:expr` 는 값 하나를 받아서 `$x` 라고 부른다. `expr` 는 그것이 어떤 조각인지(값) 말한다.
+define square($x:expr) { $x * $x }
+
+// `ident` takes a name. The body is statements: they run where the macro is called.
+// `ident` 는 이름을 받는다. 몸통이 문장들이다. 매크로를 부른 자리에서 실행된다.
+define swap($a:ident, $b:ident) {
+    auto held = $a;
+    $a = $b;
+    $b = held;
+}
+
+// Several forms, each written `(what it takes) => { body };`. `$( … ),+` takes one or more, split by commas.
+// This macro calls itself on the rest of its list.
+// 형태가 여럿이면 저마다 `(받는 것) => { 몸통 };` 으로 쓴다. `$( … ),+` 는 쉼표로 가른 하나 이상을 받는다. 이
+// 매크로는 목록의 나머지로 자기를 다시 부른다.
+define sum {
+    ($x:expr) => { $x };
+    ($x:expr, $( $rest:expr ),+) => { $x + sum!($( $rest ),+) };
+}
+
+// `block` takes a block and runs it several times.
+// `block` 은 블록을 받아서 여러 번 실행한다.
+define repeat($n:expr, $body:block) {
+    for(usize _ in 0..$n) { $body; }
+}
+
+void main() {
+    println!("{}", square!(1 + 2));
+
+    // `swap!` makes a name `held` inside it. The `held` here is another name, and stays 99.
+    // `swap!` 은 안에서 `held` 라는 이름을 만든다. 여기의 `held` 는 다른 이름이고, 99 그대로다.
+    mut u32 a = 1;
+    mut u32 b = 2;
+    u32 held = 99;
+
+    swap!(a, b);
+    println!("{a} {b} {held}");
+    println!("{}", sum!(1, 2, 3, 4));
+
+    mut String line = String::new();
+
+    repeat!(3, { line.push_str("ab"); });
+    println!("{line}");
+}

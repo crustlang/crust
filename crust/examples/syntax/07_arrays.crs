@@ -1,0 +1,72 @@
+// expect: 4 5 6|2 3|after push 4|sum 15|[9, 9, 9, 9]|[255, 255, 255]|sum 17|first 1
+// Arrays and lists
+// 배열과 목록
+// An array is a row of values of one type, with a length that never changes. The places are counted from 0.
+// A `Vec` is a list that can grow. The size of an array may stand after the name, as C writes it
+// (`u8 buf[4]`), or after the type (`u8[4] buf`): both are read and mean the same, so it is a matter of
+// taste. The formatter, crustfmt, writes the first way wherever a name follows.
+// 배열은 한 타입의 값을 줄지어 놓은 것이고 길이가 바뀌지 않는다. 자리는 0 부터 센다. `Vec` 은 늘어날 수 있는
+// 목록이다. 배열의 크기는 C 처럼 이름 뒤에 써도 되고(`u8 buf[4]`) 타입 뒤에 써도 된다(`u8[4] buf`). 둘 다
+// 읽히고 뜻이 같으므로 취향대로 쓴다. 포매터(crustfmt)는 이름이 뒤따르는 자리를 앞의 방식으로 쓴다.
+
+const u32 PRIMES[4] = [2, 3, 5, 7];
+
+void main() {
+    // The items go between `[` and `]`. `{0}` fills every place with one value. Two sizes in a row read as in
+    // C: `grid[2][3]` is 2 rows of 3. `odd[2]` is the third item, since counting starts at 0.
+    // 항목은 `[` 와 `]` 사이에 쓴다. `{0}` 은 모든 자리를 한 값으로 채운다. 크기를 잇달아 쓰면 C 처럼 읽는다.
+    // `grid[2][3]` 은 3 칸짜리 2 줄이다. 세기는 0 부터 하므로 `odd[2]` 는 셋째 항목이다.
+    u8 buf[4] = {0};
+    u32 odd[3] = [1, 3, 5];
+    u8 grid[2][3] = [[1, 2, 3], [4, 5, 6]];
+
+    println!("{buf.len()} {odd[2]} {grid[1][2]}");
+
+    // Where no name follows, the size stands after the type: here an array is the item of a list.
+    // 뒤에 이름이 없는 자리에서는 크기가 타입 뒤에 온다. 여기서는 배열이 목록의 항목이다.
+    Vec<u8[2]> pairs = Vec::from([[1, 2], [3, 4]]);
+
+    println!("{pairs.len()} {pairs[1][0]}");
+
+    // A `Vec` grows with `push`. It must be `mut` to change.
+    // `Vec` 은 `push` 로 늘어난다. 바꾸려면 `mut` 이어야 한다.
+    mut Vec<u32> numbers = Vec::from([1, 2, 3]);
+
+    numbers.push(9);
+    println!("after push {numbers.len()}");
+
+    // `{value, count}` makes an array of `count` copies of `value` where no type gives the length, as in an
+    // argument or a value handed back. `&` in front lends it to the function (see the page on borrowing).
+    // `{값, 개수}` 는 길이를 줄 타입이 없는 자리(인자, 돌려주는 값)에서 `값` 을 `개수` 만큼 담은 배열을 만든다.
+    // 앞의 `&` 는 그것을 함수에 빌려준다(빌려 쓰기 장 참고).
+    u32 fives = sum(&{5, 3});
+
+    println!("sum {fives}");
+    println!("{blank():?}");
+
+    // `(type){value}` writes the type with the value.
+    // `(타입){값}` 은 타입을 값과 함께 쓴다.
+    auto full = (u8[3]){255};
+
+    println!("{full:?}");
+    println!("sum {sum(&PRIMES)}");
+    println!("first {first_of(odd)}");
+}
+
+// `&[u32]` takes a row of any length, an array or a `Vec`; `u32 row[3]` takes exactly three.
+// `&[u32]` 는 길이와 상관없이 받는다(배열이든 `Vec` 이든). `u32 row[3]` 은 꼭 셋을 받는다.
+u32 sum(&[u32] items) {
+    mut u32 total = 0;
+
+    for(&u32 item in items.iter()) { total += *item; }
+
+    return(total);
+}
+
+u32 first_of(u32 row[3]) {
+    return(row[0]);
+}
+
+u8[4] blank() {
+    return({9, 4});
+}

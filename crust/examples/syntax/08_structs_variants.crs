@@ -1,0 +1,114 @@
+// expect: 3 -4|127.0.0.1:8080 false|0.0.0.0:80 true|moved to 4, -4|2.5|low|high|0.00|3.14|6.00
+// Keeping values together: structs and variants
+// 값을 묶기: 구조체와 variant
+// A `struct` keeps several values together under one name; each of them is a field with a name and a type of
+// its own. A `variant` is a value that is one of several cases, and a case may carry values. An `enum` is the
+// plain kind: one of several names. With these you make types of your own that say what your program is about.
+// `struct` 는 여러 값을 한 이름 아래 묶는다. 그 하나하나가 필드이고, 저마다 이름과 타입이 있다. `variant` 는 여러
+// 케이스 가운데 하나인 값이고, 케이스는 값을 실을 수 있다. `enum` 은 단순한 쪽으로, 여러 이름 가운데 하나다. 이것
+// 들로 프로그램이 다루는 것을 말해 주는 나만의 타입을 만든다.
+#![feature(default_field_values)]
+
+// A new name for a type that is there already.
+// 이미 있는 타입에 붙이는 새 이름.
+typedef u16 Port;
+
+// A field is written like any name: the type, then the name.
+// 필드는 다른 이름처럼 쓴다. 타입이 먼저, 이름이 나중.
+struct Point {
+    i32 x;
+    i32 y;
+}
+
+// A field may say what it holds when no value is given. (The line `#![feature(…)]` at the top turns this on:
+// the compiler still counts it as new.)
+// 필드는 값을 주지 않았을 때 가질 값을 적을 수 있다. (맨 위의 `#![feature(…)]` 줄이 이것을 켠다. 컴파일러가 아직
+// 새 기능으로 친다.)
+struct Server {
+    &'static str host = "127.0.0.1";
+    Port port = 8080;
+    bool debug = false;
+}
+
+// A struct with places and no field names; the places are reached as `.0`, `.1`.
+// 필드 이름 없이 자리만 있는 구조체. 자리는 `.0`, `.1` 로 쓴다.
+struct Meters(f64);
+
+enum Level {
+    Low,
+    High,
+}
+
+variant Shape {
+    Dot,
+    Circle(f64),
+    Rect { f64 w; f64 h; },
+}
+
+// Functions that belong to a type go in an `impl` block. One that takes `&self` reads the value it is called
+// on, `&mut self` changes it; one with neither is called on the type itself, `Point::origin()`.
+// 타입에 딸린 함수는 `impl` 블록에 쓴다. `&self` 를 받는 함수는 불린 값을 읽고, `&mut self` 는 그 값을 바꾼다.
+// 둘 다 없는 함수는 타입 자체에 대고 부른다: `Point::origin()`.
+impl Point {
+    Point origin() {
+        return(Point { x = 0, y = 0 });
+    }
+
+    void move_by(&mut self, i32 dx, i32 dy) {
+        self.x += dx;
+        self.y += dy;
+    }
+
+    String told(&self) {
+        return(format!("{self.x}, {self.y}"));
+    }
+}
+
+void main() {
+    // A struct value names each field with `=`. A field is read as `value.field`.
+    // 구조체 값은 필드마다 `=` 로 적는다. 필드는 `값.필드` 로 읽는다.
+    Point at = Point { x = 3, y = -4 };
+
+    println!("{at.x} {at.y}");
+
+    // `..` at the end: the fields not written take the values the struct gave them.
+    // 끝의 `..`: 적지 않은 필드는 구조체가 정해 둔 값을 받는다.
+    Server local = Server { .. };
+    Server live = Server { host = "0.0.0.0", port = 80, .. };
+
+    // `...other` at the end: the fields not written come from another value.
+    // 끝의 `...다른값`: 적지 않은 필드는 다른 값에서 온다.
+    Server debug = Server { debug = true, ...live };
+
+    println!("{local.host}:{local.port} {local.debug}");
+    println!("{debug.host}:{debug.port} {debug.debug}");
+
+    mut Point walker = Point::origin();
+
+    walker.move_by(4, -4);
+    println!("moved to {walker.told()}");
+
+    Meters far = Meters(2.5);
+
+    println!("{far.0}");
+
+    // `is` asks which case a value is.
+    // `is` 는 값이 어느 케이스인지 묻는다.
+    for(Level level in [Level::Low, Level::High]) {
+        println!("{}", (level is Level::High => "high" else "low"));
+    }
+
+    for(Shape shape in [Shape::Dot, Shape::Circle(1.0), Shape::Rect { w = 2.0, h = 3.0 }]) {
+        println!("{area(&shape):.2}");
+    }
+}
+
+// What a case carries is taken out where the value is looked at (see the page on switch and choose).
+// 케이스가 실은 값은 그 값을 살펴보는 자리에서 꺼낸다(switch 와 choose 장 참고).
+f64 area(&Shape shape) {
+    return(choose(shape) {
+        Shape::Dot => 0.0,
+        Shape::Circle(&f64 r) => 3.14 * r * r,
+        Shape::Rect { &f64 w, &f64 h } => w * h,
+    });
+}

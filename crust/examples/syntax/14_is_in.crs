@@ -1,0 +1,60 @@
+// expect: true true false|false false false|word let|true false false|false false true|k: true false false|_: true false false|7: false true false|+: false false true|true true
+// Two questions: is and in
+// 두 가지 물음: is 와 in
+// Two words ask a question and answer true or false. `is` asks about the shape of a value: which case it is,
+// what stands inside. `in` asks whether a value is one of some values: a list, a range, a collection. Each
+// word has its one job, so a question about plain numbers, characters and ranges is written with `in`, and the
+// compiler says so when it is written with `is`.
+// 물어보고 참이나 거짓으로 답하는 낱말이 둘 있다. `is` 는 값의 모양을 묻는다. 어느 케이스인지, 안에 무엇이
+// 들었는지. `in` 은 값이 어떤 값들 가운데 하나인지 묻는다. 목록, 범위, 컬렉션. 낱말마다 일이 하나씩이다. 그래서
+// 수와 글자와 범위에 대한 물음은 `in` 으로 쓰고, `is` 로 쓰면 컴파일러가 그렇게 알려 준다.
+
+variant Token {
+    Number(u32),
+    Word(String),
+    End,
+}
+
+void main() {
+    Vec<Token> tokens = Vec::from([
+        Token::Number(7),
+        Token::Word(String::from("let")),
+        Token::Number(40),
+        Token::End,
+    ]);
+
+    for(&Token token in tokens.iter()) {
+        // `is`: the shape. `_` stands for "anything here". A range may stand inside a shape.
+        // `is`: 모양. `_` 는 "여기는 무엇이든" 이라는 뜻이다. 모양 안에는 범위가 올 수 있다.
+        bool number = token is Token::Number(_);
+        bool small = token is Token::Number(0..=9);
+        bool last = token is Token::End;
+
+        println!("{number} {small} {last}");
+
+        // `is` only asks; it takes nothing out. To take out what is inside, another word does it: `with`,
+        // `switch`, `require`.
+        // `is` 는 묻기만 하고 꺼내지 않는다. 안에 든 것을 꺼내는 일은 다른 낱말이 한다: `with`, `switch`, `require`.
+        with (Token::Word(&auto text) = token) { println!("word {text}"); }
+    }
+
+    for(char c in ['k', '_', '7', '+']) {
+        // `in`: values. A list in `[ ]` with ranges among its items, or one range alone.
+        // `in`: 값. `[ ]` 안의 목록(항목으로 범위를 섞을 수 있다), 또는 범위 하나만.
+        bool letter = c in ['a'..='z', 'A'..='Z', '_'];
+        bool digit = c in '0'..='9';
+
+        // `~in` is `in` turned over: true when the value is none of them.
+        // `~in` 은 `in` 을 뒤집은 것이다. 값이 그 어느 것도 아닐 때 참이다.
+        bool other = c ~in ['a'..='z', '0'..='9', '_'];
+
+        println!("{c}: {letter} {digit} {other}");
+    }
+
+    // `in` with names and with a collection: the items are compared one by one.
+    // 이름이나 컬렉션과 쓰는 `in`: 항목과 하나씩 비교한다.
+    u32 limit = 5;
+    Vec<&str> known = Vec::from(["let", "fn"]);
+
+    println!("{} {}", 5 in [1, limit], "fn" in known);
+}

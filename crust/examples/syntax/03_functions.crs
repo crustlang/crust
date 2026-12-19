@@ -1,0 +1,42 @@
+// expect: 5|9|hello, crust|12
+// Functions
+// 함수
+// A function is a piece of work with a name. You write it once and call it by its name wherever that work is
+// needed. What the function gives back stands in front of its name, then come the values it takes, in
+// parentheses, each with its type.
+// 함수는 이름이 붙은 일 한 덩어리다. 한 번 써 두고, 그 일이 필요한 곳에서 이름으로 부른다. 함수가 돌려주는 것의
+// 타입을 이름 앞에 쓰고, 그 뒤 괄호 안에 받는 값들을 타입과 함께 쓴다.
+
+// main calls the functions below. A function may be written above or below the place that calls it.
+// main 이 아래의 함수들을 부른다. 함수는 부르는 곳보다 위에 써도 되고 아래에 써도 된다.
+void main() {
+    u32 sum = add(2, 3);
+
+    println!("{sum}");
+    println!("{larger(4, 9)}");
+    greet("crust");
+    println!("{add(larger(1, 2), 10)}");
+}
+
+// `u32 add(u32 a, u32 b)`: add takes two whole numbers and gives one back. `return( … )` hands the value back
+// and ends the function. The value is always handed back with `return`, written out.
+// `u32 add(u32 a, u32 b)`: add 는 정수 둘을 받아서 정수 하나를 돌려준다. `return( … )` 이 값을 돌려주고 함수를
+// 끝낸다. 값은 늘 `return` 을 적어서 돌려준다.
+u32 add(u32 a, u32 b) {
+    return(a + b);
+}
+
+// A function may give its answer back from more than one place. `if` runs its block only when the test in the
+// parentheses is true.
+// 함수는 여러 자리에서 답을 돌려줄 수 있다. `if` 는 괄호 안의 검사가 참일 때만 그 블록을 실행한다.
+u32 larger(u32 a, u32 b) {
+    if(a > b) { return(a); }
+
+    return(b);
+}
+
+// `void` in front: this function does its work and gives nothing back, so it needs no `return`.
+// 앞이 `void` 인 함수는 일만 하고 돌려주는 것이 없다. 그래서 `return` 이 필요 없다.
+void greet(&str name) {
+    println!("hello, {name}");
+}

@@ -1,12 +1,18 @@
-// expect: says hi|stops at 2|0: none|4: few|15: round|200: many|2 ahead
-// switch and choose. Rust has one word, match, for two jobs. Here each job has its own word: switch does work,
-// so every arm is a block; choose picks a value, so every arm is a value. An arm that needs several steps for
-// its value is a block that hands the value out with yield.
-// In Rust: match v { Some(n) => { work(n); } None => {} }   let size = match n { 0 => "none", _ => "some" };
-// Written the Rust way: "match is not used: switch for work, choose for a value".
-// switch 와 choose. Rust 는 match 한 낱말로 두 가지 일을 한다. 여기서는 일마다 낱말이 따로 있다. switch 는 일을
-// 가르므로 갈래마다 블록이고, choose 는 값을 고르므로 갈래마다 값이다. 값을 내는 데 여러 단계가 필요한 갈래는
-// 블록으로 쓰고 yield 로 값을 낸다.
+// expect: says hi|stops at 2|0: none|4: few|15: round|200: many|2 steps ahead
+// By what a value is: switch and choose
+// 값에 따라 가르기: switch 와 choose
+// When there are more than two ways to go, you look at a value and write one arm for each thing it can be. As
+// with a condition, there are two forms. `switch` does work: every arm is a block. `choose` picks a value:
+// every arm is a value. The compiler checks that the arms cover everything the value can be, so no case is
+// left out by mistake.
+// 갈 길이 둘보다 많으면, 값을 보고 그 값이 될 수 있는 것마다 갈래를 하나씩 쓴다. 조건과 마찬가지로 형태는 둘이다.
+// `switch` 는 일을 한다. 갈래마다 블록이다. `choose` 는 값을 고른다. 갈래마다 값이다. 컴파일러는 갈래들이 그
+// 값이 될 수 있는 것을 빠짐없이 덮는지 검사한다. 그래서 실수로 빠뜨리는 경우가 없다.
+
+// A `variant` is a value that is one of several cases. A case may carry values of its own. (The page on structs
+// and variants has more.)
+// `variant` 는 여러 케이스 가운데 하나인 값이다. 케이스는 제 값을 실을 수 있다. (구조체와 variant 장에서 더
+// 다룬다.)
 variant Command {
     Go(i32),
     Say { String text; },
@@ -15,10 +21,18 @@ variant Command {
 
 void main() {
     mut i32 at = 0;
+    Vec<Command> commands = Vec::from([
+        Command::Go(3),
+        Command::Say { text = String::from("hi") },
+        Command::Go(-1),
+        Command::Stop,
+    ]);
 
-    for(Command command in [Command::Go(3), Command::Say { text = String::from("hi") }, Command::Go(-1), Command::Stop]) {
-        // switch: work. A name taken out of the value carries its type (or auto).
-        // switch: 일. 값에서 꺼내는 이름에는 타입(또는 auto)이 붙는다.
+    for(Command command in commands) {
+        // `switch`: one arm for each case, written `pattern => { work }`. A name that takes a value out of the
+        // case is made here, so it carries its type (or `auto`), like any other new name.
+        // `switch`: 케이스마다 갈래 하나를 `패턴 => { 일 }` 로 쓴다. 케이스에서 값을 꺼내는 이름은 여기서 새로
+        // 생기는 이름이므로, 다른 새 이름처럼 타입(또는 `auto`)을 붙인다.
         switch(command) {
             Command::Go(i32 steps) => { at += steps; }
             Command::Say { String text } => { println!("says {text}"); }
@@ -27,8 +41,11 @@ void main() {
     }
 
     for(u32 n in [0, 4, 15, 200]) {
-        // choose: a value. Ranges, several patterns with | , and a condition after if.
-        // choose: 값. 범위, | 로 이은 여러 패턴, if 뒤의 조건.
+        // `choose`: the arms are values, with commas between them. A pattern may be one value, a range
+        // (`1..=9` is 1 to 9), several joined with `|`, or a name with a test after `if`. `_` takes
+        // everything that is left.
+        // `choose`: 갈래가 값이고 사이에 쉼표를 쓴다. 패턴은 값 하나, 범위(`1..=9` 는 1 부터 9 까지), `|` 로 이은
+        // 여럿, 또는 `if` 뒤에 검사를 붙인 이름일 수 있다. `_` 는 남은 것을 모두 받는다.
         &str size = choose(n) {
             0 => "none",
             1..=9 => "few",
@@ -40,14 +57,14 @@ void main() {
         println!("{n}: {size}");
     }
 
-    // An arm of several steps: a block, and yield gives its value.
-    // 여러 단계인 갈래: 블록으로 쓰고 yield 가 값을 낸다.
+    // An arm that needs several steps for its value is a block, and `yield` hands the value out.
+    // 값을 내는 데 여러 단계가 필요한 갈래는 블록으로 쓰고, `yield` 가 값을 내준다.
     String told = choose(at) {
         0 => String::from("at the start"),
         auto place => {
             &str side = (place > 0) => "ahead" else "behind";
 
-            yield format!("{place.abs()} {side}");
+            yield format!("{place.abs()} steps {side}");
         }
     };
 

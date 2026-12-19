@@ -15,30 +15,38 @@ The language tests (`crust/tests/run.sh`) build and run them too, so they always
 | `itertools_rayon/` | itertools and rayon from crust, a cargo crate: `cargo +crust run --release`; rayon spreads a prime count over every core, itertools adds chunk_by, tuple_windows, cartesian_product, minmax, unique, counts. It runs the same with itertools built from .crs (`crust/crates/crs.sh`) | itertools 와 rayon 을 crust 에서 |
 | `android/hello/` | an Android app with a screen and no Java: `NativeActivity` loads the library, the app paints the window pixel by pixel with a font of its own and counts taps. `bash build.sh` packs the .apk | 화면이 있는 안드로이드 앱. Java 없이 창의 픽셀을 직접 칠하고, 누른 횟수를 센다 |
 
-## The language, form by form · 문법, 형태 하나씩
+## Learning the language, from the first program on · 첫 프로그램부터 차례로
 
-`syntax/` shows one feature of the language in each file: the rule, why it is so, how Rust writes the same
-thing, and a short program that runs. Read these first when a form is new to you.
-`syntax/` 는 파일 하나에 문법 특징 하나를 보여 줍니다. 규칙, 그렇게 정한 까닭, 같은 것을 Rust 로 쓰는 법,
-그리고 돌아가는 짧은 프로그램입니다. 처음 보는 형태가 있으면 여기부터 읽습니다.
+`syntax/` teaches CRust to someone who is new to it, one document a file, to be read in the order of the
+numbers. A document is a program that runs: a comment says what comes next, then the code, then the next comment.
+It starts from what a program is, and it explains the ideas this language has of its own before it uses them:
+one owner for every value, borrowing, values that may be missing. [wordpedia.net/crust](https://wordpedia.net/crust)
+shows the same files as pages, in Korean.
+`syntax/` 는 CRust 를 처음 보는 사람에게 가르치는 문서입니다. 파일 하나가 문서 하나이고, 번호 순서로 읽습니다.
+문서는 돌아가는 프로그램입니다. 주석이 다음에 올 것을 말하고, 코드가 나오고, 다시 주석이 이어집니다. 프로그램이
+무엇인지부터 시작하고, 이 언어의 고유한 개념(값의 주인은 하나, 빌려 쓰기, 없을 수 있는 값)은 쓰기 전에 먼저
+설명합니다. [wordpedia.net/crust](https://wordpedia.net/crust) 가 같은 파일을 한국어 페이지로 보여 줍니다.
 
-| file | what it shows | 보여 주는 것 |
+| file | what it teaches | 가르치는 것 |
 |---|---|---|
-| `01_declarations.crs` | `Type name = value;`, `auto`, `mut`; no name is made silently | 선언: 타입이 이름 앞에, `auto`, `mut` |
-| `02_functions.crs` | what a function gives back in front, `void`, `return( … )`, no tail value | 함수: 돌려주는 것이 앞에, `void`, `return` |
-| `03_arrays.crs` | `u8 buf[4]` or `u8[4]`, items in `[ ]`, `{0}` fills, `{value, count}`, `&(u8[4])` | 배열: C 방식과 타입 방식, 채우기 |
-| `04_structs_variants.crs` | fields with defaults, `x = 1`, `..` and `...base`, `variant`, `typedef` | 구조체와 variant, 기본값, `...base` |
-| `05_switch_choose.crs` | `switch` does work, `choose` picks a value, `yield` in a block arm | `switch` 는 일, `choose` 는 값 |
-| `06_choice.crs` | `condition => this else that` | 조건 값 |
-| `07_require.crs` | `require` with `else`, with `catch`, with a block | `require`: 꺼내거나 빠져나가기 |
-| `08_with.crs` | `with` and its items, `else`, `catch` | `with`: 갖춰졌을 때만 도는 블록 |
-| `09_loops.crs` | `for`, `while` that takes values out, `loop`, a label and `goto` | 반복과 `goto` |
-| `10_is_in.crs` | `is` asks about a shape, `in` about values, `~in` | `is` 는 모양, `in` 은 값 |
-| `11_take_borrow.crs` | `auto x` takes, `&auto x` borrows, `&mut auto x` borrows to change, `*( … )` | 꺼냄과 빌림 |
-| `12_closures.crs` | `(Type x) -> body`, the type given back in front, `move` | 클로저 |
-| `13_generics.crs` | `<Clone T>`, `where`, traits and `impl` | 제네릭과 트레이트 |
-| `14_define.crs` | `define`: macros whose bodies are CRust | `define` 매크로 |
-| `15_value_blocks.crs` | blocks that give a value with `yield`, `unsafe { yield v; }`, `goto label(value)` | 값을 내는 블록 |
+| `01_first_program.crs` | a program, `main`, `println!`, comments | 첫 프로그램 |
+| `02_declarations.crs` | names and types: `Type name = value;`, `auto`, `mut`, `const` | 이름과 타입 |
+| `03_functions.crs` | functions: what they take, what they give back, `void`, `return` | 함수 |
+| `04_choice.crs` | `if`, and `condition => this else that` for a value | 조건으로 고르기 |
+| `05_switch_choose.crs` | `switch` does work, `choose` picks a value, patterns | 값에 따라 가르기 |
+| `06_loops.crs` | `for`, `while` that takes values out, `loop`, a label and `goto` | 반복 |
+| `07_arrays.crs` | arrays (`u8 buf[4]` or `u8[4]`), `Vec`, filling | 배열과 목록 |
+| `08_structs_variants.crs` | `struct`, field defaults, `variant`, `enum`, `impl` | 구조체와 variant |
+| `09_ownership.crs` | one owner for every value; giving it away moves it | 주인은 하나: 값의 이동 |
+| `10_borrowing.crs` | `&` lends to look, `&mut` to change; the two rules; `'a` | 빌려 쓰기 |
+| `11_missing_values.crs` | `Option` and `Result`, `require`, `?` | 없을 수 있는 값 |
+| `12_take_borrow.crs` | in a pattern: `auto x` takes, `&auto x` borrows, `&mut auto x` | 꺼내기와 빌리기 |
+| `13_with.crs` | `with`: a block that runs when everything is there | with |
+| `14_is_in.crs` | `is` asks about a shape, `in` about values | is 와 in |
+| `15_closures.crs` | closures: `(Type x) -> body`, `move` | 클로저 |
+| `16_generics.crs` | traits, `<Clone T>`, `where` | 트레이트와 제네릭 |
+| `17_define.crs` | `define`: macros whose bodies are CRust | define |
+| `18_value_blocks.crs` | blocks that give a value with `yield`, `unsafe`, `goto label(value)` | 값을 내는 블록 |
 
 ## One task, three styles · 일 하나, 스타일 셋
 

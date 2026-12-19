@@ -1,0 +1,59 @@
+// expect: 15|4|second is 8|none|few|many
+// Blocks that give a value
+// 값을 내는 블록
+// A block does work and gives nothing back by itself. Where a value takes several steps to work out, a block
+// may hand it out with `yield`, the way a function hands its answer back with `return`. You have met this in
+// an arm of `choose` and in a branch of `=> else`. This page shows the rest: a block of its own, `unsafe`, and
+// leaving a block early with a value.
+// 블록은 일을 하고, 그냥은 값을 내지 않는다. 값을 내는 데 여러 단계가 필요하면, 함수가 `return` 으로 답을 돌려주듯
+// 블록이 `yield` 로 값을 내줄 수 있다. `choose` 의 갈래와 `=> else` 의 갈래에서 이미 보았다. 이 장은 나머지를
+// 다룬다. 따로 쓰는 블록, `unsafe`, 그리고 값을 들고 블록을 일찍 빠져나가기.
+
+void main() {
+    Vec<u32> list = Vec::from([4, 8, 15, 16]);
+
+    // A value block of its own is a `choose` that looks at nothing, `()`, and has one arm that takes
+    // anything, `_`. The names made inside stay inside; only the value comes out.
+    // 따로 쓰는 값 블록은, 아무것도 보지 않고(`()`) 무엇이든 받는 갈래(`_`) 하나만 있는 `choose` 다. 안에서 만든
+    // 이름은 안에 남고, 값만 밖으로 나온다.
+    u32 middle = choose(()) {
+        _ => {
+            mut Vec<u32> sorted = list.clone();
+
+            sorted.sort();
+            yield sorted[sorted.len() / 2];
+        }
+    };
+
+    println!("{middle}");
+
+    // `unsafe { … }` marks code whose safety the compiler cannot check, such as reading through a raw
+    // pointer: there the programmer answers for it. It gives a value the same way.
+    // `unsafe { … }` 는 컴파일러가 안전을 검사할 수 없는 코드에 붙인다. 원시 포인터를 통해 읽는 것이 그렇다. 그
+    // 안은 프로그래머가 책임진다. 값은 같은 식으로 낸다.
+    *const u32 first = list.as_ptr();
+    u32 read = unsafe { yield *first; };
+
+    println!("{read}");
+
+    // It stands wherever a value goes: here in a test.
+    // 값이 가는 자리 어디에나 선다. 여기서는 검사 안에 있다.
+    if(unsafe { yield *first.add(1); } == 8) { println!("second is 8"); }
+
+    for(u32 n in [0, 7, 40]) { println!("{size_of(n)}"); }
+}
+
+// A block with a label after its `}` can be left early with a value: `goto arm("none")` leaves the block
+// labelled `arm`, and "none" is the value of that block.
+// `}` 뒤에 라벨이 붙은 블록은 값을 들고 일찍 빠져나갈 수 있다. `goto arm("none")` 은 `arm` 이라는 라벨의 블록을
+// 빠져나가고, "none" 이 그 블록의 값이 된다.
+&'static str size_of(u32 n) {
+    return(choose(n) {
+        auto found => {
+            if(found == 0) { goto arm("none"); }
+            if(found < 10) { goto arm("few"); }
+
+            yield "many";
+        } arm:
+    });
+}

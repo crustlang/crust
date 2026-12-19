@@ -1,0 +1,96 @@
+// expect: 9|1.5|k|4.0 3.1|1 2 7|5
+// What a type can do: traits and generics
+// 타입이 할 수 있는 일: 트레이트와 제네릭
+// A `trait` is a list of things a type can do, by name: "has an area", "can be compared", "can be shown as
+// text". A type gets a trait with `impl Trait for Type`. Generics then let you write one function for every
+// type that has what the function needs, instead of one function for each type. There are no classes that
+// inherit from one another here: types are joined by what they can do.
+// `trait` 은 타입이 할 수 있는 일을 이름으로 적은 목록이다. "넓이가 있다", "비교할 수 있다", "글로 보여 줄 수
+// 있다". 타입은 `impl 트레이트 for 타입` 으로 트레이트를 갖는다. 그러면 제네릭으로, 타입마다 함수를 하나씩 쓰는
+// 대신 그 함수에 필요한 것을 가진 모든 타입에 함수 하나를 쓸 수 있다. 여기에는 서로 물려받는 클래스가 없다. 타입은
+// 할 수 있는 일로 묶인다.
+use std::fmt::Display;
+
+trait Area {
+    // What every type with this trait must write.
+    // 이 트레이트를 가진 타입이 반드시 써야 하는 것.
+    f64 area(&self);
+
+    // A function with a body is given to every such type, unless the type writes its own.
+    // 몸통이 있는 함수는 그런 타입 모두가 그대로 받는다. 타입이 제 것을 따로 쓰면 그것을 쓴다.
+    String told(&self) {
+        return(format!("{self.area():.1}"));
+    }
+}
+
+struct Square(f64);
+struct Circle(f64);
+
+impl Area for Square {
+    f64 area(&self) {
+        return(self.0 * self.0);
+    }
+}
+
+impl Area for Circle {
+    f64 area(&self) {
+        return(3.14 * self.0 * self.0);
+    }
+}
+
+// A struct for any type `T`: a pair of two values of the same type.
+// 어떤 타입 `T` 에든 쓰는 구조체. 같은 타입의 값 둘로 된 쌍이다.
+struct Pair<T> {
+    T left;
+    T right;
+}
+
+// What `T` must be able to do stands in front of its name, as a type stands in front of a variable:
+// `<PartialOrd + Copy T>` reads "a T that can be compared and copied". `+` joins several needs.
+// `T` 가 할 수 있어야 하는 것을 그 이름 앞에 쓴다. 변수 앞에 타입을 쓰는 것과 같다. `<PartialOrd + Copy T>` 는
+// "비교할 수 있고 복사할 수 있는 T" 라고 읽는다. `+` 로 여러 조건을 잇는다.
+impl<PartialOrd + Copy T> Pair<T> {
+    T larger(&self) {
+        return((self.left > self.right) => self.left else self.right);
+    }
+}
+
+void main() {
+    // One function, used with whole numbers and with numbers that have a decimal point.
+    // 함수 하나를 정수에도, 소수점 있는 수에도 쓴다.
+    println!("{largest(&[3, 9, 4])}");
+    println!("{largest(&[1.5, 0.5])}");
+
+    Pair<char> letters = Pair { left = 'a', right = 'k' };
+
+    println!("{letters.larger()}");
+    println!("{Square(2.0).told()} {Circle(1.0).told()}");
+    println!("{joined(&[1, 2], 7)}");
+    println!("{total_area(&[Square(1.0), Square(2.0)])}");
+}
+
+T largest<PartialOrd + Copy T>(&[T] items) {
+    mut T best = items[0];
+
+    for(&T item in items.iter()) {
+        if(*item > best) { best = *item; }
+    }
+
+    return(best);
+}
+
+// `where` carries the needs after the head, one for each type, when there are many.
+// 조건이 많으면 머리 뒤의 `where` 에 타입마다 하나씩 쓴다.
+String joined<T, U>(&[T] items, U end) where Display T, Display U {
+    mut String text = String::new();
+
+    for(&T item in items.iter()) { text.push_str(&format!("{item} ")); }
+
+    return(format!("{text}{end}"));
+}
+
+// `impl Area` where a type goes: any one type that has `Area`.
+// 타입 자리의 `impl Area`: `Area` 를 가진 어떤 타입 하나.
+f64 total_area(&[impl Area] shapes) {
+    return(shapes.iter().map((auto shape) -> shape.area()).sum());
+}

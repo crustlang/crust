@@ -1,0 +1,40 @@
+// expect: width is 40|skipped height=x|skipped depth|width is 0|30|no number: invalid digit found in string
+// When everything is there: with
+// 다 갖춰졌을 때만: with
+// Often a piece of work needs several things at once: a value that may be missing, then a test on it, then
+// another value. `with` takes them one after another and runs its block only when all of them hold. The names
+// it makes live inside the block alone. `else { … }` runs when one of them did not hold.
+// 일 하나에 여러 가지가 한꺼번에 필요할 때가 많다. 없을 수 있는 값, 그 값에 대한 검사, 그리고 또 다른 값. `with`
+// 는 그것들을 차례로 받아서, 전부 맞을 때만 블록을 실행한다. 만든 이름은 그 블록 안에서만 산다. `else { … }` 는
+// 그중 하나가 맞지 않았을 때 실행된다.
+
+void main() {
+    Vec<&str> lines = Vec::from(["width=40", "height=x", "depth", "width=0"]);
+
+    for(&str line in lines.iter().copied()) {
+        // Three items, split by commas and tried in this order: the line has a `=` in it (and is taken apart
+        // into the two sides), the left side is "width", the right side is a number. A later item may use the
+        // names of the ones before it.
+        // 쉼표로 가른 항목 셋을 이 순서로 따진다. 줄에 `=` 가 있고(양쪽으로 갈라 받는다), 왼쪽이 "width" 이고,
+        // 오른쪽이 수다. 뒤의 항목은 앞 항목이 만든 이름을 쓸 수 있다.
+        with (Some((&str key, &str text)) = line.split_once('='), key == "width", Ok(u32 size) = text.parse::<u32>()) {
+            println!("width is {size}");
+        } else {
+            println!("skipped {line}");
+        }
+    }
+
+    // With plain declarations it only keeps names inside one block.
+    // 선언만 쓰면 이름을 블록 하나 안에 가둬 두는 일을 한다.
+    with (u32 a = 10, u32 b = a * 2) {
+        println!("{a + b}");
+    }
+
+    // `catch` in the place of `else` takes the error when the value is a `Result`.
+    // 값이 `Result` 일 때는 `else` 자리의 `catch` 가 에러를 받는다.
+    with (Ok(u32 n) = "12a".parse::<u32>()) {
+        println!("number {n}");
+    } catch(auto error) {
+        println!("no number: {error}");
+    }
+}

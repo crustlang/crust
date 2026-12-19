@@ -1,0 +1,85 @@
+// expect: bo is at 1|nobody: not here|8080|0|bad port eighty: invalid digit found in string|1|Ok(5)|true|name: crust|done|done
+// Values that may be missing: Option and Result
+// 없을 수 있는 값: Option 과 Result
+// Some questions have no answer: a name that is not in the list, text that is not a number. There is no "null"
+// here that any value might secretly be. A value that may be missing has a type that says so. `Option<T>` is
+// either `Some(value)` or `None`. `Result<T, E>` is either `Ok(value)` or `Err(error)`, for work that can go
+// wrong. You cannot use the value inside before you have looked which of the two it is, so the missing case
+// is never forgotten.
+// 답이 없는 물음이 있다. 목록에 없는 이름, 수가 아닌 글. 여기에는 어떤 값이든 몰래 될 수 있는 "null" 이 없다.
+// 없을 수 있는 값은 타입이 그렇다고 말한다. `Option<T>` 는 `Some(값)` 이거나 `None` 이다. `Result<T, E>` 는
+// `Ok(값)` 이거나 `Err(에러)` 이고, 잘못될 수 있는 일에 쓴다. 둘 중 어느 쪽인지 살펴보기 전에는 안의 값을 쓸 수
+// 없다. 그래서 값이 없는 경우를 잊고 지나가는 일이 없다.
+
+void main() {
+    Vec<&str> names = Vec::from(["ana", "bo", "cy"]);
+
+    // `switch` looks which of the two it is and takes the value out.
+    // `switch` 가 둘 중 어느 쪽인지 보고 값을 꺼낸다.
+    for(&str who in ["bo", "nobody"]) {
+        switch(position_of(&names, who)) {
+            Some(usize at) => { println!("{who} is at {at}"); }
+            None => { println!("{who}: not here"); }
+        }
+    }
+
+    for(&str line in ["port=8080", "host=local", "port=eighty"]) { println!("{port_of(line)}"); }
+
+    auto added = sum("2", "3");
+    bool failed = sum("2", "x").is_err();
+
+    println!("{added:?}");
+    println!("{failed}");
+    show(Some(String::from("crust")));
+    show(None);
+}
+
+// A function that may have no answer says so in what it gives back.
+// 답이 없을 수 있는 함수는 돌려주는 타입에 그렇게 적는다.
+Option<usize> position_of(&[&str] names, &str wanted) {
+    for((usize at, &auto name) in names.iter().enumerate()) {
+        if(*name == wanted) { return(Some(at)); }
+    }
+
+    return(None);
+}
+
+u16 port_of(&str line) {
+    // `require` takes the value out and gives it a name that lives on in the rest of the function. When the
+    // value is missing, the `else` block runs, and it must leave (here with `return`). The main line of the
+    // function stays at the left, and the way out is told once.
+    // `require` 는 값을 꺼내서 이름을 붙이고, 그 이름은 함수의 나머지에서 계속 산다. 값이 없으면 `else` 블록이
+    // 실행되고, 그 블록은 빠져나가야 한다(여기서는 `return`). 함수의 본줄기는 왼쪽에 남고, 빠져나가는 길은 한 번만
+    // 적는다.
+    require &str text = line.strip_prefix("port=") else {
+        return(0);
+    }
+
+    // With a `Result`, `catch` takes the error and gives it a name.
+    // `Result` 에서는 `catch` 가 에러를 받아서 이름을 붙인다.
+    require u16 port = text.parse::<u16>() catch(auto error) {
+        println!("bad port {text}: {error}");
+        return(1);
+    }
+
+    return(port);
+}
+
+// `?` after a `Result` takes the value out when it is `Ok`, and when it is `Err` hands the error straight back
+// to whoever called this function. So the function gives a `Result` back too.
+// `Result` 뒤의 `?` 는 `Ok` 이면 값을 꺼내고, `Err` 이면 이 함수를 부른 쪽에 그 에러를 곧바로 돌려준다. 그래서 이
+// 함수도 `Result` 를 돌려준다.
+Result<u32, std::num::ParseIntError> sum(&str a, &str b) {
+    return(Ok(a.parse::<u32>()? + b.parse::<u32>()?));
+}
+
+void show(Option<String> name) {
+    // `require` with a block and no `else`: the block runs only when the value is there, and the name lives
+    // inside it.
+    // `else` 없이 블록만 쓴 `require`: 값이 있을 때만 블록이 실행되고, 이름은 그 안에서 산다.
+    require String found = name {
+        println!("name: {found}");
+    }
+
+    println!("done");
+}
