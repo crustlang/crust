@@ -1,6 +1,8 @@
 #!/bin/bash
 # Runs the language tests with a rustc that reads .crs files and prints one line per file.
 #   features/NN_name.crs  (and ../examples/*.crs, ../examples/{procedural,object_oriented,functional}/<theme>/*.crs) first line "// expect: a|b|c": compiled, run, and its output lines compared
+#   ../examples/syntax/NN_name.crs   the same, and it must build with no warning at all: these are the files a
+#                         reader meets first
 #   errors/eNN_name.crs   first line "// error: word": the compiler must stop, its first error naming the word;
 #                         a second line "// fix: text" asks for that text in the fix it suggests
 #   ../examples/parser/stepNN   the parser as it stood at each step: it must build with no warning at all and
@@ -34,16 +36,24 @@ mkdir -p "${OUT}"
 LIB="${OUT}/macros/release/libxen_macros.so"
 
 # The single-file examples run the same way, so they keep working.
-for file in "${HERE}"/features/*.crs "${HERE}"/../examples/*.crs "${HERE}"/../examples/{procedural,object_oriented,functional}/*/*.crs; do
+for file in "${HERE}"/features/*.crs "${HERE}"/../examples/*.crs "${HERE}"/../examples/syntax/*.crs "${HERE}"/../examples/{procedural,object_oriented,functional}/*/*.crs; do
     name="$(basename "${file}" .crs)"
+    # The syntax examples are built with their warnings shown, and one warning is a failure.
+    # 문법 예제는 경고를 숨기지 않고 빌드하고, 경고가 하나라도 나오면 실패다.
+    quiet="-A warnings"
+    case "${file}" in */examples/syntax/*) quiet=""; name="syntax-${name}" ;; esac
     # The style examples share their file names: the style goes in front, procedural-calculator.
     # 스타일 예제는 파일 이름이 같아서 스타일을 앞에 붙인다.
     style="$(echo "${file}" | sed -n 's#.*/examples/\(procedural\|object_oriented\|functional\)/.*#\1#p')"
     [ -n "${style}" ] && name="${style}-${name}"
     want="$(head -1 "${file}" | sed 's#^// expect: ##')"
-    if ! "${RUSTC}" --edition 2024 -A warnings --extern "xen_macros=${LIB}" "${file}" -o "${OUT}/${name}" > "${OUT}/${name}.log" 2>&1; then
+    if ! "${RUSTC}" --edition 2024 ${quiet} --extern "xen_macros=${LIB}" "${file}" -o "${OUT}/${name}" > "${OUT}/${name}.log" 2>&1; then
         first="$(grep -m1 -E '^error' -A2 "${OUT}/${name}.log" | tr '\n' ' ' | tr -s ' ' | cut -c1-150)"
         echo "FAIL ${name}: ${first}"
+        continue
+    fi
+    if [ -z "${quiet}" ] && [ -s "${OUT}/${name}.log" ]; then
+        echo "WARN ${name}: $(grep -m1 -E '^warning' "${OUT}/${name}.log" | cut -c1-120)"
         continue
     fi
     got="$(timeout 5 "${OUT}/${name}" 2>&1 | paste -sd '|')"
@@ -134,7 +144,7 @@ for file in "${HERE}"/fmt/*.crs; do
     fi
 done
 untidy=0
-for file in "${HERE}"/features/*.crs "${HERE}"/../examples/*.crs "${HERE}"/../examples/{procedural,object_oriented,functional}/*/*.crs; do
+for file in "${HERE}"/features/*.crs "${HERE}"/../examples/*.crs "${HERE}"/../examples/syntax/*.crs "${HERE}"/../examples/{procedural,object_oriented,functional}/*/*.crs; do
     if ! "${RUSTC}" -Zunpretty=crs --edition 2024 "${file}" 2> /dev/null | cmp -s - "${file}"; then
         echo "DIFF fmt: ${file#"${HERE}"/} is not laid out as crustfmt lays it"
         untidy=1

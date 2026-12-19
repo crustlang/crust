@@ -1,0 +1,35 @@
+// expect: width is 40|skipped height=x|skipped depth|width is 0|30|no number: invalid digit found in string
+// with takes what it can, one item after another, and runs its block only when all of it is there. An item is a
+// declaration, pattern = value, or a condition. The names it makes live in the block alone. else { … } runs
+// when an item did not hold, and catch(E e) { … } takes the error of a Result.
+// In Rust: if let Some(x) = a && x > 0 && let Some(y) = b(x) { … } else { … }
+// with 는 항목을 차례로 받아서, 전부 갖춰졌을 때만 블록을 돈다. 항목은 선언, 패턴 = 값, 조건 가운데 하나다. 만든
+// 이름은 그 블록 안에서만 산다. else { … } 는 항목 하나가 맞지 않았을 때 돌고, catch(E e) { … } 는 Result 의
+// 에러를 받는다.
+void main() {
+    Vec<&str> lines = Vec::from(["width=40", "height=x", "depth", "width=0"]);
+
+    for(&str line in lines.iter().copied()) {
+        // pattern = value, then a condition that uses what was taken, then another value.
+        // 패턴 = 값, 꺼낸 것을 쓰는 조건, 그리고 또 다른 값.
+        with (Some((&str key, &str text)) = line.split_once('='), key == "width", Ok(u32 size) = text.parse::<u32>()) {
+            println!("width is {size}");
+        } else {
+            println!("skipped {line}");
+        }
+    }
+
+    // A declaration alone: the names stay inside the block.
+    // 선언만 쓰면 이름이 블록 안에만 남는다.
+    with (u32 a = 10, u32 b = a * 2) {
+        println!("{}", a + b);
+    }
+
+    // catch takes the error when the value is a Result.
+    // 값이 Result 면 catch 가 에러를 받는다.
+    with (Ok(u32 n) = "12a".parse::<u32>()) {
+        println!("number {n}");
+    } catch(auto error) {
+        println!("no number: {error}");
+    }
+}

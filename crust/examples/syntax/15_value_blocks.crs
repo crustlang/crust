@@ -1,0 +1,52 @@
+// expect: 15|4|second is 8|none|few|many
+// Blocks that give a value. A block gives nothing by itself: there is no tail value. Where a value needs
+// several steps, a block hands it out with yield, as return does for a function. It works in an arm of choose,
+// in a branch of => else, and in unsafe { … }. goto label(value) leaves a labelled value block early with its
+// value. In Rust: let n = { let a = f(); a + 1 };   let n = unsafe { *p };   break 'arm value;
+// 값을 내는 블록. 블록은 그냥은 값을 내지 않는다. 꼬리식이 없다. 값을 내는 데 여러 단계가 필요하면, 블록이
+// yield 로 값을 낸다. 함수의 return 과 같다. choose 의 갈래, => else 의 갈래, unsafe { … } 에서 쓴다.
+// goto 라벨(값) 은 라벨 붙은 값 블록을 값과 함께 일찍 빠져나간다.
+void main() {
+    Vec<u32> list = Vec::from([4, 8, 15, 16]);
+
+    // A value block: choose over nothing, with one arm.
+    // 값 블록: 아무것도 고르지 않는 choose 에 갈래 하나.
+    u32 middle = choose(()) {
+        _ => {
+            mut Vec<u32> sorted = list.clone();
+
+            sorted.sort();
+            yield sorted[sorted.len() / 2];
+        }
+    };
+
+    println!("{middle}");
+
+    // unsafe gives a value the same way.
+    // unsafe 도 같은 식으로 값을 낸다.
+    *const u32 first = list.as_ptr();
+    u32 read = unsafe { yield *first; };
+
+    println!("{read}");
+
+    // It stands where a value goes: in a condition, in an argument.
+    // 값이 가는 자리에 그대로 선다. 조건에도, 인자에도.
+    if(unsafe { yield *first.add(1); } == 8) { println!("second is 8"); }
+
+    println!("{}", size_of(0));
+    println!("{}", size_of(7));
+    println!("{}", size_of(40));
+}
+
+// goto arm(value) leaves the block labelled arm with that value, from anywhere inside it.
+// goto arm(값) 은 그 값을 들고 arm 이라는 라벨의 블록을 빠져나간다. 그 안 어디에서든.
+&'static str size_of(u32 n) {
+    return(choose(n) {
+        auto found => {
+            if(found == 0) { goto arm("none"); }
+            if(found < 10) { goto arm("few"); }
+
+            yield "many";
+        } arm:
+    });
+}

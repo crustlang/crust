@@ -1,0 +1,42 @@
+// expect: 8080|0|bad port eighty: invalid digit found in string|1|name: crust|done|done
+// require takes a value out of an Option or a Result. The name it makes lives on after it, in the same block,
+// so the main line of the function stays at the left and the way out is told once: else { … } leaves, and
+// catch(E e) { … } leaves with the error in hand. With a block and no else, the block runs only when the value
+// is there. In Rust: let Some(n) = found else { return; };   let Ok(n) = text.parse() else { … };
+// require 는 Option 이나 Result 에서 값을 꺼낸다. 만든 이름은 그 뒤로 같은 블록 안에서 계속 산다. 그래서 함수의
+// 본줄기는 왼쪽에 남고, 빠져나가는 길은 한 번만 적는다. else { … } 는 빠져나가고, catch(E e) { … } 는 에러를
+// 손에 쥐고 빠져나간다. else 없이 블록만 쓰면 값이 있을 때만 그 블록이 돈다.
+void main() {
+    println!("{}", port_of("port=8080"));
+    println!("{}", port_of("host=local"));
+    println!("{}", port_of("port=eighty"));
+    show(Some(String::from("crust")));
+    show(None);
+}
+
+u16 port_of(&str line) {
+    // An Option: else runs when nothing is there, and must leave.
+    // Option: 값이 없으면 else 가 돌고, 거기서 빠져나가야 한다.
+    require &str text = line.strip_prefix("port=") else {
+        return(0);
+    }
+
+    // A Result: catch takes the error.
+    // Result: catch 가 에러를 받는다.
+    require u16 port = text.parse::<u16>() catch(auto error) {
+        println!("bad port {text}: {error}");
+        return(1);
+    }
+
+    return(port);
+}
+
+void show(Option<String> name) {
+    // A block and no else: it runs only when the value is there, and the name lives in it.
+    // else 없이 블록만: 값이 있을 때만 돌고, 이름은 그 안에서 산다.
+    require String found = name {
+        println!("name: {found}");
+    }
+
+    println!("done");
+}

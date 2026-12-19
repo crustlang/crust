@@ -15,6 +15,31 @@ The language tests (`crust/tests/run.sh`) build and run them too, so they always
 | `itertools_rayon/` | itertools and rayon from crust, a cargo crate: `cargo +crust run --release`; rayon spreads a prime count over every core, itertools adds chunk_by, tuple_windows, cartesian_product, minmax, unique, counts. It runs the same with itertools built from .crs (`crust/crates/crs.sh`) | itertools 와 rayon 을 crust 에서 |
 | `android/hello/` | an Android app with a screen and no Java: `NativeActivity` loads the library, the app paints the window pixel by pixel with a font of its own and counts taps. `bash build.sh` packs the .apk | 화면이 있는 안드로이드 앱. Java 없이 창의 픽셀을 직접 칠하고, 누른 횟수를 센다 |
 
+## The language, form by form · 문법, 형태 하나씩
+
+`syntax/` shows one feature of the language in each file: the rule, why it is so, how Rust writes the same
+thing, and a short program that runs. Read these first when a form is new to you.
+`syntax/` 는 파일 하나에 문법 특징 하나를 보여 줍니다. 규칙, 그렇게 정한 까닭, 같은 것을 Rust 로 쓰는 법,
+그리고 돌아가는 짧은 프로그램입니다. 처음 보는 형태가 있으면 여기부터 읽습니다.
+
+| file | what it shows | 보여 주는 것 |
+|---|---|---|
+| `01_declarations.crs` | `Type name = value;`, `auto`, `mut`; no name is made silently | 선언: 타입이 이름 앞에, `auto`, `mut` |
+| `02_functions.crs` | what a function gives back in front, `void`, `return( … )`, no tail value | 함수: 돌려주는 것이 앞에, `void`, `return` |
+| `03_arrays.crs` | `u8 buf[4]` or `u8[4]`, items in `[ ]`, `{0}` fills, `{value, count}`, `&(u8[4])` | 배열: C 방식과 타입 방식, 채우기 |
+| `04_structs_variants.crs` | fields with defaults, `x = 1`, `..` and `...base`, `variant`, `typedef` | 구조체와 variant, 기본값, `...base` |
+| `05_switch_choose.crs` | `switch` does work, `choose` picks a value, `yield` in a block arm | `switch` 는 일, `choose` 는 값 |
+| `06_choice.crs` | `condition => this else that` | 조건 값 |
+| `07_require.crs` | `require` with `else`, with `catch`, with a block | `require`: 꺼내거나 빠져나가기 |
+| `08_with.crs` | `with` and its items, `else`, `catch` | `with`: 갖춰졌을 때만 도는 블록 |
+| `09_loops.crs` | `for`, `while` that takes values out, `loop`, a label and `goto` | 반복과 `goto` |
+| `10_is_in.crs` | `is` asks about a shape, `in` about values, `~in` | `is` 는 모양, `in` 은 값 |
+| `11_take_borrow.crs` | `auto x` takes, `&auto x` borrows, `&mut auto x` borrows to change, `*( … )` | 꺼냄과 빌림 |
+| `12_closures.crs` | `(Type x) -> body`, the type given back in front, `move` | 클로저 |
+| `13_generics.crs` | `<Clone T>`, `where`, traits and `impl` | 제네릭과 트레이트 |
+| `14_define.crs` | `define`: macros whose bodies are CRust | `define` 매크로 |
+| `15_value_blocks.crs` | blocks that give a value with `yield`, `unsafe { yield v; }`, `goto label(value)` | 값을 내는 블록 |
+
 ## One task, three styles · 일 하나, 스타일 셋
 
 crust asks for no style. Each task is written three times, once in each of `procedural/`,

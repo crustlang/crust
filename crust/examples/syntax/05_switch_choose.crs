@@ -1,0 +1,55 @@
+// expect: says hi|stops at 2|0: none|4: few|15: round|200: many|2 ahead
+// switch and choose. Rust has one word, match, for two jobs. Here each job has its own word: switch does work,
+// so every arm is a block; choose picks a value, so every arm is a value. An arm that needs several steps for
+// its value is a block that hands the value out with yield.
+// In Rust: match v { Some(n) => { work(n); } None => {} }   let size = match n { 0 => "none", _ => "some" };
+// Written the Rust way: "match is not used: switch for work, choose for a value".
+// switch 와 choose. Rust 는 match 한 낱말로 두 가지 일을 한다. 여기서는 일마다 낱말이 따로 있다. switch 는 일을
+// 가르므로 갈래마다 블록이고, choose 는 값을 고르므로 갈래마다 값이다. 값을 내는 데 여러 단계가 필요한 갈래는
+// 블록으로 쓰고 yield 로 값을 낸다.
+variant Command {
+    Go(i32),
+    Say { String text; },
+    Stop,
+}
+
+void main() {
+    mut i32 at = 0;
+
+    for(Command command in [Command::Go(3), Command::Say { text = String::from("hi") }, Command::Go(-1), Command::Stop]) {
+        // switch: work. A name taken out of the value carries its type (or auto).
+        // switch: 일. 값에서 꺼내는 이름에는 타입(또는 auto)이 붙는다.
+        switch(command) {
+            Command::Go(i32 steps) => { at += steps; }
+            Command::Say { String text } => { println!("says {text}"); }
+            Command::Stop => { println!("stops at {at}"); }
+        }
+    }
+
+    for(u32 n in [0, 4, 15, 200]) {
+        // choose: a value. Ranges, several patterns with | , and a condition after if.
+        // choose: 값. 범위, | 로 이은 여러 패턴, if 뒤의 조건.
+        &str size = choose(n) {
+            0 => "none",
+            1..=9 => "few",
+            10 | 15 | 20 => "round",
+            auto big if big > 100 => "many",
+            _ => "some",
+        };
+
+        println!("{n}: {size}");
+    }
+
+    // An arm of several steps: a block, and yield gives its value.
+    // 여러 단계인 갈래: 블록으로 쓰고 yield 가 값을 낸다.
+    String told = choose(at) {
+        0 => String::from("at the start"),
+        auto place => {
+            &str side = (place > 0) => "ahead" else "behind";
+
+            yield format!("{} {side}", place.abs());
+        }
+    };
+
+    println!("{told}");
+}

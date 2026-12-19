@@ -1,0 +1,54 @@
+// expect: 42 [2, 4, 6]|0 5 9|2|15|7
+// Closures: (parameters) -> body. Every parameter carries its mark, a type or auto, as every other name does.
+// The body is one value, or a block that hands its value back with return. The type it gives back may stand
+// in front, as with a function, and move in front of that keeps the values it uses.
+// In Rust: |x| x + 1   |a: i32| -> i32 { a * 2 }   move |x| x + n
+// Written the Rust way: "a closure is written (params) -> body", and the fix can be applied as it is.
+// 클로저: (매개변수) -> 몸통. 매개변수마다 다른 이름처럼 표시(타입이나 auto)가 붙는다. 몸통은 값 하나이거나,
+// return 으로 값을 돌려주는 블록이다. 돌려주는 타입은 함수처럼 앞에 쓸 수 있고, 그 앞의 move 는 쓰는 값을
+// 붙잡아 둔다.
+void main() {
+    // A type on the parameter, or auto when the place tells the type.
+    // 매개변수에 타입을 쓰거나, 자리가 타입을 알려 주면 auto.
+    auto double = (u32 n) -> n * 2;
+    Vec<u32> evens = (1..=6).filter((&auto n) -> n % 2 == 0).collect();
+
+    println!("{} {:?}", double(21), evens);
+
+    // A block body gives its value back with return; the type it gives back may stand in front.
+    // 블록 몸통은 return 으로 값을 돌려준다. 돌려주는 타입은 앞에 쓸 수 있다.
+    auto clamp = i32 (i32 n) -> {
+        if(n < 0) { return(0); }
+        if(n > 9) { return(9); }
+
+        return(n);
+    };
+
+    println!("{} {} {}", clamp(-3), clamp(5), clamp(40));
+
+    // No parameters: ( ). A closure may change what is round it; then its own name is mut.
+    // 매개변수가 없으면 ( ). 둘레의 값을 바꾸는 클로저는 제 이름이 mut 이다.
+    mut u32 calls = 0;
+    mut auto count = () -> { calls += 1; };
+
+    count();
+    count();
+    println!("{calls}");
+
+    // move keeps the values the closure uses, so it can leave the function that made it.
+    // move 는 클로저가 쓰는 값을 붙잡아 둔다. 그래서 만든 함수 밖으로 나갈 수 있다.
+    auto add_ten = adder(10);
+
+    println!("{}", add_ten(5));
+    println!("{}", twice((u32 n) -> n + 3, 1));
+}
+
+impl Fn(u32) -> u32 adder(u32 by) {
+    return(move (u32 n) -> n + by);
+}
+
+// A closure taken in: F is anything that can be called this way.
+// 클로저를 받는 함수: F 는 이렇게 부를 수 있는 무엇이든 된다.
+u32 twice<Fn(u32) -> u32 F>(F step, u32 start) {
+    return(step(step(start)));
+}

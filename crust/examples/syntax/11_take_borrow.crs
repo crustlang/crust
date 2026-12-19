@@ -1,0 +1,57 @@
+// expect: borrowed crust|still here: crust!|taken crust!|ana 7|bo 12|10|ana 7 3
+// Taking and borrowing in a pattern. A name in a pattern either takes the value out or borrows it, and the
+// line says which: auto x takes, &auto x borrows, &mut auto x borrows to change. Rust writes all three as a
+// bare x and decides by what is matched; here the mark stands on the name itself.
+// In Rust: match opt { Some(x) => … }   match &opt { Some(x) => … }   match &mut opt { Some(x) => … }
+// A borrowed name with no mark: "`x` becomes a reference, with no mark", and the fix writes the mark.
+// 패턴에서 꺼내기와 빌리기. 패턴 속 이름은 값을 꺼내거나 빌리는데, 어느 쪽인지 그 줄이 말해 준다. auto x 는
+// 꺼내고, &auto x 는 빌리고, &mut auto x 는 바꾸려고 빌린다. Rust 는 셋 다 x 로만 쓰고 무엇을 매칭하느냐로
+// 정한다. 여기서는 표시가 이름에 직접 붙는다.
+void main() {
+    mut Option<String> name = Some(String::from("crust"));
+
+    // &auto: borrowed. name is still whole afterwards.
+    // &auto: 빌림. 그 뒤에도 name 은 그대로다.
+    switch(&name) {
+        Some(&auto text) => { println!("borrowed {text}"); }
+        None => {}
+    }
+
+    // &mut auto: borrowed to change.
+    // &mut auto: 바꾸려고 빌림.
+    switch(&mut name) {
+        Some(&mut auto text) => { text.push('!'); }
+        None => {}
+    }
+
+    // The type may stand in the place of auto: &String text.
+    // auto 자리에 타입을 써도 된다.
+    with (Some(&String text) = &name) { println!("still here: {text}"); }
+
+    // auto: taken out. name is used up by this.
+    // auto: 꺼냄. 이걸로 name 은 다 쓴 것이다.
+    switch(name) {
+        Some(auto text) => { println!("taken {text}"); }
+        None => {}
+    }
+
+    Vec<(String, u32)> scores = Vec::from([(String::from("ana"), 7), (String::from("bo"), 12)]);
+
+    // In a for the same marks: the list is only read.
+    // for 에서도 같은 표시. 목록은 읽기만 한다.
+    for((&String who, &u32 score) in scores.iter()) { println!("{who} {score}"); }
+
+    // * takes a shared reference apart when what is inside can be copied.
+    // * 는 안에 든 것이 복사되는 것일 때 공유 참조를 푼다.
+    Vec<(u32, u32)> points = Vec::from([(1, 2), (3, 4)]);
+    u32 total = points.iter().map((*(u32 x, u32 y)) -> x + y).sum();
+
+    println!("{total}");
+
+    // Where a value is taken apart in a declaration or a parameter, the mark alone is written.
+    // 선언이나 매개변수에서 값을 풀어 받을 때는 표시만 쓴다.
+    (&auto first, &auto points_of_first) = &scores[0];
+    usize longest = scores.iter().map(((&auto who, _)) -> who.len()).max().unwrap_or(0);
+
+    println!("{first} {points_of_first} {longest}");
+}
