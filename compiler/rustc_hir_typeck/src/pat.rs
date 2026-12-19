@@ -1246,15 +1246,14 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
             return;
         }
         let Ok(before) = source_map.span_to_prev_source(ident.span) else { return };
-        let Some(rest) = before.trim_end().strip_suffix("auto") else { return };
-        if rest.chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_') {
-            return;
-        }
-        let rest = rest.trim_end();
-        let marked = if rest.ends_with("&mut") || rest.ends_with("& mut") {
-            Mutability::Mut
-        } else if rest.ends_with('&') && !rest.ends_with("&&") {
+        // Only blanks of the same line may stand between the pieces: `&auto x`, `&mut auto x`. A & further
+        // up (the end of a comment on the line above) is no mark.
+        let blanks = [' ', '\t'];
+        let Some(rest) = before.trim_end_matches(blanks).strip_suffix("auto") else { return };
+        let marked = if rest.ends_with('&') && !rest.ends_with("&&") {
             Mutability::Not
+        } else if rest.trim_end_matches(blanks).ends_with("&mut") && rest.ends_with(blanks) {
+            Mutability::Mut
         } else {
             return;
         };
