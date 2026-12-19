@@ -210,7 +210,7 @@ The build also needs a C and a C++ compiler, Python 3 and git (on Ubuntu or Debi
 
 ```sh
 git clone --depth 50 https://github.com/crustlang/crust && cd crust   # deep enough to reach the last upstream merge, whose LLVM is downloaded
-cp crust/bootstrap.toml.example bootstrap.toml       # and set the two paths in it
+cp crust/bootstrap.toml.example bootstrap.toml       # and set the path to rustc in it
 ./x build --stage 1 library                           # about 5 minutes on 32 cores, 10 to 20 on fewer
 PATH=/path/to/crust-toolchain/bin:$PATH bash crust/tests/run.sh   # the language tests, with the release's cargo
 ```
@@ -319,7 +319,7 @@ cargo 크레이트에서는 `cargo +crust run`으로 씁니다. 안드로이드�
 ### 소스에서 빌드
 
 파서가 CRust로 쓰여 있어서, 처음 컴파일러는 `.crs`를 읽을 줄 알아야 합니다. 가장 최근 릴리스의 툴체인을 그 자리에
-씁니다. `crust/bootstrap.toml.example`을 `bootstrap.toml`로 복사해 두 경로를 고친 뒤 `./x build --stage 1 library`를
+씁니다. `crust/bootstrap.toml.example`을 `bootstrap.toml`로 복사해 rustc 경로를 고친 뒤 `./x build --stage 1 library`를
 돌립니다. C와 C++ 컴파일러, Python 3, git이 필요합니다(Ubuntu나 Debian: `apt install gcc g++ python3 git`).
 언어 테스트는 릴리스의 cargo를 PATH 앞에 두고 `bash crust/tests/run.sh`입니다.
 
