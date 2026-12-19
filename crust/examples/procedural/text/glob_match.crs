@@ -15,7 +15,7 @@ void main() {
         for(&str name in NAMES) {
             if(matches(pattern, name)) { found.push_str(&format!(" {name}")); }
         }
-        println!("{pattern}:{}", (found.is_empty() => " (none)" else found.as_str()));
+        println!("{}:{}", pattern, (found.is_empty() => " (none)" else found.as_str()));
     }
 }
 

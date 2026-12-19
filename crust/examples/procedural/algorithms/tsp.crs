@@ -63,7 +63,7 @@ void main() {
         set &= !(1 << at);
         at = before;
     }
-    println!("best tour {}, length {}", named(&tour), best[all][last] + DISTANCE[last][0]);
+    println!("best tour {named(&tour)}, length {best[all][last] + DISTANCE[last][0]}");
     nearest_neighbour();
 }
 
@@ -85,7 +85,7 @@ void nearest_neighbour() {
         length += DISTANCE[at][next];
     }
     length += DISTANCE[tour[CITIES - 1]][0];
-    println!("nearest neighbour {}, length {length}", named(&tour));
+    println!("nearest neighbour {named(&tour)}, length {length}");
 }
 
 String named(&[usize] tour) {

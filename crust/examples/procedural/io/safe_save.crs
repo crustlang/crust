@@ -12,20 +12,20 @@ use std::io::Write;
 use std::path::PathBuf;
 
 std::io::Result<void> main() {
-    PathBuf dir = std::env::temp_dir().join(format!("crust_save_procedural_{}", std::process::id()));
+    PathBuf dir = std::env::temp_dir().join(format!("crust_save_procedural_{std::process::id()}"));
     PathBuf path = dir.join("settings.txt");
     PathBuf temp = dir.join("settings.txt.tmp");
 
     fs::create_dir_all(&dir)?;
     fs::write(&path, "version=1\n")?;
-    println!("first save: {}", fs::read_to_string(&path)?.trim());
+    println!("first save: {fs::read_to_string(&path)?.trim()}");
     with (mut File file = File::create(&temp)?) {
         file.write_all(b"version=2\n")?;
         file.sync_all()?;
-        println!("while writing, the old file still says: {}", fs::read_to_string(&path)?.trim());
+        println!("while writing, the old file still says: {fs::read_to_string(&path)?.trim()}");
     }
     fs::rename(&temp, &path)?;
-    println!("after rename: {}", fs::read_to_string(&path)?.trim());
+    println!("after rename: {fs::read_to_string(&path)?.trim()}");
     println!("no temp file left: {}", !temp.exists());
     fs::remove_dir_all(&dir)?;
 

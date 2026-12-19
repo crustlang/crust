@@ -40,7 +40,7 @@ impl Url {
     }
 
     String query_line(&self) {
-        return(self.query.iter().map((&(String, String) pair) -> format!("{}={}", pair.0, pair.1)).collect::<Vec<String>>().join(", "));
+        return(self.query.iter().map((&(String, String) pair) -> format!("{pair.0}={pair.1}")).collect::<Vec<String>>().join(", "));
     }
 }
 
@@ -82,19 +82,19 @@ impl FromStr for Url {
 void main() {
     switch("https://zetop@wordpedia.net:8443/dict/spleen?lang=ko&audio=1#top".parse::<Url>()) {
         Ok(Url url) => {
-            println!("scheme: {}", url.scheme);
-            println!("user: {}", url.user);
-            println!("host: {}", url.host);
-            println!("port: {}", url.port());
-            println!("path: {}", url.path);
-            println!("query: {}", url.query_line());
-            println!("fragment: {}", url.fragment);
+            println!("scheme: {url.scheme}");
+            println!("user: {url.user}");
+            println!("host: {url.host}");
+            println!("port: {url.port()}");
+            println!("path: {url.path}");
+            println!("query: {url.query_line()}");
+            println!("fragment: {url.fragment}");
         }
         Err(UrlError e) => { println!("error: {e}"); }
     }
     for(&str text in ["http://localhost/", "mailto:someone"]) {
         switch(text.parse::<Url>()) {
-            Ok(Url url) => { println!("{text} -> host {}, port {}, path {}", url.host, url.port(), url.path); }
+            Ok(Url url) => { println!("{text} -> host {url.host}, port {url.port()}, path {url.path}"); }
             Err(UrlError e) => { println!("{text} -> error: {e}"); }
         }
     }

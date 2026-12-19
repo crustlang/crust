@@ -17,7 +17,7 @@ void main() {
     groups.iter().for_each((&&[(String, &str)] chunk) ->
         println!("{}: {}", chunk[0].0, chunk.iter().map((&(String, &str) entry) -> entry.1).collect::<Vec<&str>>().join(", ")));
     println!("alone: {}", lonely.join(", "));
-    println!("groups {}, alone {}", groups.len(), lonely.len());
+    println!("groups {groups.len()}, alone {lonely.len()}");
 }
 
 // The letters of the word, sorted: listen and silent both give eilnst.

@@ -26,12 +26,12 @@ void main() {
             continue;
         }
         words.sort();
-        println!("{letters}: {}", words.join(", "));
+        println!("{}: {}", letters, words.join(", "));
         together += 1;
     }
     alone.sort();
     println!("alone: {}", alone.join(", "));
-    println!("groups {together}, alone {}", alone.len());
+    println!("groups {together}, alone {alone.len()}");
 }
 
 // The letters of the word, sorted: listen and silent both give eilnst.

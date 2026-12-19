@@ -30,7 +30,7 @@ impl Point {
 
 impl fmt::Display for Point {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        return(write!(f, "({}, {})", self.x, self.y));
+        return(write!(f, "({self.x}, {self.y})"));
     }
 }
 
@@ -93,5 +93,5 @@ void main() {
 
     println!("points: {}", points.iter().map((&Point p) -> p.to_string()).collect::<Vec<String>>().join(" "));
     println!("hull, counterclockwise: {hull}");
-    println!("twice the area: {twice}, so the area is {}", twice / 2);
+    println!("twice the area: {twice}, so the area is {twice / 2}");
 }

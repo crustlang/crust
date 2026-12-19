@@ -24,28 +24,28 @@ void main() {
     // 그렇다.
     Vec<u8[2]> pairs = Vec::from([[1, 2], [3, 4]]);
 
-    println!("{} {} {}", buf.len(), odd[2], grid[1][2]);
-    println!("{} {}", pairs.len(), pairs[1][0]);
+    println!("{buf.len()} {odd[2]} {grid[1][2]}");
+    println!("{pairs.len()} {pairs[1][0]}");
 
     // {value, count} where no type gives the length: an argument, a value handed back.
     // 길이를 줄 타입이 없는 자리(인자, 돌려주는 값)에서는 {값, 개수}.
     println!("{}", sum(&{5, 3}));
-    println!("{:?}", blank());
+    println!("{blank():?}");
 
     // (T[N]){value}: the type written with the value, as C99's compound literal.
     // (T[N]){값}: C99 의 복합 리터럴처럼 타입과 값을 같이 쓴다.
     auto full = (u8[3]){255};
 
-    println!("{:?}", full);
+    println!("{full:?}");
 
     // & and * bind first: &u8 ends[2] is two references, &(u8[4]) is one reference to an array.
     // & 와 * 가 먼저 묶인다. &u8 ends[2] 는 참조 둘, &(u8[4]) 는 배열 하나의 참조다.
     &u8 ends[2] = [&buf[0], &buf[3]];
     &(u8[4]) whole = &buf;
 
-    println!("{} {}", ends.len(), whole.len());
-    println!("{}", sum(&PRIMES));
-    println!("{}", first_of(odd));
+    println!("{ends.len()} {whole.len()}");
+    println!("{sum(&PRIMES)}");
+    println!("{first_of(odd)}");
 }
 
 // &[u32] takes a piece of any length; u32 row[3] takes exactly three.

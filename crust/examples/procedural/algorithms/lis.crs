@@ -34,9 +34,9 @@ void main() {
     mut Vec<i32> top_values = Vec::new();
 
     for(usize i in 0..tops.len()) { top_values.push(NUMBERS[tops[i]]); }
-    println!("numbers: {}", joined(&NUMBERS));
-    println!("pile tops: {}", joined(&top_values));
-    println!("longest: {} numbers, {}", longest.len(), joined(&longest));
+    println!("numbers: {joined(&NUMBERS)}");
+    println!("pile tops: {joined(&top_values)}");
+    println!("longest: {longest.len()} numbers, {joined(&longest)}");
 }
 
 // The leftmost pile whose top is not smaller than value; tops.len() when there is none.

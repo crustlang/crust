@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 const (&str, &str) FILES[4] = [("a.txt", "hello"), ("docs/b.txt", "twelve bytes"), ("docs/old/c.txt", "old"), ("src/main.crs", "void main() {}\n// ok")];
 
 std::io::Result<void> main() {
-    PathBuf top = std::env::temp_dir().join(format!("crust_walk_functional_{}", std::process::id()));
+    PathBuf top = std::env::temp_dir().join(format!("crust_walk_functional_{std::process::id()}"));
 
     FILES.iter().try_for_each((&(&str, &str) file) -> made(&top.join(file.0), file.1))?;
 
@@ -23,7 +23,7 @@ std::io::Result<void> main() {
         .map(((PathBuf path, u64 size)) -> (path.strip_prefix(&top).map_or(String::new(), (&Path p) -> p.to_string_lossy().into_owned()), size))
         .collect();
 
-    found.iter().for_each((&(String, u64) file) -> println!("{} {}", file.0, file.1));
+    found.iter().for_each((&(String, u64) file) -> println!("{file.0} {file.1}"));
     println!("{} files, {} bytes, deepest {}", found.len(), found.iter().map((&(String, u64) file) -> file.1).sum::<u64>(),
         found.iter().map((&(String, u64) file) -> file.0.matches('/').count()).max().unwrap_or(0));
     fs::remove_dir_all(&top)?;

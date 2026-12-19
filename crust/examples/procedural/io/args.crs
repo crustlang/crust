@@ -12,7 +12,7 @@ void main() {
     Vec<String> args = std::env::args().skip(1).collect();
     Options options = read_options(&args);
 
-    println!("name {}, times {}, shout {}", options.name, options.times, options.shout);
+    println!("name {options.name}, times {options.times}, shout {options.shout}");
     greet(&options);
 }
 
@@ -48,11 +48,11 @@ Options read_options(&[String] args) {
 }
 
 void greet(&Options options) {
-    String line = format!("hello, {}", options.name);
+    String line = format!("hello, {options.name}");
 
     for(u32 _ in 0..options.times) {
         if(options.shout) {
-            println!("{}", line.to_uppercase());
+            println!("{line.to_uppercase()}");
         } else {
             println!("{line}");
         }

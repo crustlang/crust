@@ -9,7 +9,7 @@
 const &str NAMES[8] = ["Robert", "Rupert", "Rubin", "Ashcraft", "Tymczak", "Pfister", "Lee", "Li"];
 
 void main() {
-    NAMES.iter().for_each((&&str name) -> println!("{name}: {}", soundex(name)));
+    NAMES.iter().for_each((&&str name) -> println!("{name}: {soundex(name)}"));
 
     Vec<(String, usize, &str)> sorted = NAMES.iter().enumerate()
         .map(((usize i, &&str name)) -> (soundex(name), i, *name))

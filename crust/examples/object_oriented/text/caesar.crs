@@ -65,6 +65,6 @@ void main() {
 
     println!("plain:  {plain}");
     println!("secret: {secret}");
-    println!("guessed shift {}", found.shift);
-    println!("back:   {}", found.unlock(&secret));
+    println!("guessed shift {found.shift}");
+    println!("back:   {found.unlock(&secret)}");
 }

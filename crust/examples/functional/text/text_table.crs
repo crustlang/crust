@@ -26,7 +26,7 @@ void main() {
         .collect();
 
     lines(&cells).iter().for_each((&String line) -> println!("{line}"));
-    rows.iter().max_by_key((&&Row r) -> r.points).iter().for_each((&&Row r) -> println!("best: {} {}", r.name, r.points));
+    rows.iter().max_by_key((&&Row r) -> r.points).iter().for_each((&&Row r) -> println!("best: {r.name} {r.points}"));
 }
 
 // A line read into a Row, or None when it is not three cells with a number at the end.

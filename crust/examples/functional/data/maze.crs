@@ -18,12 +18,12 @@ void main() {
     switch(shortest(&grid)) {
         Some(Vec<Cell> way) => {
             drawn(&grid, &way).iter().for_each((&String row) -> println!("{row}"));
-            println!("steps {}", way.len() - 1);
+            println!("steps {way.len() - 1}");
         }
         None => { println!("no way through"); }
     }
     println!("walled in: {}", shortest(&read(&["S#.", "##E"])).map_or(String::from("no way through"),
-        (Vec<Cell> way) -> format!("{} steps", way.len() - 1)));
+        (Vec<Cell> way) -> format!("{way.len() - 1} steps")));
 }
 
 Vec<Vec<char>> read(&[&str] rows) {

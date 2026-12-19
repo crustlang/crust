@@ -23,7 +23,7 @@ void main() {
     println!("longest word: {longest}");
     println!("first sentence: {first}");
     println!("{count} sentences, the shortest: {shortest}");
-    println!("the text is still whole: {} bytes", text.len());
+    println!("the text is still whole: {text.len()} bytes");
 }
 
 // The longest word, without the dot after it; the first one among equals.

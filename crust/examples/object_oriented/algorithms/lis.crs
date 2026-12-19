@@ -59,9 +59,9 @@ void main() {
     Piles piles = numbers.iter().copied().collect();
     Vec<i32> longest = piles.longest();
 
-    println!("numbers: {}", joined(&numbers));
-    println!("pile tops: {}", joined(&piles.tops()));
-    println!("longest: {} numbers, {}", longest.len(), joined(&longest));
+    println!("numbers: {joined(&numbers)}");
+    println!("pile tops: {joined(&piles.tops())}");
+    println!("longest: {longest.len()} numbers, {joined(&longest)}");
 }
 
 String joined(&[i32] numbers) {

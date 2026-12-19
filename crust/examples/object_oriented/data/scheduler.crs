@@ -57,7 +57,7 @@ void main() {
     mut usize done = 0;
 
     while(Some(Task task) = scheduler.next()) {
-        println!("run {} (priority {}, came {})", task.name, task.priority, ordinal(task.arrival));
+        println!("run {task.name} (priority {task.priority}, came {ordinal(task.arrival)})");
         done += 1;
     }
     println!("{done} tasks done");

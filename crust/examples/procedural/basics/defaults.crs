@@ -20,7 +20,7 @@ void main() {
 
     for((&str name, &Settings s) in [("default", &base), ("dev", &dev), ("live", &live), ("bad", &bad)]) {
         switch(check(s)) {
-            Ok(void _) => { println!("{name}: {}:{}, {} workers, debug {}", s.host, s.port, s.workers, (s.debug => "on" else "off")); }
+            Ok(void _) => { println!("{}: {}:{}, {} workers, debug {}", name, s.host, s.port, s.workers, (s.debug => "on" else "off")); }
             Err(String why) => { println!("{name}: {why}"); }
         }
     }

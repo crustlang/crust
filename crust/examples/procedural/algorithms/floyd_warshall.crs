@@ -47,12 +47,12 @@ void main() {
         }
     }
     for(usize i in 0..TOWNS) {
-        mut String line = format!("{}:", NAMES[i]);
+        mut String line = format!("{NAMES[i]}:");
 
-        for(usize j in 0..TOWNS) { line += &format!(" {}", distance[i][j]); }
+        for(usize j in 0..TOWNS) { line += &format!(" {distance[i][j]}"); }
         println!("{line}");
     }
-    println!("B to A: {}, {}", path(&next, 1, 0), distance[1][0]);
+    println!("B to A: {path(&next, 1, 0)}, {distance[1][0]}");
 }
 
 // Takes the first step again and again until it gets to the end.

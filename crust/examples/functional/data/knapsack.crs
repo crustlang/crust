@@ -24,12 +24,12 @@ void main() {
     (u32 value, Vec<&str> names) = best(&ITEMS, 50);
     usize weight = ITEMS.iter().filter((&&Item i) -> names.contains(&i.name)).map((&Item i) -> i.weight).sum();
 
-    println!("capacity 50: best value {value} with {} (weight {weight})", names.join(", "));
+    println!("capacity 50: best value {} with {} (weight {})", value, names.join(", "), weight);
 
     (usize _, u32 greedy, Vec<&str> picked) = sorted_by_ratio(&ITEMS).iter().fold((50, 0, Vec::new()), ((usize, u32, Vec<&str>) state, &Item item) ->
         (item.weight <= state.0 => (state.0 - item.weight, state.1 + item.value, state.2.into_iter().chain(std::iter::once(item.name)).collect()) else state));
 
-    println!("greedy by value per weight: {greedy} with {}", picked.join(", "));
+    println!("greedy by value per weight: {} with {}", greedy, picked.join(", "));
 }
 
 // The best value that fits in the room, and the names that make it, in their order.

@@ -34,7 +34,7 @@ struct NotBase64 {
 
 impl fmt::Display for NotBase64 {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        return(write!(f, "'{}' is not base64", self.letter));
+        return(write!(f, "'{self.letter}' is not base64"));
     }
 }
 
@@ -90,7 +90,7 @@ void main() {
         String encoded = encoder.encode(text.as_bytes());
 
         switch(decoder.decode(&encoded)) {
-            Ok(Vec<u8> bytes) => { println!("{text} -> {encoded} -> {}", String::from_utf8_lossy(&bytes)); }
+            Ok(Vec<u8> bytes) => { println!("{text} -> {encoded} -> {String::from_utf8_lossy(&bytes)}"); }
             Err(NotBase64 error) => { println!("{encoded}: {error}"); }
         }
     }

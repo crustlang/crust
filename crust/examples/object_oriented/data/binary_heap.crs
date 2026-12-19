@@ -85,7 +85,7 @@ void main() {
 
     for(i32 n in [5, 3, 8, 1, 9, 2]) { heap.push(n); }
     println!("pushed 5 3 8 1 9 2");
-    println!("smallest: {}", heap.peek().copied().unwrap_or(0));
+    println!("smallest: {heap.peek().copied().unwrap_or(0)}");
     println!("popped in order: {}", heap.map((i32 n) -> n.to_string()).collect::<Vec<String>>().join(" "));
 
     Vec<i32> sorted = [7, 4, 6, 0].into_iter().collect::<MinHeap<i32>>().collect();

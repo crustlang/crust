@@ -58,6 +58,6 @@ void main() {
             require WordCount count = worker.join() { total.absorb(count); }
         }
     });
-    println!("{} parts, {} words, {} different", parts.len(), total.words(), total.different());
+    println!("{parts.len()} parts, {total.words()} words, {total.different()} different");
     for((&str word, usize n) in total.top(3)) { println!("{word}: {n}"); }
 }

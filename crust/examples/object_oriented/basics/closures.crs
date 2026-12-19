@@ -82,11 +82,11 @@ void main() {
 
     println!("square then add 1: {}", Then { first = Square, second = Adder { n = 1 } }.apply(5));
     println!("twice square: {}", Then { first = Square, second = Square }.apply(3));
-    println!("applied 3 times: 2 -> {}", apply_times(&Square, 3, 2));
+    println!("applied 3 times: 2 -> {apply_times(&Square, 3, 2)}");
 
     Vec<Box<dyn Step>> steps = Vec::from([Box::new(Adder { n = 1 }) as Box<dyn Step>, Box::new(Double), Box::new(Square)]);
     mut String kept = String::new();
 
-    for(&Box<dyn Step> step in steps.iter()) { kept.push_str(&format!(" {}", step.apply(10))); }
+    for(&Box<dyn Step> step in steps.iter()) { kept.push_str(&format!(" {step.apply(10)}")); }
     println!("kept in a list:{kept}");
 }

@@ -46,9 +46,9 @@ void main() {
     for(&(u32, u32) gap in free.iter()) {
         if(gap.1 - gap.0 > longest.1 - longest.0) { longest = *gap; }
     }
-    println!("busy: {}", listed(&busy));
-    println!("free: {}", listed(&free));
-    println!("longest free: {}-{} ({} min)", clock(longest.0), clock(longest.1), longest.1 - longest.0);
+    println!("busy: {listed(&busy)}");
+    println!("free: {listed(&free)}");
+    println!("longest free: {clock(longest.0)}-{clock(longest.1)} ({longest.1 - longest.0} min)");
 }
 
 u32 minutes(u32 hours, u32 mins) {
@@ -56,13 +56,13 @@ u32 minutes(u32 hours, u32 mins) {
 }
 
 String clock(u32 minutes) {
-    return(format!("{:02}:{:02}", minutes / 60, minutes % 60));
+    return(format!("{minutes / 60:02}:{minutes % 60:02}"));
 }
 
 String listed(&[(u32, u32)] spans) {
     mut Vec<String> found = Vec::new();
 
-    for(&(u32, u32) span in spans.iter()) { found.push(format!("{}-{}", clock(span.0), clock(span.1))); }
+    for(&(u32, u32) span in spans.iter()) { found.push(format!("{clock(span.0)}-{clock(span.1)}")); }
 
     return(found.join(", "));
 }

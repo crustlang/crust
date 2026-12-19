@@ -56,7 +56,7 @@ void main() {
     TextFile file = TextFile::from_bytes(input);
 
     println!("{} bytes in, BOM: {}", input.len(), (file.bom => "yes" else "no"));
-    println!("line ends: {} CRLF, {} LF, {} line with none", file.count(Ending::CrLf), file.count(Ending::Lf), file.count(Ending::None));
+    println!("line ends: {file.count(Ending::CrLf)} CRLF, {file.count(Ending::Lf)} LF, {file.count(Ending::None)} line with none");
     println!("lines: {}", file.lines.iter().map((&(String, Ending) l) -> (l.0.is_empty() => "(empty)" else l.0.as_str())).collect::<Vec<&str>>().join(" / "));
-    println!("written back with LF only: {} bytes", file.to_unix().len());
+    println!("written back with LF only: {file.to_unix().len()} bytes");
 }

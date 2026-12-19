@@ -28,7 +28,7 @@ void main() {
         })
         .collect();
 
-    visits.iter().for_each((&Visit v) -> println!("{}: teller {}, {}-{}, waited {}", v.name, v.teller + 1, v.start, v.end, v.waited));
+    visits.iter().for_each((&Visit v) -> println!("{v.name}: teller {v.teller + 1}, {v.start}-{v.end}, waited {v.waited}"));
     println!("average wait {:.2}, longest {}, all done at {}",
         visits.iter().map((&Visit v) -> v.waited).sum::<u32>() as f64 / visits.len() as f64,
         visits.iter().map((&Visit v) -> v.waited).max().unwrap_or(0),

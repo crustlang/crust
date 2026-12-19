@@ -37,7 +37,7 @@ void main() {
 // 일꾼: 함께 쓰는 큐가 빌 때까지 일을 뽑아서, 하나하나 답한다.
 Vec<(usize, String)> worker(&Queue queue) {
     return(iter::from_fn(() -> queue.lock().unwrap().next())
-        .map(((usize index, u32 limit)) -> (index, format!("primes below {limit}: {}", count_primes(limit))))
+        .map(((usize index, u32 limit)) -> (index, format!("primes below {limit}: {count_primes(limit)}")))
         .collect());
 }
 

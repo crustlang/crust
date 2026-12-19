@@ -51,10 +51,10 @@ impl Text {
 void main() {
     Text text = Text::from("Crüst 한글 ß");
 
-    println!("\"{}\": {} bytes, {} chars", text.inner, text.bytes(), text.chars());
-    println!("upper: {}", text.upper().inner);
-    println!("reversed: {}", text.reversed());
-    println!("first 3 chars: {}", text.first(3));
+    println!("\"{text.inner}\": {text.bytes()} bytes, {text.chars()} chars");
+    println!("upper: {text.upper().inner}");
+    println!("reversed: {text.reversed()}");
+    println!("first 3 chars: {text.first(3)}");
     require usize at = text.find_char('한') { println!("한 starts at byte {at}"); }
-    println!("byte 3 is a char boundary: {}", text.is_boundary(3));
+    println!("byte 3 is a char boundary: {text.is_boundary(3)}");
 }

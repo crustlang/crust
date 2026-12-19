@@ -16,7 +16,7 @@ struct Noisy {
 
 impl Drop for Noisy {
     void drop(&mut self) {
-        println!("{} let go", self.name);
+        println!("{self.name} let go");
     }
 }
 
@@ -35,7 +35,7 @@ std::io::Result<void> written(&std::path::Path path, &[&str] lines) {
 }
 
 std::io::Result<void> main() {
-    scoped(Noisy { name = "first" }, (&Noisy a) -> scoped(Noisy { name = "second" }, (&Noisy b) -> println!("inside: {}, {}", a.name, b.name)));
+    scoped(Noisy { name = "first" }, (&Noisy a) -> scoped(Noisy { name = "second" }, (&Noisy b) -> println!("inside: {a.name}, {b.name}")));
     println!("after the block");
 
     Mutex<u32> counter = Mutex::new(0);
@@ -50,10 +50,10 @@ std::io::Result<void> main() {
 
     println!("counter {first}, locked again: {second}");
 
-    std::path::PathBuf path = std::env::temp_dir().join(format!("crust_scopes_functional_{}.txt", std::process::id()));
+    std::path::PathBuf path = std::env::temp_dir().join(format!("crust_scopes_functional_{std::process::id()}.txt"));
 
     written(&path, &["one", "two"])?;
-    println!("wrote 2 lines, read back {}", fs::read_to_string(&path)?.lines().count());
+    println!("wrote 2 lines, read back {fs::read_to_string(&path)?.lines().count()}");
     fs::remove_file(&path)?;
     println!("file gone: {}", !path.exists());
 

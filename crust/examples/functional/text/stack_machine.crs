@@ -18,7 +18,7 @@ const (&str, &str) PROGRAMS[6] = [
 
 void main() {
     PROGRAMS.iter()
-        .map((&(&str, &str) p) -> run(p.1).map_or_else((String why) -> format!("{}: error {why}", p.0), (i64 top) -> format!("{} = {top}", p.0)))
+        .map((&(&str, &str) p) -> run(p.1).map_or_else((String why) -> format!("{p.0}: error {why}"), (i64 top) -> format!("{p.0} = {top}")))
         .for_each((String line) -> println!("{line}"));
 }
 
@@ -37,11 +37,11 @@ Result<Vec<i64>, String> stepped(Vec<i64> stack, (usize, &str) word) {
 
     return(choose((w, stack.as_slice())) {
         ("dup", [.., &auto b]) => Ok(pushed(&stack[..stack.len() - 1], &[*b, *b])),
-        ("div", [.., _, 0]) => Err(format!("at word {}: division by zero", at + 1)),
+        ("div", [.., _, 0]) => Err(format!("at word {at + 1}: division by zero")),
         ("add" | "sub" | "mul" | "div" | "swap", [.., &auto a, &auto b]) => Ok(pushed(&stack[..stack.len() - 2], &worked(w, *a, *b))),
-        ("dup", _) => Err(format!("at word {}: dup needs one value", at + 1)),
-        ("add" | "sub" | "mul" | "div" | "swap", _) => Err(format!("at word {}: {w} needs two values", at + 1)),
-        _ => Err(format!("at word {}: unknown word {w}", at + 1)),
+        ("dup", _) => Err(format!("at word {at + 1}: dup needs one value")),
+        ("add" | "sub" | "mul" | "div" | "swap", _) => Err(format!("at word {at + 1}: {w} needs two values")),
+        _ => Err(format!("at word {at + 1}: unknown word {w}")),
     });
 }
 

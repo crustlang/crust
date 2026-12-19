@@ -37,7 +37,7 @@ Result<i64, String> run(&str program) {
 
         usize needs = (word == "dup" => 1 else 2);
 
-        if(stack.len() < needs) { return(Err(format!("at word {place}: {word} needs {} value{}", (needs == 1 => "one" else "two"), (needs == 1 => "" else "s")))); }
+        if(stack.len() < needs) { return(Err(format!("at word {}: {} needs {} value{}", place, word, (needs == 1 => "one" else "two"), (needs == 1 => "" else "s")))); }
 
         i64 b = stack[stack.len() - 1];
         i64 a = (needs == 2 => stack[stack.len() - 2] else b);

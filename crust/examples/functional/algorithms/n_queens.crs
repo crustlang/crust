@@ -14,7 +14,7 @@ void main() {
     println!("solutions for n = 1..8: {}", counts.join(" "));
     completions(6, &[]).first().into_iter().for_each((&Vec<usize> board) -> {
         println!("first board for n = 6:");
-        board.iter().for_each((&usize queen) -> println!("{}", row(6, *queen)));
+        board.iter().for_each((&usize queen) -> println!("{row(6, *queen)}"));
     });
 }
 

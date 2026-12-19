@@ -24,7 +24,7 @@ void main() {
     ]));
 
     folder_lines(&root, 0).iter().for_each((&String line) -> println!("{line}"));
-    println!("up from io: {}", path_up(&io));
+    println!("up from io: {path_up(&io)}");
 }
 
 Rc<Node> file(&str name, u32 size) {

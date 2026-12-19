@@ -21,8 +21,8 @@ const char FINALS[28] = [
 void main() {
     &str sample = "한글 CRust";
 
-    println!("{sample}: {} bytes, {} chars", sample.len(), sample.chars().count());
-    ["한글", "삐약이", "워드페디아"].into_iter().for_each((&str word) -> println!("{word} -> {}", letters(word)));
+    println!("{sample}: {sample.len()} bytes, {sample.chars().count()} chars");
+    ["한글", "삐약이", "워드페디아"].into_iter().for_each((&str word) -> println!("{word} -> {letters(word)}"));
     joined('ㅎ', 'ㅏ', 'ㄴ').into_iter().for_each((char made) -> println!("ㅎ+ㅏ+ㄴ -> {made}"));
     println!("initials ㄷㅇ: {}", ["사과", "다음", "도움", "바나나", "딸기", "단어"].into_iter()
         .filter((&&str word) -> initials(word) == "ㄷㅇ").collect::<Vec<&str>>().join(", "));

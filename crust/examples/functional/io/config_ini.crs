@@ -33,7 +33,7 @@ void main() {
         println!("{}", key.split_once('.').map_or(String::new(), ((&str part, &str name)) -> format!("[{part}] {name} = {value}"))));
     bad.into_iter().filter_map((Read found) -> found.err()).for_each((String problem) -> println!("{problem}"));
     settings.get("server.port").and_then((&String text) -> text.parse::<u32>().ok())
-        .into_iter().for_each((u32 port) -> println!("server.port + 1 = {}", port + 1));
+        .into_iter().for_each((u32 port) -> println!("server.port + 1 = {port + 1}"));
     (!settings.contains_key("cache.size")).then(() -> println!("missing: cache.size"));
 }
 
@@ -52,6 +52,6 @@ Option<Read> placed(&mut Option<String> open, usize number, &str line) {
 
 Read setting(Option<&str> open, usize number, &str line) {
     return(line.split_once('=').ok_or(format!("line {number}: no '=' in \"{line}\"")).and_then(((&str name, &str value)) ->
-        open.map((&str part) -> (format!("{part}.{}", name.trim()), value.trim().to_string()))
+        open.map((&str part) -> (format!("{part}.{name.trim()}"), value.trim().to_string()))
         .ok_or(format!("line {number}: setting outside a section"))));
 }

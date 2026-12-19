@@ -31,8 +31,8 @@ void main() {
 
     auto done = shared.lock().unwrap();
 
-    println!("{THREADS} threads added {} numbers", done.adds);
-    println!("total {}", done.total);
+    println!("{THREADS} threads added {done.adds} numbers");
+    println!("total {done.total}");
 }
 
 void add_up(&Mutex<Shared> shared) {

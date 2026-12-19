@@ -38,8 +38,8 @@ void main() {
         }
     });
     println!("{JOBS} jobs, at most {PERMITS} at once");
-    println!("jobs done: {}", done.load(Ordering::SeqCst));
-    println!("most running at the same time: {}", most.load(Ordering::SeqCst));
+    println!("jobs done: {done.load(Ordering::SeqCst)}");
+    println!("most running at the same time: {most.load(Ordering::SeqCst)}");
 }
 
 // Sleeps while no permit is free, then takes one.

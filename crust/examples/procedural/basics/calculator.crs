@@ -17,7 +17,7 @@ struct Calc {
 
 void main() {
     for(&str text in SAMPLES) {
-        println!("{text} = {}", calculate(text));
+        println!("{text} = {calculate(text)}");
     }
 }
 

@@ -15,10 +15,10 @@ void main() {
     u16 opened = only(written, OTHERS, 0o5);
     u16 other = 0o754;
 
-    println!("owner {} = 0o{:o}", letters(of(mode, OWNER)), of(mode, OWNER));
-    println!("group {} = 0o{:o}", letters(of(mode, GROUP)), of(mode, GROUP));
-    println!("after chmod g+w: {}", letters(of(written, GROUP)));
-    println!("after chmod o=rx: {}", letters(of(opened, OTHERS)));
+    println!("owner {letters(of(mode, OWNER))} = 0o{of(mode, OWNER):o}");
+    println!("group {letters(of(mode, GROUP))} = 0o{of(mode, GROUP):o}");
+    println!("after chmod g+w: {letters(of(written, GROUP))}");
+    println!("after chmod o=rx: {letters(of(opened, OTHERS))}");
     println!("0o{:o} = {}", other, [OWNER, GROUP, OTHERS].map((u32 whose) -> letters(of(other, whose))).concat());
     println!("can group write? {}", yes(of(other, GROUP) & 0o2 != 0));
     println!("can owner run? {}", yes(of(other, OWNER) & 0o1 != 0));

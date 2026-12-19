@@ -13,7 +13,7 @@ void main() {
     [("p", show(&p)), ("q", show(&q)), ("p + q", show(&add(&p, &q))), ("p * q", show(&multiply(&p, &q))),
         ("p(2)", value_at(&p, 2).to_string()), ("p'", show(&derivative(&p)))]
         .iter()
-        .for_each((&(&str, String) line) -> println!("{} = {}", line.0, line.1));
+        .for_each((&(&str, String) line) -> println!("{line.0} = {line.1}"));
 }
 
 Vec<i64> add(&[i64] a, &[i64] b) {

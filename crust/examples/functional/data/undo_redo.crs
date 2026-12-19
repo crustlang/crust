@@ -51,7 +51,7 @@ History added(&History history, String text) {
 }
 
 (History, String) told(History history, String action, &str note) {
-    String line = format!("{action}: {}{note}", history.texts[history.at]);
+    String line = format!("{action}: {history.texts[history.at]}{note}");
 
     return((history, line));
 }

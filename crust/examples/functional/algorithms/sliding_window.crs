@@ -14,8 +14,8 @@ use std::cmp::Ordering;
 const u32 NUMBERS[7] = [1, 2, 4, 7, 9, 11, 15];
 
 void main() {
-    [16, 30].iter().for_each((&u32 target) -> println!("{}: pairs that make {target}: {}", joined(&NUMBERS), shown(&pairs(&NUMBERS, *target))));
-    ["abcabcbb", "pwwkew", "dvdf"].iter().for_each((&&str word) -> println!("{word}: {}", longest_unique(word)));
+    [16, 30].iter().for_each((&u32 target) -> println!("{joined(&NUMBERS)}: pairs that make {target}: {shown(&pairs(&NUMBERS, *target))}"));
+    ["abcabcbb", "pwwkew", "dvdf"].iter().for_each((&&str word) -> println!("{word}: {longest_unique(word)}"));
 }
 
 // Every pair in the sorted items that adds up to target, from the outside in.
@@ -48,7 +48,7 @@ Vec<(u32, u32)> pairs(&[u32] items, u32 target) {
 }
 
 String shown(&[(u32, u32)] pairs) {
-    Vec<String> each = pairs.iter().map((&(u32, u32) pair) -> format!("{}+{}", pair.0, pair.1)).collect();
+    Vec<String> each = pairs.iter().map((&(u32, u32) pair) -> format!("{pair.0}+{pair.1}")).collect();
 
     return((each.is_empty() => String::from("none") else each.join(", ")));
 }

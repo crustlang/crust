@@ -24,7 +24,7 @@ void main() {
     usize crlf = lines.iter().take(ended).filter((&&(String, bool) l) -> l.1).count();
 
     println!("{} bytes in, BOM: {}", INPUT.len(), (body.len() < INPUT.len() => "yes" else "no"));
-    println!("line ends: {crlf} CRLF, {} LF, {no_end} line with none", ended - crlf);
+    println!("line ends: {crlf} CRLF, {ended - crlf} LF, {no_end} line with none");
     println!("lines: {}", lines.iter().map((&(String, bool) l) -> (l.0.is_empty() => "(empty)" else l.0.as_str())).collect::<Vec<&str>>().join(" / "));
     println!("written back with LF only: {} bytes", lines.iter().flat_map((&(String, bool) l) -> l.0.bytes().chain(std::iter::once(b'\n'))).count());
 }

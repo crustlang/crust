@@ -33,14 +33,14 @@ void main() {
     Stock stock = serde_json::from_str(STOCK).expect("the stock is JSON");
 
     lines(&stock).iter().for_each((&String line) -> println!("{line}"));
-    println!("summary: {}", summary(&stock));
+    println!("summary: {summary(&stock)}");
 }
 
 // The report: a heading, then one line per item.
 // 보고: 머리줄 하나, 그다음 물건마다 한 줄.
 Vec<String> lines(&Stock stock) {
-    return(std::iter::once(format!("shop {}, {} items", stock.shop, stock.items.len()))
-        .chain(stock.items.iter().map((&Item item) -> format!("{} {} x {} = {}", item.name, item.count, item.price, worth(item))))
+    return(std::iter::once(format!("shop {stock.shop}, {stock.items.len()} items"))
+        .chain(stock.items.iter().map((&Item item) -> format!("{item.name} {item.count} x {item.price} = {worth(item)}")))
         .collect());
 }
 

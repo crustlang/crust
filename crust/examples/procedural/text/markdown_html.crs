@@ -24,11 +24,11 @@ void main() {
             in_list = true;
         }
         if(item) {
-            println!("<li>{}</li>", inline(&line[2..]));
+            println!("<li>{inline(&line[2..])}</li>");
         } else if(line.starts_with("# ")) {
-            println!("<h1>{}</h1>", inline(&line[2..]));
+            println!("<h1>{inline(&line[2..])}</h1>");
         } else if(!line.is_empty()) {
-            println!("<p>{}</p>", inline(line));
+            println!("<p>{inline(line)}</p>");
         }
     }
     if(in_list) { println!("</ul>"); }

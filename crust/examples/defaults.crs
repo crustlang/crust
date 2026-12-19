@@ -19,7 +19,7 @@ void main() {
 
     for(&Hero hero in [&chick, &boss]) {
         if(hero.alive) {
-            println!("{} hp {} lv {}", hero.name, hero.hp, hero.level);
+            println!("{hero.name} hp {hero.hp} lv {hero.level}");
         }
     }
 }

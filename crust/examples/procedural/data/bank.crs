@@ -26,7 +26,7 @@ void main() {
     for((&str from, &str to, u64 amount) in [("ann", "bob", 30), ("bob", "cid", 500), ("ann", "zed", 10), ("cid", "cid", 5), ("cid", "ann", 0)]) {
         switch(transfer(&mut accounts, from, to, amount)) {
             Ok(_) => { println!("{from} -> {to} {amount}: ok"); }
-            Err(Refused why) => { println!("{from} -> {to} {amount}: refused, {}", told(&why)); }
+            Err(Refused why) => { println!("{from} -> {to} {amount}: refused, {told(&why)}"); }
         }
     }
 
@@ -34,7 +34,7 @@ void main() {
 
     for((&String name, &u64 balance) in accounts.iter()) { shown.push(format!("{name} {balance}")); }
     println!("balances: {}", shown.join(", "));
-    println!("total {} (was {before})", total(&accounts));
+    println!("total {total(&accounts)} (was {before})");
 }
 
 // Moves amount from one account to another, or says why not. Nothing changes unless every check passes.

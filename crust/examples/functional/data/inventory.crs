@@ -48,7 +48,7 @@ void main() {
     String line = choose((event, found, after)) {
         (_, None, _) => format!("no {name}"),
         (Event::Sell(_, &auto amount), _, Some(_)) => format!("sold {amount} {name}"),
-        (Event::Sell(..), Some(auto item), None) => format!("not enough {name} ({} left)", item.count),
+        (Event::Sell(..), Some(auto item), None) => format!("not enough {name} ({item.count} left)"),
         (Event::Buy(_, &auto amount), _, _) => format!("bought {amount} {name}"),
     };
     Vec<Item> next = items.iter().map((&Item item) -> Item {
@@ -67,7 +67,7 @@ Vec<String> report(&[Item] items) {
     String low = items.iter().filter((&&Item item) -> item.count < LOW).map((&Item item) -> item.name).collect::<Vec<&str>>().join(", ");
 
     return(items.iter()
-        .map((&Item item) -> format!("{} {} x {} = {}", item.name, item.count, item.price, item.count * item.price))
+        .map((&Item item) -> format!("{item.name} {item.count} x {item.price} = {item.count * item.price}"))
         .chain([format!("total {total}"), format!("low: {low}")])
         .collect());
 }

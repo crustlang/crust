@@ -13,7 +13,7 @@ void main() {
         String encoded = encode(text.as_bytes());
 
         switch(decode(&encoded)) {
-            Ok(Vec<u8> bytes) => { println!("{text} -> {encoded} -> {}", String::from_utf8_lossy(&bytes)); }
+            Ok(Vec<u8> bytes) => { println!("{text} -> {encoded} -> {String::from_utf8_lossy(&bytes)}"); }
             Err(char bad) => { println!("{encoded}: '{bad}' is not base64"); }
         }
     }

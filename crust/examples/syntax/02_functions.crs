@@ -31,10 +31,10 @@ void main() {
     mut Counter counter = Counter::new();
 
     counter.add(add(2, 3));
-    println!("{}", counter.get());
-    println!("{}", larger(4, 9));
-    println!("{}", apply(double, 21));
-    println!("{}", area(3));
+    println!("{counter.get()}");
+    println!("{larger(4, 9)}");
+    println!("{apply(double, 21)}");
+    println!("{area(3)}");
     greet("crust");
 }
 

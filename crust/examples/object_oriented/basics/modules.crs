@@ -94,7 +94,7 @@ mod cart {
 
         pub void show(&self) {
             for(&Line line in self.lines.iter()) {
-                println!("{} x{} = {}", line.name, line.count, Cart::cost(line));
+                println!("{line.name} x{line.count} = {Cart::cost(line)}");
             }
         }
 
@@ -114,6 +114,6 @@ void main() {
     Won subtotal = cart.subtotal();
 
     println!("subtotal {subtotal}");
-    println!("tax {}", subtotal.tax());
-    println!("total {}", subtotal + subtotal.tax());
+    println!("tax {subtotal.tax()}");
+    println!("total {subtotal + subtotal.tax()}");
 }

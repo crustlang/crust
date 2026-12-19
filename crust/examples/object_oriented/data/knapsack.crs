@@ -91,6 +91,6 @@ void main() {
         .map((&(&'static str, usize, u32) i) -> Item { name = i.0, weight = i.1, value = i.2 }).collect();
     Packing exact = Exact.pack(&items, 50);
 
-    println!("capacity 50: best value {exact} (weight {})", exact.weight());
-    println!("greedy by value per weight: {}", Greedy.pack(&items, 50));
+    println!("capacity 50: best value {exact} (weight {exact.weight()})");
+    println!("greedy by value per weight: {Greedy.pack(&items, 50)}");
 }

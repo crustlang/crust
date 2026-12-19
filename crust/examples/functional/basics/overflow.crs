@@ -12,7 +12,7 @@ const u8 STEP = 30;
 void main() {
     (&str, Option<u8> fn(u8, u8)) ways[3] = [("checked", u8::checked_add), ("wrapping", wrapping), ("saturating", saturating)];
 
-    ways.into_iter().for_each(((&str name, Option<u8> fn(u8, u8) way)) -> println!("{name}:{}", run(way)));
+    ways.into_iter().for_each(((&str name, Option<u8> fn(u8, u8) way)) -> println!("{name}:{run(way)}"));
 }
 
 Option<u8> wrapping(u8 value, u8 step) {
@@ -31,6 +31,6 @@ String run(Option<u8> fn(u8, u8) way) {
 
     return(choose(values.len()) {
         3 => shown,
-        _ => format!("{shown}, then {} + {STEP} does not fit", values.last().copied().unwrap_or(START)),
+        _ => format!("{shown}, then {values.last().copied().unwrap_or(START)} + {STEP} does not fit"),
     });
 }

@@ -79,7 +79,7 @@ impl Numbers {
 
 impl fmt::Display for Numbers {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        return(write!(f, "{:?}", self.items));
+        return(write!(f, "{self.items:?}"));
     }
 }
 
@@ -87,16 +87,16 @@ void main() {
     for(&[i32] list in [&[][..], &[7][..], &[3, 4][..], &[1, 2, 3, 4, 5][..]]) {
         Numbers numbers = Numbers::new(list);
 
-        println!("{numbers} -> {}", numbers.shape());
+        println!("{numbers} -> {numbers.shape()}");
     }
 
     Numbers five = Numbers::new(&[1, 2, 3, 4, 5]);
 
-    println!("sum of {five} = {}", five.sum());
+    println!("sum of {five} = {five.sum()}");
 
     for(&[i32] list in [&[9, 7, 4][..], &[9, 7, 8][..]]) {
         Numbers numbers = Numbers::new(list);
 
-        println!("{numbers} falls: {}", numbers.falls());
+        println!("{numbers} falls: {numbers.falls()}");
     }
 }

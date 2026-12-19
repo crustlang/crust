@@ -55,7 +55,7 @@ void main() {
         });
 
         if(seen.iter().all((&u32 version) -> *version == seen[0])) {
-            println!("round {round}: readers saw version {} x{}", seen[0], seen.len());
+            println!("round {round}: readers saw version {seen[0]} x{seen.len()}");
         } else {
             println!("round {round}: readers saw different versions");
         }
@@ -65,5 +65,5 @@ void main() {
             println!("writer: version {version}, limit {limit}");
         }
     }
-    println!("reads {}, writes {}", store.reads.load(Ordering::Relaxed), store.writes.load(Ordering::Relaxed));
+    println!("reads {store.reads.load(Ordering::Relaxed)}, writes {store.writes.load(Ordering::Relaxed)}");
 }

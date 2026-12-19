@@ -18,9 +18,9 @@ void main() {
     Vec<i32> longest = std::iter::successors(tops.last().copied(), (&usize at) -> before[*at]).map((usize at) -> NUMBERS[at])
         .collect::<Vec<i32>>().into_iter().rev().collect();
 
-    println!("numbers: {}", joined(NUMBERS.iter().copied()));
+    println!("numbers: {joined(NUMBERS.iter().copied())}");
     println!("pile tops: {}", joined(tops.iter().map((&usize top) -> NUMBERS[*top])));
-    println!("longest: {} numbers, {}", longest.len(), joined(longest.iter().copied()));
+    println!("longest: {longest.len()} numbers, {joined(longest.iter().copied())}");
 }
 
 // Puts the number at place i on its pile and hands back the new state.

@@ -68,7 +68,7 @@ impl Directory {
 
         address.postcode()?;
 
-        return(Ok(format!("{city}, postcode {}", address.postcode)));
+        return(Ok(format!("{city}, postcode {address.postcode}")));
     }
 }
 

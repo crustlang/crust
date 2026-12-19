@@ -47,7 +47,7 @@ void main() {
     }
     println!("consumed {count} items, total {total}");
     require std::sync::MutexGuard<(VecDeque<Option<u32>>, usize)> held = shared.queue.lock().ok() {
-        println!("the queue stayed within {LIMIT}: {}", held.1 <= LIMIT);
+        println!("the queue stayed within {LIMIT}: {held.1 <= LIMIT}");
     }
 }
 

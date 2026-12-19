@@ -22,9 +22,9 @@ void main() {
             line.push_str(&format!("{low}+{high}"));
         }
         if(line.is_empty()) { line.push_str("none"); }
-        println!("{}: pairs that make {target}: {line}", joined(&NUMBERS));
+        println!("{joined(&NUMBERS)}: pairs that make {target}: {line}");
     }
-    for(&str word in WORDS) { println!("{word}: {}", longest_unique(word)); }
+    for(&str word in WORDS) { println!("{word}: {longest_unique(word)}"); }
 }
 
 // Every pair of items that adds up to target. The items must be sorted.

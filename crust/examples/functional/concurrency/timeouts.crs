@@ -18,7 +18,7 @@ void main() {
     });
 
     [("after 20 ms", 20), ("after up to 2 s", 2000)].into_iter()
-        .map(((&str label, u64 millis)) -> format!("{label}: {}", waited(&receiver, millis)))
+        .map(((&str label, u64 millis)) -> format!("{label}: {waited(&receiver, millis)}"))
         .chain(std::iter::once_with(() -> format!("after that: {}", (worker.join().is_ok() => waited(&receiver, 20) else String::from("the worker failed")))))
         .for_each((String line) -> println!("{line}"));
 }

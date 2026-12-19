@@ -20,7 +20,7 @@ impl fmt::Display for Pairs {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
         if(self.found.is_empty()) { return(write!(f, "none")); }
 
-        return(write!(f, "{}", self.found.iter().map((&(u32, u32) pair) -> format!("{}+{}", pair.0, pair.1)).collect::<Vec<String>>().join(", ")));
+        return(write!(f, "{}", self.found.iter().map((&(u32, u32) pair) -> format!("{pair.0}+{pair.1}")).collect::<Vec<String>>().join(", ")));
     }
 }
 
@@ -108,6 +108,6 @@ impl Iterator for Window<'_> {
 void main() {
     SortedNumbers numbers = SortedNumbers::new(&[15, 1, 9, 4, 11, 2, 7]);
 
-    for(u32 target in [16, 30]) { println!("{numbers}: pairs that make {target}: {}", numbers.pairs_making(target)); }
-    for(&str word in ["abcabcbb", "pwwkew", "dvdf"]) { println!("{word}: {}", &word[Window::over(word).widest()]); }
+    for(u32 target in [16, 30]) { println!("{numbers}: pairs that make {target}: {numbers.pairs_making(target)}"); }
+    for(&str word in ["abcabcbb", "pwwkew", "dvdf"]) { println!("{word}: {&word[Window::over(word).widest()]}"); }
 }

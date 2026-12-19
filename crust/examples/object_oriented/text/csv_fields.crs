@@ -79,8 +79,8 @@ void main() {
 
         for(char c in line.chars()) { reader.feed(c); }
         switch(reader.finish()) {
-            Ok(Record record) => { println!("line {}, {record}", i + 1); }
-            Err(&str why) => { println!("line {}: {why}", i + 1); }
+            Ok(Record record) => { println!("line {i + 1}, {record}"); }
+            Err(&str why) => { println!("line {i + 1}: {why}"); }
         }
     }
 }

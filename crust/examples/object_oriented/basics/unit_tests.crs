@@ -84,12 +84,12 @@ impl Roman {
 
 void main() {
     for(u32 n in [4, 9, 1994, 2026]) {
-        println!("{n} = {}", Roman(n));
+        println!("{n} = {Roman(n)}");
     }
 
     for(&str text in ["MCMXCIV", "MMXXVI", "IIII"]) {
         switch(text.parse::<Roman>()) {
-            Ok(Roman roman) => { println!("{text} = {}", roman.value()); }
+            Ok(Roman roman) => { println!("{text} = {roman.value()}"); }
             Err(NotRoman) => { println!("{text} is not a roman number"); }
         }
     }

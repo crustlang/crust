@@ -27,7 +27,7 @@ impl Crew {
     }
 
     void meet(&self, usize stage) {
-        if(self.barrier.wait().is_leader()) { println!("stage {stage}: {} workers met", self.workers); }
+        if(self.barrier.wait().is_leader()) { println!("stage {stage}: {self.workers} workers met"); }
     }
 
     usize next(&self, usize worker) {
@@ -61,5 +61,5 @@ void main() {
         return(handles.into_iter().map((thread::ScopedJoinHandle<'_, u32> h) -> h.join().unwrap_or(0)).collect());
     });
 
-    for((usize worker, &u32 sum) in sums.iter().enumerate()) { println!("worker {worker} read part {}: {sum}", crew.next(worker)); }
+    for((usize worker, &u32 sum) in sums.iter().enumerate()) { println!("worker {worker} read part {crew.next(worker)}: {sum}"); }
 }

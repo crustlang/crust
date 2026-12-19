@@ -26,5 +26,5 @@ void main() {
     }
     lines.sort();
     for(&String line in lines.iter()) { println!("{line}"); }
-    println!("{} lines from {} titles", lines.len(), TITLES.len());
+    println!("{lines.len()} lines from {TITLES.len()} titles");
 }

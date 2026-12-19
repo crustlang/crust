@@ -18,9 +18,9 @@ void main() {
         println!("solved:");
         show(&grid);
     }
-    println!("check: {}", check(&grid));
+    println!("check: {check(&grid)}");
     grid[0][0] = 3;
-    println!("with a 3 in the top left: {}", check(&grid));
+    println!("with a 3 in the top left: {check(&grid)}");
 }
 
 void show(&Grid grid) {
@@ -79,7 +79,7 @@ String check(&Grid grid) {
                 usize value = grid[r][c] as usize;
 
                 seen[value] += 1;
-                if(seen[value] == 2) { return(format!("{} {} has {value} twice", ["row", "column", "box"][kind], n + 1)); }
+                if(seen[value] == 2) { return(format!("{} {} has {} twice", ["row", "column", "box"][kind], n + 1, value)); }
             }
         }
     }

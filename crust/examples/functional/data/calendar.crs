@@ -10,7 +10,7 @@ const &str DAYS[7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "F
 
 void main() {
     month_lines(2026, 12).iter()
-        .chain([format!("2026-12-25 is a {}", DAYS[weekday(2026, 12, 25)]), format!("February 2028 has {} days, February 2100 has {}", days_in(2028, 2), days_in(2100, 2))].iter())
+        .chain([format!("2026-12-25 is a {DAYS[weekday(2026, 12, 25)]}"), format!("February 2028 has {days_in(2028, 2)} days, February 2100 has {days_in(2100, 2)}")].iter())
         .for_each((&String line) -> println!("{line}"));
 }
 
@@ -19,7 +19,7 @@ Vec<String> month_lines(i32 year, usize month) {
         .chain((1..=days_in(year, month)).map((usize day) -> format!("{day:2}")))
         .collect();
 
-    return([format!("{} {year}", MONTHS[month - 1]), String::from("Su Mo Tu We Th Fr Sa")].into_iter()
+    return([format!("{MONTHS[month - 1]} {year}"), String::from("Su Mo Tu We Th Fr Sa")].into_iter()
         .chain(cells.chunks(7).map((&[String] week) -> week.join(" ").trim_end().to_string()))
         .collect());
 }

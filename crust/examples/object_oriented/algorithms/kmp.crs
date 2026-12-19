@@ -53,7 +53,7 @@ impl Matcher {
 
 impl fmt::Display for Matcher {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        return(write!(f, "{}", String::from_utf8_lossy(&self.pattern)));
+        return(write!(f, "{String::from_utf8_lossy(&self.pattern)}"));
     }
 }
 
@@ -61,7 +61,7 @@ void main() {
     for((&str pattern, &str text) in [("abcab", "abcabcabxabcab"), ("aaa", "aaaaa")]) {
         Matcher matcher = Matcher::new(pattern);
 
-        println!("{matcher} in {text}: table {}, found at {}", joined(&matcher.table), joined(&matcher.find_in(text)));
+        println!("{matcher} in {text}: table {joined(&matcher.table)}, found at {joined(&matcher.find_in(text))}");
     }
 }
 

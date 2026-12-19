@@ -34,10 +34,10 @@ void main() {
         .map((thread::ScopedJoinHandle<'_, u32> reader) -> reader.join().unwrap_or(0))
         .collect());
     String read_line = (seen.iter().all((&u32 version) -> *version == seen[0]) =>
-        format!("round {round}: readers saw version {} x{}", seen[0], seen.len()) else format!("round {round}: readers saw different versions"));
+        format!("round {round}: readers saw version {seen[0]} x{seen.len()}") else format!("round {round}: readers saw different versions"));
     Option<Settings> written = (round < 3 => lock.write().ok().map((std::sync::RwLockWriteGuard<Settings> guard) -> replaced(guard, next)) else None);
     Vec<String> lines = std::iter::once(read_line)
-        .chain(written.map((Settings now) -> format!("writer: version {}, limit {}", now.version, now.limit)))
+        .chain(written.map((Settings now) -> format!("writer: version {now.version}, limit {now.limit}")))
         .collect();
 
     return((lines, seen.len(), (written.is_some() => 1 else 0)));

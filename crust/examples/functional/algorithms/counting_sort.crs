@@ -12,8 +12,8 @@ const u32 BIG[8] = [170, 45, 75, 90, 802, 24, 2, 66];
 const (&str, u32) PLACES[3] = [("ones", 1), ("tens", 10), ("hundreds", 100)];
 
 void main() {
-    println!("counting sort: {} -> {}", joined(&SMALL), joined(&counting_sort(&SMALL, 9)));
-    passes(&BIG, &PLACES).into_iter().for_each(((&str name, Vec<u32> list)) -> println!("radix, {name}: {}", joined(&list)));
+    println!("counting sort: {joined(&SMALL)} -> {joined(&counting_sort(&SMALL, 9))}");
+    passes(&BIG, &PLACES).into_iter().for_each(((&str name, Vec<u32> list)) -> println!("radix, {name}: {joined(&list)}"));
 }
 
 // Counts every key from 0 to largest, then writes each key out as many times as it was counted.

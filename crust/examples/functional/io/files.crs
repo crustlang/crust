@@ -37,9 +37,9 @@ Vec<(String, u32)> parsed(&str text) {
 Vec<String> report(&[(String, u32)] entries) {
     String most = entries.iter()
         .max_by_key((auto entry) -> entry.1)
-        .map((auto entry) -> format!("most: {} {}", entry.0, entry.1))
+        .map((auto entry) -> format!("most: {entry.0} {entry.1}"))
         .unwrap_or_default();
     u32 total = entries.iter().map((auto entry) -> entry.1).sum();
 
-    return(Vec::from([format!("{} lines in the file", entries.len()), most, format!("total: {total}")]));
+    return(Vec::from([format!("{entries.len()} lines in the file"), most, format!("total: {total}")]));
 }

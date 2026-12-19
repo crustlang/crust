@@ -7,7 +7,7 @@
 
 void main() {
     for(&str text in ["f(a[i], {b})", "(])", "(()", "{[()()]}", "x)"]) {
-        println!("{text} -> {}", checked(text));
+        println!("{text} -> {checked(text)}");
     }
 }
 

@@ -18,11 +18,11 @@ void main() {
     (Option<i32> first, Rc<List> rest) = pop(&pushed);
     Rc<List> turned = reversed(&rest);
 
-    println!("pushed 1 2 3 4: {}", shown(&pushed));
+    println!("pushed 1 2 3 4: {shown(&pushed)}");
     first.into_iter().for_each((i32 value) -> println!("popped {value}"));
-    println!("reversed: {}", shown(&turned));
+    println!("reversed: {shown(&turned)}");
     println!("length {}, sum {}", fold(&turned, 0, (usize count, i32 _) -> count + 1), fold(&turned, 0, (i32 sum, i32 value) -> sum + value));
-    println!("after clearing: {}", shown(&Rc::new(List::Nil)));
+    println!("after clearing: {shown(&Rc::new(List::Nil))}");
 }
 
 Rc<List> push(Rc<List> list, i32 value) {

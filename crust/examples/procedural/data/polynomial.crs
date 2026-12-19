@@ -10,12 +10,12 @@ void main() {
     Vec<i64> p = Vec::from([-1, 2, 3]);
     Vec<i64> q = Vec::from([-4, 1]);
 
-    println!("p = {}", show(&p));
-    println!("q = {}", show(&q));
-    println!("p + q = {}", show(&add(&p, &q)));
-    println!("p * q = {}", show(&multiply(&p, &q)));
-    println!("p(2) = {}", value_at(&p, 2));
-    println!("p' = {}", show(&derivative(&p)));
+    println!("p = {show(&p)}");
+    println!("q = {show(&q)}");
+    println!("p + q = {show(&add(&p, &q))}");
+    println!("p * q = {show(&multiply(&p, &q))}");
+    println!("p(2) = {value_at(&p, 2)}");
+    println!("p' = {show(&derivative(&p))}");
 }
 
 Vec<i64> add(&[i64] a, &[i64] b) {

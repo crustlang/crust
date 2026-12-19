@@ -25,7 +25,7 @@ void main() {
         .filter_map((thread::ScopedJoinHandle<'_, String> a) -> a.join().ok())
         .collect());
 
-    println!("{ASKERS} threads asked, the settings were made {} time", made.load(Ordering::SeqCst));
+    println!("{ASKERS} threads asked, the settings were made {made.load(Ordering::SeqCst)} time");
     println!("every thread saw: {}", seen.into_iter().collect::<Vec<String>>().join(" / "));
 }
 
@@ -39,5 +39,5 @@ void main() {
 }
 
 String shown(&(String, u32) settings) {
-    return(format!("name={}, limit={}", settings.0, settings.1));
+    return(format!("name={settings.0}, limit={settings.1}"));
 }

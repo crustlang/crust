@@ -21,7 +21,7 @@ void main() {
 
     println!("dequeued: {}, then {}", all.iter().map((&i32 n) -> n.to_string()).collect::<Vec<String>>().join(" "),
         (nothing.is_none() => "none" else "more"));
-    println!("items moved between the stacks: {}, one move per item", last.moved);
+    println!("items moved between the stacks: {last.moved}, one move per item");
 }
 
 Queue enqueued(Queue q, i32 item) {

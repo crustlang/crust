@@ -11,9 +11,9 @@ void main() {
         (found.iter().any((&u64 p) -> n % p == 0) => found else found.into_iter().chain(std::iter::once(n)).collect()));
 
     println!("below 50: {}", joined(primes.iter().map((&u64 p) -> p.to_string()), " "));
-    println!("{} primes below 50", primes.len());
-    [360, 91, 97].into_iter().for_each((u64 n) -> println!("{n} = {}", written(&factors(n))));
-    println!("twins: {}", joined(primes.windows(2).filter((&&[u64] w) -> w[1] - w[0] == 2).map((&[u64] w) -> format!("({},{})", w[0], w[1])), " "));
+    println!("{primes.len()} primes below 50");
+    [360, 91, 97].into_iter().for_each((u64 n) -> println!("{n} = {written(&factors(n))}"));
+    println!("twins: {}", joined(primes.windows(2).filter((&&[u64] w) -> w[1] - w[0] == 2).map((&[u64] w) -> format!("({w[0]},{w[1]})")), " "));
 }
 
 String joined(impl Iterator<Item = String> parts, &str between) {
@@ -33,5 +33,5 @@ Vec<u64> factors(u64 n) {
 
 String written(&[u64] factors) {
     return(joined(factors.chunk_by((&u64 a, &u64 b) -> a == b)
-        .map((&[u64] run) -> (run.len() == 1 => run[0].to_string() else format!("{}^{}", run[0], run.len()))), " * "));
+        .map((&[u64] run) -> (run.len() == 1 => run[0].to_string() else format!("{run[0]}^{run.len()}"))), " * "));
 }

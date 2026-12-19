@@ -46,6 +46,6 @@ void main() {
     Game classic = Game::default().with_rule(3, "Fizz").with_rule(5, "Buzz");
     Game bigger = Game::default().with_rule(3, "Fizz").with_rule(5, "Buzz").with_rule(7, "Bazz");
 
-    println!("{}", classic.play(1..=15));
-    println!("with 7 as Bazz: {}", [21, 35, 105].iter().map((&u32 n) -> format!("{n} {}", bigger.say(*n))).collect::<Vec<String>>().join(", "));
+    println!("{classic.play(1..=15)}");
+    println!("with 7 as Bazz: {}", [21, 35, 105].iter().map((&u32 n) -> format!("{n} {bigger.say(*n)}")).collect::<Vec<String>>().join(", "));
 }

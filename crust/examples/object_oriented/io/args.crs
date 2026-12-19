@@ -41,7 +41,7 @@ impl Options {
     }
 
     Vec<String> greetings(&self) {
-        String line = format!("hello, {}", self.name);
+        String line = format!("hello, {self.name}");
         String said = choose(self.shout) {
             true => line.to_uppercase(),
             false => line,
@@ -53,7 +53,7 @@ impl Options {
 
 impl fmt::Display for Options {
     fmt::Result fmt(&self, &mut fmt::Formatter f) {
-        return(write!(f, "name {}, times {}, shout {}", self.name, self.times, self.shout));
+        return(write!(f, "name {self.name}, times {self.times}, shout {self.shout}"));
     }
 }
 

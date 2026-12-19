@@ -13,11 +13,11 @@ const &str KINDS[3] = ["row", "column", "box"];
 void main() {
     Grid puzzle = [[1, 0, 0, 0], [0, 0, 3, 0], [0, 4, 0, 0], [0, 0, 0, 2]];
 
-    println!("{}", shown(&puzzle));
+    println!("{shown(&puzzle)}");
     solved(puzzle).into_iter().for_each((Grid done) -> {
         Grid changed = with_cell(done, 0, 0, 3);
 
-        println!("solved:\n{}", shown(&done));
+        println!("solved:\n{shown(&done)}");
         println!("check: {}", problem(&done).unwrap_or(String::from("fine")));
         println!("with a 3 in the top left: {}", problem(&changed).unwrap_or(String::from("fine")));
     });
@@ -66,6 +66,6 @@ Option<String> problem(&Grid grid) {
     return((0..3).flat_map((usize kind) -> (0..4).map(move (usize n) -> (kind, n))).find_map(((usize kind, usize n)) -> {
         Vec<u8> values = (0..4).map((usize i) -> cell(kind, n, i)).map(((usize r, usize c)) -> grid[r][c]).collect();
 
-        return((0..4).find((&usize i) -> values[..*i].contains(&values[*i])).map((usize i) -> format!("{} {} has {} twice", KINDS[kind], n + 1, values[i])));
+        return((0..4).find((&usize i) -> values[..*i].contains(&values[*i])).map((usize i) -> format!("{KINDS[kind]} {n + 1} has {values[i]} twice")));
     }));
 }

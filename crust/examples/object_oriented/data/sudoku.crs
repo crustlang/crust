@@ -41,7 +41,7 @@ struct Problem {
 
 impl fmt::Display for Problem {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        return(write!(f, "{} {} has {} twice", format!("{:?}", self.region.kind).to_lowercase(), self.region.number + 1, self.value));
+        return(write!(f, "{} {} has {} twice", format!("{self.region.kind:?}").to_lowercase(), self.region.number + 1, self.value));
     }
 }
 

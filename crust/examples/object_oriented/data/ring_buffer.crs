@@ -58,9 +58,9 @@ void main() {
 
     for(i32 reading in [21, 22, 24, 23, 25, 27, 26, 28]) {
         window.readings.push(reading);
-        println!("{reading}: {} average {:.2}", window.readings, window.average());
+        println!("{reading}: {window.readings} average {window.average():.2}");
     }
     require i32 oldest = window.readings.iter().next() {
-        println!("oldest kept: {oldest}, newest: {}", window.readings.newest().unwrap_or(oldest));
+        println!("oldest kept: {oldest}, newest: {window.readings.newest().unwrap_or(oldest)}");
     }
 }

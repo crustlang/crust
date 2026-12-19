@@ -20,13 +20,13 @@ void main() {
     for(&str prefix in ["car", "care", "do", "x"]) {
         Vec<String> found = complete(&nodes, prefix);
 
-        println!("{prefix} -> {}", (found.is_empty() => String::from("(none)") else found.join(", ")));
+        println!("{} -> {}", prefix, (found.is_empty() => String::from("(none)") else found.join(", ")));
     }
 
     mut usize words = 0;
 
     for(&Node node in nodes.iter()) { if(node.ends) { words += 1; } }
-    println!("words {words}, nodes {}", nodes.len());
+    println!("words {words}, nodes {nodes.len()}");
 }
 
 void insert(&mut Vec<Node> nodes, &str word) {

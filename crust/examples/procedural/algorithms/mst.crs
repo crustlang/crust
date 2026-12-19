@@ -29,7 +29,7 @@ void main() {
     for((usize from, usize to, u32 length) in roads) {
         usize head_from = head(&parent, from);
         usize head_to = head(&parent, to);
-        String name = format!("{}-{} {}", NAMES[from], NAMES[to], length);
+        String name = format!("{NAMES[from]}-{NAMES[to]} {length}");
 
         if(head_from == head_to) {
             left_out.push(name);

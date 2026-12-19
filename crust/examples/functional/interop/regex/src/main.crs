@@ -20,7 +20,7 @@ void main() {
     Regex date = Regex::new($re$(\d{4})-(\d{2})-(\d{2})$re$).unwrap();
     Vec<Captures> found = line.captures_iter(LEDGER).collect();
 
-    println!("{} lines match", found.len());
+    println!("{found.len()} lines match");
     println!("dates: {}", date.replace_all(&dates_of(&found), "$3.$2.$1"));
     println!("emails at example.com: {}", found.iter()
         .filter((&&Captures c) -> &c[5] == "example.com")
@@ -33,7 +33,7 @@ void main() {
 // The dates of the matches, as they stand in the text, one after another.
 // 찾은 줄들의 날짜. 글에 적힌 그대로 차례로.
 String dates_of(&[Captures] found) {
-    return(found.iter().map((&Captures c) -> format!("{}-{}-{}", &c[1], &c[2], &c[3])).collect::<Vec<String>>().join(" "));
+    return(found.iter().map((&Captures c) -> format!("{&c[1]}-{&c[2]}-{&c[3]}")).collect::<Vec<String>>().join(" "));
 }
 
 u32 total(&[Captures] found, &str kind) {

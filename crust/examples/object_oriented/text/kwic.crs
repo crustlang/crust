@@ -76,5 +76,5 @@ void main() {
     Alphabetizer index = Alphabetizer::of(&shifter);
 
     for(&String line in index.sorted.iter()) { println!("{line}"); }
-    println!("{} lines from {} titles", index.sorted.len(), lines.count());
+    println!("{index.sorted.len()} lines from {lines.count()} titles");
 }

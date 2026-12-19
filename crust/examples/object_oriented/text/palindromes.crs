@@ -54,9 +54,9 @@ impl Letters {
 
 void main() {
     for(&str sentence in ["A man, a plan, a canal: Panama!", "Never odd or even.", "Hello, world"]) {
-        println!("\"{sentence}\" is {}", (Letters::cleaned(sentence).palindrome() => "a palindrome" else "not"));
+        println!("\"{}\" is {}", sentence, (Letters::cleaned(sentence).palindrome() => "a palindrome" else "not"));
     }
     for(&str word in ["bananas", "forgeeksskeegfor", "abc"]) {
-        println!("longest in \"{word}\": {}", Letters::raw(word).longest());
+        println!("longest in \"{word}\": {Letters::raw(word).longest()}");
     }
 }

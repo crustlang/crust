@@ -17,8 +17,8 @@ void main() {
     Vec<Keyed> order = sorted(&keyed);
 
     order.iter().for_each((&Keyed task) ->
-        println!("run {} (priority {}, came {})", task.2, task.0.0, ordinal(task.1)));
-    println!("{} tasks done", order.len());
+        println!("run {task.2} (priority {task.0.0}, came {ordinal(task.1)})"));
+    println!("{order.len()} tasks done");
 }
 
 // Quicksort with no mut, as in basics/sorting.crs.

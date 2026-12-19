@@ -85,8 +85,8 @@ impl Config {
 void main() {
     Config config = Config::parse(TEXT);
 
-    for((&(String, String) key, &String value) in config.settings.iter()) { println!("[{}] {} = {value}", key.0, key.1); }
+    for((&(String, String) key, &String value) in config.settings.iter()) { println!("[{key.0}] {key.1} = {value}"); }
     for(&String problem in config.problems.iter()) { println!("{problem}"); }
-    require u32 port = config.get_number("server", "port") { println!("server.port + 1 = {}", port + 1); }
+    require u32 port = config.get_number("server", "port") { println!("server.port + 1 = {port + 1}"); }
     if(config.get("cache", "size").is_none()) { println!("missing: cache.size"); }
 }

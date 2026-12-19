@@ -21,8 +21,8 @@ void main() {
     Vec<String> shown = squares.iter().map((&u64 square) -> square.to_string()).collect();
 
     println!("odd squares: {}", shown.join(" "));
-    println!("sum {}", squares.iter().sum::<u64>());
-    println!("count {}", squares.len());
+    println!("sum {squares.iter().sum::<u64>()}");
+    println!("count {squares.len()}");
 }
 
 // A thread that sends these numbers, and the channel it sends them on.

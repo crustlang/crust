@@ -33,9 +33,9 @@ void main() {
     // 값이 가는 자리에 그대로 선다. 조건에도, 인자에도.
     if(unsafe { yield *first.add(1); } == 8) { println!("second is 8"); }
 
-    println!("{}", size_of(0));
-    println!("{}", size_of(7));
-    println!("{}", size_of(40));
+    println!("{size_of(0)}");
+    println!("{size_of(7)}");
+    println!("{size_of(40)}");
 }
 
 // goto arm(value) leaves the block labelled arm with that value, from anywhere inside it.

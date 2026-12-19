@@ -14,7 +14,7 @@ trait Area {
     // A function with a body is what every type gets unless it writes its own.
     // 몸통이 있는 함수는 타입이 따로 쓰지 않는 한 그대로 받는다.
     String told(&self) {
-        return(format!("{:.1}", self.area()));
+        return(format!("{self.area():.1}"));
     }
 }
 
@@ -47,12 +47,12 @@ impl<PartialOrd + Copy T> Pair<T> {
 }
 
 void main() {
-    println!("{}", largest(&[3, 9, 4]));
-    println!("{}", largest(&[1.5, 0.5]));
+    println!("{largest(&[3, 9, 4])}");
+    println!("{largest(&[1.5, 0.5])}");
     println!("{}", Pair { left = 'a', right = 'k' }.larger());
-    println!("{} {}", Square(2.0).told(), Circle(1.0).told());
+    println!("{Square(2.0).told()} {Circle(1.0).told()}");
     println!("{}", joined(&["a", "b"], 7));
-    println!("{}", total_area(&[Square(1.0), Square(2.0)]));
+    println!("{total_area(&[Square(1.0), Square(2.0)])}");
 }
 
 T largest<PartialOrd + Copy T>(&[T] items) {

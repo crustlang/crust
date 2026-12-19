@@ -16,7 +16,7 @@ struct Folder {
 
 impl Folder {
     std::io::Result<Folder> scratch(&str name) {
-        PathBuf path = std::env::temp_dir().join(format!("{name}_{}", std::process::id()));
+        PathBuf path = std::env::temp_dir().join(format!("{name}_{std::process::id()}"));
 
         fs::create_dir_all(&path)?;
 
@@ -26,7 +26,7 @@ impl Folder {
 
 impl Drop for Folder {
     void drop(&mut self) {
-        if(fs::remove_dir_all(&self.path).is_err()) { eprintln!("could not remove {}", self.path.display()); }
+        if(fs::remove_dir_all(&self.path).is_err()) { eprintln!("could not remove {self.path.display()}"); }
     }
 }
 
@@ -61,12 +61,12 @@ std::io::Result<void> main() {
         SafeFile settings = SafeFile { path = folder.path.join("settings.txt") };
 
         settings.save("version=1\n", () -> Ok(void))?;
-        println!("first save: {}", settings.read()?);
+        println!("first save: {settings.read()?}");
         settings.save("version=2\n", () -> {
-            println!("while writing, the old file still says: {}", settings.read()?);
+            println!("while writing, the old file still says: {settings.read()?}");
             return(Ok(void));
         })?;
-        println!("after rename: {}", settings.read()?);
+        println!("after rename: {settings.read()?}");
         println!("no temp file left: {}", !settings.temp().exists());
     }
 

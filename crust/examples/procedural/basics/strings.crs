@@ -13,8 +13,8 @@ void main() {
     mut usize chars = 0;
 
     for(char _ in text.chars()) { chars += 1; }
-    println!("\"{text}\": {} bytes, {chars} chars", text.len());
-    println!("upper: {}", text.to_uppercase());
+    println!("\"{text}\": {text.len()} bytes, {chars} chars");
+    println!("upper: {text.to_uppercase()}");
 
     mut String reversed = String::new();
 
@@ -29,10 +29,10 @@ void main() {
         end = at + c.len_utf8();
         taken += 1;
     }
-    println!("first 3 chars: {}", &text[..end]);
+    println!("first 3 chars: {&text[..end]}");
 
     for((usize at, char c) in text.char_indices()) {
         if(c == '한') { println!("한 starts at byte {at}"); }
     }
-    println!("byte 3 is a char boundary: {}", text.is_char_boundary(3));
+    println!("byte 3 is a char boundary: {text.is_char_boundary(3)}");
 }

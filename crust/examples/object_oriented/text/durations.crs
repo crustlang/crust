@@ -73,9 +73,9 @@ impl fmt::Display for Span {
 
             left %= unit.seconds();
             if(started) {
-                write!(f, " {count:02}{}", unit.letter())?;
+                write!(f, " {count:02}{unit.letter()}")?;
             } else if(count > 0 || unit == Unit::Second) {
-                write!(f, "{count}{}", unit.letter())?;
+                write!(f, "{count}{unit.letter()}")?;
                 started = true;
             }
         }
@@ -108,10 +108,10 @@ impl FromStr for Span {
 }
 
 void main() {
-    for(u64 seconds in [3723, 59, 90061, 0]) { println!("{seconds}s = {}", Span { length = Duration::from_secs(seconds) }); }
+    for(u64 seconds in [3723, 59, 90061, 0]) { println!("{}s = {}", seconds, Span { length = Duration::from_secs(seconds) }); }
     for(&str text in ["1h30m", "2d", "1h 5m", "3x", "h", "45"]) {
         switch(text.parse::<Span>()) {
-            Ok(Span span) => { println!("{text} = {}s", span.length.as_secs()); }
+            Ok(Span span) => { println!("{text} = {span.length.as_secs()}s"); }
             Err(SpanError e) => { println!("{text}: {e}"); }
         }
     }

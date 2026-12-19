@@ -42,7 +42,7 @@ void main() {
             problems.push(format!("line {number}: setting outside a section"));
             continue;
         }
-        settings.insert(format!("{open}.{}", name.trim()), value.trim().to_string());
+        settings.insert(format!("{open}.{name.trim()}"), value.trim().to_string());
     }
     for((&String key, &String value) in settings.iter()) {
         require (&str part, &str name) = key.split_once('.') { println!("[{part}] {name} = {value}"); }
@@ -50,7 +50,7 @@ void main() {
     for(&String problem in problems.iter()) { println!("{problem}"); }
 
     require u32 port = settings.get("server.port").and_then((&String text) -> text.parse::<u32>().ok()) {
-        println!("server.port + 1 = {}", port + 1);
+        println!("server.port + 1 = {port + 1}");
     }
     if(!settings.contains_key("cache.size")) { println!("missing: cache.size"); }
 }

@@ -24,16 +24,16 @@ void main() {
     for(&Line line in ORDER.iter()) {
         i128 cost = line.cents * line.count;
 
-        println!("{} {} x {} = {}", line.name, line.count, shown(line.cents), shown(cost));
+        println!("{line.name} {line.count} x {shown(line.cents)} = {shown(cost)}");
         subtotal += cost;
     }
 
     i128 tax = percent(subtotal, 10);
     i128 total = subtotal + tax;
 
-    println!("subtotal {}", shown(subtotal));
-    println!("tax 10% {}", shown(tax));
-    println!("total {}", shown(total));
+    println!("subtotal {shown(subtotal)}");
+    println!("tax 10% {shown(tax)}");
+    println!("total {shown(total)}");
 
     mut String parts = String::new();
 
@@ -72,5 +72,5 @@ Vec<i128> split(i128 cents, i128 parts) {
 // 1234 cents is shown as 12.34.
 // 1234 센트는 12.34 로 보인다.
 String shown(i128 cents) {
-    return(format!("{}.{:02}", cents / 100, cents % 100));
+    return(format!("{cents / 100}.{cents % 100:02}"));
 }

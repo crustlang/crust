@@ -14,14 +14,14 @@ const u32 BIG[8] = [170, 45, 75, 90, 802, 24, 2, 66];
 const &str PLACES[3] = ["ones", "tens", "hundreds"];
 
 void main() {
-    println!("counting sort: {} -> {}", joined(&SMALL), joined(&counting_sort(&SMALL)));
+    println!("counting sort: {joined(&SMALL)} -> {joined(&counting_sort(&SMALL))}");
 
     mut Vec<u32> numbers = BIG.to_vec();
     mut u32 place = 1;
 
     for(&str name in PLACES) {
         numbers = sort_by_digit(&numbers, place);
-        println!("radix, {name}: {}", joined(&numbers));
+        println!("radix, {name}: {joined(&numbers)}");
         place *= 10;
     }
 }

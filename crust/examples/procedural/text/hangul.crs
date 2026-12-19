@@ -23,7 +23,7 @@ const char FINALS[28] = [
 void main() {
     &str sample = "한글 CRust";
 
-    println!("{sample}: {} bytes, {} chars", sample.len(), sample.chars().count());
+    println!("{sample}: {sample.len()} bytes, {sample.chars().count()} chars");
     for(&str word in ["한글", "삐약이", "워드페디아"]) {
         mut String letters = String::new();
 

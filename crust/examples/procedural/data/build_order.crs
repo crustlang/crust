@@ -15,11 +15,11 @@ void main() {
 
 void report(&str title, &[(&str, &[&str])] modules) {
     switch(ordered(modules)) {
-        Ok(Vec<&str> order) => { println!("{title}: {}", order.join(", ")); }
+        Ok(Vec<&str> order) => { println!("{}: {}", title, order.join(", ")); }
         Err(Vec<&str> stuck) => {
             Vec<&str> looped = stuck.iter().copied().filter((&&str name) -> in_loop(modules, name, &stuck)).collect();
 
-            println!("{title}: cannot order {} (they wait on each other)", looped.join(", "));
+            println!("{}: cannot order {} (they wait on each other)", title, looped.join(", "));
         }
     }
 }

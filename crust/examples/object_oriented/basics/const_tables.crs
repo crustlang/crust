@@ -89,6 +89,6 @@ impl Fibonacci {
 void main() {
     println!("squares: {}", Squares::TABLE.iter().map((&u32 s) -> s.to_string()).collect::<Vec<String>>().join(" "));
     println!("crc32 of \"123456789\": {:08x}", Crc32::of(b"123456789"));
-    println!("fib(50) = {}", Fibonacci::nth(50));
+    println!("fib(50) = {Fibonacci::nth(50)}");
     println!("all three worked out while compiling");
 }

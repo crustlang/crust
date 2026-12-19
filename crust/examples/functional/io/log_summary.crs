@@ -29,8 +29,8 @@ void main() {
 
     statuses.iter().for_each(((&u16 status, &usize count)) -> println!("{status}: {count}"));
     requests.iter().max_by_key((&&Request request) -> request.3).into_iter()
-        .for_each((&Request slow) -> println!("slowest: {} {} {} ms", slow.0, slow.1, slow.3));
-    paths.iter().for_each((&&str path) -> println!("{}", path_line(&requests, path)));
+        .for_each((&Request slow) -> println!("slowest: {slow.0} {slow.1} {slow.3} ms"));
+    paths.iter().for_each((&&str path) -> println!("{path_line(&requests, path)}"));
     println!("unreadable lines: {}", read.iter().filter((&&Option<Request> found) -> found.is_none()).count());
 }
 
@@ -44,5 +44,5 @@ Option<Request> parsed(&'static str line) {
 String path_line(&[Request] requests, &str path) {
     Vec<u64> times = requests.iter().filter((&&Request request) -> request.1 == path).map((&Request request) -> request.3).collect();
 
-    return(format!("{path} avg {} ms ({})", times.iter().sum::<u64>() / times.len() as u64, times.len()));
+    return(format!("{} avg {} ms ({})", path, times.iter().sum::<u64>() / times.len() as u64, times.len()));
 }

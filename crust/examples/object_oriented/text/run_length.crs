@@ -65,7 +65,7 @@ impl Runs {
 
 impl fmt::Display for Runs {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        for(&Run run in self.list.iter()) { write!(f, "{}{}", run.count, run.letter)?; }
+        for(&Run run in self.list.iter()) { write!(f, "{run.count}{run.letter}")?; }
 
         return(Ok(void));
     }
@@ -76,12 +76,12 @@ void main() {
         String packed = Runs::from_text(text).to_string();
 
         switch(Runs::parse(&packed)) {
-            Some(Runs back) => { println!("{} -> {} -> {}", shown(text), shown(&packed), shown(&back.to_text())); }
-            None => { println!("{} -> {} -> broken", shown(text), shown(&packed)); }
+            Some(Runs back) => { println!("{shown(text)} -> {shown(&packed)} -> {shown(&back.to_text())}"); }
+            None => { println!("{shown(text)} -> {shown(&packed)} -> broken"); }
         }
     }
     switch(Runs::parse("3a2")) {
-        Some(Runs back) => { println!("3a2 -> {}", back.to_text()); }
+        Some(Runs back) => { println!("3a2 -> {back.to_text()}"); }
         None => { println!("3a2 -> broken at the end"); }
     }
 }

@@ -22,7 +22,7 @@ void main() {
         .partition((*(bool in_code, usize _, &str _)) -> in_code);
 
     outside.iter().for_each((&(bool, usize, &str) h) -> println!("{}- {} (#{})", "  ".repeat(h.1 - 1), h.2, slug(h.2)));
-    println!("{} headings, {} inside code skipped", outside.len(), inside.len());
+    println!("{outside.len()} headings, {inside.len()} inside code skipped");
 }
 
 // (level, title) when the line is a heading.

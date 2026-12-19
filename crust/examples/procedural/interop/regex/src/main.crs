@@ -29,7 +29,7 @@ void main() {
             continue;
         }
         matched += 1;
-        dates.push(format!("{}.{}.{}", &found[3], &found[2], &found[1]));
+        dates.push(format!("{&found[3]}.{&found[2]}.{&found[1]}"));
         if(&found[5] == "example.com") {
             names.push(found[4].to_string());
         }

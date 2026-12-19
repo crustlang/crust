@@ -26,12 +26,12 @@ void main() {
         both[w] = a[w] & b[w];
         only_a[w] = a[w] & !b[w];
     }
-    println!("a = {}", shown(&a));
-    println!("b = {}", shown(&b));
-    println!("a | b = {}", shown(&union));
-    println!("a & b = {}", shown(&both));
-    println!("a - b = {}", shown(&only_a));
-    println!("3 in a: {}, 4 in a: {}", has(&a, 3), has(&a, 4));
+    println!("a = {shown(&a)}");
+    println!("b = {shown(&b)}");
+    println!("a | b = {shown(&union)}");
+    println!("a & b = {shown(&both)}");
+    println!("a - b = {shown(&only_a)}");
+    println!("3 in a: {has(&a, 3)}, 4 in a: {has(&a, 4)}");
 
     mut u32 count = 0;
 

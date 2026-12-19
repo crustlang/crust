@@ -85,10 +85,10 @@ void main() {
     CText digits = CText::new("123abc");
     mut CNumbers numbers = CNumbers { items = Vec::from([5, 3, 8, 1, 9, 2]) };
 
-    println!("strlen(crust) = {}", name.len());
-    println!("abs(-42) = {}", c_abs(-42));
-    println!("atoi(123abc) = {}", digits.number());
-    println!("toupper(crust) = {}", name.upper());
+    println!("strlen(crust) = {name.len()}");
+    println!("abs(-42) = {c_abs(-42)}");
+    println!("atoi(123abc) = {digits.number()}");
+    println!("toupper(crust) = {name.upper()}");
     numbers.sort();
     println!("qsort: {numbers}");
 }

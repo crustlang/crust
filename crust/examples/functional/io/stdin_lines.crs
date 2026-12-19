@@ -25,8 +25,8 @@ Vec<String> report(&str text) {
     Vec<i64> numbers = text.lines().filter_map(number).collect();
     Vec<&str> skipped = text.lines().filter((&&str line) -> number(line).is_none()).map(str::trim).collect();
     Vec<String> head = Vec::from([
-        format!("{} lines, {} numbers", text.lines().count(), numbers.len()),
-        format!("sum {}, max {}", numbers.iter().sum::<i64>(), numbers.iter().max().copied().unwrap_or(0)),
+        format!("{text.lines().count()} lines, {numbers.len()} numbers"),
+        format!("sum {numbers.iter().sum::<i64>()}, max {numbers.iter().max().copied().unwrap_or(0)}"),
     ]);
     Vec<String> tail = choose(skipped.is_empty()) {
         true => Vec::new(),

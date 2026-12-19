@@ -40,7 +40,7 @@ struct Player {
 
 impl Player {
     void play(&self, &Table table, u32 rounds) {
-        for(u32 round in 1..=rounds) { table.take_turn(self.place, () -> println!("{} {round}", self.name)); }
+        for(u32 round in 1..=rounds) { table.take_turn(self.place, () -> println!("{self.name} {round}")); }
     }
 }
 
@@ -51,5 +51,5 @@ void main() {
     thread::scope((&thread::Scope<'_, '_> scope) -> {
         for(&Player player in players.iter()) { scope.spawn(() -> player.play(&table, 3)); }
     });
-    println!("done after {} turns", table.turns());
+    println!("done after {table.turns()} turns");
 }

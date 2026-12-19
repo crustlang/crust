@@ -18,7 +18,7 @@ void main() {
                 mut Vec<String> shown = Vec::new();
 
                 for(&String field in found.iter()) { shown.push((field.is_empty() => String::from("(empty)") else field.clone())); }
-                println!("line {number}, {} fields: {}", found.len(), shown.join(" / "));
+                println!("line {}, {} fields: {}", number, found.len(), shown.join(" / "));
             }
             Err(&str why) => { println!("line {number}: {why}"); }
         }

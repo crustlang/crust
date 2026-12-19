@@ -83,7 +83,7 @@ void main() {
     Purse won = Purse { kinds = Vec::from([10, 50, 100, 500]) };
     Purse odd = Purse { kinds = Vec::from([1, 3, 4]) };
 
-    println!("1260 won: {}", won.fewest(1260));
+    println!("1260 won: {won.fewest(1260)}");
     println!("ways to make 100 won from 10, 50, 100: {}", (Purse { kinds = Vec::from([10, 50, 100]) }).ways(100));
-    println!("coins 1, 3, 4 for 6: greedy {}, best {}", odd.greedy(6), odd.fewest(6));
+    println!("coins 1, 3, 4 for 6: greedy {odd.greedy(6)}, best {odd.fewest(6)}");
 }

@@ -7,9 +7,9 @@ const &[&[i32]] LISTS = &[&[], &[7], &[3, 4], &[1, 2, 3, 4, 5]];
 const &[&[i32]] RUNS = &[&[9, 7, 4], &[9, 7, 8]];
 
 void main() {
-    LISTS.iter().for_each((&&[i32] list) -> println!("{list:?} -> {}", describe(list)));
-    println!("sum of {:?} = {}", LISTS[3], sum(LISTS[3]));
-    RUNS.iter().for_each((&&[i32] list) -> println!("{list:?} falls: {}", falls(list)));
+    LISTS.iter().for_each((&&[i32] list) -> println!("{list:?} -> {describe(list)}"));
+    println!("sum of {LISTS[3]:?} = {sum(LISTS[3])}");
+    RUNS.iter().for_each((&&[i32] list) -> println!("{list:?} falls: {falls(list)}"));
 }
 
 String describe(&[i32] xs) {
@@ -17,7 +17,7 @@ String describe(&[i32] xs) {
         [] => String::from("empty"),
         [&auto one] => format!("just {one}"),
         [&auto a, &auto b] => format!("pair {a} and {b}"),
-        [&auto first, &auto middle @ .., &auto last] => format!("from {first} to {last}, {} between", middle.len()),
+        [&auto first, &auto middle @ .., &auto last] => format!("from {first} to {last}, {middle.len()} between"),
     });
 }
 

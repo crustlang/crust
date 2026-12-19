@@ -79,12 +79,12 @@ std::io::Result<void> main() {
     TempFile file = TempFile::create("crust_files_object.txt", LIST)?;
     ShoppingList list = ShoppingList::from_text(&file.read()?);
 
-    println!("{} lines in the file", list.len());
+    println!("{list.len()} lines in the file");
 
     &Entry most = list.most().expect("the list is empty");
 
-    println!("most: {} {}", most.name, most.count);
-    println!("total: {}", list.total());
+    println!("most: {most.name} {most.count}");
+    println!("total: {list.total()}");
 
     PathBuf path = file.path.clone();
 

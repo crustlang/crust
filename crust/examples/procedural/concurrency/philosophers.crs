@@ -44,7 +44,7 @@ void main() {
         if(fork.try_lock().is_err()) { all_back = false; }
     }
     println!("{SEATS} philosophers, {MEALS} meals each");
-    println!("meals eaten: {}", eaten.load(Ordering::Relaxed));
+    println!("meals eaten: {eaten.load(Ordering::Relaxed)}");
     println!("every fork back on the table: {all_back}");
 }
 

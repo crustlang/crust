@@ -16,8 +16,8 @@ void main() {
         })
         .collect();
 
-    windows.iter().for_each((&(i32, Vec<i32>) step) -> println!("{}: [{}] average {:.2}", step.0, shown(&step.1), average(&step.1)));
-    windows.last().into_iter().for_each((&(i32, Vec<i32>) step) -> println!("oldest kept: {}, newest: {}", step.1[0], step.0));
+    windows.iter().for_each((&(i32, Vec<i32>) step) -> println!("{step.0}: [{shown(&step.1)}] average {average(&step.1):.2}"));
+    windows.last().into_iter().for_each((&(i32, Vec<i32>) step) -> println!("oldest kept: {step.1[0]}, newest: {step.0}"));
 }
 
 // The window with the reading added and the oldest dropped once there are more than SIZE.

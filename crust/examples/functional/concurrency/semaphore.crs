@@ -31,8 +31,8 @@ void main() {
         .collect());
 
     println!("{JOBS} jobs, at most {PERMITS} at once");
-    println!("jobs done: {}", seen.len());
-    println!("most running at the same time: {}", seen.iter().max().copied().unwrap_or(0));
+    println!("jobs done: {seen.len()}");
+    println!("most running at the same time: {seen.iter().max().copied().unwrap_or(0)}");
 }
 
 // Takes a token, works, puts the token back; answers how many were running once it started.

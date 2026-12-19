@@ -16,7 +16,7 @@ void main() {
     println!("plain:  {PLAIN}");
     println!("secret: {secret}");
     println!("guessed shift {guess}");
-    println!("back:   {}", shifted(&secret, 26 - guess));
+    println!("back:   {shifted(&secret, 26 - guess)}");
 }
 
 String shifted(&str text, u8 by) {

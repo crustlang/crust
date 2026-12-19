@@ -24,7 +24,7 @@ void main() {
     u128 total = sums.iter().sum();
 
     ranges.iter().zip(sums.iter()).enumerate().for_each(((usize at, (&(u128, u128) range, &u128 sum))) ->
-        println!("part {}: {}..={} -> {sum}", at + 1, range.0, range.1));
+        println!("part {at + 1}: {range.0}..={range.1} -> {sum}"));
     println!("sum of squares {total}");
     println!("formula agrees: {}", (total == LAST * (LAST + 1) * (2 * LAST + 1) / 6 => "yes" else "no"));
 }

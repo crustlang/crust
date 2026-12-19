@@ -42,7 +42,7 @@ void main() {
             sizes.push(size);
         }
     }
-    for(&Vec<char> row in grid.iter()) { println!("{}", row.iter().collect::<String>()); }
+    for(&Vec<char> row in grid.iter()) { println!("{row.iter().collect::<String>()}"); }
 
     mut String shown = String::new();
     mut usize largest = 0;
@@ -51,5 +51,5 @@ void main() {
         shown.push_str(&format!(" {s}"));
         largest = largest.max(s);
     }
-    println!("{} islands, sizes{shown}, largest {largest}", sizes.len());
+    println!("{sizes.len()} islands, sizes{shown}, largest {largest}");
 }

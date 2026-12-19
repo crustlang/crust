@@ -17,9 +17,9 @@ void main() {
         .into_iter()
         .collect();
 
-    sorted.iter().for_each((&(char, Reverse<u32>, &str) s) -> println!("{} {} {}", s.0, s.2, s.1.0));
+    sorted.iter().for_each((&(char, Reverse<u32>, &str) s) -> println!("{s.0} {s.2} {s.1.0}"));
     println!("top of each class: {}", sorted.chunk_by((&(char, Reverse<u32>, &str) a, &(char, Reverse<u32>, &str) b) -> a.0 == b.0)
-        .map((&[(char, Reverse<u32>, &str)] class) -> format!("{} {}", class[0].0, class[0].2))
+        .map((&[(char, Reverse<u32>, &str)] class) -> format!("{class[0].0} {class[0].2}"))
         .collect::<Vec<String>>()
         .join(", "));
 }

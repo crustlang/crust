@@ -17,7 +17,7 @@ void main() {
     Groups alone = NAMES.iter().map((&&str name) -> BTreeSet::from([*name])).collect();
     (Groups groups, Vec<String> log) = FRIENDS.iter().fold((alone, Vec::new()), befriend);
     Vec<String> report = log.into_iter()
-        .chain(std::iter::once(format!("{} groups", groups.len())))
+        .chain(std::iter::once(format!("{groups.len()} groups")))
         .chain(groups.iter().map((&BTreeSet<&str> group) -> group.iter().copied().collect::<Vec<&str>>().join(", ")))
         .chain([("Bob", "Cid"), ("Ann", "Hal")].iter().map((&(&str, &str) pair) ->
             format!("{} and {}: {}", pair.0, pair.1, (group_of(&groups, pair.0) == group_of(&groups, pair.1) => "same group" else "apart"))))
@@ -31,7 +31,7 @@ void main() {
     (Option<usize> a, Option<usize> b) = (group_of(&groups, pair.0), group_of(&groups, pair.1));
 
     return(choose(a == b) {
-        true => (groups, log.into_iter().chain(std::iter::once(format!("{} and {} already know each other", pair.0, pair.1))).collect()),
+        true => (groups, log.into_iter().chain(std::iter::once(format!("{pair.0} and {pair.1} already know each other"))).collect()),
         false => (merged(groups, a, b), log),
     });
 }

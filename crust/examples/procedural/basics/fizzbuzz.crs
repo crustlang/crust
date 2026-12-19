@@ -25,7 +25,7 @@ void main() {
 
     mut Vec<String> said = Vec::new();
 
-    for(u32 n in [21, 35, 105]) { said.push(format!("{n} {}", say(n))); }
+    for(u32 n in [21, 35, 105]) { said.push(format!("{n} {say(n)}")); }
     println!("with 7 as Bazz: {}", said.join(", "));
 }
 

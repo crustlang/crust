@@ -75,7 +75,7 @@ void main() {
 
     for((&str title, &Graph graph) in [("order", &build), ("with a loop", &looped)]) {
         switch(graph.order()) {
-            Ok(Vec<&str> order) => { println!("{title}: {}", order.join(", ")); }
+            Ok(Vec<&str> order) => { println!("{}: {}", title, order.join(", ")); }
             Err(Cycle cycle) => { println!("{title}: {cycle}"); }
         }
     }

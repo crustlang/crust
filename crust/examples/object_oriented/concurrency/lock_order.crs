@@ -73,7 +73,7 @@ void main() {
     });
     Vec<i64> after = bank.balances();
 
-    println!("{} threads made {made} transfers", tellers.len());
+    println!("{tellers.len()} threads made {made} transfers");
     println!("balances: {}", after.iter().map((&i64 b) -> b.to_string()).collect::<Vec<String>>().join(" "));
-    println!("total before {before}, after {}", after.iter().sum::<i64>());
+    println!("total before {before}, after {after.iter().sum::<i64>()}");
 }

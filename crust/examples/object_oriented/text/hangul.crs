@@ -62,8 +62,8 @@ impl From<Syllable> for char {
 
 impl fmt::Display for Syllable {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        write!(f, "{}{}", INITIALS[self.initial], VOWELS[self.vowel])?;
-        if(self.last > 0) { write!(f, "{}", FINALS[self.last])?; }
+        write!(f, "{INITIALS[self.initial]}{VOWELS[self.vowel]}")?;
+        if(self.last > 0) { write!(f, "{FINALS[self.last]}")?; }
 
         return(Ok(void));
     }
@@ -95,9 +95,9 @@ impl Word<'_> {
 void main() {
     &str sample = "한글 CRust";
 
-    println!("{sample}: {} bytes, {} chars", sample.len(), sample.chars().count());
-    for(&str text in ["한글", "삐약이", "워드페디아"]) { println!("{text} -> {}", (Word { text }).letters()); }
-    require Syllable made = Syllable::of('ㅎ', 'ㅏ', 'ㄴ') { println!("ㅎ+ㅏ+ㄴ -> {}", char::from(made)); }
+    println!("{sample}: {sample.len()} bytes, {sample.chars().count()} chars");
+    for(&str text in ["한글", "삐약이", "워드페디아"]) { println!("{} -> {}", text, (Word { text }).letters()); }
+    require Syllable made = Syllable::of('ㅎ', 'ㅏ', 'ㄴ') { println!("ㅎ+ㅏ+ㄴ -> {char::from(made)}"); }
 
     Vec<&str> found = ["사과", "다음", "도움", "바나나", "딸기", "단어"].into_iter().filter((&&str text) -> (Word { text = *text }).initials() == "ㄷㅇ").collect();
 

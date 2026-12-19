@@ -72,7 +72,7 @@ void main() {
     for(&str prefix in ["car", "care", "do", "x"]) {
         Vec<String> found = trie.complete(prefix);
 
-        println!("{prefix} -> {}", (found.is_empty() => String::from("(none)") else found.join(", ")));
+        println!("{} -> {}", prefix, (found.is_empty() => String::from("(none)") else found.join(", ")));
     }
 
     (usize words, usize nodes) = trie.root.count();

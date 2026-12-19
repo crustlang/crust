@@ -26,7 +26,7 @@ impl Word<'_> {
 
         require char first = chars.next() else { return(String::new()); }
 
-        return(format!("{}{}", first.to_uppercase(), chars.as_str()));
+        return(format!("{first.to_uppercase()}{chars.as_str()}"));
     }
 }
 
@@ -48,9 +48,9 @@ impl fmt::Display for Title<'_> {
         for((usize i, &Word w) in self.words.iter().enumerate()) {
             if(i > 0) { write!(f, " ")?; }
             if(i != 0 && i != last && w.small_in(self.style)) {
-                write!(f, "{}", w.text)?;
+                write!(f, "{w.text}")?;
             } else {
-                write!(f, "{}", w.capitalized())?;
+                write!(f, "{w.capitalized()}")?;
             }
         }
 
@@ -62,6 +62,6 @@ void main() {
     Style style = Style { small = Vec::from(["a", "an", "the", "and", "or", "of", "to", "in"]) };
 
     for(&str text in ["the lord of the rings", "a tale of two cities", "war and peace", "to be or not to be", "of mice and men"]) {
-        println!("{}", Title::new(text, &style));
+        println!("{Title::new(text, &style)}");
     }
 }

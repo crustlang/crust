@@ -68,13 +68,13 @@ void main() {
     ];
 
     for(&Line line in lines.iter()) {
-        println!("{} x{} = {}", line.name, line.count, won(cart::cost(line)));
+        println!("{line.name} x{line.count} = {won(cart::cost(line))}");
     }
 
     u64 subtotal = cart::subtotal(&lines);
     u64 tax = tax::of(subtotal);
 
-    println!("subtotal {}", won(subtotal));
-    println!("tax {}", won(tax));
-    println!("total {}", won(subtotal + tax));
+    println!("subtotal {won(subtotal)}");
+    println!("tax {won(tax)}");
+    println!("total {won(subtotal + tax)}");
 }

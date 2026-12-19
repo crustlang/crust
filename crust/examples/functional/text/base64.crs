@@ -12,7 +12,7 @@ void main() {
     ["Man", "Ma", "M", "hello, crust"].into_iter()
         .map((&str text) -> (text, encode(text.as_bytes())))
         .map(((&str text, String encoded)) -> decode(&encoded).map_or_else((char bad) -> format!("{encoded}: '{bad}' is not base64"),
-            (Vec<u8> bytes) -> format!("{text} -> {encoded} -> {}", String::from_utf8_lossy(&bytes))))
+            (Vec<u8> bytes) -> format!("{text} -> {encoded} -> {String::from_utf8_lossy(&bytes)}")))
         .chain(decode("TW#u").err().map((char bad) -> format!("TW#u: '{bad}' is not base64")))
         .for_each((String line) -> println!("{line}"));
 }

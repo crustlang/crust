@@ -19,8 +19,8 @@ void main() {
         .map((&i32 target) -> find_rotated(&ROTATED, *target).map_or(format!("{target} not found"), (usize at) -> format!("{target} at {at}")))
         .collect();
 
-    println!("{}: lower bound of 3 = {lower}, upper bound of 3 = {upper}, so {} copies", joined(&SORTED), upper - lower);
-    println!("{}: {four}", joined(&SORTED));
+    println!("{joined(&SORTED)}: lower bound of 3 = {lower}, upper bound of 3 = {upper}, so {upper - lower} copies");
+    println!("{joined(&SORTED)}: {four}");
     println!("{} (rotated, smallest at {}): {}", joined(&ROTATED), smallest_at(&ROTATED), found.join(", "));
 }
 

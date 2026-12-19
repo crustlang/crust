@@ -31,7 +31,7 @@ impl Scratch {
 
 impl Drop for Scratch {
     void drop(&mut self) {
-        if(fs::remove_dir_all(&self.top).is_err()) { eprintln!("could not remove {}", self.top.display()); }
+        if(fs::remove_dir_all(&self.top).is_err()) { eprintln!("could not remove {self.top.display()}"); }
     }
 }
 
@@ -49,7 +49,7 @@ impl FileInfo {
 
 impl fmt::Display for FileInfo {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        return(write!(f, "{} {}", self.path, self.size));
+        return(write!(f, "{self.path} {self.size}"));
     }
 }
 
@@ -87,19 +87,19 @@ impl Listing {
         u64 total = self.files.iter().map((&FileInfo f) -> f.size).sum::<u64>();
         usize deepest = self.files.iter().map(FileInfo::depth).max().unwrap_or(0);
 
-        return(format!("{} files, {total} bytes, deepest {deepest}", self.files.len()));
+        return(format!("{self.files.len()} files, {total} bytes, deepest {deepest}"));
     }
 }
 
 std::io::Result<void> main() {
-    PathBuf top = std::env::temp_dir().join(format!("crust_walk_object_{}", std::process::id()));
+    PathBuf top = std::env::temp_dir().join(format!("crust_walk_object_{std::process::id()}"));
     (&str, &str) files[4] = [("a.txt", "hello"), ("docs/b.txt", "twelve bytes"), ("docs/old/c.txt", "old"), ("src/main.crs", "void main() {}\n// ok")];
 
     with (Scratch scratch = Scratch::with_files(top.clone(), &files)?) {
         Listing listing = Listing::of(&scratch.top)?;
 
         for(&FileInfo file in listing.files.iter()) { println!("{file}"); }
-        println!("{}", listing.summary());
+        println!("{listing.summary()}");
     }
     println!("folder gone: {}", !top.exists());
 

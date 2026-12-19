@@ -10,13 +10,13 @@ typedef Vec<(usize, char)> Open;
 
 void main() {
     ["f(a[i], {b})", "(])", "(()", "{[()()]}", "x)"].into_iter().for_each((&str text) ->
-        println!("{text} -> {}", checked(text).err().unwrap_or(String::from("balanced"))));
+        println!("{} -> {}", text, checked(text).err().unwrap_or(String::from("balanced"))));
 }
 
 Result<void, String> checked(&str text) {
     return(text.chars().enumerate().try_fold(Open::new(), ((Open open), (usize at, char letter)) -> step(open, at + 1, letter))
         .and_then((Open left) -> left.last().map_or(Ok(void), (&(usize, char) unclosed) ->
-            Err(format!("at {}: {} is never closed", unclosed.0, unclosed.1)))));
+            Err(format!("at {unclosed.0}: {unclosed.1} is never closed")))));
 }
 
 // The open brackets after one more letter, or the mistake it makes.

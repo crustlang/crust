@@ -16,13 +16,13 @@ struct Noisy {
 
 impl Drop for Noisy {
     void drop(&mut self) {
-        println!("{} let go", self.name);
+        println!("{self.name} let go");
     }
 }
 
 std::io::Result<void> main() {
     with (Noisy a = Noisy { name = "first" }, Noisy b = Noisy { name = "second" }) {
-        println!("inside: {}, {}", a.name, b.name);
+        println!("inside: {a.name}, {b.name}");
     }
     println!("after the block");
 
@@ -30,20 +30,20 @@ std::io::Result<void> main() {
 
     with (mut std::sync::MutexGuard<u32> held = counter.lock().unwrap_or_else(std::sync::PoisonError::into_inner)) {
         *held += 1;
-        print!("counter {}", *held);
+        print!("counter {*held}");
     }
     with (mut std::sync::MutexGuard<u32> held = counter.lock().unwrap_or_else(std::sync::PoisonError::into_inner)) {
         *held += 1;
-        println!(", locked again: {}", *held);
+        println!(", locked again: {*held}");
     }
 
-    std::path::PathBuf path = std::env::temp_dir().join(format!("crust_scopes_procedural_{}.txt", std::process::id()));
+    std::path::PathBuf path = std::env::temp_dir().join(format!("crust_scopes_procedural_{std::process::id()}.txt"));
 
     with (mut File file = File::create(&path)?) {
         writeln!(file, "one")?;
         writeln!(file, "two")?;
     }
-    println!("wrote 2 lines, read back {}", fs::read_to_string(&path)?.lines().count());
+    println!("wrote 2 lines, read back {fs::read_to_string(&path)?.lines().count()}");
     fs::remove_file(&path)?;
     println!("file gone: {}", !path.exists());
 

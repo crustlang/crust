@@ -75,7 +75,7 @@ impl FromStr for Date {
 
 impl fmt::Display for Date {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        return(write!(f, "{:04}-{:02}-{:02}", self.year, self.month, self.day));
+        return(write!(f, "{self.year:04}-{self.month:02}-{self.day:02}"));
     }
 }
 
@@ -83,8 +83,8 @@ Result<void, String> main() {
     Date today = "2026-12-17".parse()?;
 
     println!("2026-12-17 to 2027-03-01: {} days", "2027-03-01".parse::<Date>()? - today);
-    println!("100 days after {today}: {}", today + 100);
-    for(&str text in ["2028-02-28", "2100-02-28"]) { println!("{text} + 1 day: {}", text.parse::<Date>()? + 1); }
+    println!("100 days after {today}: {today + 100}");
+    for(&str text in ["2028-02-28", "2100-02-28"]) { println!("{text} + 1 day: {text.parse::<Date>()? + 1}"); }
     println!("days in 2028: {}", "2029-01-01".parse::<Date>()? - "2028-01-01".parse::<Date>()?);
 
     return(Ok(void));

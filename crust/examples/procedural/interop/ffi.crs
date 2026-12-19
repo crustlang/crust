@@ -20,9 +20,9 @@ const &[u8] NAME = b"crust\0";
 const &[u8] DIGITS = b"123abc\0";
 
 void main() {
-    println!("strlen(crust) = {}", c_strlen(NAME));
-    println!("abs(-42) = {}", c_abs(-42));
-    println!("atoi(123abc) = {}", c_atoi(DIGITS));
+    println!("strlen(crust) = {c_strlen(NAME)}");
+    println!("abs(-42) = {c_abs(-42)}");
+    println!("atoi(123abc) = {c_atoi(DIGITS)}");
 
     mut String upper = String::new();
     for(usize i in 0..c_strlen(NAME)) {
@@ -34,7 +34,7 @@ void main() {
     c_sort(&mut numbers);
     mut String line = String::new();
     for(usize i in 0..numbers.len()) {
-        line.push_str(&format!(" {}", numbers[i]));
+        line.push_str(&format!(" {numbers[i]}"));
     }
     println!("qsort:{line}");
 }

@@ -11,13 +11,13 @@ typedef usize Line[3];
 const Line LINES[8] = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
 
 void main() {
-    ["XXXOO....", "XOXOXOOXO", "XO.XO...."].into_iter().for_each((&str b) -> println!("{b}: {}", winner(b).map_or(
+    ["XXXOO....", "XOXOXOOXO", "XO.XO...."].into_iter().for_each((&str b) -> println!("{}: {}", b, winner(b).map_or(
         (b.contains('.') => String::from("not over") else String::from("draw")), (char w) -> format!("{w} wins"))));
 
     &str board = "X.O.O..X.";
 
     best_move(board, 'X').into_iter().for_each(((usize square, i32 score)) ->
-        println!("best move for X on {board}: square {square}, {}", ["loses", "draws", "wins"][(score + 1) as usize]));
+        println!("best move for X on {}: square {}, {}", board, square, ["loses", "draws", "wins"][(score + 1) as usize]));
 }
 
 Option<char> winner(&str board) {

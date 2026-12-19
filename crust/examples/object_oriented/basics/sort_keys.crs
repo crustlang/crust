@@ -31,7 +31,7 @@ impl PartialOrd for Student {
 
 impl fmt::Display for Student {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        return(write!(f, "{} {} {}", self.class, self.name, self.score));
+        return(write!(f, "{self.class} {self.name} {self.score}"));
     }
 }
 

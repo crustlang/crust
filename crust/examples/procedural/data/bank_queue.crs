@@ -39,7 +39,7 @@ void main() {
         free_at[teller] = start + c.needs;
         total_wait += wait;
         longest = longest.max(wait);
-        println!("{}: teller {}, {start}-{}, waited {wait}", c.name, teller + 1, start + c.needs);
+        println!("{c.name}: teller {teller + 1}, {start}-{start + c.needs}, waited {wait}");
     }
-    println!("average wait {:.2}, longest {longest}, all done at {}", total_wait as f64 / CUSTOMERS.len() as f64, free_at[0].max(free_at[1]));
+    println!("average wait {:.2}, longest {}, all done at {}", total_wait as f64 / CUSTOMERS.len() as f64, longest, free_at[0].max(free_at[1]));
 }

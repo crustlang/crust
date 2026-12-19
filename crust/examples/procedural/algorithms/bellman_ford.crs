@@ -25,7 +25,7 @@ void main() {
 
     if(relax(&ROADS, &mut distance, &mut previous) == NONE) {
         for(usize place in 1..PLACES) {
-            println!("to {}: {} via {}", names[place], distance[place], path(&names, &previous, place));
+            println!("to {names[place]}: {distance[place]} via {path(&names, &previous, place)}");
         }
     }
 
@@ -42,7 +42,7 @@ void main() {
                 if(from == cycle[step] && to == cycle[step + 1]) { weight += length; }
             }
         }
-        println!("second graph: negative cycle {}, weight {weight}", path_of(&looped_names, &cycle));
+        println!("second graph: negative cycle {path_of(&looped_names, &cycle)}, weight {weight}");
     }
 }
 

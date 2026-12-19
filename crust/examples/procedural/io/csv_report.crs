@@ -25,11 +25,11 @@ void main() {
         Vec<&str> fields = line.split(',').collect();
 
         if(fields.len() != 3) {
-            skipped.push(format!("skipped line {}: {} fields, 3 wanted", index + 1, fields.len()));
+            skipped.push(format!("skipped line {index + 1}: {fields.len()} fields, 3 wanted"));
             continue;
         }
         require i64 cents = cents_of(fields[2]) else {
-            skipped.push(format!("skipped line {}: price \"{}\" is not a number", index + 1, fields[2]));
+            skipped.push(format!("skipped line {index + 1}: price \"{fields[2]}\" is not a number"));
             continue;
         }
 
@@ -43,7 +43,7 @@ void main() {
 
     println!("{:<6} {:>7} {:>8}", "region", "orders", "total");
     for((&String region, &(u32, i64) sums) in regions.iter()) {
-        println!("{:<6} {:>7} {:>8}", region, sums.0, shown(sums.1));
+        println!("{region:<6} {sums.0:>7} {shown(sums.1):>8}");
         orders += sums.0;
         total += sums.1;
     }
@@ -62,5 +62,5 @@ Option<i64> cents_of(&str text) {
 }
 
 String shown(i64 cents) {
-    return(format!("{}.{:02}", cents / 100, cents % 100));
+    return(format!("{cents / 100}.{cents % 100:02}"));
 }

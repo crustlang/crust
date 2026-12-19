@@ -78,9 +78,9 @@ impl Summary {
 
     void print(&self) {
         for((&u16 status, &usize count) in self.statuses.iter()) { println!("{status}: {count}"); }
-        require &Request slow = self.slowest.as_ref() { println!("slowest: {} {} {} ms", slow.method, slow.path, slow.millis); }
-        for(&PathTime entry in self.paths.iter()) { println!("{} avg {} ms ({})", entry.path, entry.average(), entry.count); }
-        println!("unreadable lines: {}", self.unreadable);
+        require &Request slow = self.slowest.as_ref() { println!("slowest: {slow.method} {slow.path} {slow.millis} ms"); }
+        for(&PathTime entry in self.paths.iter()) { println!("{entry.path} avg {entry.average()} ms ({entry.count})"); }
+        println!("unreadable lines: {self.unreadable}");
     }
 }
 

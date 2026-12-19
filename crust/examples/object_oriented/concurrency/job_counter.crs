@@ -58,7 +58,7 @@ void main() {
     thread::scope((&thread::Scope<'_, '_> scope) -> {
         for(&Worker worker in workers.iter()) { scope.spawn(() -> worker.run(&board)); }
     });
-    println!("{} jobs on {} threads", board.jobs, workers.len());
-    println!("sum of squares {}", board.sum.load(Ordering::Relaxed));
-    println!("every job done once: {}", board.each_once());
+    println!("{board.jobs} jobs on {workers.len()} threads");
+    println!("sum of squares {board.sum.load(Ordering::Relaxed)}");
+    println!("every job done once: {board.each_once()}");
 }

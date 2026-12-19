@@ -51,7 +51,7 @@ State step(State state, Event event) {
 }
 
 String line(State before, Event event, State after) {
-    String moved = format!("{} + {} -> {}", state_name(before), event_name(event), state_name(after));
+    String moved = format!("{state_name(before)} + {event_name(event)} -> {state_name(after)}");
 
     return(((before == after) => moved + " (can't)" else moved));
 }

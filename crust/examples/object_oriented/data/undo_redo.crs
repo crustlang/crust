@@ -78,7 +78,7 @@ impl Editor {
     }
 
     void show(&self, &str action, bool worked) {
-        println!("{action}: {}{}", self.doc.text, (worked => String::new() else format!(" (nothing to {action})")));
+        println!("{}: {}{}", action, self.doc.text, (worked => String::new() else format!(" (nothing to {action})")));
     }
 }
 

@@ -43,7 +43,7 @@ void main() {
         return(handled);
     });
 
-    println!("deposit 100: balance {}", deposit(&to_account, 100));
+    println!("deposit 100: balance {deposit(&to_account, 100)}");
     for(u32 amount in [30, 500]) {
         switch(withdraw(&to_account, amount)) {
             Ok(u32 left) => { println!("withdraw {amount}: balance {left}"); }
@@ -61,9 +61,9 @@ void main() {
     for(thread::JoinHandle<u32> client in clients) {
         if(client.join().is_err()) { println!("a client failed"); }
     }
-    println!("4 clients each deposited 10: balance {}", balance(&to_account));
+    println!("4 clients each deposited 10: balance {balance(&to_account)}");
     drop(to_account);
-    println!("the account thread handled {} requests", account.join().unwrap_or(0));
+    println!("the account thread handled {account.join().unwrap_or(0)} requests");
 }
 
 u32 deposit(&Sender<Request> account, u32 amount) {

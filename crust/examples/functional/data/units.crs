@@ -32,9 +32,9 @@ void main() {
     Unit in [Unit::Mm, Unit::M, Unit::Km, Unit::In, Unit::Ft, Unit::Mi];
 
     [Unit::Km, Unit::Mi, Unit::Ft, Unit::In].into_iter().for_each((Unit unit) ->
-        println!("1 {} = {} mm", name(unit), shown(converted(1.0, unit, Unit::Mm))));
+        println!("1 {name(unit)} = {shown(converted(1.0, unit, Unit::Mm))} mm"));
     [(5.0, Unit::Km, Unit::Mi), (10.0, Unit::Ft, Unit::M), (26.2, Unit::Mi, Unit::Km)].into_iter().for_each(((f64 amount, Unit from, Unit to)) ->
-        println!("{} {} = {} {}", shown(amount), name(from), shown(converted(amount, from, to)), name(to)));
+        println!("{shown(amount)} {name(from)} = {shown(converted(amount, from, to))} {name(to)}"));
 
     Vec<&str> names = TABLE.iter().map((*(Unit _, &str name, f64 _)) -> name).collect();
 

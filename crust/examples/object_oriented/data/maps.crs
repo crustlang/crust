@@ -54,7 +54,7 @@ impl fmt::Display for Tally {
         }
 
         for((u32 n, Vec<&str> names) in self.by_count()) {
-            writeln!(f, "{n}: {}", names.join(", "))?;
+            writeln!(f, "{}: {}", n, names.join(", "))?;
         }
 
         return(Ok(void));

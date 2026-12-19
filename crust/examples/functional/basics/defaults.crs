@@ -27,7 +27,7 @@ void main() {
     [("default", Vec::new()), ("dev", Vec::from([Change::Port(3000), Change::Debug(true)])),
         ("live", Vec::from([Change::Host("0.0.0.0"), Change::Port(80), Change::Workers(16)])), ("bad", Vec::from([Change::Port(0)]))]
         .into_iter()
-        .map(((&str name, Vec<Change> changes)) -> format!("{name}: {}", checked(changes.iter().fold(DEFAULTS, applied))
+        .map(((&str name, Vec<Change> changes)) -> format!("{}: {}", name, checked(changes.iter().fold(DEFAULTS, applied))
             .map_or_else((String why) -> why, (Settings s) -> format!("{}:{}, {} workers, debug {}", s.host, s.port, s.workers, (s.debug => "on" else "off")))))
         .for_each((String line) -> println!("{line}"));
 }

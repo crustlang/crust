@@ -15,7 +15,7 @@ struct Suggestion {
 
 impl fmt::Display for Suggestion {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        return(write!(f, "{} ({})", self.word, self.steps));
+        return(write!(f, "{self.word} ({self.steps})"));
     }
 }
 

@@ -19,7 +19,7 @@ void main() {
         usize head_b = head(&parent, b);
 
         if(head_a == head_b) {
-            println!("{} and {} already know each other", NAMES[a], NAMES[b]);
+            println!("{NAMES[a]} and {NAMES[b]} already know each other");
         } else {
             parent[head_a.max(head_b)] = head_a.min(head_b);
         }

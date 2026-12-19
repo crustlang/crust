@@ -80,7 +80,7 @@ impl FromStr for Literal {
 void main() {
     for(&str text in ["42", "-17", "0x1F", "0b1010_1010", "0o755", "1_000_000", "0x", "12a", "0b102"]) {
         switch(text.parse::<Literal>()) {
-            Ok(Literal l) => { println!("{text} = {}", l.value); }
+            Ok(Literal l) => { println!("{text} = {l.value}"); }
             Err(LiteralError e) => { println!("{text} = error: {e}"); }
         }
     }

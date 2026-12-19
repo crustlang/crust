@@ -35,7 +35,7 @@ impl Puzzle {
         require u32 disk = self.pegs[from].disks.pop() {
             if(self.pegs[to].disks.last().is_some_and((&u32 top) -> *top < disk)) { panic!("a bigger disk on a smaller one"); }
             self.pegs[to].disks.push(disk);
-            self.moves.push(format!("{}{}", self.pegs[from].name, self.pegs[to].name));
+            self.moves.push(format!("{self.pegs[from].name}{self.pegs[to].name}"));
         }
         self.shift(n - 1, via, to);
     }
@@ -56,7 +56,7 @@ impl Letters {
         mut Vec<String> all = Vec::new();
 
         for((usize i, char c) in self.text.char_indices()) {
-            Letters rest = Letters { text = format!("{}{}", &self.text[..i], &self.text[i + c.len_utf8()..]) };
+            Letters rest = Letters { text = format!("{&self.text[..i]}{&self.text[i + c.len_utf8()..]}") };
 
             for(String tail in rest.permutations()) { all.push(format!("{c}{tail}")); }
         }
@@ -70,7 +70,7 @@ impl Letters {
         Vec<String> tail = (Letters { text = self.text[1..].to_string() }).subsets();
         mut Vec<String> all = tail.clone();
 
-        for(&String s in tail.iter()) { all.push(format!("{}{s}", &self.text[..1])); }
+        for(&String s in tail.iter()) { all.push(format!("{&self.text[..1]}{s}")); }
 
         return(all);
     }
@@ -85,7 +85,7 @@ void main() {
         if(count == 3) {
             println!("hanoi 3: {} moves: {}", puzzle.moves.len(), puzzle.moves.join(" "));
         } else {
-            println!("hanoi {count}: {} moves", puzzle.moves.len());
+            println!("hanoi {count}: {puzzle.moves.len()} moves");
         }
     }
 

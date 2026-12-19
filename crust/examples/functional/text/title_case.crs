@@ -10,7 +10,7 @@ const &str SMALL[8] = ["a", "an", "the", "and", "or", "of", "to", "in"];
 
 void main() {
     ["the lord of the rings", "a tale of two cities", "war and peace", "to be or not to be", "of mice and men"].into_iter()
-        .for_each((&str t) -> println!("{}", titled(t)));
+        .for_each((&str t) -> println!("{titled(t)}"));
 }
 
 String titled(&str title) {

@@ -37,6 +37,6 @@ void main() {
 
     for(&(&str, usize) pair in sorted.iter()) { words += pair.1; }
     sorted.sort_by((&(&str, usize) a, &(&str, usize) b) -> b.1.cmp(&a.1).then(a.0.cmp(b.0)));
-    println!("{} parts, {words} words, {} different", PARTS.len(), sorted.len());
-    for(&(&str, usize) pair in sorted.iter().take(3)) { println!("{}: {}", pair.0, pair.1); }
+    println!("{PARTS.len()} parts, {words} words, {sorted.len()} different");
+    for(&(&str, usize) pair in sorted.iter().take(3)) { println!("{pair.0}: {pair.1}"); }
 }

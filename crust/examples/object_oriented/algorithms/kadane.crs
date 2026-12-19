@@ -58,6 +58,6 @@ void main() {
         Series series = Series { numbers = numbers.to_vec() };
         Run best = series.best_run();
 
-        println!("{}: best sum {} from {} to {} ({})", series.show(0, numbers.len() - 1), best.sum, best.start, best.end, series.show(best.start, best.end));
+        println!("{series.show(0, numbers.len() - 1)}: best sum {best.sum} from {best.start} to {best.end} ({series.show(best.start, best.end)})");
     }
 }

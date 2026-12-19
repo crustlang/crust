@@ -9,14 +9,14 @@
 void main() {
     &str text = "Crüst 한글 ß";
 
-    println!("\"{text}\": {} bytes, {} chars", text.len(), text.chars().count());
+    println!("\"{text}\": {text.len()} bytes, {text.chars().count()} chars");
     [
         ("upper", text.to_uppercase()),
         ("reversed", text.chars().rev().collect()),
         ("first 3 chars", text.chars().take(3).collect()),
     ]
         .iter()
-        .for_each((&(&str, String) line) -> println!("{}: {}", line.0, line.1));
+        .for_each((&(&str, String) line) -> println!("{line.0}: {line.1}"));
     text.char_indices().find((&(usize, char) c) -> c.1 == '한').into_iter().for_each(((usize at, char _)) -> println!("한 starts at byte {at}"));
-    println!("byte 3 is a char boundary: {}", text.is_char_boundary(3));
+    println!("byte 3 is a char boundary: {text.is_char_boundary(3)}");
 }

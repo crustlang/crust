@@ -34,7 +34,7 @@ void main() {
                 with (Json::Text(&String tag) = &tags[1]) { println!("tags[1] = {tag}"); }
             }
             with (Json::Text(&String version) = field(field(&doc, "deps"), "rustc")) { println!("deps.rustc = {version}"); }
-            with (Json::Number(&i64 n) = field(&doc, "version")) { println!("version + 1 = {}", n + 1); }
+            with (Json::Number(&i64 n) = field(&doc, "version")) { println!("version + 1 = {n + 1}"); }
             with (Json::Bool(&bool b) = field(&doc, "stable")) { println!("stable: {b}"); }
         }
         Err(String why) => { println!("error: {why}"); }
@@ -68,7 +68,7 @@ void skip_spaces(&mut Reader r) {
 
 Result<Json, String> read_value(&mut Reader r) {
     skip_spaces(r);
-    if(r.at >= r.chars.len()) { return(Err(format!("at {}: a value is missing", r.at))); }
+    if(r.at >= r.chars.len()) { return(Err(format!("at {r.at}: a value is missing"))); }
 
     char c = r.chars[r.at];
 
@@ -92,10 +92,10 @@ Result<Json, String> read_list(&mut Reader r) {
     loop {
         items.push(read_value(r)?);
         skip_spaces(r);
-        if(r.at >= r.chars.len()) { return(Err(format!("at {}: expected , or ] but the text ended", r.at))); }
+        if(r.at >= r.chars.len()) { return(Err(format!("at {r.at}: expected , or ] but the text ended"))); }
         r.at += 1;
         if(r.chars[r.at - 1] == ']') { return(Ok(Json::List(items))); }
-        if(r.chars[r.at - 1] != ',') { return(Err(format!("at {}: expected , or ]", r.at - 1))); }
+        if(r.chars[r.at - 1] != ',') { return(Err(format!("at {r.at - 1}: expected , or ]"))); }
     }
 }
 
@@ -110,19 +110,19 @@ Result<Json, String> read_object(&mut Reader r) {
     }
     loop {
         skip_spaces(r);
-        if(r.at >= r.chars.len() || r.chars[r.at] != '"') { return(Err(format!("at {}: expected a key in quotes", r.at))); }
+        if(r.at >= r.chars.len() || r.chars[r.at] != '"') { return(Err(format!("at {r.at}: expected a key in quotes"))); }
 
         String key = read_text(r)?;
 
         skip_spaces(r);
-        if(r.at >= r.chars.len() || r.chars[r.at] != ':') { return(Err(format!("at {}: expected : after a key", r.at))); }
+        if(r.at >= r.chars.len() || r.chars[r.at] != ':') { return(Err(format!("at {r.at}: expected : after a key"))); }
         r.at += 1;
         fields.push((key, read_value(r)?));
         skip_spaces(r);
-        if(r.at >= r.chars.len()) { return(Err(format!("at {}: expected , or }} but the text ended", r.at))); }
+        if(r.at >= r.chars.len()) { return(Err(format!("at {r.at}: expected , or }} but the text ended"))); }
         r.at += 1;
         if(r.chars[r.at - 1] == '}') { return(Ok(Json::Object(fields))); }
-        if(r.chars[r.at - 1] != ',') { return(Err(format!("at {}: expected , or }}", r.at - 1))); }
+        if(r.chars[r.at - 1] != ',') { return(Err(format!("at {r.at - 1}: expected , or }}"))); }
     }
 }
 

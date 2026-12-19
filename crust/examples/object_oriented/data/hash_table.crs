@@ -73,12 +73,12 @@ void main() {
 
     for((&str key, u32 value) in [("apple", 3), ("pear", 5), ("plum", 2), ("apple", 4)]) { table.insert(key.to_string(), value); }
     for(&str key in ["apple", "kiwi"]) {
-        println!("{key} -> {}", table.get(&key.to_string()).map_or(String::from("none"), (&u32 v) -> v.to_string()));
+        println!("{} -> {}", key, table.get(&key.to_string()).map_or(String::from("none"), (&u32 v) -> v.to_string()));
     }
     if(table.remove(&String::from("pear")).is_some()) { println!("pear removed"); }
 
     mut Vec<&(String, u32)> all = table.iter().collect();
 
     all.sort();
-    println!("{} entries: {}", table.len(), all.iter().map((&&(String, u32) pair) -> format!("{} {}", pair.0, pair.1)).collect::<Vec<String>>().join(", "));
+    println!("{} entries: {}", table.len(), all.iter().map((&&(String, u32) pair) -> format!("{pair.0} {pair.1}")).collect::<Vec<String>>().join(", "));
 }

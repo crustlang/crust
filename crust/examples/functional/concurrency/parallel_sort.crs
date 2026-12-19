@@ -14,7 +14,7 @@ void main() {
     Vec<u32> result = sorted(&numbers, 2);
     Vec<u32> plain = numbers.iter().copied().collect::<std::collections::BinaryHeap<u32>>().into_sorted_vec();
 
-    println!("{} numbers in 4 parts of {}", numbers.len(), numbers.len() / 4);
+    println!("{numbers.len()} numbers in 4 parts of {numbers.len() / 4}");
     println!("sorted: {}", result.iter().map((&u32 n) -> n.to_string()).collect::<Vec<String>>().join(" "));
     println!("in order: {}, same numbers: {}", result.windows(2).all((&[u32] w) -> w[0] <= w[1]), result == plain);
 }

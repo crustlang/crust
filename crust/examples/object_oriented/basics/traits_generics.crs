@@ -18,17 +18,17 @@ struct Rect { f64 w; f64 h; }
 
 impl Shape for Circle {
     f64 area(&self) { return(PI * self.r * self.r); }
-    String name(&self) { return(format!("circle {}", self.r)); }
+    String name(&self) { return(format!("circle {self.r}")); }
 }
 
 impl Shape for Square {
     f64 area(&self) { return(self.side * self.side); }
-    String name(&self) { return(format!("square {}", self.side)); }
+    String name(&self) { return(format!("square {self.side}")); }
 }
 
 impl Shape for Rect {
     f64 area(&self) { return(self.w * self.h); }
-    String name(&self) { return(format!("rect {}x{}", self.w, self.h)); }
+    String name(&self) { return(format!("rect {self.w}x{self.h}")); }
 }
 
 // Anything with a size a shelf can compare and add up.
@@ -80,10 +80,10 @@ void main() {
     Shelf<i32> numbers = Shelf::new(Vec::from([5, 3, 9, 1]));
 
     for(&Box<dyn Shape> shape in shapes.items.iter()) {
-        println!("{}: {:.2}", shape.name(), shape.area());
+        println!("{shape.name()}: {shape.area():.2}");
     }
 
-    println!("largest: {}", shapes.largest().name());
-    println!("total: {:.2}", shapes.total());
-    println!("largest number: {}", numbers.largest());
+    println!("largest: {shapes.largest().name()}");
+    println!("total: {shapes.total():.2}");
+    println!("largest number: {numbers.largest()}");
 }

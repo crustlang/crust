@@ -62,7 +62,7 @@ impl fmt::Display for Poly {
             bool first = power + 1 == self.terms.len();
 
             write!(f, "{}", (first => (c < 0 => "-" else "") else (c < 0 => " - " else " + ")))?;
-            if(c.abs() != 1 || power == 0) { write!(f, "{}", c.abs())?; }
+            if(c.abs() != 1 || power == 0) { write!(f, "{c.abs()}")?; }
             if(power >= 1) { write!(f, "x")?; }
             if(power >= 2) { write!(f, "^{power}")?; }
         }
@@ -77,8 +77,8 @@ void main() {
 
     println!("p = {p}");
     println!("q = {q}");
-    println!("p + q = {}", &p + &q);
-    println!("p * q = {}", &p * &q);
-    println!("p(2) = {}", p.at(2));
-    println!("p' = {}", p.derivative());
+    println!("p + q = {&p + &q}");
+    println!("p * q = {&p * &q}");
+    println!("p(2) = {p.at(2)}");
+    println!("p' = {p.derivative()}");
 }

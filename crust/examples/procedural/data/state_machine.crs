@@ -29,11 +29,11 @@ void main() {
     for(Event event in EVENTS) {
         switch(next(door, event)) {
             Some(State after) => {
-                println!("{} + {} -> {}", state_name(door), event_name(event), state_name(after));
+                println!("{state_name(door)} + {event_name(event)} -> {state_name(after)}");
                 door = after;
             }
             None => {
-                println!("{} + {} -> {} (can't)", state_name(door), event_name(event), state_name(door));
+                println!("{state_name(door)} + {event_name(event)} -> {state_name(door)} (can't)");
             }
         }
     }

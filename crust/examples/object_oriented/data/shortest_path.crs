@@ -71,7 +71,7 @@ impl Routes {
 impl fmt::Display for Routes {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
         for((&char town, *(u32 distance, char _)) in self.best.iter().filter((&(&char, &(u32, char)) entry) -> *entry.0 != self.start)) {
-            writeln!(f, "to {town}: {distance} via {}", self.way_to(*town))?;
+            writeln!(f, "to {town}: {distance} via {self.way_to(*town)}")?;
         }
 
         return(Ok(void));

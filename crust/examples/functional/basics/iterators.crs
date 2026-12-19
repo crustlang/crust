@@ -7,7 +7,7 @@
 // 어댑터다: count, max, 그리고 find 로 찾는 자리.
 
 void main() {
-    println!("fibonacci: {}", line(fibonacci().take(10)));
+    println!("fibonacci: {line(fibonacci().take(10))}");
     println!("even ones under 1000: {}", line(fibonacci().take_while((&u64 v) -> *v < 1000).filter((&u64 v) -> *v % 2 == 0)));
     println!("collatz from 27: {} steps, highest {}", collatz(27).count(), collatz(27).max().map_or(27, (u64 top) -> top.max(27)));
     collatz(27).zip(1..).find((*(u64 value, usize _)) -> value > 1000).into_iter().for_each(((u64 value, usize step)) ->

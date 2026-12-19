@@ -17,18 +17,18 @@ const u32 OTHERS = 0;
 void main() {
     mut u16 mode = 0o640;
 
-    println!("owner {} = 0o{:o}", letters(bits(mode, OWNER)), bits(mode, OWNER));
-    println!("group {} = 0o{:o}", letters(bits(mode, GROUP)), bits(mode, GROUP));
+    println!("owner {letters(bits(mode, OWNER))} = 0o{bits(mode, OWNER):o}");
+    println!("group {letters(bits(mode, GROUP))} = 0o{bits(mode, GROUP):o}");
 
     mode |= WRITE << GROUP;
-    println!("after chmod g+w: {}", letters(bits(mode, GROUP)));
+    println!("after chmod g+w: {letters(bits(mode, GROUP))}");
 
     mode &= !(0o7 << OTHERS);
     mode |= (READ | RUN) << OTHERS;
-    println!("after chmod o=rx: {}", letters(bits(mode, OTHERS)));
+    println!("after chmod o=rx: {letters(bits(mode, OTHERS))}");
 
     u16 mode2 = 0o754;
-    println!("0o{:o} = {}{}{}", mode2, letters(bits(mode2, OWNER)), letters(bits(mode2, GROUP)), letters(bits(mode2, OTHERS)));
+    println!("0o{mode2:o} = {letters(bits(mode2, OWNER))}{letters(bits(mode2, GROUP))}{letters(bits(mode2, OTHERS))}");
     println!("can group write? {}", (bits(mode2, GROUP) & WRITE != 0 => "yes" else "no"));
     println!("can owner run? {}", (bits(mode2, OWNER) & RUN != 0 => "yes" else "no"));
 }

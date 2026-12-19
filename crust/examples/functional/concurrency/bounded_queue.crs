@@ -30,7 +30,7 @@ void main() {
     });
 
     println!("consumed {count} items, total {total}");
-    println!("the queue stayed within {LIMIT}: {}", queue.lock().map_or(false, (MutexGuard<(VecDeque<Option<u32>>, usize)> held) -> held.1 <= LIMIT));
+    println!("the queue stayed within {}: {}", LIMIT, queue.lock().map_or(false, (MutexGuard<(VecDeque<Option<u32>>, usize)> held) -> held.1 <= LIMIT));
 }
 
 void put(&Queue queue, &Condvar changed, Option<u32> item) {

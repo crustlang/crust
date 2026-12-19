@@ -74,5 +74,5 @@ void main() {
         println!("{}: {}", group.0, group.1.join(", "));
     }
     println!("alone: {}", alone.join(", "));
-    println!("groups {}, alone {}", groups.len(), alone.len());
+    println!("groups {groups.len()}, alone {alone.len()}");
 }

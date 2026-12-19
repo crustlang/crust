@@ -9,7 +9,7 @@ const &str KNOWN[7] = ["crust", "rust", "trust", "crest", "crush", "cursor", "st
 
 void main() {
     ["crsut", "strcut", "rusty", "xyz"].into_iter()
-        .map((&str typo) -> format!("{typo} -> {}", suggest(typo).map_or(String::from("no suggestion"), ((&str word, usize steps)) -> format!("{word} ({steps})"))))
+        .map((&str typo) -> format!("{} -> {}", typo, suggest(typo).map_or(String::from("no suggestion"), ((&str word, usize steps)) -> format!("{word} ({steps})"))))
         .chain(std::iter::once(format!("kitten/sitting: {}", distance("kitten", "sitting"))))
         .for_each((String line) -> println!("{line}"));
 }

@@ -38,10 +38,10 @@ void main() {
     for(usize i in 0..students.len()) {
         &Student s = &students[i];
 
-        println!("{} {} {}", s.class, s.name, s.score);
+        println!("{s.class} {s.name} {s.score}");
         if(i == 0 || students[i - 1].class != s.class) {
             if(!tops.is_empty()) { tops.push_str(", "); }
-            tops.push_str(&format!("{} {}", s.class, s.name));
+            tops.push_str(&format!("{s.class} {s.name}"));
         }
     }
     println!("top of each class: {tops}");

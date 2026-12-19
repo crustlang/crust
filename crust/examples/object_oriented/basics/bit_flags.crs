@@ -98,22 +98,22 @@ impl Mode {
 
 impl fmt::Display for Mode {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        return(write!(f, "{}{}{}", self.letters(Who::Owner), self.letters(Who::Group), self.letters(Who::Others)));
+        return(write!(f, "{self.letters(Who::Owner)}{self.letters(Who::Group)}{self.letters(Who::Others)}"));
     }
 }
 
 void main() {
     mut Mode mode = Mode::new(0o640);
 
-    println!("owner {} = 0o{:o}", mode.letters(Who::Owner), mode.of(Who::Owner));
-    println!("group {} = 0o{:o}", mode.letters(Who::Group), mode.of(Who::Group));
+    println!("owner {mode.letters(Who::Owner)} = 0o{mode.of(Who::Owner):o}");
+    println!("group {mode.letters(Who::Group)} = 0o{mode.of(Who::Group):o}");
     mode.grant(Who::Group, Right::Write);
-    println!("after chmod g+w: {}", mode.letters(Who::Group));
+    println!("after chmod g+w: {mode.letters(Who::Group)}");
     mode.set(Who::Others, &[Right::Read, Right::Run]);
-    println!("after chmod o=rx: {}", mode.letters(Who::Others));
+    println!("after chmod o=rx: {mode.letters(Who::Others)}");
 
     Mode other = Mode::new(0o754);
-    println!("0o{:o} = {other}", other.bits);
+    println!("0o{other.bits:o} = {other}");
     println!("can group write? {}", (other.can(Who::Group, Right::Write) => "yes" else "no"));
     println!("can owner run? {}", (other.can(Who::Owner, Right::Run) => "yes" else "no"));
 }

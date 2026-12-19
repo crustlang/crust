@@ -102,7 +102,7 @@ void main() {
     print!("{table}");
 
     switch(table.best()) {
-        Some(auto row) => { println!("best: {} {}", row.name, row.points); }
+        Some(auto row) => { println!("best: {row.name} {row.points}"); }
         None => { println!("no rows"); }
     }
 }

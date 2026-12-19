@@ -15,7 +15,7 @@ void main() {
     println!("hanoi 3: {} moves: {}", moves.len(), moves.join(" "));
     moves.clear();
     hanoi(10, 'A', 'B', 'C', &mut moves);
-    println!("hanoi 10: {} moves", moves.len());
+    println!("hanoi 10: {moves.len()} moves");
 
     mut Vec<String> found = Vec::new();
 
@@ -39,7 +39,7 @@ void permutations(&str done, &str left, &mut Vec<String> found) {
         return;
     }
     for((usize i, char c) in left.char_indices()) {
-        String rest = format!("{}{}", &left[..i], &left[i + c.len_utf8()..]);
+        String rest = format!("{&left[..i]}{&left[i + c.len_utf8()..]}");
 
         permutations(&format!("{done}{c}"), &rest, found);
     }
@@ -51,7 +51,7 @@ Vec<String> subsets(&str items) {
     Vec<String> tail = subsets(&items[1..]);
     mut Vec<String> all = tail.clone();
 
-    for(&String s in tail.iter()) { all.push(format!("{}{s}", &items[..1])); }
+    for(&String s in tail.iter()) { all.push(format!("{&items[..1]}{s}")); }
 
     return(all);
 }

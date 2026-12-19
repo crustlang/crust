@@ -43,5 +43,5 @@ void main() {
     println!("{} bytes in, BOM: {}", INPUT.len(), (bom => "yes" else "no"));
     println!("line ends: {crlf} CRLF, {lf} LF, {no_end} line with none");
     println!("lines: {}", shown.join(" / "));
-    println!("written back with LF only: {} bytes", out.len());
+    println!("written back with LF only: {out.len()} bytes");
 }

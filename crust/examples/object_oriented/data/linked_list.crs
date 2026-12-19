@@ -94,7 +94,7 @@ void main() {
     require i32 value = list.pop() { println!("popped {value}"); }
     list.reverse();
     println!("reversed: {list}");
-    println!("length {}, sum {}", list.len(), list.iter().sum::<i32>());
+    println!("length {list.len()}, sum {list.iter().sum::<i32>()}");
     list.clear();
     println!("after clearing: {list}");
 }

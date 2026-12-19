@@ -11,7 +11,7 @@ use std::path::PathBuf;
 const (&str, &str) FILES[4] = [("a.txt", "hello"), ("docs/b.txt", "twelve bytes"), ("docs/old/c.txt", "old"), ("src/main.crs", "void main() {}\n// ok")];
 
 std::io::Result<void> main() {
-    PathBuf top = std::env::temp_dir().join(format!("crust_walk_procedural_{}", std::process::id()));
+    PathBuf top = std::env::temp_dir().join(format!("crust_walk_procedural_{std::process::id()}"));
 
     for((&str path, &str text) in FILES) {
         PathBuf file = top.join(path);

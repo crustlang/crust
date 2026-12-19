@@ -35,8 +35,8 @@ void main() {
         .min_by_key((&Way way) -> way.0) else { return; }
     Way nearest = closed(&nearest_from((0, Vec::from([0])), (1..CITIES).collect()));
 
-    println!("best tour {}, length {}", named(&best.1), best.0);
-    println!("nearest neighbour {}, length {}", named(&nearest.1), nearest.0);
+    println!("best tour {named(&best.1)}, length {best.0}");
+    println!("nearest neighbour {named(&nearest.1)}, length {nearest.0}");
 }
 
 // The shortest way from A through every city of set that stops at end, if there is one.

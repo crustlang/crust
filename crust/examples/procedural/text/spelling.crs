@@ -24,7 +24,7 @@ void main() {
             }
         }
         if(steps <= FURTHEST) {
-            println!("{typo} -> {} ({steps})", KNOWN[best]);
+            println!("{typo} -> {KNOWN[best]} ({steps})");
         } else {
             println!("{typo} -> no suggestion");
         }

@@ -28,7 +28,7 @@ trait Describe {
 
 impl Describe for Player {
     String describe(&self) {
-        return(format!("{} ({})", self.name, self.score));
+        return(format!("{self.name} ({self.score})"));
     }
 }
 
@@ -54,7 +54,7 @@ void play(&mut Player player, Move step) {
             player.score += n.unsigned_abs();
         }
         Move::Say { String text } => {
-            println!("{} says {text}", player.name);
+            println!("{player.name} says {text}");
         }
         Move::Quit => {}
     }
@@ -98,8 +98,8 @@ void main() {
         play(&mut hana, step);
     }
 
-    println!("{}", hana.describe());
-    println!("{}", rank(hana.score));
+    println!("{hana.describe()}");
+    println!("{rank(hana.score)}");
 
     // in asks whether a value is in a list or a range; is asks only about the shape.
     // in 은 목록이나 범위 안에 있는지 묻고, is 는 모양만 묻는다.
@@ -128,7 +128,7 @@ void main() {
     // with keeps its names inside one block.
     // with 는 이름을 블록 하나 안에만 둔다.
     with(u32 a = 10, u32 b = a * 2) {
-        println!("{}", a + b);
+        println!("{a + b}");
     }
 
     // goto leaves a block, forward only; the label stands where it lands.
@@ -145,7 +145,7 @@ void main() {
     // 클로저도 타입을 적을 때는 이름 앞에 적는다.
     auto twice = (u32 n) -> n * 2;
 
-    println!("{}", twice(21));
+    println!("{twice(21)}");
     println!("{:?} {}", sum("2", "3"), parsed("x"));
 
     // The standard library is Rust's own.
@@ -165,7 +165,7 @@ void main() {
     // 한 값으로 채운 배열. 길이는 타입에서 온다.
     u8 buf[4] = {0};
 
-    println!("{}", buf.len());
+    println!("{buf.len()}");
 
     // A format string takes whole expressions in its places: fields, indexes, method calls.
     // 서식 문자열의 자리에 식을 통째로 쓴다. 필드, 인덱스, 메서드 호출.

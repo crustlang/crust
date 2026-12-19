@@ -84,12 +84,12 @@ void main() {
 
     print!("a =\n{a}");
     print!("a transposed =\n{turned}");
-    print!("a times its transpose =\n{}", &a * &turned);
+    print!("a times its transpose =\n{&a * &turned}");
 
     Matrix quarter = Matrix::new(&[&[0, -1], &[1, 0]]);
     Matrix moved = &quarter * &Matrix::new(&[&[0], &[1]]);
 
-    println!("rotate (0, 1) by 90 = ({}, {})", moved.at(0, 0), moved.at(1, 0));
+    println!("rotate (0, 1) by 90 = ({moved.at(0, 0)}, {moved.at(1, 0)})");
 
     mut Matrix power = Matrix::identity(2);
 

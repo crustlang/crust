@@ -100,9 +100,9 @@ void main() {
 
     Vec<Vec<&str>> groups = people.groups();
 
-    println!("{} groups", groups.len());
+    println!("{groups.len()} groups");
     for(&Vec<&str> group in groups.iter()) { println!("{}", group.join(", ")); }
     for((&str a, &str b) in [("Bob", "Cid"), ("Ann", "Hal")]) {
-        println!("{a} and {b}: {}", (people.together(a, b) => "same group" else "apart"));
+        println!("{} and {}: {}", a, b, (people.together(a, b) => "same group" else "apart"));
     }
 }

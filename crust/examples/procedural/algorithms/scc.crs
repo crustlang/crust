@@ -37,9 +37,9 @@ void main() {
         mut String line = String::new();
 
         for(usize place in 0..PLACES) {
-            if(group[place] == number) { line += &format!("{} ", NAMES[place]); }
+            if(group[place] == number) { line += &format!("{NAMES[place]} "); }
         }
-        println!("{}", line.trim_end());
+        println!("{line.trim_end()}");
     }
 }
 

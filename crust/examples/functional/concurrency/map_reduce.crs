@@ -23,8 +23,8 @@ void main() {
         .fold(Counts::new(), merged));
     Vec<(&str, usize)> ranked = sorted_by_count(&total);
 
-    println!("{} parts, {} words, {} different", PARTS.len(), total.values().sum::<usize>(), total.len());
-    ranked.iter().take(3).for_each((&(&str, usize) pair) -> println!("{}: {}", pair.0, pair.1));
+    println!("{PARTS.len()} parts, {total.values().sum::<usize>()} words, {total.len()} different");
+    ranked.iter().take(3).for_each((&(&str, usize) pair) -> println!("{pair.0}: {pair.1}"));
 }
 
 Counts counted(&'static str text) {

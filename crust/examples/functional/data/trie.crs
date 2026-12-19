@@ -18,7 +18,7 @@ void main() {
     Trie trie = ["car", "card", "care", "careful", "cart", "dog", "door", "cat"].into_iter().fold(Trie::default(), added);
 
     ["car", "care", "do", "x"].into_iter().for_each((&str prefix) ->
-        println!("{prefix} -> {}", completed(&trie, prefix).map_or(String::from("(none)"), (Vec<String> found) -> found.join(", "))));
+        println!("{} -> {}", prefix, completed(&trie, prefix).map_or(String::from("(none)"), (Vec<String> found) -> found.join(", "))));
     println!("words {}, nodes {}", counted(&trie, (&Trie node) -> node.ends), counted(&trie, (&Trie _) -> true));
 }
 

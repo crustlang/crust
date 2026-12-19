@@ -11,7 +11,7 @@ const &str SYMBOLS[13] = ["M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX",
 
 void main() {
     for(u32 n in [4, 9, 1994, 2026]) {
-        println!("{n} = {}", to_roman(n));
+        println!("{n} = {to_roman(n)}");
     }
 
     for(&str text in ["MCMXCIV", "MMXXVI", "IIII"]) {

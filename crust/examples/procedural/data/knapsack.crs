@@ -44,7 +44,7 @@ void main() {
             weight += ITEMS[i - 1].weight;
         }
     }
-    println!("capacity {CAPACITY}: best value {} with {} (weight {weight})", best[n][CAPACITY], taken.join(", "));
+    println!("capacity {}: best value {} with {} (weight {})", CAPACITY, best[n][CAPACITY], taken.join(", "), weight);
 
     mut Vec<usize> order = (0..n).collect();
 
@@ -61,5 +61,5 @@ void main() {
             picked.push(ITEMS[i].name);
         }
     }
-    println!("greedy by value per weight: {greedy} with {}", picked.join(", "));
+    println!("greedy by value per weight: {} with {}", greedy, picked.join(", "));
 }

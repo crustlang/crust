@@ -26,9 +26,9 @@ void main() {
     String shown = SORTED.iter().map((&i32 n) -> n.to_string()).collect::<Vec<String>>().join(" ");
     String place = c_find(&SORTED, 8).map((usize at) -> at.to_string()).unwrap_or(String::from("nowhere"));
 
-    println!("strlen(crust) = {}", c_strlen(name));
-    println!("abs(-42) = {}", c_abs(-42));
-    println!("atoi(123abc) = {}", c_atoi(digits));
+    println!("strlen(crust) = {c_strlen(name)}");
+    println!("abs(-42) = {c_abs(-42)}");
+    println!("atoi(123abc) = {c_atoi(digits)}");
     println!("toupper(crust) = {upper}");
     println!("bsearch(8) in {shown}: at {place}");
 }

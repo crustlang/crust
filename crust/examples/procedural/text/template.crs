@@ -36,7 +36,7 @@ Result<String, String> filled(&str text, &[(&str, &str)] values) {
             at += 2;
         } else if(letter == '{') {
             require usize length = letters[at + 1..].iter().position((&char c) -> *c == '}') else {
-                return(Err(format!("{{ at {} is never closed", at + 1)));
+                return(Err(format!("{{ at {at + 1} is never closed")));
             }
             String name = letters[at + 1..at + 1 + length].iter().collect();
             require &(&str, &str) pair = values.iter().find((&&(&str, &str) pair) -> pair.0 == name) else {

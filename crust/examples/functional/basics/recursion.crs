@@ -24,7 +24,7 @@ Vec<String> hanoi(u32 n, char from, char via, char to) {
 
 Vec<String> permutations(&str letters) {
     return((letters.is_empty() => Vec::from([String::new()]) else letters.char_indices()
-        .flat_map(((usize i, char c)) -> permutations(&format!("{}{}", &letters[..i], &letters[i + c.len_utf8()..])).into_iter().map(move (String tail) -> format!("{c}{tail}")))
+        .flat_map(((usize i, char c)) -> permutations(&format!("{&letters[..i]}{&letters[i + c.len_utf8()..]}")).into_iter().map(move (String tail) -> format!("{c}{tail}")))
         .collect()));
 }
 
@@ -34,7 +34,7 @@ Vec<String> subsets(&str items) {
         false => {
             Vec<String> tail = subsets(&items[1..]);
 
-            yield(tail.iter().cloned().chain(tail.iter().map((&String s) -> format!("{}{s}", &items[..1]))).collect());
+            yield(tail.iter().cloned().chain(tail.iter().map((&String s) -> format!("{&items[..1]}{s}"))).collect());
         }
     });
 }

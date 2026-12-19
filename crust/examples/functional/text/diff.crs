@@ -38,9 +38,9 @@ Vec<String> edits(&[&str] old, &[&str] new, &[Vec<usize>] common) {
     bool remove = !same && !old.is_empty() && (new.is_empty() || common[1][0] >= common[0][1]);
 
     return(choose((same, remove)) {
-        (true, _) => prepend(format!("  {}", old[0]), edits(&old[1..], &new[1..], &without_first_column(&common[1..]))),
-        (false, true) => prepend(format!("- {}", old[0]), edits(&old[1..], new, &common[1..])),
-        (false, false) if !new.is_empty() => prepend(format!("+ {}", new[0]), edits(old, &new[1..], &without_first_column(common))),
+        (true, _) => prepend(format!("  {old[0]}"), edits(&old[1..], &new[1..], &without_first_column(&common[1..]))),
+        (false, true) => prepend(format!("- {old[0]}"), edits(&old[1..], new, &common[1..])),
+        (false, false) if !new.is_empty() => prepend(format!("+ {new[0]}"), edits(old, &new[1..], &without_first_column(common))),
         _ => Vec::new(),
     });
 }

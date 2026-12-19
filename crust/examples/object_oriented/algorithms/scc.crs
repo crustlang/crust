@@ -118,7 +118,7 @@ void main() {
         .link('E', 'D').link('E', 'F').link('F', 'G').link('G', 'F').link('G', 'H');
     Vec<Vec<char>> groups = graph.groups();
 
-    println!("{} groups", groups.len());
+    println!("{groups.len()} groups");
     for(&Vec<char> group in groups.iter()) {
         println!("{}", group.iter().map((&char name) -> name.to_string()).collect::<Vec<String>>().join(" "));
     }

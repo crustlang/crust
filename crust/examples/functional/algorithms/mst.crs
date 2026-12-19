@@ -29,9 +29,9 @@ void main() {
     State start = (TOWNS.iter().map((&char town) -> (*town, *town)).collect(), Vec::new(), Vec::new());
     (Vec<(char, char)> _, Vec<Road> taken, Vec<Road> left_out) = sorted.into_iter().fold(start, kruskal);
 
-    println!("tree: {}", shown(&taken));
+    println!("tree: {shown(&taken)}");
     println!("total {}", taken.iter().map((&Road road) -> road.2).sum::<u32>());
-    println!("left out: {}", shown(&left_out));
+    println!("left out: {shown(&left_out)}");
 }
 
 // One step: the road is taken and two groups become one, or it is left out.
@@ -51,5 +51,5 @@ char label(&[(char, char)] labels, char town) {
 }
 
 String shown(&[Road] roads) {
-    return(roads.iter().map((&Road road) -> format!("{}-{} {}", road.0, road.1, road.2)).collect::<Vec<String>>().join(", "));
+    return(roads.iter().map((&Road road) -> format!("{road.0}-{road.1} {road.2}")).collect::<Vec<String>>().join(", "));
 }

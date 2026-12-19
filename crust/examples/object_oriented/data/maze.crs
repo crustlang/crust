@@ -127,13 +127,13 @@ void main() {
     switch(maze.shortest()) {
         Some(Path path) => {
             for(String row in path.drawn_on(&maze)) { println!("{row}"); }
-            println!("steps {}", path.steps());
+            println!("steps {path.steps()}");
         }
         None => { println!("no way through"); }
     }
 
     switch(Maze::new(&["S#.", "##E"]).shortest()) {
-        Some(Path path) => { println!("walled in: {} steps", path.steps()); }
+        Some(Path path) => { println!("walled in: {path.steps()} steps"); }
         None => { println!("walled in: no way through"); }
     }
 }

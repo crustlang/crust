@@ -29,7 +29,7 @@ impl Span {
 
 impl fmt::Display for Span {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        return(write!(f, "{:02}:{:02}-{:02}:{:02}", self.start / 60, self.start % 60, self.end / 60, self.end % 60));
+        return(write!(f, "{self.start / 60:02}:{self.start % 60:02}-{self.end / 60:02}:{self.end % 60:02}"));
     }
 }
 
@@ -94,9 +94,9 @@ void main() {
 
     Vec<Span> free = calendar.free();
 
-    println!("busy: {}", listed(&calendar.busy()));
-    println!("free: {}", listed(&free));
+    println!("busy: {listed(&calendar.busy())}");
+    println!("free: {listed(&free)}");
     require &Span longest = free.iter().rev().max_by_key((&&Span span) -> span.length()) {
-        println!("longest free: {longest} ({} min)", longest.length());
+        println!("longest free: {longest} ({longest.length()} min)");
     }
 }

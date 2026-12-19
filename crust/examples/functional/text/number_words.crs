@@ -15,13 +15,13 @@ const &str TENS[10] = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "s
 const &str SCALES[3] = ["", "thousand", "million"];
 
 void main() {
-    [0, 7, 13, 42, 100, 115, 1234, 90017, 1000000, 2026001].into_iter().for_each((u32 number) -> println!("{number}: {}", words(number)));
+    [0, 7, 13, 42, 100, 115, 1234, 90017, 1000000, 2026001].into_iter().for_each((u32 number) -> println!("{number}: {words(number)}"));
 }
 
 String words(u32 number) {
     Vec<String> groups = SCALES.iter().zip(std::iter::successors(Some(number), (&u32 left) -> Some(left / 1000)))
         .filter((*(&&str _, u32 left)) -> left % 1000 > 0)
-        .map(((&&str scale, u32 left)) -> (scale.is_empty() => said(left % 1000) else format!("{} {scale}", said(left % 1000))))
+        .map(((&&str scale, u32 left)) -> (scale.is_empty() => said(left % 1000) else format!("{said(left % 1000)} {scale}")))
         .collect();
 
     return((number == 0 => String::from("zero") else groups.into_iter().rev().collect::<Vec<String>>().join(" ")));

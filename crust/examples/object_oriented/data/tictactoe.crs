@@ -94,11 +94,11 @@ impl Board {
 }
 
 void main() {
-    for(&str text in ["XXXOO....", "XOXOXOOXO", "XO.XO...."]) { println!("{text}: {}", Board::parse(text).state()); }
+    for(&str text in ["XXXOO....", "XOXOXOOXO", "XO.XO...."]) { println!("{text}: {Board::parse(text).state()}"); }
 
     &str text = "X.O.O..X.";
 
     require (usize square, i32 score) = Board::parse(text).best_move() {
-        println!("best move for X on {text}: square {square}, {}", ["loses", "draws", "wins"][(score + 1) as usize]);
+        println!("best move for X on {}: square {}, {}", text, square, ["loses", "draws", "wins"][(score + 1) as usize]);
     }
 }

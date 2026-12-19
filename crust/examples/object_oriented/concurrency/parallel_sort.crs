@@ -61,7 +61,7 @@ void main() {
     mut Vec<u32> plain = numbers.clone();
 
     plain.sort();
-    println!("{} numbers in {} parts of {}", numbers.len(), sorter.parts, numbers.len() / sorter.parts);
+    println!("{numbers.len()} numbers in {sorter.parts} parts of {numbers.len() / sorter.parts}");
     println!("sorted: {}", report.sorted.iter().map((&u32 n) -> n.to_string()).collect::<Vec<String>>().join(" "));
-    println!("in order: {}, same numbers: {}", report.in_order(), report.sorted == plain);
+    println!("in order: {report.in_order()}, same numbers: {report.sorted == plain}");
 }

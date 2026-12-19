@@ -89,7 +89,7 @@ impl Sum for Fraction {
 
 impl fmt::Display for Fraction {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        return((self.bottom == 1 => write!(f, "{}", self.top) else write!(f, "{}/{}", self.top, self.bottom)));
+        return((self.bottom == 1 => write!(f, "{self.top}") else write!(f, "{self.top}/{self.bottom}")));
     }
 }
 
@@ -99,10 +99,10 @@ void main() {
     Fraction c = Fraction::new(-2, 6);
 
     println!("a = {a}, b = {b}, c = {c}");
-    println!("a + b = {}", a + b);
-    println!("a - b = {}", a - b);
-    println!("a * b = {}", a * b);
-    println!("a / b = {}", a / b);
+    println!("a + b = {a + b}");
+    println!("a - b = {a - b}");
+    println!("a * b = {a * b}");
+    println!("a / b = {a / b}");
     println!("1/2 + 1/3 + 1/6 = {}", [Fraction::new(1, 2), Fraction::new(1, 3), Fraction::new(1, 6)].into_iter().sum::<Fraction>());
-    println!("c < a: {}", c < a);
+    println!("c < a: {c < a}");
 }

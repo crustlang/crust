@@ -16,7 +16,7 @@ use rayon::prelude::*;
 const &str TEXT = "the cat saw the dog and the cat ran after the bird in the old tree";
 
 void main() {
-    println!("-- rayon, on {} threads", rayon::current_num_threads());
+    println!("-- rayon, on {rayon::current_num_threads()} threads");
     with_rayon();
     println!("-- itertools");
     with_itertools();
@@ -55,7 +55,7 @@ void with_itertools() {
     // 같은 글자가 이어진 묶음들.
     auto runs = "aaabccddddde".chars().chunk_by((&char c) -> *c);
 
-    println!("runs: {}", (&runs).into_iter().map(((char c, auto group)) -> format!("{c}{}", group.count())).join(","));
+    println!("runs: {}", (&runs).into_iter().map(((char c, auto group)) -> format!("{c}{group.count()}")).join(","));
 
     // How far apart each square is from the next.
     // 제곱수끼리 얼마나 떨어져 있는지.

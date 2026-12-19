@@ -88,6 +88,6 @@ void main() {
     Vec<i32> values = tree.values();
 
     println!("in order: {}", values.iter().map((&i32 v) -> v.to_string()).collect::<Vec<String>>().join(" "));
-    println!("height {}, smallest {}, largest {}", tree.height(), values.first().copied().unwrap_or(0), values.last().copied().unwrap_or(0));
-    for(i32 wanted in [35, 65]) { println!("has {wanted}: {}", (tree.contains(wanted) => "yes" else "no")); }
+    println!("height {tree.height()}, smallest {values.first().copied().unwrap_or(0)}, largest {values.last().copied().unwrap_or(0)}");
+    for(i32 wanted in [35, 65]) { println!("has {}: {}", wanted, (tree.contains(wanted) => "yes" else "no")); }
 }

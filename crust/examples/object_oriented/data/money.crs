@@ -58,7 +58,7 @@ impl Mul<i128> for Money {
 
 impl fmt::Display for Money {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        return(write!(f, "{}.{:02}", self.cents / 100, self.cents % 100));
+        return(write!(f, "{self.cents / 100}.{self.cents % 100:02}"));
     }
 }
 
@@ -110,11 +110,11 @@ void main() {
     };
 
     for(&Line line in order.lines.iter()) {
-        println!("{} {} x {} = {}", line.name, line.count, line.price, line.cost());
+        println!("{line.name} {line.count} x {line.price} = {line.cost()}");
     }
-    println!("subtotal {}", order.subtotal());
-    println!("tax {}% {}", order.tax_rate, order.tax());
-    println!("total {}", order.total());
+    println!("subtotal {order.subtotal()}");
+    println!("tax {order.tax_rate}% {order.tax()}");
+    println!("total {order.total()}");
 
     mut String parts = String::new();
 

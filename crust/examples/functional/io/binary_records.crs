@@ -16,11 +16,11 @@ void main() {
     Vec<String> start = buffer[..14].iter().map((&u8 byte) -> format!("{byte:02x}")).collect();
     Vec<u8> broken = buffer.iter().enumerate().map(((usize at, &u8 byte)) -> (at == 5 => b'A' else *byte)).collect();
 
-    println!("packed {} records into {} bytes", RECORDS.len(), buffer.len());
+    println!("packed {RECORDS.len()} records into {buffer.len()} bytes");
     println!("bytes 0..14: {}", start.join(" "));
-    println!("checksum 0x{:02x}", buffer[buffer.len() - 1]);
+    println!("checksum 0x{buffer[buffer.len() - 1]:02x}");
     read(&buffer).unwrap_or_default().iter().for_each((&(u32, String, u64) record) ->
-        println!("read back: #{} {} {}.{:02}", record.0, record.1, record.2 / 100, record.2 % 100));
+        println!("read back: #{record.0} {record.1} {record.2 / 100}.{record.2 % 100:02}"));
     println!("one byte changed: {}", (read(&broken).is_none() => "checksum does not match" else "read anyway"));
 }
 

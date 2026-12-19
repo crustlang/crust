@@ -19,9 +19,9 @@ void main() {
     Vec<Span> free = ends.into_iter().zip(starts).filter((*(u32 from, u32 to)) -> to > from).collect();
     Option<&Span> longest = free.iter().rev().max_by_key((&&Span span) -> span.1 - span.0);
 
-    println!("busy: {}", listed(&busy));
-    println!("free: {}", listed(&free));
-    longest.into_iter().for_each((&Span span) -> println!("longest free: {} ({} min)", shown(*span), span.1 - span.0));
+    println!("busy: {listed(&busy)}");
+    println!("free: {listed(&free)}");
+    longest.into_iter().for_each((&Span span) -> println!("longest free: {shown(*span)} ({span.1 - span.0} min)"));
 }
 
 // The spans so far with one more meeting: it stretches the last span when it starts before that one ends.
@@ -51,7 +51,7 @@ Vec<T> sorted<PartialOrd + Clone T>(&[T] items) {
 }
 
 String shown(Span span) {
-    return(format!("{:02}:{:02}-{:02}:{:02}", span.0 / 60, span.0 % 60, span.1 / 60, span.1 % 60));
+    return(format!("{span.0 / 60:02}:{span.0 % 60:02}-{span.1 / 60:02}:{span.1 % 60:02}"));
 }
 
 String listed(&[Span] spans) {

@@ -18,7 +18,7 @@ struct Road {
 
 impl fmt::Display for Road {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        return(write!(f, "{}-{} {}", self.from, self.to, self.length));
+        return(write!(f, "{self.from}-{self.to} {self.length}"));
     }
 }
 
@@ -101,7 +101,7 @@ impl fmt::Display for SpanningTree {
         String taken = self.taken.iter().map((&Road road) -> road.to_string()).collect::<Vec<String>>().join(", ");
         String left_out = self.left_out.iter().map((&Road road) -> road.to_string()).collect::<Vec<String>>().join(", ");
 
-        return(write!(f, "tree: {taken}\ntotal {}\nleft out: {left_out}", self.total()));
+        return(write!(f, "tree: {taken}\ntotal {self.total()}\nleft out: {left_out}"));
     }
 }
 
@@ -110,5 +110,5 @@ void main() {
         .road('A', 'B', 4).road('A', 'C', 3).road('B', 'C', 1).road('B', 'D', 2).road('C', 'D', 4)
         .road('C', 'E', 6).road('D', 'E', 2).road('D', 'F', 5).road('E', 'F', 7);
 
-    println!("{}", network.cheapest_tree());
+    println!("{network.cheapest_tree()}");
 }

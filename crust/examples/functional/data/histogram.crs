@@ -16,12 +16,12 @@ void main() {
     usize fullest = (0..bins.len()).rev().max_by_key((&usize bin) -> bins[*bin]).unwrap_or(0);
     f64 mean = SCORES.iter().sum::<u32>() as f64 / SCORES.len() as f64;
 
-    bins.iter().enumerate().for_each(((usize bin, &usize count)) -> println!("{}", line(bin, *count)));
-    println!("{} scores, mean {mean:.1}, most in {}-{}", SCORES.len(), fullest * 10, fullest * 10 + 9);
+    bins.iter().enumerate().for_each(((usize bin, &usize count)) -> println!("{line(bin, *count)}"));
+    println!("{SCORES.len()} scores, mean {mean:.1}, most in {fullest * 10}-{fullest * 10 + 9}");
 }
 
 String line(usize bin, usize count) {
     String bar = "*".repeat(count * 2);
 
-    return(format!("{:>2}-{:>2} | {}{count}", bin * 10, bin * 10 + 9, (bar.is_empty() => String::new() else bar + " ")));
+    return(format!("{:>2}-{:>2} | {}{}", bin * 10, bin * 10 + 9, (bar.is_empty() => String::new() else bar + " "), count));
 }

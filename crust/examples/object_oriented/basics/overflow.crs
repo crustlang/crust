@@ -29,7 +29,7 @@ impl Meter for Checked {
     }
 
     Result<u8, String> add(&mut self, u8 step) {
-        require u8 next = self.value.checked_add(step) else { return(Err(format!("{} + {step} does not fit", self.value))); }
+        require u8 next = self.value.checked_add(step) else { return(Err(format!("{self.value} + {step} does not fit"))); }
         self.value = next;
 
         return(Ok(next));
@@ -68,7 +68,7 @@ void main() {
     ]);
 
     for(mut Box<dyn Meter> meter in meters) {
-        mut String line = format!("{}:", meter.name());
+        mut String line = format!("{meter.name()}:");
 
         for(usize _ in 0..3) {
             switch(meter.add(30)) {

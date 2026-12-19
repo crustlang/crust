@@ -21,14 +21,14 @@ void main() {
     for(&Shape shape in shapes.iter()) {
         f64 size = area(shape);
 
-        println!("{}: {:.2}", name(shape), size);
+        println!("{name(shape)}: {size:.2}");
         areas.push(size);
         total += size;
     }
 
-    println!("largest: {}", name(&shapes[largest_at(&areas)]));
-    println!("total: {:.2}", total);
-    println!("largest number: {}", NUMBERS[largest_at(&NUMBERS)]);
+    println!("largest: {name(&shapes[largest_at(&areas)])}");
+    println!("total: {total:.2}");
+    println!("largest number: {NUMBERS[largest_at(&NUMBERS)]}");
 }
 
 f64 area(&Shape shape) {

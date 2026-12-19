@@ -56,7 +56,7 @@ impl Chart {
 
 impl fmt::Display for Chart {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        for(&Vec<char> row in self.grid.iter()) { writeln!(f, "{}", row.iter().collect::<String>())?; }
+        for(&Vec<char> row in self.grid.iter()) { writeln!(f, "{row.iter().collect::<String>()}")?; }
 
         return(Ok(void));
     }

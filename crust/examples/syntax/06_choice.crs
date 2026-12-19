@@ -16,7 +16,7 @@ void main() {
 
         // In an argument it takes ( ) round it.
         // 인자 자리에서는 ( ) 로 감싼다.
-        println!("{n}: {parity} {sign} {}", (n > 10 => "big" else "small"));
+        println!("{}: {} {} {}", n, parity, sign, (n > 10 => "big" else "small"));
     }
 
     // A branch of several steps: a block that gives its value with yield.

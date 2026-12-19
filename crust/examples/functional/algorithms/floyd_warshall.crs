@@ -18,7 +18,7 @@ void main() {
     Table best = (0..NAMES.len()).fold(start, through);
 
     best.iter().zip(NAMES).for_each(((&Vec<Option<(u32, usize)>> row, char name)) ->
-        println!("{name}:{}", row.iter().map((&Option<(u32, usize)> cell) -> cell.map_or(String::from(" -"), ((u32 length, usize _)) -> format!(" {length}")))
+        println!("{}:{}", name, row.iter().map((&Option<(u32, usize)> cell) -> cell.map_or(String::from(" -"), ((u32 length, usize _)) -> format!(" {length}")))
             .collect::<String>()));
     println!("B to A: {}, {}", path(&best, 1, 0), best[1][0].map_or(0, ((u32 length, usize _)) -> length));
 }
@@ -44,7 +44,7 @@ Table through(Table table, usize stop) {
 
 String path(&Table table, usize from, usize to) {
     return(choose(table[from][to]) {
-        Some((u32 _, usize step)) if from != to => format!("{}-{}", NAMES[from], path(table, step, to)),
+        Some((u32 _, usize step)) if from != to => format!("{NAMES[from]}-{path(table, step, to)}"),
         _ => NAMES[from].to_string(),
     });
 }

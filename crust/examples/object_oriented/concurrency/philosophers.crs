@@ -66,7 +66,7 @@ void main() {
     thread::scope((&thread::Scope<'_, '_> scope) -> {
         for(&Philosopher p in guests.iter()) { scope.spawn(() -> p.dine(&table, 3)); }
     });
-    println!("{} philosophers, 3 meals each", guests.len());
-    println!("meals eaten: {}", table.meals.load(Ordering::Relaxed));
-    println!("every fork back on the table: {}", table.all_forks_free());
+    println!("{guests.len()} philosophers, 3 meals each");
+    println!("meals eaten: {table.meals.load(Ordering::Relaxed)}");
+    println!("every fork back on the table: {table.all_forks_free()}");
 }

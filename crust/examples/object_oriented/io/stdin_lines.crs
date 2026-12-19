@@ -61,8 +61,8 @@ impl Stats {
 
 impl fmt::Display for Stats {
     fmt::Result fmt(&self, &mut fmt::Formatter f) {
-        writeln!(f, "{} lines, {} numbers", self.lines, self.numbers())?;
-        write!(f, "sum {}, max {}", self.sum, self.max.unwrap_or(0))?;
+        writeln!(f, "{self.lines} lines, {self.numbers()} numbers")?;
+        write!(f, "sum {self.sum}, max {self.max.unwrap_or(0)}")?;
 
         if(!self.skipped.is_empty()) {
             write!(f, "\nskipped: {}", self.skipped.join(", "))?;

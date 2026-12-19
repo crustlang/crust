@@ -10,13 +10,13 @@ use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 std::io::Result<void> main() {
-    PathBuf path = std::env::temp_dir().join(format!("crust_buffered_functional_{}.txt", std::process::id()));
+    PathBuf path = std::env::temp_dir().join(format!("crust_buffered_functional_{std::process::id()}.txt"));
 
-    println!("wrote 1000 lines, {} bytes", written(&path, (1..=1000).map((u64 n) -> format!("line {n}: {}", n * n)))?);
+    println!("wrote 1000 lines, {} bytes", written(&path, (1..=1000).map((u64 n) -> format!("line {n}: {n * n}")))?);
 
     Vec<String> lines = BufReader::new(File::open(&path)?).lines().collect::<std::io::Result<Vec<String>>>()?;
 
-    println!("read {} lines", lines.len());
+    println!("read {lines.len()} lines");
     println!("{} squares end in 25", lines.iter().filter((&&String line) -> line.ends_with("25")).count());
     println!("last: {}", lines.last().map_or("", String::as_str));
     fs::remove_file(&path)?;

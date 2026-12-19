@@ -26,10 +26,10 @@ void main() {
 
     for((usize at, (u128 first, u128 last, thread::JoinHandle<u128> worker)) in workers.into_iter().enumerate()) {
         require u128 sum = worker.join() else {
-            println!("part {} panicked", at + 1);
+            println!("part {at + 1} panicked");
             return;
         }
-        println!("part {}: {first}..={last} -> {sum}", at + 1);
+        println!("part {at + 1}: {first}..={last} -> {sum}");
         total += sum;
     }
 

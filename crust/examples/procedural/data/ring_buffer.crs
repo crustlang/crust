@@ -31,7 +31,7 @@ void main() {
             shown.push_str(&value.to_string());
             sum += value;
         }
-        println!("{reading}: [{shown}] average {:.2}", sum as f64 / count as f64);
+        println!("{}: [{}] average {:.2}", reading, shown, sum as f64 / count as f64);
     }
-    println!("oldest kept: {}, newest: {}", kept[oldest], kept[(oldest + count - 1) % SIZE]);
+    println!("oldest kept: {kept[oldest]}, newest: {kept[(oldest + count - 1) % SIZE]}");
 }

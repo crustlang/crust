@@ -13,7 +13,7 @@ const Module LOOPED[3] = [("cache", &["store"]), ("store", &["cache"]), ("main",
 
 void main() {
     [("order", &BUILD[..]), ("with a loop", &LOOPED[..])].into_iter().for_each(((&str title, &[Module] modules)) ->
-        println!("{title}: {}", choose(ordered(modules, &[])) {
+        println!("{}: {}", title, choose(ordered(modules, &[])) {
             Ok(Vec<&str> order) => order.join(", "),
             Err(Vec<&str> stuck) => format!("cannot order {} (they wait on each other)", stuck.join(", ")),
         }));

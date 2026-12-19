@@ -28,7 +28,7 @@ std::io::Result<usize> served(TcpListener listener) {
     TcpStream out = stream.try_clone()?;
 
     return(BufReader::new(stream).lines().try_fold(0, (usize count, std::io::Result<String> line) ->
-        line.and_then((String text) -> writeln!(&out, "{}", text.to_uppercase())).map((void _) -> count + 1)));
+        line.and_then((String text) -> writeln!(&out, "{text.to_uppercase()}")).map((void _) -> count + 1)));
 }
 
 // One line per word sent, telling what came back; the connection closes when the function ends.
@@ -42,6 +42,6 @@ std::io::Result<Vec<String>> talked(SocketAddr address, &[&str] words) {
 
         replies.read_line(&mut reply)?;
 
-        return(Ok(format!("sent {word}, got {}", reply.trim_end())));
+        return(Ok(format!("sent {word}, got {reply.trim_end()}")));
     })).collect());
 }

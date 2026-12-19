@@ -30,7 +30,7 @@ void main() {
 
         &str title = &line[level + 1..];
 
-        println!("{}- {title} (#{})", "  ".repeat(level - 1), slug(title));
+        println!("{}- {} (#{})", "  ".repeat(level - 1), title, slug(title));
         headings += 1;
     }
     println!("{headings} headings, {skipped} inside code skipped");

@@ -12,7 +12,7 @@ void main() {
     &[u8] data = b"Hello, CRust!\n\x00\x01\xffend";
 
     data.chunks(WIDTH).enumerate()
-        .map(((usize number, &[u8] chunk)) -> format!("{:04x}: {:<23}  {}", number * WIDTH, hex(chunk), text(chunk)))
+        .map(((usize number, &[u8] chunk)) -> format!("{number * WIDTH:04x}: {hex(chunk):<23}  {text(chunk)}"))
         .chain(std::iter::once(format!("{} bytes, {} not printable", data.len(), data.iter().filter((&&u8 b) -> !printable(**b)).count())))
         .for_each((String line) -> println!("{line}"));
 }

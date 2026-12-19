@@ -16,7 +16,7 @@ void main() {
         String code = encode(text);
 
         println!("{text} -> {code}");
-        println!("back: {}", decode(&code));
+        println!("back: {decode(&code)}");
     }
     println!("... --- ..--- -> {}", decode("... --- ..---"));
 }

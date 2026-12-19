@@ -25,7 +25,7 @@ void main() {
         ("owner", Json::Null),
     ]));
 
-    [0, 2].into_iter().for_each((usize width) -> println!("{}", written(&project, width, 0)));
+    [0, 2].into_iter().for_each((usize width) -> println!("{written(&project, width, 0)}"));
 }
 
 String written(&Json value, usize width, usize depth) {
@@ -44,9 +44,9 @@ String written(&Json value, usize width, usize depth) {
 // The parts between open and close, one per line when indenting.
 // open 과 close 사이의 부분들. 들여쓸 때는 줄마다 하나.
 String grouped(char open, char close, Vec<String> parts, usize width, usize depth) {
-    String inner = parts.iter().map((&String part) -> format!("{}{part}", line_start(width, depth + 1))).collect::<Vec<String>>().join(",");
+    String inner = parts.iter().map((&String part) -> format!("{line_start(width, depth + 1)}{part}")).collect::<Vec<String>>().join(",");
 
-    return(format!("{open}{inner}{}{close}", (parts.is_empty() => String::new() else line_start(width, depth))));
+    return(format!("{}{}{}{}", open, inner, (parts.is_empty() => String::new() else line_start(width, depth)), close));
 }
 
 String line_start(usize width, usize depth) {

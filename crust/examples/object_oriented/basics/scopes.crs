@@ -17,7 +17,7 @@ struct Noisy {
 
 impl Drop for Noisy {
     void drop(&mut self) {
-        println!("{} let go", self.name);
+        println!("{self.name} let go");
     }
 }
 
@@ -57,26 +57,26 @@ impl Notes {
 
 impl Drop for Notes {
     void drop(&mut self) {
-        if(fs::remove_file(&self.path).is_err()) { eprintln!("could not remove {}", self.path.display()); }
+        if(fs::remove_file(&self.path).is_err()) { eprintln!("could not remove {self.path.display()}"); }
     }
 }
 
 std::io::Result<void> main() {
     with (Noisy a = Noisy { name = "first" }, Noisy b = Noisy { name = "second" }) {
-        println!("inside: {}, {}", a.name, b.name);
+        println!("inside: {a.name}, {b.name}");
     }
     println!("after the block");
 
     Counter counter = Counter { value = Mutex::new(0) };
 
-    print!("counter {}", counter.bump());
-    println!(", locked again: {}", counter.bump());
+    print!("counter {counter.bump()}");
+    println!(", locked again: {counter.bump()}");
 
-    PathBuf path = std::env::temp_dir().join(format!("crust_scopes_object_{}.txt", std::process::id()));
+    PathBuf path = std::env::temp_dir().join(format!("crust_scopes_object_{std::process::id()}.txt"));
 
     with (Notes notes = Notes { path = path.clone() }) {
         notes.write(&["one", "two"])?;
-        println!("wrote 2 lines, read back {}", notes.count()?);
+        println!("wrote 2 lines, read back {notes.count()?}");
     }
     println!("file gone: {}", !path.exists());
 

@@ -18,18 +18,18 @@ void main() {
     for(&&str line in LINES.iter()) {
         switch(parse_line(line)) {
             Ok((auto name, auto value)) => { println!("{name} = {value}"); }
-            Err(auto error) => { println!("error: {}", message(&error)); }
+            Err(auto error) => { println!("error: {message(&error)}"); }
         }
     }
 
     switch(area(&LINES)) {
         Ok(auto value) => { println!("area: {value}"); }
-        Err(auto error) => { println!("area: error: {}", message(&error)); }
+        Err(auto error) => { println!("area: error: {message(&error)}"); }
     }
 
     switch(volume(&LINES)) {
         Ok(auto value) => { println!("volume: {value}"); }
-        Err(auto error) => { println!("volume: error: {}", message(&error)); }
+        Err(auto error) => { println!("volume: error: {message(&error)}"); }
     }
 }
 

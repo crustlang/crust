@@ -89,7 +89,7 @@ impl AccountHandle {
 void main() {
     (AccountHandle account, thread::JoinHandle<usize> worker) = AccountHandle::open();
 
-    println!("deposit 100: balance {}", account.deposit(100));
+    println!("deposit 100: balance {account.deposit(100)}");
     for(u32 amount in [30, 500]) {
         switch(account.withdraw(amount)) {
             Ok(u32 left) => { println!("withdraw {amount}: balance {left}"); }
@@ -103,7 +103,7 @@ void main() {
             scope.spawn(move () -> mine.deposit(10));
         }
     });
-    println!("4 clients each deposited 10: balance {}", account.balance());
+    println!("4 clients each deposited 10: balance {account.balance()}");
     drop(account);
-    println!("the account thread handled {} requests", worker.join().unwrap_or(0));
+    println!("the account thread handled {worker.join().unwrap_or(0)} requests");
 }

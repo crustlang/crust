@@ -34,7 +34,7 @@ void show(&[i32] numbers) {
             best_end = i;
         }
     }
-    println!("{}: best sum {best} from {best_start} to {best_end} ({})", joined(numbers), joined(&numbers[best_start..=best_end]));
+    println!("{joined(numbers)}: best sum {best} from {best_start} to {best_end} ({joined(&numbers[best_start..=best_end])})");
 }
 
 String joined(&[i32] numbers) {

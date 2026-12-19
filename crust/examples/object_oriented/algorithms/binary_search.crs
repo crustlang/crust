@@ -93,10 +93,10 @@ void main() {
     Rotated rotated = Rotated { items = &turned };
     Range<usize> threes = sorted.copies(3);
 
-    println!("{}: lower bound of 3 = {}, upper bound of 3 = {}, so {} copies", joined(&numbers), threes.start, threes.end, threes.len());
+    println!("{joined(&numbers)}: lower bound of 3 = {threes.start}, upper bound of 3 = {threes.end}, so {threes.len()} copies");
     switch(sorted.find(4)) {
-        Some(usize at) => { println!("{}: 4 is at {at}", joined(&numbers)); }
-        None => { println!("{}: 4 is not there, it would go in at {}", joined(&numbers), sorted.lower_bound(4)); }
+        Some(usize at) => { println!("{joined(&numbers)}: 4 is at {at}"); }
+        None => { println!("{joined(&numbers)}: 4 is not there, it would go in at {sorted.lower_bound(4)}"); }
     }
 
     Vec<String> found = [6, 18, 7].iter()

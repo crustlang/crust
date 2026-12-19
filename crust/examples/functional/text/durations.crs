@@ -9,7 +9,7 @@
 const (char, u64) UNITS[4] = [('d', 86400), ('h', 3600), ('m', 60), ('s', 1)];
 
 void main() {
-    [3723, 59, 90061, 0].into_iter().for_each((u64 seconds) -> println!("{seconds}s = {}", written(seconds)));
+    [3723, 59, 90061, 0].into_iter().for_each((u64 seconds) -> println!("{seconds}s = {written(seconds)}"));
     ["1h30m", "2d", "1h 5m", "3x", "h", "45"].into_iter()
         .for_each((&str text) -> println!("{}", read(text).map_or_else((String why) -> format!("{text}: {why}"), (u64 s) -> format!("{text} = {s}s"))));
 }

@@ -11,7 +11,7 @@ const &str NAMES[4] = ["main.crs", "lib.rs", "notes.txt", "crust.crs"];
 void main() {
     ["*.crs", "ma?n.*", "*u*t*", "*.py"].into_iter()
         .map((&str pattern) -> (pattern, NAMES.iter().copied().filter((&&str name) -> matches(&chars(pattern), &chars(name))).collect::<Vec<&str>>()))
-        .for_each(((&str pattern, Vec<&str> found)) -> println!("{pattern}: {}", (found.is_empty() => String::from("(none)") else found.join(" "))));
+        .for_each(((&str pattern, Vec<&str> found)) -> println!("{}: {}", pattern, (found.is_empty() => String::from("(none)") else found.join(" "))));
 }
 
 Vec<char> chars(&str text) {

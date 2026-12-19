@@ -31,7 +31,7 @@ impl English {
         for(&&str scale in self.scales.iter()) {
             u32 group = left % 1000;
 
-            if(group > 0) { parts.insert(0, (scale.is_empty() => self.group(group) else format!("{} {scale}", self.group(group)))); }
+            if(group > 0) { parts.insert(0, (scale.is_empty() => self.group(group) else format!("{self.group(group)} {scale}"))); }
             left /= 1000;
         }
 
@@ -48,7 +48,7 @@ impl English {
         if(rest >= 20) {
             &str tens = self.tens[(rest / 10) as usize];
 
-            parts.push((rest % 10 == 0 => tens.to_string() else format!("{tens}-{}", self.small[(rest % 10) as usize])));
+            parts.push((rest % 10 == 0 => tens.to_string() else format!("{}-{}", tens, self.small[(rest % 10) as usize])));
         }
 
         return(parts.join(" "));
@@ -61,12 +61,12 @@ struct Number {
 
 impl fmt::Display for Number {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        return(write!(f, "{}", ENGLISH.say(self.value)));
+        return(write!(f, "{ENGLISH.say(self.value)}"));
     }
 }
 
 void main() {
     for(u32 value in [0, 7, 13, 42, 100, 115, 1234, 90017, 1000000, 2026001]) {
-        println!("{value}: {}", Number { value });
+        println!("{}: {}", value, Number { value });
     }
 }

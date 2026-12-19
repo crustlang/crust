@@ -16,7 +16,7 @@ void main() {
     usize adds = threads.into_iter().map((auto handle) -> handle.join().unwrap()).sum();
 
     println!("{THREADS} threads added {adds} numbers");
-    println!("total {}", *total.lock().unwrap());
+    println!("total {*total.lock().unwrap()}");
 }
 
 thread::JoinHandle<usize> started(Arc<Mutex<u64>> total) {

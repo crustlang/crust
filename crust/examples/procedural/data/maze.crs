@@ -29,14 +29,14 @@ void main() {
     switch(shortest(&grid)) {
         Some(Vec<Cell> way) => {
             for(Cell cell in way[1..way.len() - 1].iter().copied()) { grid[cell.0][cell.1] = '*'; }
-            for(&Vec<char> row in grid.iter()) { println!("{}", row.iter().collect::<String>()); }
-            println!("steps {}", way.len() - 1);
+            for(&Vec<char> row in grid.iter()) { println!("{row.iter().collect::<String>()}"); }
+            println!("steps {way.len() - 1}");
         }
         None => { println!("no way through"); }
     }
 
     switch(shortest(&read(&WALLED))) {
-        Some(Vec<Cell> way) => { println!("walled in: {} steps", way.len() - 1); }
+        Some(Vec<Cell> way) => { println!("walled in: {way.len() - 1} steps"); }
         None => { println!("walled in: no way through"); }
     }
 }

@@ -28,5 +28,5 @@ void main() {
 
     println!("{JOBS} jobs on {THREADS} threads");
     println!("sum of squares {}", results.iter().fold(0, (u64 total, &(usize, u64) r) -> total + r.1));
-    println!("every job done once: {}", jobs == (1..=JOBS).collect::<Vec<usize>>());
+    println!("every job done once: {jobs == (1..=JOBS).collect::<Vec<usize>>()}");
 }

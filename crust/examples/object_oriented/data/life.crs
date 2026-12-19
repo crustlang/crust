@@ -78,7 +78,7 @@ impl World {
 
 impl fmt::Display for World {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        writeln!(f, "generation {}:", self.generation)?;
+        writeln!(f, "generation {self.generation}:")?;
         for(&[bool] row in self.cells.chunks(self.size)) {
             writeln!(f, "{}", row.iter().map((&bool alive) -> (*alive => '#' else '.')).collect::<String>())?;
         }

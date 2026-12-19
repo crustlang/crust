@@ -14,7 +14,7 @@ const &str SAMPLES[4] = ["1 + 2 * 3", "(1 + 2) * 3", "10 / 4 - 1", "2 * (3 + 4) 
 typedef (i64, usize) Parsed;
 
 void main() {
-    SAMPLES.iter().for_each((auto text) -> println!("{text} = {}", calculate(text)));
+    SAMPLES.iter().for_each((auto text) -> println!("{text} = {calculate(text)}"));
 }
 
 i64 calculate(&str text) {

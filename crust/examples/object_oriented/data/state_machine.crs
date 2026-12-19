@@ -83,10 +83,10 @@ impl Door {
 
         switch(self.state.on(&event)) {
             Some(Box<dyn DoorState> after) => {
-                println!("{before} + {} -> {}", event.name(), after.name());
+                println!("{before} + {event.name()} -> {after.name()}");
                 self.state = after;
             }
-            None => { println!("{before} + {} -> {before} (can't)", event.name()); }
+            None => { println!("{before} + {event.name()} -> {before} (can't)"); }
         }
     }
 }

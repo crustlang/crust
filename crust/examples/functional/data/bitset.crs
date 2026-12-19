@@ -19,9 +19,9 @@ void main() {
     [("a", a), ("b", b), ("a | b", word_wise(a, b, (u64 x, u64 y) -> x | y)), ("a & b", word_wise(a, b, (u64 x, u64 y) -> x & y)),
         ("a - b", word_wise(a, b, (u64 x, u64 y) -> x & !y))]
         .iter()
-        .for_each((&(&str, Bits) s) -> println!("{} = {}", s.0, shown(&s.1)));
-    println!("3 in a: {}, 4 in a: {}", has(&a, 3), has(&a, 4));
-    println!("a uses {WORDS} words, {} bits set", a.iter().map((&u64 w) -> w.count_ones()).sum::<u32>());
+        .for_each((&(&str, Bits) s) -> println!("{s.0} = {shown(&s.1)}"));
+    println!("3 in a: {has(&a, 3)}, 4 in a: {has(&a, 4)}");
+    println!("a uses {} words, {} bits set", WORDS, a.iter().map((&u64 w) -> w.count_ones()).sum::<u32>());
 }
 
 Bits made(&[usize] numbers) {

@@ -15,7 +15,7 @@ void main() {
     Table filled = [("apple", 3), ("pear", 5), ("plum", 2), ("apple", 4)].into_iter()
         .fold(empty, (Table table, (&str key, u32 value)) -> put(&table, key, value));
 
-    ["apple", "kiwi"].into_iter().for_each((&str key) -> println!("{key} -> {}", get(&filled, key).map_or(String::from("none"), (u32 v) -> v.to_string())));
+    ["apple", "kiwi"].into_iter().for_each((&str key) -> println!("{} -> {}", key, get(&filled, key).map_or(String::from("none"), (u32 v) -> v.to_string())));
 
     Table trimmed = remove(&filled, "pear");
 
@@ -23,7 +23,7 @@ void main() {
 
     Vec<(&str, u32)> all = sorted(trimmed.into_iter().flatten().collect());
 
-    println!("{} entries: {}", all.len(), all.iter().map((&(&str, u32) pair) -> format!("{} {}", pair.0, pair.1)).collect::<Vec<String>>().join(", "));
+    println!("{} entries: {}", all.len(), all.iter().map((&(&str, u32) pair) -> format!("{pair.0} {pair.1}")).collect::<Vec<String>>().join(", "));
 }
 
 // FNV-1a, 64 bits, as a fold over the bytes.

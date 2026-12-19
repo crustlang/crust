@@ -11,7 +11,7 @@ void main() {
     [("abcab", "abcabcabxabcab"), ("aaa", "aaaaa")].iter().for_each((*(&str pattern, &str text)) -> {
         Vec<usize> table = prefix_table(pattern.as_bytes());
 
-        println!("{pattern} in {text}: table {}, found at {}", joined(&table), joined(&find_all(pattern.as_bytes(), &table, text.as_bytes())));
+        println!("{} in {}: table {}, found at {}", pattern, text, joined(&table), joined(&find_all(pattern.as_bytes(), &table, text.as_bytes())));
     });
 }
 

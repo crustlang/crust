@@ -106,5 +106,5 @@ void main() {
     Distances found = graph.all_pairs();
 
     print!("{found}");
-    println!("B to A: {}, {}", found.path(1, 0), found.length(1, 0).unwrap_or(0));
+    println!("B to A: {found.path(1, 0)}, {found.length(1, 0).unwrap_or(0)}");
 }

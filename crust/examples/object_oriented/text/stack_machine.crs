@@ -72,7 +72,7 @@ struct Fault {
 
 impl fmt::Display for Fault {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        return(write!(f, "error at word {}: {}", self.place, self.reason));
+        return(write!(f, "error at word {self.place}: {self.reason}"));
     }
 }
 

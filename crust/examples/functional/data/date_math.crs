@@ -21,14 +21,14 @@ void main() {
     Date today = date(2026, 12, 17);
 
     [
-        (String::from("2026-12-17 to 2027-03-01"), format!("{} days", between(today, date(2027, 3, 1)))),
+        (String::from("2026-12-17 to 2027-03-01"), format!("{between(today, date(2027, 3, 1))} days")),
         (String::from("100 days after 2026-12-17"), shown(plus(today, 100))),
         (String::from("2028-02-28 + 1 day"), shown(plus(date(2028, 2, 28), 1))),
         (String::from("2100-02-28 + 1 day"), shown(plus(date(2100, 2, 28), 1))),
         (String::from("days in 2028"), between(date(2028, 1, 1), date(2029, 1, 1)).to_string()),
     ]
         .iter()
-        .for_each((&(String, String) q) -> println!("{}: {}", q.0, q.1));
+        .for_each((&(String, String) q) -> println!("{q.0}: {q.1}"));
 }
 
 // Days since 1970-01-01, counting years from March so the leap day comes last.
@@ -62,5 +62,5 @@ Date plus(Date from, i64 days) {
 }
 
 String shown(Date d) {
-    return(format!("{:04}-{:02}-{:02}", d.year, d.month, d.day));
+    return(format!("{d.year:04}-{d.month:02}-{d.day:02}"));
 }

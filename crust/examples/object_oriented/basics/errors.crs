@@ -80,7 +80,7 @@ impl Config {
     void show(&self) {
         for(&Entry entry in self.entries.iter()) {
             switch(&entry.value) {
-                Ok(&auto value) => { println!("{} = {value}", entry.name); }
+                Ok(&auto value) => { println!("{entry.name} = {value}"); }
                 Err(&auto error) => { println!("error: {error}"); }
             }
         }

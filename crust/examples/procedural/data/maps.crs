@@ -18,7 +18,7 @@ void main() {
     BTreeMap<u32, Vec<&str>> groups = by_count(&ordered);
 
     for((&u32 n, &Vec<&str> names) in groups.iter()) {
-        println!("{n}: {}", names.join(", "));
+        println!("{}: {}", n, names.join(", "));
     }
 }
 

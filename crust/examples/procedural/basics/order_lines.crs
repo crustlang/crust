@@ -16,7 +16,7 @@ void main() {
         Vec<&str> fields = line.split_whitespace().collect();
         String said = check(&fields, &mut total);
 
-        println!("line {}: {said}", i + 1);
+        println!("line {i + 1}: {said}");
     }
     println!("total {total}");
 }
@@ -24,7 +24,7 @@ void main() {
 // What the line says, or what is wrong with it; a good line is added to total.
 // 줄이 말하는 것, 또는 무엇이 잘못됐는지. 좋은 줄은 total 에 더한다.
 String check(&[&str] fields, &mut u32 total) {
-    if(fields.len() != 3) { return(format!("needs 3 fields, got {}", fields.len())); }
+    if(fields.len() != 3) { return(format!("needs 3 fields, got {fields.len()}")); }
 
     &str item = fields[1];
 
@@ -33,11 +33,11 @@ String check(&[&str] fields, &mut u32 total) {
         with (Ok(u32 price) = fields[2].parse::<u32>(), price > 0) {
             *total += count * price;
 
-            return(format!("{count} {item} at {price} = {}", count * price));
+            return(format!("{count} {item} at {price} = {count * price}"));
         } else {
             return(format!("{item} needs a price above 0"));
         }
     } catch(auto e) {
-        return(format!("count \"{}\" is not a number ({e})", fields[0]));
+        return(format!("count \"{fields[0]}\" is not a number ({e})"));
     }
 }

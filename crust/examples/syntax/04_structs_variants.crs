@@ -50,13 +50,13 @@ void main() {
     Meters far = Meters(2.5);
     Level level = Level::High;
 
-    println!("{} {}", at.x, at.y);
-    println!("{}:{} {}", local.host, local.port, local.debug);
-    println!("{}:{} {}", debug.host, debug.port, debug.debug);
+    println!("{at.x} {at.y}");
+    println!("{local.host}:{local.port} {local.debug}");
+    println!("{debug.host}:{debug.port} {debug.debug}");
     println!("{} {}", far.0, (level is Level::High));
 
     for(Shape shape in [Shape::Dot, Shape::Circle(1.0), Shape::Rect { w = 2.0, h = 3.0 }]) {
-        println!("{:.2}", area(&shape));
+        println!("{area(&shape):.2}");
     }
 
     // Level::Low is here so that both names of the enum are used.

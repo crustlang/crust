@@ -11,8 +11,8 @@ const i32 NUMBERS[6] = [5, 3, 8, 1, 9, 2];
 const &str WORDS[4] = ["cherry", "apple", "date", "banana"];
 
 void main() {
-    println!("{}", joined(&sorted(&NUMBERS)));
-    println!("{}", joined(&sorted(&WORDS)));
+    println!("{joined(&sorted(&NUMBERS))}");
+    println!("{joined(&sorted(&WORDS))}");
 }
 
 Vec<T> sorted<PartialOrd + Clone T>(&[T] items) {

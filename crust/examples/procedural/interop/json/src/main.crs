@@ -22,7 +22,7 @@ void main() {
     &str shop = stock["shop"].as_str().unwrap_or("?");
     &Vec<Value> items = stock["items"].as_array().expect("items is a list");
 
-    println!("shop {shop}, {} items", items.len());
+    println!("shop {shop}, {items.len()} items");
 
     mut u64 total = 0;
     mut Vec<Value> out = Vec::new();
@@ -31,7 +31,7 @@ void main() {
         u64 price = item["price"].as_u64().unwrap_or(0);
         u64 count = item["count"].as_u64().unwrap_or(0);
 
-        println!("{name} {count} x {price} = {}", count * price);
+        println!("{name} {count} x {price} = {count * price}");
         total += count * price;
         if(count == 0) {
             out.push(Value::from(name));
@@ -42,5 +42,5 @@ void main() {
     summary.insert(String::from("shop"), Value::from(shop));
     summary.insert(String::from("total"), Value::from(total));
     summary.insert(String::from("out"), Value::Array(out));
-    println!("summary: {}", Value::Object(summary));
+    println!("summary: {Value::Object(summary)}");
 }

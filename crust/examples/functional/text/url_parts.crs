@@ -19,16 +19,16 @@ struct Url<'t> {
 void main() {
     parse("https://zetop@wordpedia.net:8443/dict/spleen?lang=ko&audio=1#top").map_or_else((String why) -> Vec::from([format!("error: {why}")]), all_parts)
         .into_iter()
-        .chain(["http://localhost/", "mailto:someone"].into_iter().map((&str text) -> format!("{text} -> {}", parse(text)
+        .chain(["http://localhost/", "mailto:someone"].into_iter().map((&str text) -> format!("{} -> {}", text, parse(text)
             .map_or_else((String why) -> format!("error: {why}"), (Url url) -> format!("host {}, port {}, path {}", url.host, url.port, url.path)))))
         .for_each((String line) -> println!("{line}"));
 }
 
 Vec<String> all_parts(Url url) {
-    String query = url.query.iter().map((&(&str, &str) p) -> format!("{}={}", p.0, p.1)).collect::<Vec<String>>().join(", ");
+    String query = url.query.iter().map((&(&str, &str) p) -> format!("{p.0}={p.1}")).collect::<Vec<String>>().join(", ");
 
-    return(Vec::from([format!("scheme: {}", url.scheme), format!("user: {}", url.user), format!("host: {}", url.host), format!("port: {}", url.port),
-        format!("path: {}", url.path), format!("query: {query}"), format!("fragment: {}", url.fragment)]));
+    return(Vec::from([format!("scheme: {url.scheme}"), format!("user: {url.user}"), format!("host: {url.host}"), format!("port: {url.port}"),
+        format!("path: {url.path}"), format!("query: {query}"), format!("fragment: {url.fragment}")]));
 }
 
 Result<Url<'t>, String> parse<'t>(&'t str text) {

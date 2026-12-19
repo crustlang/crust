@@ -28,7 +28,7 @@ void main() {
         askers.push(thread::spawn(() -> {
             &Settings settings = SETTINGS.get_or_init(make_settings);
 
-            return(format!("name={}, limit={}", settings.name, settings.limit));
+            return(format!("name={settings.name}, limit={settings.limit}"));
         }));
     }
 
@@ -38,7 +38,7 @@ void main() {
         require String line = asker.join() { seen.push(line); }
     }
     seen.dedup();
-    println!("{ASKERS} threads asked, the settings were made {} time", MADE.load(Ordering::SeqCst));
+    println!("{ASKERS} threads asked, the settings were made {MADE.load(Ordering::SeqCst)} time");
     println!("every thread saw: {}", seen.join(" / "));
 }
 

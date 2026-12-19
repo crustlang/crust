@@ -18,7 +18,7 @@ void main() {
     println!("2026-12-17 to 2027-03-01: {} days", day_number(&Date { year = 2027, month = 3, day = 1 }) - day_number(&today));
     println!("100 days after 2026-12-17: {}", shown(&from_day_number(day_number(&today) + 100)));
     for(i64 year in [2028, 2100]) {
-        println!("{year}-02-28 + 1 day: {}", shown(&from_day_number(day_number(&Date { year, month = 2, day = 28 }) + 1)));
+        println!("{}-02-28 + 1 day: {}", year, shown(&from_day_number(day_number(&Date { year, month = 2, day = 28 }) + 1)));
     }
     println!("days in 2028: {}", day_number(&Date { year = 2029, month = 1, day = 1 }) - day_number(&Date { year = 2028, month = 1, day = 1 }));
 }
@@ -51,5 +51,5 @@ Date from_day_number(i64 n) {
 }
 
 String shown(&Date d) {
-    return(format!("{:04}-{:02}-{:02}", d.year, d.month, d.day));
+    return(format!("{d.year:04}-{d.month:02}-{d.day:02}"));
 }

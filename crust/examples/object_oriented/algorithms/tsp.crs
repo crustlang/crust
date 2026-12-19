@@ -107,6 +107,6 @@ void main() {
     for((&str label, &dyn Planner planner) in [("best tour", &HeldKarp as &dyn Planner), ("nearest neighbour", &NearestNeighbour)]) {
         Tour tour = planner.plan(&map);
 
-        println!("{label} {}, length {}", map.show(&tour), map.length(&tour));
+        println!("{label} {map.show(&tour)}, length {map.length(&tour)}");
     }
 }

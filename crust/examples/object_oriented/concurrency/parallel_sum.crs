@@ -62,7 +62,7 @@ impl Job {
 
         for(Running one in running) {
             require (Part part, u128 sum) = one.finish() else { return(None); }
-            println!("part {}: {}..={} -> {sum}", part.number, part.first, part.last);
+            println!("part {part.number}: {part.first}..={part.last} -> {sum}");
             total += sum;
         }
 

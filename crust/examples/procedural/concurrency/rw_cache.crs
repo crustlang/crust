@@ -33,7 +33,7 @@ void main() {
         for(thread::JoinHandle<u32> reader in readers) { seen.push(reader.join().unwrap_or(0)); }
         reads += seen.len();
         if(seen.iter().all((&u32 version) -> *version == seen[0])) {
-            println!("round {round}: readers saw version {} x{}", seen[0], seen.len());
+            println!("round {round}: readers saw version {seen[0]} x{seen.len()}");
         } else {
             println!("round {round}: readers saw different versions");
         }
@@ -42,7 +42,7 @@ void main() {
             require mut std::sync::RwLockWriteGuard<Settings> settings = shared.write().ok() {
                 settings.version += 1;
                 settings.limit += 10;
-                println!("writer: version {}, limit {}", settings.version, settings.limit);
+                println!("writer: version {settings.version}, limit {settings.limit}");
                 writes += 1;
             }
         }

@@ -16,7 +16,7 @@ void main() {
         .flat_map((&str text) -> {
             String code = encode(text);
 
-            return([format!("{text} -> {code}"), format!("back: {}", decode(&code))]);
+            return([format!("{text} -> {code}"), format!("back: {decode(&code)}")]);
         })
         .chain(std::iter::once(format!("... --- ..--- -> {}", decode("... --- ..---"))))
         .for_each((String line) -> println!("{line}"));

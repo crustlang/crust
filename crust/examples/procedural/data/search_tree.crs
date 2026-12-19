@@ -29,12 +29,12 @@ void main() {
             at = nodes[at].left;
         }
         require usize top = stack.pop() else { break; }
-        order.push_str(&format!(" {}", nodes[top].value));
+        order.push_str(&format!(" {nodes[top].value}"));
         at = nodes[top].right;
     }
     println!("in order:{order}");
-    println!("height {}, smallest {}, largest {}", height(&nodes, 0), end_value(&nodes, true), end_value(&nodes, false));
-    for(i32 wanted in [35, 65]) { println!("has {wanted}: {}", (contains(&nodes, wanted) => "yes" else "no")); }
+    println!("height {height(&nodes, 0)}, smallest {end_value(&nodes, true)}, largest {end_value(&nodes, false)}");
+    for(i32 wanted in [35, 65]) { println!("has {}: {}", wanted, (contains(&nodes, wanted) => "yes" else "no")); }
 }
 
 void insert(&mut Vec<Node> nodes, i32 value) {

@@ -85,11 +85,11 @@ impl<Iterator<Item = u64> I> Show for I {
 }
 
 void main() {
-    println!("fibonacci: {}", Fibonacci::new().take(10).line());
+    println!("fibonacci: {Fibonacci::new().take(10).line()}");
     println!("even ones under 1000: {}", Fibonacci::new().take_while((&u64 v) -> *v < 1000).filter((&u64 v) -> *v % 2 == 0).line());
 
     Walk walk = Walk::through(Collatz::from(27), 27, 1000);
 
-    println!("collatz from 27: {} steps, highest {}", walk.steps, walk.highest);
+    println!("collatz from 27: {walk.steps} steps, highest {walk.highest}");
     require (u64 value, usize step) = walk.first_above { println!("first above 1000 in collatz 27: {value} at step {step}"); }
 }

@@ -10,10 +10,10 @@ void main() {
     String text = String::from("CRust keeps Rust's rules. It changes the look. Borrowed words never outlive their text.");
     Vec<&str> found = sentences(&text).collect();
 
-    println!("longest word: {}", longest_word(&text));
+    println!("longest word: {longest_word(&text)}");
     println!("first sentence: {}", found.first().copied().unwrap_or(""));
     println!("{} sentences, the shortest: {}", found.len(), found.iter().copied().min_by_key((&&str s) -> s.len()).unwrap_or(""));
-    println!("the text is still whole: {} bytes", text.len());
+    println!("the text is still whole: {text.len()} bytes");
 }
 
 // The longest word, without the dot after it; max_by_key keeps the last of equals, so the words go in backwards.

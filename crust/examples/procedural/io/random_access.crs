@@ -15,7 +15,7 @@ const usize NAME = 12;
 typedef u8 Record[16];
 
 std::io::Result<void> main() {
-    std::path::PathBuf path = std::env::temp_dir().join(format!("crust_records_procedural_{}.bin", std::process::id()));
+    std::path::PathBuf path = std::env::temp_dir().join(format!("crust_records_procedural_{std::process::id()}.bin"));
 
     with (mut File file = File::create(&path)?) {
         for((&str name, u32 score) in [("ana", 90), ("bo", 72), ("cy", 85), ("di", 64), ("eve", 99)]) { file.write_all(&packed(name, score))?; }
@@ -23,7 +23,7 @@ std::io::Result<void> main() {
 
     u64 length = fs::metadata(&path)?.len();
 
-    println!("file is {length} bytes, {} records", length / SIZE);
+    println!("file is {length} bytes, {length / SIZE} records");
     with (mut File file = OpenOptions::new().read(true).write(true).open(&path)?) {
         (String name, u32 score) = read_at(&mut file, 3)?;
 

@@ -64,7 +64,7 @@ void sell(&mut [Item] items, &str name, u32 amount) {
                 items[i].count -= amount;
                 println!("sold {amount} {name}");
             } else {
-                println!("not enough {name} ({} left)", items[i].count);
+                println!("not enough {name} ({items[i].count} left)");
             }
         }
         None => { println!("no {name}"); }

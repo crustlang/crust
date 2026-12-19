@@ -13,9 +13,9 @@ const (&str, u32) PEOPLE[4] = [("ann", 30), ("bob", 25), ("cid", 30), ("dan", 25
 void main() {
     (Vec<u32> numbers, usize inversions) = sorted(&NUMBERS, &(&u32 n) -> *n);
     (Vec<(&str, u32)> people, usize _) = sorted(&PEOPLE, &(&(&str, u32) person) -> person.1);
-    Vec<String> shown = people.iter().map((&(&str, u32) person) -> format!("{} {}", person.0, person.1)).collect();
+    Vec<String> shown = people.iter().map((&(&str, u32) person) -> format!("{person.0} {person.1}")).collect();
 
-    println!("{} -> {}", joined(&NUMBERS), joined(&numbers));
+    println!("{joined(&NUMBERS)} -> {joined(&numbers)}");
     println!("pairs out of order: {inversions}");
     println!("by age, ties keep their order: {}", shown.join(", "));
 }

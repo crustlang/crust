@@ -41,7 +41,7 @@ void main() {
         }
     }
     for(usize town in 1..TOWNS) {
-        println!("to {}: {} via {}", NAMES[town], distance[town], path_to(&previous, town));
+        println!("to {NAMES[town]}: {distance[town]} via {path_to(&previous, town)}");
     }
 }
 

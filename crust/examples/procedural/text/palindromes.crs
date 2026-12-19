@@ -8,10 +8,10 @@
 
 void main() {
     for(&str sentence in ["A man, a plan, a canal: Panama!", "Never odd or even.", "Hello, world"]) {
-        println!("\"{sentence}\" is {}", (is_palindrome(sentence) => "a palindrome" else "not"));
+        println!("\"{}\" is {}", sentence, (is_palindrome(sentence) => "a palindrome" else "not"));
     }
     for(&str word in ["bananas", "forgeeksskeegfor", "abc"]) {
-        println!("longest in \"{word}\": {}", longest(word));
+        println!("longest in \"{word}\": {longest(word)}");
     }
 }
 

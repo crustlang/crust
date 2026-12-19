@@ -95,7 +95,7 @@ void main() {
     Vec<String> all = Arrangement::of(&[1, 2, 3]).all().map((Arrangement a) -> a.joined("")).collect();
 
     println!("all of 1 2 3: {}", all.join(" "));
-    println!("permutation 16 of 1 2 3 4, counted from 0: {}", Arrangement::kth(&[1, 2, 3, 4], 16));
+    println!("permutation 16 of 1 2 3 4, counted from 0: {Arrangement::kth(&[1, 2, 3, 4], 16)}");
     require Arrangement stepped = Arrangement::of(&[1, 2, 3, 4]).all().nth(16) else { return; }
     println!("16 steps of next from 1 2 3 4: {stepped}");
 }

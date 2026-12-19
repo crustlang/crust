@@ -35,7 +35,7 @@ impl Item {
 
 impl fmt::Display for Item {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        return(write!(f, "{} {} x {} = {}", self.name, self.count, self.price, self.worth()));
+        return(write!(f, "{self.name} {self.count} x {self.price} = {self.worth()}"));
     }
 }
 
@@ -61,7 +61,7 @@ impl Inventory {
                 item.count -= amount;
                 println!("sold {amount} {name}");
             }
-            Some(&mut Item item) => { println!("not enough {name} ({} left)", item.count); }
+            Some(&mut Item item) => { println!("not enough {name} ({item.count} left)"); }
             None => { println!("no {name}"); }
         }
     }

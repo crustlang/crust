@@ -7,9 +7,9 @@
 // 종류들에 대해 fold 하고, fold 마다 금액을 따라가는 scan 이다. 욕심쟁이 방법은 재귀다.
 
 void main() {
-    println!("1260 won: {}", shown(&fewest(&[10, 50, 100, 500], 1260)));
-    println!("ways to make 100 won from 10, 50, 100: {}", ways(&[10, 50, 100], 100));
-    println!("coins 1, 3, 4 for 6: greedy {}, best {}", shown(&greedy(&[1, 3, 4], 6)), shown(&fewest(&[1, 3, 4], 6)));
+    println!("1260 won: {shown(&fewest(&[10, 50, 100, 500], 1260))}");
+    println!("ways to make 100 won from 10, 50, 100: {ways(&[10, 50, 100], 100)}");
+    println!("coins 1, 3, 4 for 6: greedy {shown(&greedy(&[1, 3, 4], 6))}, best {shown(&fewest(&[1, 3, 4], 6))}");
 }
 
 // The fewest coins for the amount, largest first; empty when it cannot be made.

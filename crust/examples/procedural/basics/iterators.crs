@@ -67,6 +67,6 @@ void main() {
     }
     println!("collatz from 27: {steps} steps, highest {highest}");
     require (usize at, u64 value) = (Collatz { value = 27, done = false }).enumerate().find((&(usize, u64) pair) -> pair.1 > 1000) {
-        println!("first above 1000 in collatz 27: {value} at step {}", at + 1);
+        println!("first above 1000 in collatz 27: {value} at step {at + 1}");
     }
 }

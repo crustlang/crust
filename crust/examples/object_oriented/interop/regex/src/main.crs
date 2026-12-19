@@ -43,7 +43,7 @@ impl Entry {
     }
 
     String date(&self) {
-        return(format!("{}.{}.{}", self.day, self.month, self.year));
+        return(format!("{self.day}.{self.month}.{self.year}"));
     }
 }
 
@@ -65,10 +65,10 @@ impl Ledger {
     }
 
     void report(&self) {
-        println!("{} lines match", self.entries.len());
+        println!("{self.entries.len()} lines match");
         println!("dates: {}", self.entries.iter().map(Entry::date).collect::<Vec<String>>().join(" "));
         println!("emails at example.com: {}", self.names_at("example.com").join(", "));
-        println!("paid {}, refund {}", self.sum(true), self.sum(false));
+        println!("paid {self.sum(true)}, refund {self.sum(false)}");
     }
 }
 

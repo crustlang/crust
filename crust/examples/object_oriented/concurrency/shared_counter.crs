@@ -47,6 +47,6 @@ void main() {
         }
     });
 
-    println!("{THREADS} threads added {} numbers", counter.adds());
-    println!("total {}", counter.total());
+    println!("{THREADS} threads added {counter.adds()} numbers");
+    println!("total {counter.total()}");
 }

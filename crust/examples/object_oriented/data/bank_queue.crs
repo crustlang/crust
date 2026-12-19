@@ -35,7 +35,7 @@ struct Visit {
 
 impl fmt::Display for Visit {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        return(write!(f, "{}: teller {}, {}-{}, waited {}", self.name, self.teller + 1, self.start, self.end, self.waited));
+        return(write!(f, "{self.name}: teller {self.teller + 1}, {self.start}-{self.end}, waited {self.waited}"));
     }
 }
 
@@ -66,7 +66,7 @@ impl Branch {
         u32 longest = self.visits.iter().map((&Visit v) -> v.waited).max().unwrap_or(0);
         u32 done = self.tellers.iter().map((&Teller t) -> t.free_at).max().unwrap_or(0);
 
-        return(format!("average wait {:.2}, longest {longest}, all done at {done}", total as f64 / self.visits.len() as f64));
+        return(format!("average wait {:.2}, longest {}, all done at {}", total as f64 / self.visits.len() as f64, longest, done));
     }
 }
 
@@ -76,5 +76,5 @@ void main() {
     for((&str name, u32 arrives, u32 needs) in [("Ann", 0, 5), ("Bob", 1, 3), ("Cid", 2, 4), ("Dee", 6, 2), ("Eve", 7, 6), ("Fay", 8, 1)]) {
         println!("{}", branch.serve(Customer { name, arrives, needs }));
     }
-    println!("{}", branch.summary());
+    println!("{branch.summary()}");
 }

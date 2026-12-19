@@ -58,22 +58,22 @@ impl LineLog {
 
 impl Drop for LineLog {
     void drop(&mut self) {
-        if(fs::remove_file(&self.path).is_err()) { eprintln!("could not remove {}", self.path.display()); }
+        if(fs::remove_file(&self.path).is_err()) { eprintln!("could not remove {self.path.display()}"); }
     }
 }
 
 std::io::Result<void> main() {
-    PathBuf path = std::env::temp_dir().join(format!("crust_buffered_object_{}.txt", std::process::id()));
+    PathBuf path = std::env::temp_dir().join(format!("crust_buffered_object_{std::process::id()}.txt"));
 
     with (LineLog log = LineLog::at(path.clone())) {
-        u64 bytes = log.write_all((1..=1000).map((u64 n) -> format!("line {n}: {}", n * n)))?;
+        u64 bytes = log.write_all((1..=1000).map((u64 n) -> format!("line {n}: {n * n}")))?;
         mut Squares squares = Squares::default();
 
         println!("wrote 1000 lines, {bytes} bytes");
         log.scan(&mut squares)?;
-        println!("read {} lines", squares.count);
-        println!("{} squares end in 25", squares.ending);
-        println!("last: {}", squares.last);
+        println!("read {squares.count} lines");
+        println!("{squares.ending} squares end in 25");
+        println!("last: {squares.last}");
     }
     println!("file gone: {}", !path.exists());
 

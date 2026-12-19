@@ -19,16 +19,16 @@ const Line ORDER[3] = [
 
 void main() {
     ORDER.iter().for_each((&Line line) ->
-        println!("{} {} x {} = {}", line.name, line.count, shown(line.cents), shown(cost(line))));
+        println!("{line.name} {line.count} x {shown(line.cents)} = {shown(cost(line))}"));
 
     i128 subtotal = ORDER.iter().map(cost).sum();
     i128 tax = percent(subtotal, 10);
     i128 total = subtotal + tax;
     Vec<String> parts = split(total, 3).map(shown).collect();
 
-    println!("subtotal {}", shown(subtotal));
-    println!("tax 10% {}", shown(tax));
-    println!("total {}", shown(total));
+    println!("subtotal {shown(subtotal)}");
+    println!("tax 10% {shown(tax)}");
+    println!("total {shown(total)}");
     println!("split 3 ways: {}", parts.join(" "));
 }
 
@@ -51,5 +51,5 @@ impl Iterator<Item = i128> split(i128 cents, i128 parts) {
 // 1234 cents is shown as 12.34.
 // 1234 센트는 12.34 로 보인다.
 String shown(i128 cents) {
-    return(format!("{}.{:02}", cents / 100, cents % 100));
+    return(format!("{cents / 100}.{cents % 100:02}"));
 }

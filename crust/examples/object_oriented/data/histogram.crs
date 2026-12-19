@@ -48,7 +48,7 @@ impl Histogram {
     String label(&self, usize bin) {
         u32 low = bin as u32 * self.width;
 
-        return(format!("{:>2}-{:>2}", low, low + self.width - 1));
+        return(format!("{low:>2}-{low + self.width - 1:>2}"));
     }
 }
 

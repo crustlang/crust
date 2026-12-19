@@ -13,10 +13,10 @@ void main() {
     Fraction c = reduced((-2, 6));
     (&str, Fraction fn(Fraction, Fraction)) operations[4] = [("+", add), ("-", sub), ("*", mul), ("/", div)];
 
-    println!("a = {}, b = {}, c = {}", shown(a), shown(b), shown(c));
-    operations.into_iter().for_each(((&str sign, Fraction fn(Fraction, Fraction) op)) -> println!("a {sign} b = {}", shown(op(a, b))));
+    println!("a = {shown(a)}, b = {shown(b)}, c = {shown(c)}");
+    operations.into_iter().for_each(((&str sign, Fraction fn(Fraction, Fraction) op)) -> println!("a {sign} b = {shown(op(a, b))}"));
     println!("1/2 + 1/3 + 1/6 = {}", shown([(1, 2), (1, 3), (1, 6)].into_iter().fold((0, 1), add)));
-    println!("c < a: {}", c.0 * a.1 < a.0 * c.1);
+    println!("c < a: {c.0 * a.1 < a.0 * c.1}");
 }
 
 i64 gcd(i64 a, i64 b) {
@@ -46,5 +46,5 @@ Fraction div(Fraction a, Fraction b) {
 }
 
 String shown(Fraction f) {
-    return((f.1 == 1 => f.0.to_string() else format!("{}/{}", f.0, f.1)));
+    return((f.1 == 1 => f.0.to_string() else format!("{f.0}/{f.1}")));
 }

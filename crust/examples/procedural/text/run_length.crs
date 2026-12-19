@@ -11,8 +11,8 @@ void main() {
         String packed = pack(text);
 
         switch(unpack(&packed)) {
-            Some(String back) => { println!("{} -> {} -> {}", shown(text), shown(&packed), shown(&back)); }
-            None => { println!("{} -> {} -> broken", shown(text), shown(&packed)); }
+            Some(String back) => { println!("{shown(text)} -> {shown(&packed)} -> {shown(&back)}"); }
+            None => { println!("{shown(text)} -> {shown(&packed)} -> broken"); }
         }
     }
     switch(unpack("3a2")) {

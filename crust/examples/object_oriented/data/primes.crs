@@ -81,7 +81,7 @@ void main() {
     Sieve sieve = Sieve::up_to(50);
 
     println!("below 50: {}", sieve.primes().map((usize n) -> n.to_string()).collect::<Vec<String>>().join(" "));
-    println!("{} primes below 50", sieve.primes().count());
-    for(u64 n in [360, 91, 97]) { println!("{n} = {}", Factors::of(n)); }
-    println!("twins: {}", sieve.twins().iter().map((&(usize, usize) t) -> format!("({},{})", t.0, t.1)).collect::<Vec<String>>().join(" "));
+    println!("{sieve.primes().count()} primes below 50");
+    for(u64 n in [360, 91, 97]) { println!("{n} = {Factors::of(n)}"); }
+    println!("twins: {}", sieve.twins().iter().map((&(usize, usize) t) -> format!("({t.0},{t.1})")).collect::<Vec<String>>().join(" "));
 }

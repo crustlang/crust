@@ -11,12 +11,12 @@ use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::PathBuf;
 
 std::io::Result<void> main() {
-    PathBuf path = std::env::temp_dir().join(format!("crust_buffered_procedural_{}.txt", std::process::id()));
+    PathBuf path = std::env::temp_dir().join(format!("crust_buffered_procedural_{std::process::id()}.txt"));
     with (mut BufWriter<File> out = BufWriter::new(File::create(&path)?)) {
-        for(u64 n in 1..=1000) { writeln!(out, "line {n}: {}", n * n)?; }
+        for(u64 n in 1..=1000) { writeln!(out, "line {n}: {n * n}")?; }
         out.flush()?;
     }
-    println!("wrote 1000 lines, {} bytes", fs::metadata(&path)?.len());
+    println!("wrote 1000 lines, {fs::metadata(&path)?.len()} bytes");
 
     mut usize count = 0;
     mut usize ending = 0;

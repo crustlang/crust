@@ -9,13 +9,13 @@ void main() {
     Vec<Vec<i32>> lists = Vec::from([Vec::new(), Vec::from([7]), Vec::from([3, 4]), Vec::from([1, 2, 3, 4, 5])]);
 
     for(&Vec<i32> list in lists.iter()) {
-        println!("{list:?} -> {}", describe(list));
+        println!("{list:?} -> {describe(list)}");
     }
 
-    println!("sum of {:?} = {}", lists[3], sum(&lists[3]));
+    println!("sum of {lists[3]:?} = {sum(&lists[3])}");
 
     for(&[i32] list in [&[9, 7, 4][..], &[9, 7, 8][..]]) {
-        println!("{list:?} falls: {}", falls(list));
+        println!("{list:?} falls: {falls(list)}");
     }
 }
 
@@ -26,7 +26,7 @@ String describe(&[i32] xs) {
         [] => String::from("empty"),
         [&auto one] => format!("just {one}"),
         [&auto a, &auto b] => format!("pair {a} and {b}"),
-        [&auto first, &auto middle @ .., &auto last] => format!("from {first} to {last}, {} between", middle.len()),
+        [&auto first, &auto middle @ .., &auto last] => format!("from {first} to {last}, {middle.len()} between"),
     };
 
     return(found);

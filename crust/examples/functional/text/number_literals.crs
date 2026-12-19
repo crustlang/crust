@@ -9,7 +9,7 @@ const (&str, u32) PREFIXES[3] = [("0x", 16), ("0b", 2), ("0o", 8)];
 
 void main() {
     ["42", "-17", "0x1F", "0b1010_1010", "0o755", "1_000_000", "0x", "12a", "0b102"].into_iter()
-        .map((&str text) -> format!("{text} = {}", read(text).map_or_else((String why) -> format!("error: {why}"), (i64 v) -> v.to_string())))
+        .map((&str text) -> format!("{} = {}", text, read(text).map_or_else((String why) -> format!("error: {why}"), (i64 v) -> v.to_string())))
         .for_each((String line) -> println!("{line}"));
 }
 

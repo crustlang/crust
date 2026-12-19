@@ -19,7 +19,7 @@ void main() {
     ];
 
     asks.into_iter()
-        .map(((&str label, &str program, &[&str] args, String fn(String) read)) -> format!("{label}{}", run(program, args, WORDS).map_or_else(why, read)))
+        .map(((&str label, &str program, &[&str] args, String fn(String) read)) -> format!("{label}{run(program, args, WORDS).map_or_else(why, read)}"))
         .for_each((String line) -> println!("{line}"));
 }
 
@@ -35,7 +35,7 @@ String joined(String text) {
 }
 
 String counted(String text) {
-    return(format!("{} lines", text.trim()));
+    return(format!("{text.trim()} lines"));
 }
 
 String why(std::io::Error e) {

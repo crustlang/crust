@@ -33,5 +33,5 @@ void main() {
         println!("{at:04x}: {hex:<23}  {text}");
         at = end;
     }
-    println!("{} bytes, {hidden} not printable", data.len());
+    println!("{data.len()} bytes, {hidden} not printable");
 }

@@ -11,7 +11,7 @@ void main() {
 
     for(i32 n in [5, 3, 8, 1, 9, 2]) { push(&mut heap, n); }
     println!("pushed 5 3 8 1 9 2");
-    println!("smallest: {}", heap[0]);
+    println!("smallest: {heap[0]}");
 
     mut String order = String::new();
 

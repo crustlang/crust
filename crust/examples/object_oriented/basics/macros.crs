@@ -47,9 +47,9 @@ impl Drawing {
 
     void report(&self) {
         for(&Box<dyn Shape> s in self.shapes.iter()) {
-            println!("{}: area {:.2}", s.label(), s.area());
+            println!("{s.label()}: area {s.area():.2}");
         }
-        println!("total area {:.2}", self.total());
+        println!("total area {self.total():.2}");
     }
 }
 

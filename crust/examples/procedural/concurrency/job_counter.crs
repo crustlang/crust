@@ -39,6 +39,6 @@ void main() {
         if(!done[job].load(Ordering::Relaxed)) { all = false; }
     }
     println!("{JOBS} jobs on {THREADS} threads");
-    println!("sum of squares {}", sum.load(Ordering::Relaxed));
+    println!("sum of squares {sum.load(Ordering::Relaxed)}");
     println!("every job done once: {all}");
 }

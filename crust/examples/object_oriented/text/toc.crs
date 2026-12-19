@@ -60,7 +60,7 @@ impl fmt::Display for Contents {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
         for(&Heading heading in self.headings.iter()) { writeln!(f, "{heading}")?; }
 
-        return(write!(f, "{} headings, {} inside code skipped", self.headings.len(), self.skipped));
+        return(write!(f, "{self.headings.len()} headings, {self.skipped} inside code skipped"));
     }
 }
 

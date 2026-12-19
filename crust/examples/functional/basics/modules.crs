@@ -15,7 +15,7 @@ mod money {
     }
 
     String grouped(u64 n) {
-        return(((n < 1000) => n.to_string() else format!("{},{:03}", grouped(n / 1000), n % 1000)));
+        return(((n < 1000) => n.to_string() else format!("{grouped(n / 1000)},{n % 1000:03}")));
     }
 }
 
@@ -45,7 +45,7 @@ void main() {
     u64 sub = subtotal(&LINES);
 
     LINES.iter()
-        .map((&cart::Line line) -> format!("{} x{} = {}", line.0, line.1, won(cost(line))))
-        .chain([format!("subtotal {}", won(sub)), format!("tax {}", won(tax_of(sub))), format!("total {}", won(sub + tax_of(sub)))])
+        .map((&cart::Line line) -> format!("{line.0} x{line.1} = {won(cost(line))}"))
+        .chain([format!("subtotal {won(sub)}"), format!("tax {won(tax_of(sub))}"), format!("total {won(sub + tax_of(sub))}")])
         .for_each((String line) -> println!("{line}"));
 }

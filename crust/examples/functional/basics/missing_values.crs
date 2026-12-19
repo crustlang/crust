@@ -25,7 +25,7 @@ void main() {
     ];
 
     ["ana", "bo", "cy", "di", "eve"].into_iter()
-        .map((&str name) -> format!("{name}: {}", where_lives(&users, name).map_or_else((String why) -> why, (String place) -> place)))
+        .map((&str name) -> format!("{}: {}", name, where_lives(&users, name).map_or_else((String why) -> why, (String place) -> place)))
         .for_each((String line) -> println!("{line}"));
 }
 
@@ -34,6 +34,6 @@ Result<String, String> where_lives(&[User] users, &str name) {
         .and_then((&User u) -> u.address.as_ref().ok_or(String::from("no address")))
         .and_then((&Address a) -> a.city.map((&str city) -> (city, a)).ok_or(String::from("no city in the address")))
         .and_then(((&str city, &Address a)) -> a.postcode.parse::<u32>()
-            .map((u32 _) -> format!("{city}, postcode {}", a.postcode))
-            .map_err((std::num::ParseIntError _) -> format!("bad postcode \"{}\"", a.postcode))));
+            .map((u32 _) -> format!("{city}, postcode {a.postcode}"))
+            .map_err((std::num::ParseIntError _) -> format!("bad postcode \"{a.postcode}\""))));
 }

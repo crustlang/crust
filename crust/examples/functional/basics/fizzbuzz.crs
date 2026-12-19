@@ -10,7 +10,7 @@ const (u32, &str) RULES[3] = [(3, "Fizz"), (5, "Buzz"), (7, "Bazz")];
 
 void main() {
     println!("{}", (1..=15).map(classic).collect::<Vec<String>>().join(" "));
-    println!("with 7 as Bazz: {}", [21, 35, 105].into_iter().map((u32 n) -> format!("{n} {}", said(n, &RULES))).collect::<Vec<String>>().join(", "));
+    println!("with 7 as Bazz: {}", [21, 35, 105].into_iter().map((u32 n) -> format!("{n} {said(n, &RULES)}")).collect::<Vec<String>>().join(", "));
 }
 
 String classic(u32 n) {

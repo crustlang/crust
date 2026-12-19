@@ -40,6 +40,6 @@ void main() {
         }));
     }
     for((usize worker, thread::JoinHandle<u32> handle) in workers.into_iter().enumerate()) {
-        require u32 sum = handle.join() { println!("worker {worker} read part {}: {sum}", (worker + 1) % WORKERS); }
+        require u32 sum = handle.join() { println!("worker {worker} read part {(worker + 1) % WORKERS}: {sum}"); }
     }
 }

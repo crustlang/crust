@@ -14,15 +14,15 @@ typedef (i64, i64) Point;
 const Point POINTS[9] = [(2, 2), (0, 0), (4, 4), (1, 3), (4, 0), (3, 1), (0, 4), (2, 0), (5, 2)];
 
 void main() {
-    println!("points: {}", shown(&POINTS));
+    println!("points: {shown(&POINTS)}");
 
     Vec<Point> hull = convex_hull(&POINTS);
 
-    println!("hull, counterclockwise: {}", shown(&hull));
+    println!("hull, counterclockwise: {shown(&hull)}");
 
     i64 twice = twice_area(&hull);
 
-    println!("twice the area: {twice}, so the area is {}", twice / 2);
+    println!("twice the area: {twice}, so the area is {twice / 2}");
 }
 
 // Positive when o -> a -> b turns left, zero when the three are on one line.
@@ -76,7 +76,7 @@ String shown(&[Point] points) {
 
     for(usize i in 0..points.len()) {
         if(i > 0) { out.push(' '); }
-        out.push_str(&format!("({}, {})", points[i].0, points[i].1));
+        out.push_str(&format!("({points[i].0}, {points[i].1})"));
     }
 
     return(out);

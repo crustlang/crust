@@ -36,7 +36,7 @@ impl EchoServer {
         mut usize count = 0;
 
         for(std::io::Result<String> line in BufReader::new(stream).lines()) {
-            writeln!(out, "{}", line?.to_uppercase())?;
+            writeln!(out, "{line?.to_uppercase()}")?;
             count += 1;
         }
 
@@ -76,7 +76,7 @@ impl Client {
 std::io::Result<void> main() {
     Running server = EchoServer::bind()?.start()?;
     with (mut Client client = Client::connect(server.address)?) {
-        for(&str word in ["hello", "crust", "bye"]) { println!("sent {word}, got {}", client.ask(word)?); }
+        for(&str word in ["hello", "crust", "bye"]) { println!("sent {word}, got {client.ask(word)?}"); }
     }
     switch(server.finish()) {
         Some(usize count) => { println!("server answered {count} lines"); }

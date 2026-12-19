@@ -10,11 +10,11 @@ void main() {
     Vec<u32> table = (0..256).map((u32 n) -> (0..8).fold(n, (u32 c, i32 _) -> ((c & 1) == 1 => 0xEDB88320 ^ (c >> 1) else c >> 1))).collect();
 
     ["", "123456789", "hello crust"].into_iter()
-        .for_each((&str text) -> println!("\"{text}\": crc32 {:08x}, adler32 {:08x}", crc32(&table, text.as_bytes()), adler32(text.as_bytes())));
+        .for_each((&str text) -> println!("\"{text}\": crc32 {crc32(&table, text.as_bytes()):08x}, adler32 {adler32(text.as_bytes()):08x}"));
 
     Vec<u8> changed = b"hello crust".iter().enumerate().map(((usize i, &u8 b)) -> (i == 0 => b ^ 1 else *b)).collect();
 
-    println!("one bit changed: crc32 {:08x}", crc32(&table, &changed));
+    println!("one bit changed: crc32 {crc32(&table, &changed):08x}");
 }
 
 u32 crc32(&[u32] table, &[u8] bytes) {

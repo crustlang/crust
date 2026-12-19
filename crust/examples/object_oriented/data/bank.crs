@@ -87,6 +87,6 @@ void main() {
             Err(Refused why) => { println!("{from} -> {to} {amount}: refused, {why}"); }
         }
     }
-    println!("balances: {}", bank.balances());
-    println!("total {} (was {before})", bank.total());
+    println!("balances: {bank.balances()}");
+    println!("total {bank.total()} (was {before})");
 }

@@ -47,7 +47,7 @@ void main() {
     }
 
     for(usize i in 0..LIMITS.len()) {
-        println!("primes below {}: {}", LIMITS[i], counts[i]);
+        println!("primes below {LIMITS[i]}: {counts[i]}");
     }
 }
 

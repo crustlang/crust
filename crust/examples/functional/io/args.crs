@@ -15,7 +15,7 @@ void main() {
     Vec<&str> words = args.iter().map(String::as_str).collect();
     Options options = read(defaults(), &words);
 
-    println!("name {}, times {}, shout {}", options.name, options.times, options.shout);
+    println!("name {options.name}, times {options.times}, shout {options.shout}");
     greetings(&options).iter().for_each((auto line) -> println!("{line}"));
 }
 
@@ -36,7 +36,7 @@ Options read(Options options, &[&str] args) {
 }
 
 Vec<String> greetings(&Options options) {
-    String line = format!("hello, {}", options.name);
+    String line = format!("hello, {options.name}");
     String said = choose(options.shout) {
         true => line.to_uppercase(),
         false => line,

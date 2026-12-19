@@ -34,7 +34,7 @@ void main() {
     mut usize total = 0;
 
     for(usize id in 0..WORKERS) {
-        println!("{}..{}: {} primes", id * CHUNK + 1, (id + 1) * CHUNK, counts[id]);
+        println!("{id * CHUNK + 1}..{(id + 1) * CHUNK}: {counts[id]} primes");
         total += counts[id];
     }
 

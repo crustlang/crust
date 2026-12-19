@@ -17,7 +17,7 @@ void main() {
     show("a", &a);
     show("a transposed", &transposed(&a));
     show("a times its transpose", &times(&a, &transposed(&a)));
-    println!("rotate (0, 1) by 90 = ({}, {})", moved[0][0], moved[1][0]);
+    println!("rotate (0, 1) by 90 = ({moved[0][0]}, {moved[1][0]})");
     println!("rotated four times is the identity: {}", (power == identity(2) => "yes" else "no"));
 }
 

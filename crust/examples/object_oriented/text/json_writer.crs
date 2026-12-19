@@ -133,6 +133,6 @@ void main() {
         mut JsonWriter w = JsonWriter::new(width);
 
         project.write_json(&mut w);
-        println!("{}", w.out);
+        println!("{w.out}");
     }
 }

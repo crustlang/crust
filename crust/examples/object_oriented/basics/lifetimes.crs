@@ -59,8 +59,8 @@ void main() {
         if(count == 0 || sentence.len() < shortest.len()) { shortest = sentence; }
         count += 1;
     }
-    println!("longest word: {}", text.longest_word());
+    println!("longest word: {text.longest_word()}");
     println!("first sentence: {}", text.sentences().next().unwrap_or(""));
     println!("{count} sentences, the shortest: {shortest}");
-    println!("the text is still whole: {} bytes", owned.len());
+    println!("the text is still whole: {owned.len()} bytes");
 }

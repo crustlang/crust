@@ -16,7 +16,7 @@ const &str SCALES[3] = ["", "thousand", "million"];
 
 void main() {
     for(u32 number in [0, 7, 13, 42, 100, 115, 1234, 90017, 1000000, 2026001]) {
-        println!("{number}: {}", words(number));
+        println!("{number}: {words(number)}");
     }
 }
 
@@ -33,7 +33,7 @@ String words(u32 number) {
         if(group > 0) {
             String said = under_thousand(group);
 
-            parts.insert(0, (SCALES[scale].is_empty() => said else format!("{said} {}", SCALES[scale])));
+            parts.insert(0, (SCALES[scale].is_empty() => said else format!("{said} {SCALES[scale]}")));
         }
         left /= 1000;
         scale += 1;
@@ -55,7 +55,7 @@ String under_thousand(u32 number) {
     } else if(rest >= 20) {
         &str tens = TENS[(rest / 10) as usize];
 
-        parts.push((rest % 10 == 0 => tens.to_string() else format!("{tens}-{}", SMALL[(rest % 10) as usize])));
+        parts.push((rest % 10 == 0 => tens.to_string() else format!("{}-{}", tens, SMALL[(rest % 10) as usize])));
     }
 
     return(parts.join(" "));

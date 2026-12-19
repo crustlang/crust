@@ -36,10 +36,10 @@ impl Measure for i32 {
 void main() {
     Vec<Shape> shapes = Vec::from([Shape::Circle(1.0), Shape::Square(2.0), Shape::Rect(2.0, 3.0)]);
 
-    shapes.iter().for_each((&Shape shape) -> println!("{}: {:.2}", name(shape), shape.measure()));
-    println!("largest: {}", name(largest(&shapes)));
-    println!("total: {:.2}", total(&shapes));
-    println!("largest number: {}", largest(&[5, 3, 9, 1]));
+    shapes.iter().for_each((&Shape shape) -> println!("{name(shape)}: {shape.measure():.2}"));
+    println!("largest: {name(largest(&shapes))}");
+    println!("total: {total(&shapes):.2}");
+    println!("largest number: {largest(&[5, 3, 9, 1])}");
 }
 
 String name(&Shape shape) {

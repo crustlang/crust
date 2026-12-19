@@ -36,9 +36,9 @@ Result<String, String> where_lives(&str name) {
     require &User user = find_user(name) else { return(Err(String::from("no such user"))); }
     require &Address address = user.address.as_ref() else { return(Err(String::from("no address"))); }
     require &str city = address.city else { return(Err(String::from("no city in the address"))); }
-    require u32 _ = address.postcode.parse::<u32>().ok() else { return(Err(format!("bad postcode \"{}\"", address.postcode))); }
+    require u32 _ = address.postcode.parse::<u32>().ok() else { return(Err(format!("bad postcode \"{address.postcode}\""))); }
 
-    return(Ok(format!("{city}, postcode {}", address.postcode)));
+    return(Ok(format!("{city}, postcode {address.postcode}")));
 }
 
 Option<&'static User> find_user(&str name) {

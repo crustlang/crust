@@ -25,7 +25,7 @@ void main() {
     Config config = parse(SOURCE);
 
     for(&Pair pair in config.pairs.iter()) {
-        println!("{} = {}", pair.key, pair.value);
+        println!("{pair.key} = {pair.value}");
     }
 
     for(&&str line in config.skipped.iter()) {

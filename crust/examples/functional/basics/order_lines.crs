@@ -18,16 +18,16 @@ void main() {
     Vec<Result<Line, String>> checked = LINES.iter().map((&&'static str line) -> checked(line)).collect();
 
     checked.iter().enumerate().for_each(((usize i, &Result<Line, String> result)) -> println!("line {}: {}", i + 1,
-        result.as_ref().map_or_else((&String why) -> why.clone(), (&Line l) -> format!("{} {} at {} = {}", l.count, l.item, l.price, l.count * l.price))));
+        result.as_ref().map_or_else((&String why) -> why.clone(), (&Line l) -> format!("{l.count} {l.item} at {l.price} = {l.count * l.price}"))));
     println!("total {}", checked.iter().flatten().map((&Line l) -> l.count * l.price).sum::<u32>());
 }
 
 Result<Line, String> checked(&'static str line) {
     Vec<&str> fields = line.split_whitespace().collect();
 
-    return((fields.len() == 3).then_some(&fields).ok_or(format!("needs 3 fields, got {}", fields.len()))
-        .and_then((&Vec<&str> f) -> (f[1] in ["apple", "pear", "kiwi", "melon"]).then_some(f).ok_or(format!("unknown item \"{}\"", f[1])))
-        .and_then((&Vec<&str> f) -> f[0].parse::<u32>().map((u32 count) -> (count, f)).map_err((std::num::ParseIntError e) -> format!("count \"{}\" is not a number ({e})", f[0])))
+    return((fields.len() == 3).then_some(&fields).ok_or(format!("needs 3 fields, got {fields.len()}"))
+        .and_then((&Vec<&str> f) -> (f[1] in ["apple", "pear", "kiwi", "melon"]).then_some(f).ok_or(format!("unknown item \"{f[1]}\"")))
+        .and_then((&Vec<&str> f) -> f[0].parse::<u32>().map((u32 count) -> (count, f)).map_err((std::num::ParseIntError e) -> format!("count \"{f[0]}\" is not a number ({e})")))
         .and_then(((u32 count, &Vec<&str> f)) -> f[2].parse::<u32>().ok().filter((&u32 p) -> *p > 0).map((u32 price) -> Line { count, item = f[1], price })
-            .ok_or(format!("{} needs a price above 0", f[1]))));
+            .ok_or(format!("{f[1]} needs a price above 0"))));
 }

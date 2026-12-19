@@ -71,12 +71,12 @@ u64 checksum(mut impl Hasher hasher, &[u8] bytes) {
 
 void main() {
     for(&str text in ["", "123456789", "hello crust"]) {
-        println!("\"{text}\": crc32 {:08x}, adler32 {:08x}", checksum(Crc32::new(), text.as_bytes()), checksum(Adler32::new(), text.as_bytes()));
+        println!("\"{text}\": crc32 {checksum(Crc32::new(), text.as_bytes()):08x}, adler32 {checksum(Adler32::new(), text.as_bytes()):08x}");
     }
 
     mut Crc32 crc = Crc32::new();
 
     crc.write(&[b'h' ^ 1]);
     crc.write(b"ello crust");
-    println!("one bit changed: crc32 {:08x}", crc.finish());
+    println!("one bit changed: crc32 {crc.finish():08x}");
 }

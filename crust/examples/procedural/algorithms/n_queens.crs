@@ -17,7 +17,7 @@ void main() {
     for(usize n in 1..=MAX) {
         mut Queens queens = {0};
 
-        counts.push_str(&format!(" {}", place(&mut queens, n, 0, false)));
+        counts.push_str(&format!(" {place(&mut queens, n, 0, false)}"));
     }
     println!("solutions for n = 1..{MAX}:{counts}");
 

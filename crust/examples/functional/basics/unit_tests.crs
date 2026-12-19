@@ -13,8 +13,8 @@ const (u32, &str) TABLE[13] = [
 ];
 
 void main() {
-    [4, 9, 1994, 2026].into_iter().for_each((u32 n) -> println!("{n} = {}", to_roman(n)));
-    ["MCMXCIV", "MMXXVI", "IIII"].iter().for_each((&&str text) -> println!("{}", read_line(text)));
+    [4, 9, 1994, 2026].into_iter().for_each((u32 n) -> println!("{n} = {to_roman(n)}"));
+    ["MCMXCIV", "MMXXVI", "IIII"].iter().for_each((&&str text) -> println!("{read_line(text)}"));
 }
 
 String read_line(&str text) {
@@ -30,7 +30,7 @@ String to_roman(u32 number) {
 String written(u32 left, &[(u32, &str)] table) {
     return(choose(table) {
         [] => String::new(),
-        [(&auto value, &auto symbol), ..] if left >= *value => format!("{symbol}{}", written(left - value, table)),
+        [(&auto value, &auto symbol), ..] if left >= *value => format!("{symbol}{written(left - value, table)}"),
         [_, &auto rest @ ..] => written(left, rest),
     });
 }

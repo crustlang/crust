@@ -17,7 +17,7 @@ void main() {
     usize inversions = merge_sort(&mut numbers, &(&u32 n) -> *n);
 
     merge_sort(&mut people, &(&(&str, u32) person) -> person.1);
-    println!("{} -> {}", joined(&NUMBERS), joined(&numbers));
+    println!("{joined(&NUMBERS)} -> {joined(&numbers)}");
     println!("pairs out of order: {inversions}");
 
     mut String line = String::new();

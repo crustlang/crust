@@ -13,7 +13,7 @@
 void main() {
     i64 g = gcd(1071, 462);
 
-    println!("gcd(1071, 462) = {g}, lcm = {}", 1071 / g * 462);
+    println!("gcd(1071, 462) = {}, lcm = {}", g, 1071 / g * 462);
 
     (i64 d, i64 x, i64 y) = extended(240, 46);
 
@@ -24,7 +24,7 @@ void main() {
     i64 secret = power(65, 17, 3233);
 
     println!("65^17 mod 3233 = {secret}");
-    println!("{secret}^2753 mod 3233 = {}", power(secret, 2753, 3233));
+    println!("{secret}^2753 mod 3233 = {power(secret, 2753, 3233)}");
 }
 
 i64 gcd(i64 a, i64 b) {
@@ -58,7 +58,7 @@ void print_inverse(i64 a, i64 m) {
     (i64 d, i64 x, i64 _) = extended(a, m);
 
     if(d == 1) {
-        println!("inverse of {a} mod {m} = {}", x.rem_euclid(m));
+        println!("inverse of {a} mod {m} = {x.rem_euclid(m)}");
     } else {
         println!("{a} has no inverse mod {m}");
     }

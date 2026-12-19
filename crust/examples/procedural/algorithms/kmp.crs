@@ -16,7 +16,7 @@ void show(&str pattern, &str text) {
     Vec<usize> table = prefix_table(pattern.as_bytes());
     Vec<usize> found = find_all(pattern.as_bytes(), &table, text.as_bytes());
 
-    println!("{pattern} in {text}: table {}, found at {}", joined(&table), joined(&found));
+    println!("{pattern} in {text}: table {joined(&table)}, found at {joined(&found)}");
 }
 
 Vec<usize> prefix_table(&[u8] pattern) {

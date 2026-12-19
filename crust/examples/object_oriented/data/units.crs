@@ -76,7 +76,7 @@ impl Length {
 // 소수 셋째 자리까지(끝의 0 은 뗀다), 그리고 단위.
 impl fmt::Display for Length {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        String fixed = format!("{:.3}", self.amount);
+        String fixed = format!("{self.amount:.3}");
 
         return(write!(f, "{} {}", fixed.trim_end_matches('0').trim_end_matches('.'), self.unit.name()));
     }
@@ -86,12 +86,12 @@ void main() {
     for(Unit unit in [Unit::Km, Unit::Mi, Unit::Ft, Unit::In]) {
         Length one = Length::of(1.0, unit);
 
-        println!("{one} = {}", one.to(Unit::Mm));
+        println!("{one} = {one.to(Unit::Mm)}");
     }
     for((f64 amount, Unit from, Unit to) in [(5.0, Unit::Km, Unit::Mi), (10.0, Unit::Ft, Unit::M), (26.2, Unit::Mi, Unit::Km)]) {
         Length given = Length::of(amount, from);
 
-        println!("{given} = {}", given.to(to));
+        println!("{given} = {given.to(to)}");
     }
 
     mut String names = String::new();

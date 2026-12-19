@@ -48,7 +48,7 @@ void main() {
         String code = morse.encode(text);
 
         println!("{text} -> {code}");
-        println!("back: {}", morse.decode(&code));
+        println!("back: {morse.decode(&code)}");
     }
     println!("... --- ..--- -> {}", morse.decode("... --- ..---"));
 }

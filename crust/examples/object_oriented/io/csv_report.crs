@@ -27,9 +27,9 @@ impl Sale {
     Result<Sale, String> parse(&str line) {
         Vec<&str> fields = line.split(',').collect();
 
-        if(fields.len() != 3) { return(Err(format!("{} fields, 3 wanted", fields.len()))); }
+        if(fields.len() != 3) { return(Err(format!("{fields.len()} fields, 3 wanted"))); }
         require i64 cents = Sale::cents_of(fields[2]) else {
-            return(Err(format!("price \"{}\" is not a number", fields[2])));
+            return(Err(format!("price \"{fields[2]}\" is not a number")));
         }
 
         return(Ok(Sale { region = fields[0].to_string(), cents }));
@@ -78,7 +78,7 @@ impl Report {
 
         println!("{:<6} {:>7} {:>8}", "region", "orders", "total");
         for((&String region, &Tally tally) in self.regions.iter()) {
-            println!("{:<6} {:>7} {:>8}", region, tally.orders, shown(tally.cents));
+            println!("{region:<6} {tally.orders:>7} {shown(tally.cents):>8}");
             all.orders += tally.orders;
             all.cents += tally.cents;
         }
@@ -88,7 +88,7 @@ impl Report {
 }
 
 String shown(i64 cents) {
-    return(format!("{}.{:02}", cents / 100, cents % 100));
+    return(format!("{cents / 100}.{cents % 100:02}"));
 }
 
 void main() {

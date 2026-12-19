@@ -14,7 +14,7 @@ void main() {
     usize month = 12;
     usize first = weekday(year, month, 1);
 
-    println!("{} {year}", MONTHS[month - 1]);
+    println!("{MONTHS[month - 1]} {year}");
     println!("Su Mo Tu We Th Fr Sa");
 
     mut String line = "   ".repeat(first);
@@ -28,9 +28,9 @@ void main() {
             line.push(' ');
         }
     }
-    if(!line.trim().is_empty()) { println!("{}", line.trim_end()); }
-    println!("2026-12-25 is a {}", DAYS[weekday(2026, 12, 25)]);
-    println!("February 2028 has {} days, February 2100 has {}", days_in(2028, 2), days_in(2100, 2));
+    if(!line.trim().is_empty()) { println!("{line.trim_end()}"); }
+    println!("2026-12-25 is a {DAYS[weekday(2026, 12, 25)]}");
+    println!("February 2028 has {days_in(2028, 2)} days, February 2100 has {days_in(2100, 2)}");
 }
 
 // 0 for Sunday up to 6 for Saturday.

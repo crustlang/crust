@@ -27,7 +27,7 @@ void main() {
             yield [found, Vec::from([back_from(*place, &taken, Group::new())])].concat();
         }));
 
-    println!("{} groups", groups.len());
+    println!("{groups.len()} groups");
     groups.iter().for_each((&Group group) -> println!("{}", group.iter().map((&char name) -> name.to_string()).collect::<Vec<String>>().join(" ")));
 }
 

@@ -26,7 +26,7 @@ void main() {
         .map((thread::ScopedJoinHandle<'_, u32> h) -> h.join().unwrap_or(0))
         .collect());
 
-    sums.iter().enumerate().for_each(((usize worker, &u32 sum)) -> println!("worker {worker} read part {}: {sum}", next(worker)));
+    sums.iter().enumerate().for_each(((usize worker, &u32 sum)) -> println!("worker {worker} read part {next(worker)}: {sum}"));
 }
 
 usize next(usize worker) {

@@ -51,7 +51,7 @@ impl From<&str> for SoundCode {
 
 impl fmt::Display for SoundCode {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        return(write!(f, "{}", self.code.iter().collect::<String>()));
+        return(write!(f, "{self.code.iter().collect::<String>()}"));
     }
 }
 
@@ -86,7 +86,7 @@ void main() {
 
     for(&'static str name in ["Robert", "Rupert", "Rubin", "Ashcraft", "Tymczak", "Pfister", "Lee", "Li"]) {
         register.file(name);
-        println!("{name}: {}", SoundCode::from(name));
+        println!("{name}: {SoundCode::from(name)}");
     }
     println!("same sound: {}", register.same_sound().iter().map((&Vec<&str> g) -> g.join(", ")).collect::<Vec<String>>().join("; "));
 }

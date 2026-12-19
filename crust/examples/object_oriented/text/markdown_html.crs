@@ -24,10 +24,10 @@ impl Block {
 
     String to_html(&self) {
         return(choose(self) {
-            Block::Heading(&String t) => format!("<h1>{}</h1>", Block::inline(t)),
-            Block::Paragraph(&String t) => format!("<p>{}</p>", Block::inline(t)),
-            Block::Item(&String t) => format!("<li>{}</li>", Block::inline(t)),
-            Block::List(&Vec<String> items) => format!("<ul>\n{}\n</ul>", items.iter().map((&String t) -> format!("<li>{}</li>", Block::inline(t))).collect::<Vec<String>>().join("\n")),
+            Block::Heading(&String t) => format!("<h1>{Block::inline(t)}</h1>"),
+            Block::Paragraph(&String t) => format!("<p>{Block::inline(t)}</p>"),
+            Block::Item(&String t) => format!("<li>{Block::inline(t)}</li>"),
+            Block::List(&Vec<String> items) => format!("<ul>\n{}\n</ul>", items.iter().map((&String t) -> format!("<li>{Block::inline(t)}</li>")).collect::<Vec<String>>().join("\n")),
             Block::Blank => String::new(),
         });
     }
@@ -40,7 +40,7 @@ impl Block {
 
     String paired(&str text, &str mark, &str tag) {
         return(text.split(mark).enumerate()
-            .map(((usize i, &str piece)) -> (i == 0 => piece.to_string() else format!("{}{piece}", (i % 2 == 1 => format!("<{tag}>") else format!("</{tag}>")))))
+            .map(((usize i, &str piece)) -> (i == 0 => piece.to_string() else format!("{}{}", (i % 2 == 1 => format!("<{tag}>") else format!("</{tag}>")), piece)))
             .collect());
     }
 }

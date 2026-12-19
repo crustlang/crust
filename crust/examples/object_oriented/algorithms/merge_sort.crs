@@ -34,7 +34,7 @@ impl Keyed for Person {
 
 impl fmt::Display for Person {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        return(write!(f, "{} {}", self.name, self.age));
+        return(write!(f, "{self.name} {self.age}"));
     }
 }
 
@@ -94,6 +94,6 @@ void main() {
     Run<u32> sorted = Run::of(&numbers);
 
     println!("{} -> {}", listed(&numbers, " "), listed(&sorted.items, " "));
-    println!("pairs out of order: {}", sorted.inversions);
+    println!("pairs out of order: {sorted.inversions}");
     println!("by age, ties keep their order: {}", listed(&Run::of(&people).items, ", "));
 }

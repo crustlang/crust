@@ -35,7 +35,7 @@ impl fmt::Display for Row<'_> {
         String hex = self.bytes.iter().map((&u8 b) -> format!("{b:02x}")).collect::<Vec<String>>().join(" ");
         String text = self.bytes.iter().map((&u8 b) -> (Byte { value = *b }).shown()).collect();
 
-        return(write!(f, "{:04x}: {hex:<23}  {text}", self.offset));
+        return(write!(f, "{self.offset:04x}: {hex:<23}  {text}"));
     }
 }
 
@@ -57,5 +57,5 @@ void main() {
     Dump dump = Dump { data = b"Hello, CRust!\n\x00\x01\xffend" };
 
     for(Row row in dump.rows()) { println!("{row}"); }
-    println!("{} bytes, {} not printable", dump.data.len(), dump.hidden());
+    println!("{dump.data.len()} bytes, {dump.hidden()} not printable");
 }

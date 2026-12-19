@@ -63,8 +63,8 @@ void main() {
         return(42);
     });
 
-    println!("after 20 ms: {}", pending.check(Duration::from_millis(20)));
-    println!("after up to 2 s: {}", pending.check(Duration::from_secs(2)));
+    println!("after 20 ms: {pending.check(Duration::from_millis(20))}");
+    println!("after up to 2 s: {pending.check(Duration::from_secs(2))}");
     pending.finish();
-    println!("after that: {}", pending.check(Duration::from_millis(20)));
+    println!("after that: {pending.check(Duration::from_millis(20))}");
 }

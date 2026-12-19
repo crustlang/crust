@@ -19,7 +19,7 @@ void main() {
     mut usize done = 0;
 
     while(Some((u8 priority, Reverse(usize arrival), &str name)) = waiting.pop()) {
-        println!("run {name} (priority {priority}, came {})", ordinal(arrival));
+        println!("run {name} (priority {priority}, came {ordinal(arrival)})");
         done += 1;
     }
     println!("{done} tasks done");

@@ -22,7 +22,7 @@ void main() {
     // A declaration alone: the names stay inside the block.
     // 선언만 쓰면 이름이 블록 안에만 남는다.
     with (u32 a = 10, u32 b = a * 2) {
-        println!("{}", a + b);
+        println!("{a + b}");
     }
 
     // catch takes the error when the value is a Result.

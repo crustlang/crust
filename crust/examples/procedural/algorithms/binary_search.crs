@@ -16,14 +16,14 @@ void main() {
     usize lower = lower_bound(&SORTED, 3);
     usize upper = upper_bound(&SORTED, 3);
 
-    println!("{}: lower bound of 3 = {lower}, upper bound of 3 = {upper}, so {} copies", joined(&SORTED), upper - lower);
+    println!("{joined(&SORTED)}: lower bound of 3 = {lower}, upper bound of 3 = {upper}, so {upper - lower} copies");
 
     usize at = lower_bound(&SORTED, 4);
 
     if(at < SORTED.len() && SORTED[at] == 4) {
-        println!("{}: 4 is at {at}", joined(&SORTED));
+        println!("{joined(&SORTED)}: 4 is at {at}");
     } else {
-        println!("{}: 4 is not there, it would go in at {at}", joined(&SORTED));
+        println!("{joined(&SORTED)}: 4 is not there, it would go in at {at}");
     }
 
     mut String line = String::new();
@@ -35,7 +35,7 @@ void main() {
             None => { line.push_str(&format!("{target} not found")); }
         }
     }
-    println!("{} (rotated, smallest at {}): {line}", joined(&ROTATED), smallest_at(&ROTATED));
+    println!("{joined(&ROTATED)} (rotated, smallest at {smallest_at(&ROTATED)}): {line}");
 }
 
 // The first place whose item is not smaller than target.

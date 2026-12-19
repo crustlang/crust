@@ -20,7 +20,7 @@ std::io::Result<void> main() {
 
     Vec<Entry> entries = parse(&fs::read_to_string(&path)?);
 
-    println!("{} lines in the file", entries.len());
+    println!("{entries.len()} lines in the file");
 
     mut usize most = 0;
     mut u32 total = 0;
@@ -33,7 +33,7 @@ std::io::Result<void> main() {
         }
     }
 
-    println!("most: {} {}", entries[most].name, entries[most].count);
+    println!("most: {entries[most].name} {entries[most].count}");
     println!("total: {total}");
 
     fs::remove_file(&path)?;

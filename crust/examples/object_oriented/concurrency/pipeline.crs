@@ -64,5 +64,5 @@ void main() {
     }
     println!("odd squares:{shown}");
     println!("sum {sum}");
-    println!("count {}", squares.len());
+    println!("count {squares.len()}");
 }

@@ -14,7 +14,7 @@ const u64 SIZE = 16;
 typedef u8 Bytes[16];
 
 std::io::Result<void> main() {
-    std::path::PathBuf path = std::env::temp_dir().join(format!("crust_records_functional_{}.bin", std::process::id()));
+    std::path::PathBuf path = std::env::temp_dir().join(format!("crust_records_functional_{std::process::id()}.bin"));
 
     fs::write(&path, [("ana", 90), ("bo", 72), ("cy", 85), ("di", 64), ("eve", 99)].iter().flat_map((&(&str, u32) r) -> packed(r.0, r.1)).collect::<Vec<u8>>())?;
 
@@ -24,7 +24,7 @@ std::io::Result<void> main() {
         (String name, u32 score) = read_at(&file, 3)?;
         (String old_name, u32 old_score) = read_at(&file, 1)?;
 
-        println!("file is {} bytes, {count} records", count * SIZE);
+        println!("file is {count * SIZE} bytes, {count} records");
         println!("record 3: {name} {score}");
         write_at(&file, 1, &old_name, 80)?;
         println!("record 1 changed: {old_name} {old_score} -> 80");

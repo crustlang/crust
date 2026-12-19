@@ -73,14 +73,14 @@ impl Month {
 
 impl fmt::Display for Month {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        writeln!(f, "{} {}", Month::NAMES[self.number - 1], self.year)?;
+        writeln!(f, "{Month::NAMES[self.number - 1]} {self.year}")?;
         write!(f, "Su Mo Tu We Th Fr Sa")?;
 
         usize first = self.starts_on();
 
         for(usize place in 0..first + self.days()) {
             if(place % 7 == 0) { writeln!(f)?; } else { write!(f, " ")?; }
-            if(place < first) { write!(f, "  ")?; } else { write!(f, "{:2}", place - first + 1)?; }
+            if(place < first) { write!(f, "  ")?; } else { write!(f, "{place - first + 1:2}")?; }
         }
 
         return(Ok(void));

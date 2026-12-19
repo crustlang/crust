@@ -27,7 +27,7 @@ void main() {
 
     cells.push([String::from("total"), String::new(), total.to_string()]);
     print_table(&cells);
-    println!("best: {}", best(&rows));
+    println!("best: {best(&rows)}");
 }
 
 // One Row per line after the header; a line that does not read is passed over.
@@ -68,7 +68,7 @@ String best(&[Row] rows) {
         }
     }
 
-    return(format!("{} {}", rows[top].name, rows[top].points));
+    return(format!("{rows[top].name} {rows[top].points}"));
 }
 
 // Every column as wide as its widest cell; the last column (numbers) lines up on the right.

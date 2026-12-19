@@ -47,7 +47,7 @@ impl Bezout {
 
 impl fmt::Display for Bezout {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        return(write!(f, "{} * {} + {} * {} = {}", self.a, self.x, self.b, self.y, self.gcd));
+        return(write!(f, "{self.a} * {self.x} + {self.b} * {self.y} = {self.gcd}"));
     }
 }
 
@@ -82,8 +82,8 @@ impl Modulus {
 void main() {
     i64 a = 1071;
 
-    println!("gcd({a}, 462) = {}, lcm = {}", a.gcd(462), a.lcm(462));
-    println!("{}", Bezout::of(240, 46));
+    println!("gcd({a}, 462) = {a.gcd(462)}, lcm = {a.lcm(462)}");
+    println!("{Bezout::of(240, 46)}");
     for((i64 value, i64 m) in [(17, 3120), (6, 9)]) {
         switch((Modulus { m }).inverse(value)) {
             Some(i64 inverse) => { println!("inverse of {value} mod {m} = {inverse}"); }
@@ -95,5 +95,5 @@ void main() {
     i64 secret = rsa.power(65, 17);
 
     println!("65^17 mod 3233 = {secret}");
-    println!("{secret}^2753 mod 3233 = {}", rsa.power(secret, 2753));
+    println!("{secret}^2753 mod 3233 = {rsa.power(secret, 2753)}");
 }

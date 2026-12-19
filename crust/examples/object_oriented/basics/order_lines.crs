@@ -64,7 +64,7 @@ impl TryFrom<&str> for OrderLine {
 
 impl fmt::Display for OrderLine {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        return(write!(f, "{} {} at {} = {}", self.count, self.item, self.price, self.total()));
+        return(write!(f, "{self.count} {self.item} at {self.price} = {self.total()}"));
     }
 }
 
@@ -97,7 +97,7 @@ void main() {
     mut Order order = Order::default();
 
     for((usize i, &str text) in ["3 apple 1200", "x pear 900", "2 kiwi 0", "4 plum 300", "1 melon 15000", "5 pear 300 extra"].into_iter().enumerate()) {
-        println!("line {}: {}", i + 1, order.take(text));
+        println!("line {i + 1}: {order.take(text)}");
     }
-    println!("total {}", order.total());
+    println!("total {order.total()}");
 }

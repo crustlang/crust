@@ -19,9 +19,9 @@ void main() {
 Option<String> html(&[&str] run) {
     return(choose(run) {
         [&auto line] if line.is_empty() => None,
-        [&auto line] if line.starts_with("# ") => Some(format!("<h1>{}</h1>", inline(&line[2..]))),
-        [&auto line] if !line.starts_with("- ") => Some(format!("<p>{}</p>", inline(line))),
-        _ => Some(format!("<ul>\n{}\n</ul>", run.iter().map((&&str item) -> format!("<li>{}</li>", inline(&item[2..]))).collect::<Vec<String>>().join("\n"))),
+        [&auto line] if line.starts_with("# ") => Some(format!("<h1>{inline(&line[2..])}</h1>")),
+        [&auto line] if !line.starts_with("- ") => Some(format!("<p>{inline(line)}</p>")),
+        _ => Some(format!("<ul>\n{}\n</ul>", run.iter().map((&&str item) -> format!("<li>{inline(&item[2..])}</li>")).collect::<Vec<String>>().join("\n"))),
     });
 }
 
@@ -29,6 +29,6 @@ String inline(&str text) {
     String escaped = text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
 
     return([("**", "strong"), ("*", "em")].into_iter().fold(escaped, (String done, (&str mark, &str tag)) -> done.split(mark).enumerate()
-        .map(((usize i, &str piece)) -> (i == 0 => piece.to_string() else format!("{}{piece}", (i % 2 == 1 => format!("<{tag}>") else format!("</{tag}>")))))
+        .map(((usize i, &str piece)) -> (i == 0 => piece.to_string() else format!("{}{}", (i % 2 == 1 => format!("<{tag}>") else format!("</{tag}>")), piece)))
         .collect()));
 }

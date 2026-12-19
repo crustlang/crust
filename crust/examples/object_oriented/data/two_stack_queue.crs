@@ -64,5 +64,5 @@ void main() {
     q.enqueue(4);
     while(Some(i32 n) = q.dequeue()) { out.push(n.to_string()); }
     println!("dequeued: {}, then {}", out.join(" "), (q.dequeue().is_none() => "none" else "more"));
-    println!("items moved between the stacks: {}, one move per item", q.moved);
+    println!("items moved between the stacks: {q.moved}, one move per item");
 }

@@ -47,7 +47,7 @@ void main() {
         auto place => {
             &str side = (place > 0) => "ahead" else "behind";
 
-            yield format!("{} {side}", place.abs());
+            yield format!("{place.abs()} {side}");
         }
     };
 

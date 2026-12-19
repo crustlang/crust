@@ -15,7 +15,7 @@ void main() {
     thread::JoinHandle<usize> pong = thread::spawn(move () -> answered(pong_gets, to_ping));
     usize pings = served(to_pong, ping_gets, 3);
 
-    println!("done after {} turns", pings + pong.join().unwrap_or(0));
+    println!("done after {pings + pong.join().unwrap_or(0)} turns");
 }
 
 // Sends rounds 1..=rounds, each after its line, waiting for the answer; how many went out.

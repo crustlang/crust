@@ -32,13 +32,13 @@ void main() {
     mut String start = String::new();
 
     for(u8 byte in buffer[..14].iter().copied()) { start.push_str(&format!(" {byte:02x}")); }
-    println!("packed {} records into {} bytes", records.len(), buffer.len());
+    println!("packed {records.len()} records into {buffer.len()} bytes");
     println!("bytes 0..14:{start}");
-    println!("checksum 0x{:02x}", buffer[buffer.len() - 1]);
+    println!("checksum 0x{buffer[buffer.len() - 1]:02x}");
     switch(read(&buffer)) {
         Some(Vec<Record> back) => {
             for(&Record record in back.iter()) {
-                println!("read back: #{} {} {}.{:02}", record.id, record.name, record.cents / 100, record.cents % 100);
+                println!("read back: #{record.id} {record.name} {record.cents / 100}.{record.cents % 100:02}");
             }
         }
         None => { println!("could not read"); }

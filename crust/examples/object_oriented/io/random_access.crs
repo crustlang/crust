@@ -77,33 +77,33 @@ impl ScoreFile {
 
 impl Drop for ScoreFile {
     void drop(&mut self) {
-        if(fs::remove_file(&self.path).is_err()) { eprintln!("could not remove {}", self.path.display()); }
+        if(fs::remove_file(&self.path).is_err()) { eprintln!("could not remove {self.path.display()}"); }
     }
 }
 
 std::io::Result<void> main() {
-    PathBuf path = std::env::temp_dir().join(format!("crust_records_object_{}.bin", std::process::id()));
+    PathBuf path = std::env::temp_dir().join(format!("crust_records_object_{std::process::id()}.bin"));
     Vec<Score> scores = [("ana", 90), ("bo", 72), ("cy", 85), ("di", 64), ("eve", 99)].iter()
         .map((&(&str, u32) s) -> Score { name = s.0.to_string(), points = s.1 }).collect();
 
     with (mut ScoreFile file = ScoreFile::create(path.clone(), &scores)?) {
-        println!("file is {} bytes, {} records", file.bytes()?, file.len()?);
+        println!("file is {file.bytes()?} bytes, {file.len()?} records");
 
         Score third = file.get(3)?;
 
-        println!("record 3: {} {}", third.name, third.points);
+        println!("record 3: {third.name} {third.points}");
 
         Score before = file.get(1)?;
 
         file.set(1, &Score { name = before.name.clone(), points = 80 })?;
-        println!("record 1 changed: {} {} -> 80", before.name, before.points);
+        println!("record 1 changed: {before.name} {before.points} -> 80");
 
         mut Vec<String> all = Vec::new();
 
         for(u64 n in 0..file.len()?) {
             Score s = file.get(n)?;
 
-            all.push(format!("{} {}", s.name, s.points));
+            all.push(format!("{s.name} {s.points}"));
         }
         println!("all: {}", all.join(", "));
     }

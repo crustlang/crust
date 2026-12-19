@@ -93,5 +93,5 @@ void main() {
     Rc<Node> io = Node::under(&util, "io", 2);
 
     print!("{root}");
-    println!("up from io: {}", io.path_up());
+    println!("up from io: {io.path_up()}");
 }

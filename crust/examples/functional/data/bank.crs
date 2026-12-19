@@ -24,7 +24,7 @@ void main() {
 
     lines.iter().for_each((&String line) -> println!("{line}"));
     println!("balances: {}", shown.join(", "));
-    println!("total {} (was {})", total(&last), total(&opening));
+    println!("total {total(&last)} (was {total(&opening)})");
 }
 
 // New accounts with the money moved, or why not.

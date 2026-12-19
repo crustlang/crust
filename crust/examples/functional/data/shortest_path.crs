@@ -19,7 +19,7 @@ void main() {
     Best found = search(Best::from([('A', (0, String::from("A")))]), BTreeSet::new());
 
     found.iter().filter((&(&char, &(u32, String)) entry) -> *entry.0 != 'A')
-        .for_each(((&char town, &(u32, String) way)) -> println!("to {town}: {} via {}", way.0, way.1));
+        .for_each(((&char town, &(u32, String) way)) -> println!("to {town}: {way.0} via {way.1}"));
 }
 
 // Settles towns one by one until every town reached is settled.

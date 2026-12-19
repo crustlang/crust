@@ -50,7 +50,7 @@ void report(&Tally tally) {
         }
     }
 
-    println!("{} lines, {} numbers", tally.lines, tally.numbers.len());
+    println!("{tally.lines} lines, {tally.numbers.len()} numbers");
     println!("sum {sum}, max {max}");
 
     if(!tally.skipped.is_empty()) {

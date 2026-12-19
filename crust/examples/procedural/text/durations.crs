@@ -9,7 +9,7 @@
 const (char, u64) UNITS[4] = [('d', 86400), ('h', 3600), ('m', 60), ('s', 1)];
 
 void main() {
-    for(u64 seconds in [3723, 59, 90061, 0]) { println!("{seconds}s = {}", written(seconds)); }
+    for(u64 seconds in [3723, 59, 90061, 0]) { println!("{seconds}s = {written(seconds)}"); }
     for(&str text in ["1h30m", "2d", "1h 5m", "3x", "h", "45"]) {
         switch(read(text)) {
             Ok(u64 seconds) => { println!("{text} = {seconds}s"); }

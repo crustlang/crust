@@ -19,9 +19,9 @@ void main() {
     Vec<Point> hull = convex_hull(&POINTS);
     i64 twice = twice_area(&hull);
 
-    println!("points: {}", shown(&POINTS));
-    println!("hull, counterclockwise: {}", shown(&hull));
-    println!("twice the area: {twice}, so the area is {}", twice / 2);
+    println!("points: {shown(&POINTS)}");
+    println!("hull, counterclockwise: {shown(&hull)}");
+    println!("twice the area: {twice}, so the area is {twice / 2}");
 }
 
 // Positive when o -> a -> b turns left, zero when the three are on one line.
@@ -58,5 +58,5 @@ i64 twice_area(&[Point] hull) {
 }
 
 String shown(&[Point] points) {
-    return(points.iter().map((&Point p) -> format!("({}, {})", p.0, p.1)).collect::<Vec<String>>().join(" "));
+    return(points.iter().map((&Point p) -> format!("({p.0}, {p.1})")).collect::<Vec<String>>().join(" "));
 }

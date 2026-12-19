@@ -91,7 +91,7 @@ impl PrimeCount {
     }
 
     String report(&self, u32 count) {
-        return(format!("primes below {}: {}", self.limit, count));
+        return(format!("primes below {self.limit}: {count}"));
     }
 }
 

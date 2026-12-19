@@ -85,7 +85,7 @@ impl fmt::Display for Paths {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
         for((usize place, &Option<(i32, usize)> entry) in self.best.iter().enumerate()) {
             require (*(i32 length, usize _) = entry.as_ref()) {
-                if(place != self.start) { writeln!(f, "to {}: {length} via {}", self.names[place], self.way_to(place))?; }
+                if(place != self.start) { writeln!(f, "to {self.names[place]}: {length} via {self.way_to(place)}")?; }
             }
         }
 
@@ -123,7 +123,7 @@ impl NegativeCycle {
 
 impl fmt::Display for NegativeCycle {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        return(write!(f, "negative cycle {}, weight {}", self.places, self.weight));
+        return(write!(f, "negative cycle {self.places}, weight {self.weight}"));
     }
 }
 

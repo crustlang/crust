@@ -10,7 +10,7 @@ const &str SMALL[8] = ["a", "an", "the", "and", "or", "of", "to", "in"];
 
 void main() {
     for(&str title in ["the lord of the rings", "a tale of two cities", "war and peace", "to be or not to be", "of mice and men"]) {
-        println!("{}", titled(title));
+        println!("{titled(title)}");
     }
 }
 
@@ -36,5 +36,5 @@ String capitalized(&str word) {
 
     require char first = chars.next() else { return(String::new()); }
 
-    return(format!("{}{}", first.to_uppercase(), chars.as_str()));
+    return(format!("{first.to_uppercase()}{chars.as_str()}"));
 }

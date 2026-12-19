@@ -111,11 +111,11 @@ void main() {
     Vec<u8> buffer = out.finish();
     Vec<String> start = buffer[..14].iter().map((&u8 byte) -> format!("{byte:02x}")).collect();
 
-    println!("packed {} records into {} bytes", records.len(), buffer.len());
+    println!("packed {records.len()} records into {buffer.len()} bytes");
     println!("bytes 0..14: {}", start.join(" "));
-    println!("checksum 0x{:02x}", buffer[buffer.len() - 1]);
+    println!("checksum 0x{buffer[buffer.len() - 1]:02x}");
     for(&Record record in read_all(&buffer).unwrap_or_default().iter()) {
-        println!("read back: #{} {} {}.{:02}", record.id, record.name, record.cents / 100, record.cents % 100);
+        println!("read back: #{record.id} {record.name} {record.cents / 100}.{record.cents % 100:02}");
     }
 
     mut Vec<u8> broken = buffer.clone();

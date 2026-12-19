@@ -15,7 +15,7 @@ void main() {
     usize size = numbers.len() / PARTS;
     mut Vec<u32> plain = numbers.clone();
 
-    println!("{} numbers in {PARTS} parts of {size}", numbers.len());
+    println!("{numbers.len()} numbers in {PARTS} parts of {size}");
     thread::scope((&thread::Scope<'_, '_> scope) -> {
         for(&mut [u32] part in numbers.chunks_mut(size)) { scope.spawn(move () -> part.sort()); }
     });
@@ -36,7 +36,7 @@ void main() {
     for(usize i in 1..merged.len()) {
         if(merged[i - 1] > merged[i]) { in_order = false; }
     }
-    println!("in order: {in_order}, same numbers: {}", merged == plain);
+    println!("in order: {in_order}, same numbers: {merged == plain}");
 }
 
 // Two sorted lists into one, taking the smaller front number each time.

@@ -20,7 +20,7 @@ struct Scan {
 
 void main() {
     "name,city,quote\n\"Kim, Ara\",Seoul,\"She said \"\"hi\"\"\"\nLee,\"Busan\",\n\"open,never closed\n".lines().enumerate()
-        .map(((usize i, &str line)) -> fields(line).map_or_else((&str why) -> format!("line {}: {why}", i + 1), (Vec<String> found) ->
+        .map(((usize i, &str line)) -> fields(line).map_or_else((&str why) -> format!("line {i + 1}: {why}"), (Vec<String> found) ->
             format!("line {}, {} fields: {}", i + 1, found.len(), found.iter().map((&String f) -> (f.is_empty() => "(empty)" else f.as_str())).collect::<Vec<&str>>().join(" / "))))
         .for_each((String line) -> println!("{line}"));
 }

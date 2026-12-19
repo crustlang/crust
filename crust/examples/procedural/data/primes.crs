@@ -26,11 +26,11 @@ void main() {
         if(!prime[n]) { continue; }
         list.push_str(&format!(" {n}"));
         count += 1;
-        if(n + 2 < LIMIT && prime[n + 2]) { twins.push_str(&format!(" ({n},{})", n + 2)); }
+        if(n + 2 < LIMIT && prime[n + 2]) { twins.push_str(&format!(" ({n},{n + 2})")); }
     }
     println!("below {LIMIT}:{list}");
     println!("{count} primes below {LIMIT}");
-    for(u64 n in [360, 91, 97]) { println!("{n} = {}", factors(n)); }
+    for(u64 n in [360, 91, 97]) { println!("{n} = {factors(n)}"); }
     println!("twins:{twins}");
 }
 

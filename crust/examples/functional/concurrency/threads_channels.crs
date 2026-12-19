@@ -22,8 +22,8 @@ void main() {
     BTreeMap<usize, usize> counts = receiver.iter().collect();
 
     counts.iter().for_each(((&usize id, &usize count)) ->
-        println!("{}..{}: {} primes", id * CHUNK + 1, (id + 1) * CHUNK, count));
-    println!("in all: {} primes", counts.values().sum::<usize>());
+        println!("{id * CHUNK + 1}..{(id + 1) * CHUNK}: {count} primes"));
+    println!("in all: {counts.values().sum::<usize>()} primes");
     workers.into_iter().for_each((auto w) -> w.join().unwrap());
 }
 

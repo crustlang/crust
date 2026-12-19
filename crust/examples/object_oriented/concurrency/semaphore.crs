@@ -80,6 +80,6 @@ void main() {
         }
     });
     println!("6 jobs, at most 2 at once");
-    println!("jobs done: {}", gauge.done.load(Ordering::SeqCst));
-    println!("most running at the same time: {}", gauge.most.load(Ordering::SeqCst));
+    println!("jobs done: {gauge.done.load(Ordering::SeqCst)}");
+    println!("most running at the same time: {gauge.most.load(Ordering::SeqCst)}");
 }

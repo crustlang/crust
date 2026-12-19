@@ -33,6 +33,6 @@ String justified(&Vec<&str> words) {
     usize spaces = WIDTH - words.iter().map((&&str word) -> word.len()).sum::<usize>();
 
     return(words.iter().enumerate().map(((usize at, &&str word)) ->
-        (at + 1 < words.len() => format!("{word}{}", " ".repeat(spaces / gaps + ((at < spaces % gaps) => 1 else 0))) else word.to_string()))
+        (at + 1 < words.len() => format!("{}{}", word, " ".repeat(spaces / gaps + ((at < spaces % gaps) => 1 else 0))) else word.to_string()))
         .collect());
 }

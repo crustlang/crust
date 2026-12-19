@@ -18,7 +18,7 @@ void main() {
         .collect();
 
     index.iter().for_each((&String line) -> println!("{line}"));
-    println!("{} lines from {} titles", index.len(), TITLES.len());
+    println!("{index.len()} lines from {TITLES.len()} titles");
 }
 
 // Every turn of the title: the words from each start place round to the one before it.

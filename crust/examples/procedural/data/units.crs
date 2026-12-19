@@ -24,11 +24,11 @@ void main() {
     Unit in [Unit::Mm, Unit::M, Unit::Km, Unit::In, Unit::Ft, Unit::Mi];
 
     for(Unit unit in [Unit::Km, Unit::Mi, Unit::Ft, Unit::In]) {
-        println!("1 {} = {} mm", name(unit), shown(converted(1.0, unit, Unit::Mm)));
+        println!("1 {name(unit)} = {shown(converted(1.0, unit, Unit::Mm))} mm");
     }
-    println!("5 km = {} mi", shown(converted(5.0, Unit::Km, Unit::Mi)));
-    println!("10 ft = {} m", shown(converted(10.0, Unit::Ft, Unit::M)));
-    println!("26.2 mi = {} km", shown(converted(26.2, Unit::Mi, Unit::Km)));
+    println!("5 km = {shown(converted(5.0, Unit::Km, Unit::Mi))} mi");
+    println!("10 ft = {shown(converted(10.0, Unit::Ft, Unit::M))} m");
+    println!("26.2 mi = {shown(converted(26.2, Unit::Mi, Unit::Km))} km");
 
     mut String names = String::new();
 

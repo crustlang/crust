@@ -102,6 +102,6 @@ void main() {
 
     println!("counting sort: {} -> {}", joined(&small), joined(&(SmallNumber { largest = 9 }).sort(&small)));
     for((&str name, Vec<u32> list) in Radix::new(Vec::from(["ones", "tens", "hundreds"])).passes(&big)) {
-        println!("radix, {name}: {}", joined(&list));
+        println!("radix, {name}: {joined(&list)}");
     }
 }

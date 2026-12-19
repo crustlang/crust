@@ -20,7 +20,7 @@ void main() {
     Matrix point = Vec::from([Vec::from([0]), Vec::from([1])]);
     Matrix moved = times(&quarter, &point);
 
-    println!("rotate (0, 1) by 90 = ({}, {})", moved[0][0], moved[1][0]);
+    println!("rotate (0, 1) by 90 = ({moved[0][0]}, {moved[1][0]})");
 
     mut Matrix power = identity(2);
 

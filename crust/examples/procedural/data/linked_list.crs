@@ -17,14 +17,14 @@ void main() {
     mut Link list = None;
 
     for(i32 value in 1..=4) { list = push(list, value); }
-    println!("pushed 1 2 3 4: {}", shown(&list));
+    println!("pushed 1 2 3 4: {shown(&list)}");
 
     (Link rest, Option<i32> first) = pop(list);
     list = rest;
     require i32 value = first { println!("popped {value}"); }
 
     list = reversed(list);
-    println!("reversed: {}", shown(&list));
+    println!("reversed: {shown(&list)}");
 
     mut usize length = 0;
     mut i32 sum = 0;
@@ -38,7 +38,7 @@ void main() {
     println!("length {length}, sum {sum}");
 
     while(list.is_some()) { list = pop(list).0; }
-    println!("after clearing: {}", shown(&list));
+    println!("after clearing: {shown(&list)}");
 }
 
 Link push(Link list, i32 value) {

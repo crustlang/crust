@@ -11,7 +11,7 @@ void main() {
     BTreeMap<&str, u32> ordered = counted(SALES).into_iter().collect();
 
     ordered.iter().for_each(((&&str name, &u32 n)) -> println!("{name} {n}"));
-    grouped(&ordered).iter().for_each(((&u32 n, &Vec<&str> names)) -> println!("{n}: {}", names.join(", ")));
+    grouped(&ordered).iter().for_each(((&u32 n, &Vec<&str> names)) -> println!("{}: {}", n, names.join(", ")));
 }
 
 // Each word with its count: every word is folded into the map handed along.

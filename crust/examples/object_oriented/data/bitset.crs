@@ -84,9 +84,9 @@ void main() {
 
     println!("a = {a}");
     println!("b = {b}");
-    println!("a | b = {}", a | b);
-    println!("a & b = {}", a & b);
-    println!("a - b = {}", a - b);
-    println!("3 in a: {}, 4 in a: {}", a.contains(3), a.contains(4));
-    println!("a uses {} words, {} bits set", BitSet::WORDS, a.len());
+    println!("a | b = {a | b}");
+    println!("a & b = {a & b}");
+    println!("a - b = {a - b}");
+    println!("3 in a: {a.contains(3)}, 4 in a: {a.contains(4)}");
+    println!("a uses {BitSet::WORDS} words, {a.len()} bits set");
 }

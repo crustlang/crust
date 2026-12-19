@@ -36,7 +36,7 @@ struct Done {
 
 impl fmt::Display for Done {
     fmt::Result fmt(&self, &mut fmt::Formatter f) {
-        return(write!(f, "{}..{}: {} primes", self.job.from, self.job.to, self.primes));
+        return(write!(f, "{self.job.from}..{self.job.to}: {self.primes} primes"));
     }
 }
 

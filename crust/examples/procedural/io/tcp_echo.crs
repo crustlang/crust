@@ -21,7 +21,7 @@ std::io::Result<void> main() {
             mut String reply = String::new();
 
             replies.read_line(&mut reply)?;
-            println!("sent {word}, got {}", reply.trim_end());
+            println!("sent {word}, got {reply.trim_end()}");
         }
     }
     switch(server.join()) {
@@ -40,7 +40,7 @@ std::io::Result<usize> serve(TcpListener listener) {
     mut usize count = 0;
 
     for(std::io::Result<String> line in BufReader::new(stream).lines()) {
-        writeln!(out, "{}", line?.to_uppercase())?;
+        writeln!(out, "{line?.to_uppercase()}")?;
         count += 1;
     }
 

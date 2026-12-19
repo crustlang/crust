@@ -49,7 +49,7 @@ void main() {
         total += balance;
     }
     println!("balances:{shown}");
-    println!("total before {}, after {total}", 100 * ACCOUNTS);
+    println!("total before {}, after {}", 100 * ACCOUNTS, total);
 }
 
 // Locks the lower-numbered account first, whichever way the money goes.

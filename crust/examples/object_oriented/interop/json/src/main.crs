@@ -36,7 +36,7 @@ impl Item {
 
 impl fmt::Display for Item {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        return(write!(f, "{} {} x {} = {}", self.name, self.count, self.price, self.worth()));
+        return(write!(f, "{self.name} {self.count} x {self.price} = {self.worth()}"));
     }
 }
 
@@ -57,7 +57,7 @@ struct Summary {
 
 impl Stock {
     void report(&self) {
-        println!("shop {}, {} items", self.shop, self.items.len());
+        println!("shop {self.shop}, {self.items.len()} items");
         for(&Item item in self.items.iter()) {
             println!("{item}");
         }
@@ -76,5 +76,5 @@ void main() {
     Stock stock = serde_json::from_str(STOCK).expect("the stock is JSON");
 
     stock.report();
-    println!("summary: {}", serde_json::to_string(&stock.summary()).unwrap());
+    println!("summary: {serde_json::to_string(&stock.summary()).unwrap()}");
 }

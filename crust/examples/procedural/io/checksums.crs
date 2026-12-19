@@ -12,13 +12,13 @@ void main() {
     CrcTable table = crc_table();
 
     for(&str text in ["", "123456789", "hello crust"]) {
-        println!("\"{text}\": crc32 {:08x}, adler32 {:08x}", crc32(&table, text.as_bytes()), adler32(text.as_bytes()));
+        println!("\"{text}\": crc32 {crc32(&table, text.as_bytes()):08x}, adler32 {adler32(text.as_bytes()):08x}");
     }
 
     mut Vec<u8> changed = b"hello crust".to_vec();
 
     changed[0] ^= 1;
-    println!("one bit changed: crc32 {:08x}", crc32(&table, &changed));
+    println!("one bit changed: crc32 {crc32(&table, &changed):08x}");
 }
 
 // For each byte value, its CRC after eight steps of the reversed polynomial 0xEDB88320.

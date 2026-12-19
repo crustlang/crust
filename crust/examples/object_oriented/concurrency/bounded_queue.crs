@@ -80,5 +80,5 @@ void main() {
 
     println!("consumed {} items, total {}", finished.iter().map((&Consumer c) -> c.count).sum::<usize>(),
         finished.iter().map((&Consumer c) -> c.total).sum::<u32>());
-    println!("the queue stayed within {}: {}", queue.limit, queue.stayed_within_limit());
+    println!("the queue stayed within {queue.limit}: {queue.stayed_within_limit()}");
 }

@@ -41,6 +41,6 @@ void main() {
     u32 count = count * 2;
 
     println!("{count} {label} {ratio}");
-    println!("{total} {} {size}", seen.len());
+    println!("{total} {seen.len()} {size}");
     println!("{number} {word}");
 }

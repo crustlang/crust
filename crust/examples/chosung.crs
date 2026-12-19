@@ -34,6 +34,6 @@ void main() {
     &str words[7] = ["한국", "학교", "사과", "한글", "하늘", "사랑", "바다"];
 
     for(&str query in ["ㅎㄱ", "ㅅ"]) {
-        println!("{query}: {}", search(&words, query).join(", "));
+        println!("{}: {}", query, search(&words, query).join(", "));
     }
 }

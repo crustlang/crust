@@ -41,7 +41,7 @@ void main() {
             best_score = score;
         }
     }
-    println!("best move for X on {text}: square {best}, {}", ["loses", "draws", "wins"][(best_score + 1) as usize]);
+    println!("best move for X on {}: square {}, {}", text, best, ["loses", "draws", "wins"][(best_score + 1) as usize]);
 }
 
 // 'X' or 'O' when one of them has a full line, '.' when nobody has.

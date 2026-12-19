@@ -23,7 +23,7 @@ String pack(&str text) {
 String packed_run(&str text, char letter) {
     usize length = text.len() - text.trim_start_matches(letter).len();
 
-    return(format!("{}{letter}{}", length / letter.len_utf8(), pack(&text[length..])));
+    return(format!("{length / letter.len_utf8()}{letter}{pack(&text[length..])}"));
 }
 
 Option<String> unpack(&str packed) {

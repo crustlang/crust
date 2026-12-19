@@ -45,7 +45,7 @@ impl Settings {
 
 impl fmt::Display for Settings {
     fmt::Result fmt(&self, &mut fmt::Formatter<'_> f) {
-        return(write!(f, "name={}, limit={}", self.name, self.limit));
+        return(write!(f, "name={self.name}, limit={self.limit}"));
     }
 }
 
@@ -58,6 +58,6 @@ void main() {
     mut Vec<String> different = seen.clone();
 
     different.dedup();
-    println!("{} threads asked, the settings were made {} time", seen.len(), MAKER.runs());
+    println!("{seen.len()} threads asked, the settings were made {MAKER.runs()} time");
     println!("every thread saw: {}", different.join(" / "));
 }
