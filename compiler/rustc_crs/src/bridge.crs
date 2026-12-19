@@ -407,6 +407,18 @@ impl<'a> Bridge<'a> {
             }
         };
         mut Vec<ast::Stmt> lets = Vec::new();
+        // The items of the guard come after the pattern: a name one of them makes again is the later one by the
+        // time the arm's block begins (see later_names).
+        // 가드의 항목은 패턴 뒤에 온다. 그 항목이 다시 만드는 이름은 갈래의 블록이 시작될 때 뒤의 것이다.
+        Vec<NodeId> guarded = choose(guard.map((auto found) -> &self.state.nodes[found])) {
+            Some(Node::GuardItems { &auto items }) => {
+                mut Vec<NodeId> all = Vec::from([*pattern]);
+                all.extend(items.iter().copied());
+                yield all;
+            }
+            _ => Vec::new(),
+        };
+        self.later_names(&guarded, *pattern);
         self.typed_bindings(*pattern, &mut lets);
         auto pat = self.pat(*pattern);
         auto span = pat.span;
