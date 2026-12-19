@@ -1,0 +1,11 @@
+// error: is marked
+// The mark alone says that the name holds a reference. Here the value is taken out whole, so the mark is wrong.
+// 표시만 쓴 이름은 참조를 담는다는 뜻이다. 여기서는 값을 통째로 꺼내므로 표시가 틀렸다.
+void main() {
+    Option<u32> found = Some(3);
+
+    switch(found) {
+        Some(&auto n) => { println!("{n}"); }
+        None => {}
+    }
+}

@@ -789,14 +789,20 @@ impl<'a> Bridge<'a> {
     }
 
     // A name made with a type in a pattern, u32 n: rustc's pattern has the name alone, and the arm
-    // begins with let n: u32 = n; so the type is checked, as for(u32 n in …) does.
+    // begins with let n: u32 = n; so the type is checked, as for(u32 n in …) does. The mark alone, &auto n, gets
+    // no such let: rustc's type check looks at the mark where the name is made (crs_marked_reference in
+    // rustc_hir_typeck). A let would make a new local, and a borrow of it, Kind::Asm { &auto targets } => &targets,
+    // could not leave the block.
+    // &auto n 처럼 표시만 있는 이름에는 그런 let 을 두지 않는다. rustc 의 타입 검사가 이름이 생기는 자리에서 표시를
+    // 본다. let 을 두면 새 지역 변수가 생겨서, 그것을 빌린 값이 블록 밖으로 나갈 수 없다.
     void typed_bindings(&self, NodeId id, &mut Vec<ast::Stmt> lets) {
         switch(&self.state.nodes[id]) {
             Node::PatternBinding { &auto declared, &auto name, &auto shape, &auto mutable, .. } => {
                 // Type _ has no name to declare again. Rust has no type there either, so it is not checked.
                 // Type _ 는 다시 선언할 이름이 없다. Rust 도 그 자리에 타입이 없으니 검사하지 않는다.
                 require auto found = declared.as_ref().filter((auto written) -> self.text(*name) != "_" &&
-                    self.shadowed(*name) == false && self.held_on(*name, **written) == false) {
+                    self.shadowed(*name) == false && self.held_on(*name, **written) == false &&
+                    self.is_reference_to_infer(**written) == false) {
                     self.retyped.borrow_mut().push(id);
                     auto ident = self.ident(*name);
                     auto again = self.made(ExprKind::Path(None,

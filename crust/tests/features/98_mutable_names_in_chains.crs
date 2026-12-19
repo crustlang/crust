@@ -1,10 +1,22 @@
-// expect: 9|[1, 2, 9]|5
+// expect: 3|9|[1, 2, 9]|5
 // A name that holds a mutable reference may be read again by a later item of the same chain, or by the guard of
 // its arm: with (Some(&mut auto row) = rows.first_mut(), Some(auto last) = row.last_mut()). What the later item
 // borrowed through it stays good in the block.
 // 가변 참조를 담은 이름을 같은 체인의 뒤 항목이나 갈래의 가드가 다시 읽을 수 있다. 뒤 항목이 그것을 통해 빌린
 // 것은 블록 안에서도 그대로 쓸 수 있다.
+struct Asm { Vec<u8> targets; }
+
+// What a marked name borrows may leave the arm: the name is the pattern's own, not a copy made in the block.
+// 표시한 이름을 빌린 값은 갈래 밖으로 나갈 수 있다. 그 이름은 패턴의 것이고, 블록 안에서 다시 만든 것이 아니다.
+&[u8] targets_of(&Asm asm) {
+    return(choose(asm) {
+        Asm { &auto targets } => &targets,
+    });
+}
+
 void main() {
+    println!("{}", targets_of(&Asm { targets = Vec::from([1u8, 2, 3]) }).len());
+
     mut Vec<Vec<u8>> rows = Vec::from([Vec::from([1u8, 2, 3])]);
 
     with (Some(&mut auto row) = rows.first_mut(), Some(auto last) = row.last_mut()) {

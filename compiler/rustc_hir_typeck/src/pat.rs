@@ -1228,6 +1228,64 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
         Some(Ok((res, Some(lowered), std::slice::from_ref(segment))))
     }
 
+    /// CRust: `&auto x` and `&mut auto x` in a pattern say that the name holds a reference, and leave what it
+    /// refers to to the compiler. The mark is checked here, where the name is made: the name must come out as a
+    /// reference of that kind, through the match (it is reached through a reference) or by its own value (the
+    /// value is a reference). A type written in full, `&String x`, is checked by the let the bridge puts at the
+    /// top of the block; the mark alone needs no such let.
+    fn crs_marked_reference(&self, ident: Ident, bm: BindingMode, expected: Ty<'tcx>) {
+        if ident.span.from_expansion() {
+            return;
+        }
+        let source_map = self.tcx.sess.source_map();
+        let crs = source_map
+            .span_to_filename(ident.span)
+            .into_local_path()
+            .is_some_and(|path| path.extension().is_some_and(|found| found == "crs"));
+        if !crs {
+            return;
+        }
+        let Ok(before) = source_map.span_to_prev_source(ident.span) else { return };
+        let Some(rest) = before.trim_end().strip_suffix("auto") else { return };
+        if rest.chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+            return;
+        }
+        let rest = rest.trim_end();
+        let marked = if rest.ends_with("&mut") || rest.ends_with("& mut") {
+            Mutability::Mut
+        } else if rest.ends_with('&') && !rest.ends_with("&&") {
+            Mutability::Not
+        } else {
+            return;
+        };
+        let held = match bm.0 {
+            ByRef::Yes(_, mutbl) => Some(mutbl),
+            ByRef::No => match self.deeply_resolve_ignoring_regions_with_obligations(expected).kind() {
+                ty::Ref(_, _, mutbl) => Some(mutbl),
+                // not known yet: nothing to say
+                ty::Infer(_) | ty::Error(_) => return,
+                _ => None,
+            },
+        };
+        if held == Some(marked) {
+            return;
+        }
+        let written = if marked.is_mut() { "&mut auto" } else { "&auto" };
+        let found = match held {
+            Some(Mutability::Mut) => "it holds a mutable reference: write `&mut auto`",
+            Some(Mutability::Not) => "it holds a shared reference: write `&auto`",
+            None => "its value is no reference: write `auto`",
+        };
+        struct_span_code_err!(
+            self.dcx(),
+            ident.span,
+            E0308,
+            "`{ident}` is marked `{written}`, but {found}"
+        )
+        .with_help("a mark written in a pattern must say what the name holds")
+        .emit();
+    }
+
     fn crs_implicit_borrow(
         &self,
         ident: Ident,
@@ -1377,6 +1435,8 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
         {
             self.crs_implicit_borrow(ident, pat.hir_id, def_br_mutbl, expected);
         }
+        // CRust: the other way round, a name marked `&auto` must hold a reference.
+        self.crs_marked_reference(ident, bm, expected);
 
         // If there exists a pinned reference in the pattern but the binding is not pinned,
         // it means the binding is unpinned and thus requires an `Unpin` bound.
