@@ -15,9 +15,10 @@ const &str JA = include_str!("../lang/ja.json");
 // 처음 찾을 때 한 번 채우고 그대로 둔다. C 의 static 과 "채웠음" 표시를 합친 것과 같다.
 static OnceLock<FxHashMap<String, String>> TABLE = OnceLock::new();
 
-// The translation of an English template, or None when there is none or the reader wants English.
-// 영어 틀의 번역. 없거나 영어를 원하면 None.
-pub(crate) Option<&'static str> translated(&str message) {
+// The translation of an English template, or None when there is none or the reader wants English. The .crs
+// bridge (rustc_crs) asks here too, for the messages of our own parser.
+// 영어 틀의 번역. 없거나 영어를 원하면 None. .crs 브리지(rustc_crs)도 우리 파서의 메시지를 여기서 찾는다.
+pub Option<&'static str> translated(&str message) {
     &'static FxHashMap<String, String> table = TABLE.get_or_init(load);
 
     return(table.get(message).map((auto found) -> found.as_str()));

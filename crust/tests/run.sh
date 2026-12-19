@@ -117,6 +117,26 @@ for file in "${HERE}"/errors/*.crs; do
     fi
 done
 
+# Our parser's own messages in the four languages: Korean and English are written in the source, Chinese and
+# Japanese come out of rustc's tables (compiler/rustc_errors/lang). One error is asked for in each language, and
+# the tables must have every message of the parser (crust/tools/parser-messages.mjs check).
+# 우리 파서의 메시지 네 언어. 한국어와 영어는 소스에, 중국어와 일본어는 rustc 의 번역 표에 있다.
+# 언어마다 에러 하나를 확인하고, 표에 파서의 메시지가 빠짐없이 있는지 본다.
+NODE="${NODE:-$(command -v node || ls -d "${HOME}"/.nvm/versions/node/*/bin/node 2> /dev/null | tail -1)}"
+for pair in "ko:if let 은 쓰지 않습니다" "en:if let is not used" "zh:不使用 if let" "ja:if let は使われません"; do
+    lang="${pair%%:*}"
+    if CRUST_LANG="${lang}" "${RUSTC}" --edition 2024 "${HERE}/errors/e47_if_let.crs" -o "${OUT}/lang-${lang}" 2>&1 | grep -qF -- "error: ${pair#*:}"; then
+        echo "ok   lang-${lang}: ${pair#*:}"
+    else
+        echo "FAIL lang-${lang}: the error does not say [${pair#*:}]"
+    fi
+done
+if "${NODE}" "${HERE}/../tools/parser-messages.mjs" check > "${OUT}/lang-tables.log" 2>&1; then
+    echo "ok   lang-tables: $(tail -1 "${OUT}/lang-tables.log")"
+else
+    echo "FAIL lang-tables: $(head -1 "${OUT}/lang-tables.log")"
+fi
+
 # Rust brought over by the converter (examples/from-rust, also shown on wordpedia.net/crust): each .rs is converted
 # again and must give its .crs word for word, and both must print the same.
 # 변환기로 옮긴 Rust 예제. .rs 를 다시 바꾸면 .crs 와 똑같아야 하고, 둘의 출력도 같아야 한다.

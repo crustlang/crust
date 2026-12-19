@@ -63,9 +63,11 @@ pub ast::Crate parse_module(&ParseSess psess, &Path path) {
 // (tokio::select! { r = f => { … } }): the statements between the braces, read by our parser from the
 // file's own text at their own place, and made into rustc's block. rustc_parse calls it through the
 // hook set in read().
-// English or Korean for our messages: CRUST_LANG (ko or en) when it is set, else the system's language
-// (LC_ALL, LC_MESSAGES, LANG). Korean only when it starts with ko.
-// 우리 메시지의 언어. CRUST_LANG(ko 나 en)이 있으면 그것, 없으면 시스템 언어. ko 로 시작할 때만 한국어.
+// Whether our messages go out in the Korean written in the source or start from the English one: CRUST_LANG
+// (ko, zh, ja or en) when it is set, else the system's language (LC_ALL, LC_MESSAGES, LANG). Korean only
+// when it starts with ko.
+// 우리 메시지를 소스에 적힌 한국어로 낼지, 영어에서 시작할지. CRUST_LANG(ko, zh, ja, en)이 있으면 그것,
+// 없으면 시스템 언어. ko 로 시작할 때만 한국어.
 bool english() {
     auto read = (&str name) ->
         std::env::var(name).ok().filter((auto value) -> !value.is_empty());
@@ -78,7 +80,14 @@ bool english() {
 // One of our messages, in the language picked above.
 // 위에서 고른 언어로 된 우리 메시지 하나.
 String say(&str ko, &str en) {
-    return((english() => en.to_string() else ko.to_string()));
+    return((english() => other(en) else ko.to_string()));
+}
+
+// An English message of ours in the reader's language, when rustc's tables have it (Chinese and Japanese:
+// compiler/rustc_errors/lang, filled in by crust/tools/parser-messages.mjs and diag-lang); else as it is.
+// 우리 영어 메시지를 읽는 사람의 언어로. rustc 의 번역 표에 있으면(중국어, 일본어) 그것, 없으면 그대로.
+String other(&str en) {
+    return(rustc_errors::crust_lang::translated(en).unwrap_or(en).to_string());
 }
 
 Option<Box<ast::Block>> block_from_source(&ParseSess psess, Span span) {
@@ -330,8 +339,8 @@ impl<'a> Bridge<'a> {
     void tell(&self, &crate::tree::Problem problem) {
         auto span = self.stretch(problem.start, problem.end);
         auto english = english();
-        auto message = (english => &problem.message.en else &problem.message.ko);
-        auto help = (english => &problem.help.en else &problem.help.ko);
+        String message = (english => other(&problem.message.en) else problem.message.ko.clone());
+        String help = (english => other(&problem.help.en) else problem.help.ko.clone());
         mut auto diag = self.psess.dcx().struct_span_err(span, message.clone());
         switch(&problem.fix) {
             Some(&auto fix) => {

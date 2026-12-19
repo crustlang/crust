@@ -138,7 +138,8 @@ help: declare with `Type name = value;` or `auto name = value;`
 2 +     auto x = 1;
 ```
 
-Messages come in English or Korean (`CRUST_LANG=en`, `CRUST_LANG=ko`); otherwise the system language decides.
+Messages come in English, Korean, Traditional Chinese or Japanese (`CRUST_LANG=en`, `ko`, `zh`, `ja`); otherwise
+the system language decides.
 
 ## How far it goes
 
@@ -149,7 +150,7 @@ Messages come in English or Korean (`CRUST_LANG=en`, `CRUST_LANG=ko`); otherwise
 | **Crates** | itertools and rayon pass their own tests with every source file turned into `.crs`. |
 | **Android** | An app with a screen from one `.crs` file: no Java, no Gradle, no outside library ([`crust/examples/android/hello`](crust/examples/android/hello)). |
 | **Both ways** | Official Rust builds the `.rs` set written out from this compiler's `.crs` parts, and this toolchain builds rust-lang's own rustc unchanged. Both are checked before every release. |
-| **Tests** | 685 language tests: programs with their output, errors with the fix they must suggest, the formatter, and the parser at each of its 50 steps. |
+| **Tests** | 690 language tests: programs with their output, errors with the fix they must suggest, the formatter, and the parser at each of its 50 steps. |
 
 ## Getting it
 
@@ -271,8 +272,8 @@ Rust 위에 얹은 C 순서의 문법. rustc 안에 들어 있습니다.</p>
 - **암묵적인 선언은 없습니다.** 이름은 `타입 이름`이나 `auto 이름`이 보이는 자리에서만 생깁니다.
 
 두 문법의 차이는 위의 표(Rust and CRust side by side)에 있습니다. Rust 형태를 습관대로 쓰면 에러가 CRust 형태를
-알려 주고, 쓴 줄을 고친 모양까지 보여 줍니다. 메시지는 `CRUST_LANG=ko`면 한국어, `en`이면 영어이고, 없으면
-시스템 언어를 따릅니다.
+알려 주고, 쓴 줄을 고친 모양까지 보여 줍니다. 메시지는 한국어, 영어, 중국어(번체), 일본어로 나옵니다
+(`CRUST_LANG=ko`, `en`, `zh`, `ja`). 정하지 않으면 시스템 언어를 따릅니다.
 
 ### 어디까지 되나
 
@@ -283,7 +284,7 @@ Rust 위에 얹은 C 순서의 문법. rustc 안에 들어 있습니다.</p>
 | **크레이트** | itertools와 rayon이 소스 전체를 `.crs`로 바꾼 채 자기 테스트를 통과합니다. |
 | **안드로이드** | `.crs` 파일 하나로 화면이 뜨는 앱. Java, Gradle, 외부 라이브러리가 없습니다. |
 | **양방향** | 이 컴파일러의 `.crs` 부분을 `.rs`로 써낸 묶음을 공식 Rust가 빌드하고, 이 툴체인이 rust-lang의 rustc를 그대로 빌드합니다. 릴리스마다 둘 다 확인합니다. |
-| **테스트** | 언어 테스트 685개: 프로그램과 출력, 에러와 고친 모양, 포매터, 그리고 파서의 50개 단계. |
+| **테스트** | 언어 테스트 690개: 프로그램과 출력, 에러와 고친 모양, 포매터, 그리고 파서의 50개 단계. |
 
 ### 받기
 
