@@ -1,0 +1,28 @@
+// expect: a 1|a 1|a 1|a 1|1|a 1
+// A name that a match reaches through a reference carries its mark. Where a written type is checked against the
+// name alone (an arm, a for, with, while, require), the type may stand there: &String k. Where the types written
+// in a pattern become the type of the whole value (a declaration that takes a value apart, a parameter), only
+// the mark fits: &auto k. The compiler's fix for a name with no mark writes the one that fits the place.
+// 참조를 통해 닿는 이름은 표시를 단다. 적은 타입을 그 이름 하나와 견주는 자리(갈래, for, with, while,
+// require)에는 타입을 쓸 수 있다. 패턴에 적은 타입이 값 전체의 타입이 되는 자리(값을 풀어 받는 선언,
+// 매개변수)에는 표시만 맞는다. 표시 없는 이름에 대한 컴파일러의 고침은 그 자리에 맞는 쪽을 쓴다.
+void main() {
+    Vec<(String, u32)> items = Vec::from([(String::from("a"), 1)]);
+
+    (&auto k, &auto v) = &items[0];
+    println!("{k} {v}");
+
+    switch(&items[0]) {
+        (&String k, &u32 v) => { println!("{k} {v}"); }
+    }
+
+    for((&String k, &u32 v) in items.iter()) { println!("{k} {v}"); }
+
+    with (Some((&String k, &u32 v)) = items.first()) { println!("{k} {v}"); }
+
+    usize total = items.iter().map(((&auto k, _)) -> k.len()).sum();
+    println!("{total}");
+
+    require (&String k, &u32 v) = items.first() else { return; }
+    println!("{k} {v}");
+}

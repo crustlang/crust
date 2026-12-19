@@ -1228,7 +1228,13 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
         Some(Ok((res, Some(lowered), std::slice::from_ref(segment))))
     }
 
-    fn crs_implicit_borrow(&self, ident: Ident, mutbl: Mutability, expected: Ty<'tcx>) {
+    fn crs_implicit_borrow(
+        &self,
+        ident: Ident,
+        hir_id: HirId,
+        mutbl: Mutability,
+        expected: Ty<'tcx>,
+    ) {
         if ident.span.from_expansion() {
             return;
         }
@@ -1258,21 +1264,36 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
         let mark = if mutbl.is_mut() { "&mut " } else { "&" };
         let ty = self.deeply_resolve_ignoring_regions_with_obligations(expected);
         // The fix writes the type itself in the place of `auto`, `&String x`, so the reader sees what the name
-        // is (the user, 2026-12-18). A type that has no name to write (a closure, an impl, one not worked out
-        // yet) or that this language writes another way (an array, a function pointer) keeps `&auto x`.
-        let name = rustc_middle::ty::print::with_forced_trimmed_paths!(ty.to_string());
-        let named = !ty.has_infer()
-            && !ty.references_error()
-            && !["; ", "fn(", "{", "impl ", "!", "@"].iter().any(|part| name.contains(part));
-        let (place, fix, help) = if named {
-            (
+        // is (the user, 2026-12-18). The type is written the way this module can say it (crs_auto.rs): a name
+        // the module has not brought in is written by its path, so the fix always builds. A type that has no
+        // name to write (a closure, an impl, one not worked out yet), one this language writes another way (an
+        // array, a function pointer) or one too long to read keeps `&auto x`.
+        // In a declaration that takes a value apart, `(auto k, auto v) = &pair;`, and in a parameter, the types
+        // written in the pattern become the type of the whole value. A type on this name would then say "a
+        // tuple of references", while the value is a reference to a tuple: only the mark fits there,
+        // `(&auto k, &auto v) = &pair;`. Everywhere else (an arm, a for, with, while, require) a written type
+        // is checked against the name alone.
+        let whole = self
+            .tcx
+            .hir_parent_iter(hir_id)
+            .find_map(|(_, node)| match node {
+                hir::Node::Pat(_) | hir::Node::PatField(_) => None,
+                hir::Node::Param(_) => Some(true),
+                hir::Node::LetStmt(local) => Some(local.els.is_none()),
+                _ => Some(false),
+            })
+            .unwrap_or(false);
+        let written =
+            if whole { None } else { crate::crs_auto::written_type(self, ident, hir_id, ty) };
+        let (place, fix, help) = match written {
+            Some(name) => (
                 ident.span.with_lo(at).with_hi(at + BytePos("auto".len() as u32)),
                 format!("{mark}{name}"),
                 "write the type",
-            )
-        } else {
-            (place, mark.to_string(), "write the reference")
+            ),
+            None => (place, mark.to_string(), "write the reference"),
         };
+        crate::crs_auto::tell_mark(self, place, &fix);
         // A forced warning: -A warnings, --cap-lints and #![allow] leave it on.
         let forced = rustc_errors::Level::Warning(Some(rustc_errors::EmissionOverride::Forced {
             lint_id: None,
@@ -1354,7 +1375,7 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
         if let BindingMode(ByRef::No, _) = user_bind_annot
             && let ByRef::Yes(_, def_br_mutbl) = def_br
         {
-            self.crs_implicit_borrow(ident, def_br_mutbl, expected);
+            self.crs_implicit_borrow(ident, pat.hir_id, def_br_mutbl, expected);
         }
 
         // If there exists a pinned reference in the pattern but the binding is not pinned,

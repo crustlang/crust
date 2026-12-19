@@ -93,6 +93,44 @@ pub(crate) fn auto_type<'tcx>(
     }
 }
 
+/// The longest type the fix of the "becomes a reference" warning writes out. A longer one keeps its `auto`.
+const MARK_LIMIT: usize = 40;
+
+/// The type of a name as its module can write it, for the fix of the "becomes a reference" warning: the plain
+/// names first, then the module's typedefs when that is too long. None when the type has no name to write
+/// there or stays too long.
+pub(crate) fn written_type<'tcx>(
+    fcx: &FnCtxt<'_, 'tcx>,
+    ident: Ident,
+    hir_id: HirId,
+    ty: Ty<'tcx>,
+) -> Option<String> {
+    if ty.has_infer() || ty.references_error() {
+        return None;
+    }
+    let module = fcx.tcx.parent_module(hir_id).to_local_def_id();
+    let scope = scope_of(fcx.tcx, module);
+    let fits = |text: &String| text.chars().count() <= MARK_LIMIT;
+    let plain =
+        Writer { fcx, scope: &scope, module: module.to_def_id(), span: ident.span, typedefs: false };
+    let name = plain.ty(ty)?;
+    if fits(&name) {
+        return Some(name);
+    }
+    Writer { typedefs: true, ..plain }.ty(ty).filter(fits)
+}
+
+/// With CRUST_REF_MARKS_LOG=<file>, the fix of a "becomes a reference" warning goes to that file as a line of
+/// JSON ({"file", "start", "end", "text"}), so a tool can write the marks into a whole build
+/// (crust/tools/mark-refs.mjs). The warning itself is given as always.
+pub(crate) fn tell_mark(fcx: &FnCtxt<'_, '_>, place: Span, fix: &str) {
+    static LOG: OnceLock<Option<PathBuf>> = OnceLock::new();
+    let log = LOG.get_or_init(|| std::env::var_os("CRUST_REF_MARKS_LOG").map(PathBuf::from));
+    if let Some(log) = log {
+        tell(fcx, log, place, "text", fix);
+    }
+}
+
 /// Where the `auto` in front of this name stands, when the name is in a .crs file and has one: the bytes to
 /// replace by the type (the `auto`, with a `&` or `&mut` mark in front of it).
 fn place_of(fcx: &FnCtxt<'_, '_>, ident: Ident) -> Option<Span> {
