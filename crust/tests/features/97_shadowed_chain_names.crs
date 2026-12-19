@@ -1,0 +1,19 @@
+// expect: 7|3|ab
+// A chain of items may make one name again: with (Some(&String text) = found, Ok(u32 text) = text.parse()). The
+// type written on the first text is not checked against the second: each name keeps its own value.
+// 항목들이 같은 이름을 다시 만들 수 있다. 앞의 text 에 적은 타입이 뒤의 text 에 걸리지 않는다.
+void main() {
+    Option<String> found = Some(String::from("7"));
+
+    with (Some(&String text) = &found, Ok(u32 text) = text.parse::<u32>()) { println!("{text}"); }
+
+    Vec<Vec<u8>> rows = Vec::from([Vec::from([1u8, 2, 3])]);
+
+    with ([&auto row, ..] = rows.as_slice(), Some(auto row) = row.last()) { println!("{row}"); }
+
+    mut auto words = Vec::from(["a", "b"]).into_iter();
+    mut String all = String::new();
+
+    while(Some(&str word) = words.next(), auto word = word.to_string()) { all.push_str(&word); }
+    println!("{all}");
+}

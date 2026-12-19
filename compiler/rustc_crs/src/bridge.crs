@@ -102,6 +102,7 @@ Option<Box<ast::Block>> block_from_source(&ParseSess psess, Span span) {
         // 매크로 안에서 rustc 가 넘긴 블록은 Rust 클로저의 몸통일 수 있다. 값 블록이 받지 않는 yield 는 Rust 의 것이다.
         closures = Cell::new(1),
         retyped = RefCell::new(Vec::new()),
+        shadowing = RefCell::new(Vec::new()),
         fragment = None,
     };
     auto block = bridge.block(id);
@@ -134,6 +135,7 @@ ast::Crate read(&ParseSess psess, &Path path, bool script) {
         loops = RefCell::new(Vec::new()),
         closures = Cell::new(0),
         retyped = RefCell::new(Vec::new()),
+        shadowing = RefCell::new(Vec::new()),
         fragment = None,
     };
 
@@ -277,6 +279,11 @@ struct Bridge<'a> {
     // The names in patterns that typed_bindings lets again with their type: the let holds the mut, not the pattern.
     // typed_bindings 가 타입과 함께 다시 let 하는 패턴 속 이름들. mut 은 패턴이 아니라 그 let 이 갖는다.
     RefCell<Vec<NodeId>> retyped;
+    // While an item of a with, a while or a guard is lowered: the names that the items after it make. A typed
+    // name among them is not let again (see later_names).
+    // with, while, 가드의 항목 하나를 내리는 동안: 그 뒤의 항목들이 만드는 이름들. 그 가운데 타입 적은 이름은
+    // 다시 let 하지 않는다(later_names 참고).
+    RefCell<Vec<String>> shadowing;
     // In the expansion of a define, the tokens rustc handed over, with their places (fragment.crs). None in a file.
     // define 의 펼친 결과를 읽을 때 rustc 가 넘긴 토큰과 그 자리. 파일을 읽을 때는 None.
     Option<&'a crate::fragment::Fragment> fragment;
@@ -438,7 +445,8 @@ impl<'a> Bridge<'a> {
         };
         mut Option<Box<ast::Expr>> test = None;
 
-        for(NodeId item in items.into_iter()) {
+        for(NodeId item in items.iter().copied()) {
+            self.later_names(&items, item);
             auto one = self.with_test(item, lets);
             test =
                 Some(choose(test) {
@@ -670,6 +678,61 @@ impl<'a> Bridge<'a> {
         return(self.made(ExprKind::Block(block, None), span));
     }
 
+    // The names a pattern makes, for later_names.
+    // 패턴이 만드는 이름들.
+    void pattern_names(&self, NodeId id, &mut Vec<String> names) {
+        switch(&self.state.nodes[id]) {
+            Node::PatternBinding { &auto name, &auto shape, .. } => {
+                names.push(self.text(*name).to_string());
+                require &auto inner = shape { self.pattern_names(*inner, names); }
+            }
+            Node::PatternTuple { &auto items, .. } | Node::PatternOr {
+                &auto items
+            } | Node::PatternSlice { &auto items } => {
+                for(auto item in items.iter()) {
+                    self.pattern_names(*item, names);
+                }
+            }
+            Node::PatternStruct { &auto fields, .. } => {
+                for(auto field in fields.iter()) {
+                    self.pattern_names(*field, names);
+                }
+            }
+            Node::PatternField { &auto pattern, .. } => { self.pattern_names(*pattern, names); }
+            Node::PatternReference { &auto inner, .. } => { self.pattern_names(*inner, names); }
+            _ => {}
+        }
+    }
+
+    // Before one item of a chain (with, while, an arm guard) is lowered: notes the names the items after it make.
+    // The typed names of the chain are all let again at the top of the one block, after every item has run. A
+    // name that a later item makes again (with (Lit(&Lit width) = width, Ok(auto width) = width.0.try_into()))
+    // is by then the later one, so the let of the earlier one would check the wrong value. Such a name is not
+    // let again: its type is not checked, and its mut stays on the pattern.
+    // 체인(with, while, 가드)의 항목 하나를 내리기 전에, 그 뒤 항목들이 만드는 이름을 적어 둔다. 체인의 타입 적은
+    // 이름은 모든 항목이 돈 뒤 블록 첫머리에서 한꺼번에 다시 let 한다. 뒤 항목이 같은 이름을 다시 만들면 그때의
+    // 이름은 뒤의 것이라, 앞 이름의 let 이 엉뚱한 값을 검사한다. 그런 이름은 다시 let 하지 않는다(타입은
+    // 검사하지 않고, mut 은 패턴에 남는다).
+    void later_names(&self, &[NodeId] items, NodeId item) {
+        mut Vec<String> names = Vec::new();
+        usize at = items.iter().position((&NodeId found) -> *found == item).unwrap_or(items.len());
+
+        for(auto after in items.iter().skip(at + 1)) {
+            switch(&self.state.nodes[*after]) {
+                Node::Take { &auto pattern, .. } => { self.pattern_names(*pattern, &mut names); }
+                Node::Declaration { &auto name, .. } => { names.push(self.text(*name).to_string()); }
+                _ => {}
+            }
+        }
+        *self.shadowing.borrow_mut() = names;
+    }
+
+    // Is this name made again by a later item of the chain being lowered?
+    // 지금 내리는 체인의 뒤 항목이 이 이름을 다시 만드는가?
+    bool shadowed(&self, Token name) {
+        return(self.shadowing.borrow().iter().any((auto found) -> found == self.text(name)));
+    }
+
     // A name made with a type in a pattern, u32 n: rustc's pattern has the name alone, and the arm
     // begins with let n: u32 = n; so the type is checked, as for(u32 n in …) does.
     void typed_bindings(&self, NodeId id, &mut Vec<ast::Stmt> lets) {
@@ -677,7 +740,8 @@ impl<'a> Bridge<'a> {
             Node::PatternBinding { &auto declared, &auto name, &auto shape, &auto mutable, .. } => {
                 // Type _ has no name to declare again. Rust has no type there either, so it is not checked.
                 // Type _ 는 다시 선언할 이름이 없다. Rust 도 그 자리에 타입이 없으니 검사하지 않는다.
-                require auto found = declared.as_ref().filter((auto _) -> self.text(*name) != "_") {
+                require auto found = declared.as_ref().filter((auto _) -> self.text(*name) != "_" &&
+                    self.shadowed(*name) == false) {
                     self.retyped.borrow_mut().push(id);
                     auto ident = self.ident(*name);
                     auto again = self.made(ExprKind::Path(None,
@@ -1333,6 +1397,7 @@ impl<'a> Bridge<'a> {
         mut Option<Box<ast::Expr>> test = None;
         mut Vec<ast::Stmt> lets = Vec::new();
         for(auto item in items.iter()) {
+            self.later_names(items, *item);
             auto one = self.with_test(*item, &mut lets);
             test =
                 Some(choose(test) {
@@ -1372,10 +1437,11 @@ impl<'a> Bridge<'a> {
                 yield self.made(ExprKind::Let(pat, value, span, Recovered::No), span);
             }
             Node::Declaration { &auto mutable, &auto declared, &auto name, &auto value } => {
+                bool again = declared.is_some() && self.shadowed(*name) == false;
                 require &auto found = declared {
-                    lets.push(self.retyped(*name, *mutable, *found));
+                    if(again) { lets.push(self.retyped(*name, *mutable, *found)); }
                 }
-                auto pat = self.binding(*name, *mutable && declared.is_none());
+                auto pat = self.binding(*name, *mutable && again == false);
                 auto value = value.map((auto given) -> self.expr(given)).unwrap_or_else(() ->
                     self.psess.dcx().span_fatal(self.span(*name), "a declaration in with needs a value"));
                 auto span = pat.span.to(value.span);
@@ -1396,6 +1462,7 @@ impl<'a> Bridge<'a> {
         mut Option<Box<ast::Expr>> test = None;
         mut Option<Span> first = None;
         for(auto item in items.iter()) {
+            self.later_names(items, *item);
             (auto one, auto read) = choose(&self.state.nodes[*item]) {
                 Node::Take { &auto pattern, &auto value } => {
                     self.typed_bindings(*pattern, lets);
@@ -4919,6 +4986,7 @@ Result<rustc_parse::CrsFragment, ErrorGuaranteed> read_fragment(&ParseSess psess
         loops = RefCell::new(Vec::new()),
         closures = Cell::new(0),
         retyped = RefCell::new(Vec::new()),
+        shadowing = RefCell::new(Vec::new()),
         fragment = Some(&fragment),
     };
 

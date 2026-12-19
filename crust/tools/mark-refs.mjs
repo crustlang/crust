@@ -6,6 +6,9 @@
 //     the tool works the same under rustc, cargo and x.py.
 //   - When a build then stops with an error on a line where a type was written, that place falls back to the
 //     mark alone, `&auto x`, which is always right.
+//   - A build that has nothing to do compiles nothing: cargo only repeats the warnings it kept from last time,
+//     and the compiler tells no fix. The tool then makes the files of those warnings new, so that the next
+//     build compiles them again.
 // 변환한 .crs 빌드 전체에 참조 표시를 넣는다. 변환기는 타입을 모르므로 참조로 닿는 이름이 auto x 로 나오고,
 // 컴파일러가 경고한다. 고침은 타입을 쓰거나(&String x), 쓸 이름이 없으면 표시만 쓴다(&auto x). 이 도구는
 // 빌드하고, 고침을 모두 써넣고, 그런 경고가 없어질 때까지 다시 빌드한다. 타입을 쓴 줄에서 에러가 나면 그
@@ -14,7 +17,7 @@
 //   node mark-refs.mjs [--dir <folder>] [--rounds 12] [--keep <folder>] -- <build command>
 //   --keep <folder>: keeps what each build printed there
 import { spawnSync } from 'node:child_process'
-import { readFileSync, writeFileSync, existsSync, rmSync, mkdtempSync } from 'node:fs'
+import { readFileSync, writeFileSync, existsSync, mkdtempSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -34,11 +37,12 @@ if (args[0] !== '--' || args.length < 2) {
 }
 const command = args.slice(1)
 const scratch = mkdtempSync(join(process.env.CRUST_TMP || tmpdir(), 'mark-refs-'))
-const log = join(scratch, 'marks.jsonl')
 
-// One build. What the compiler found goes to the log, what it printed comes back.
+// One build. What the compiler found goes to the log, what it printed comes back. Every round has a log of its
+// own name: the compiler checks a body again when the name it is told has changed (it reads it as a tracked
+// variable), so no fix is held back by what an earlier build kept.
 function build(round) {
-    if (existsSync(log)) rmSync(log)
+    const log = join(scratch, `marks-${round}.jsonl`)
     const run = spawnSync(command[0], command.slice(1), {
         cwd: dir,
         encoding: 'utf8',
@@ -68,6 +72,24 @@ function errorsOf(printed) {
         }
     }
     return places
+}
+
+// The .crs files of the "becomes a reference" warnings a build printed: the first --> under each.
+function warnedFiles(printed) {
+    const files = new Set()
+    let wanted = false
+    for (const line of printed.split('\n')) {
+        if (/^warning: .*becomes a reference/.test(line)) wanted = true
+        else if (/^(warning|error)/.test(line)) wanted = false
+        else if (wanted) {
+            const at = line.match(/^\s+--> (.+):\d+:\d+$/)
+            if (at) {
+                files.add(resolve(dir, at[1]))
+                wanted = false
+            }
+        }
+    }
+    return [...files]
 }
 
 // Writes the fixes of one build in, each file from its back to its front. Gives back what was written where
@@ -117,6 +139,14 @@ let total = 0
 let taken = 0
 for (let round = 1; round <= rounds; round++) {
     const { ok, printed, found } = build(round)
+    // Warnings printed but no fix told: the build compiled nothing again and cargo repeats what it kept.
+    const kept = found.length === 0 ? warnedFiles(printed).filter(file => existsSync(file)) : []
+    if (kept.length > 0) {
+        const now = new Date()
+        for (const file of kept) utimesSync(file, now, now)
+        console.log(`round ${round}: the build compiled nothing again; ${kept.length} files with kept warnings are made new`)
+        continue
+    }
     if (ok && found.length === 0) {
         console.log(`round ${round}: the build passes and no name is left without its mark`)
         console.log(`marks written: ${total}, of them the mark alone after a type did not build: ${taken}`)

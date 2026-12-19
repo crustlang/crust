@@ -124,10 +124,12 @@ pub(crate) fn written_type<'tcx>(
 /// JSON ({"file", "start", "end", "text"}), so a tool can write the marks into a whole build
 /// (crust/tools/mark-refs.mjs). The warning itself is given as always.
 pub(crate) fn tell_mark(fcx: &FnCtxt<'_, '_>, place: Span, fix: &str) {
-    static LOG: OnceLock<Option<PathBuf>> = OnceLock::new();
-    let log = LOG.get_or_init(|| std::env::var_os("CRUST_REF_MARKS_LOG").map(PathBuf::from));
-    if let Some(log) = log {
-        tell(fcx, log, place, "text", fix);
+    // The name of the log is read through the compiler's own tracked lookup, not std::env. With incremental
+    // compilation a body whose code has not changed is not checked again: its warnings are only repeated from
+    // what was kept, and nothing would be told here. A tracked variable whose value has changed makes the
+    // bodies that asked for it be checked again, so a new log name is enough for the tool to hear of all.
+    if let Ok(log) = fcx.tcx.env_var("CRUST_REF_MARKS_LOG") {
+        tell(fcx, &PathBuf::from(log), place, "text", fix);
     }
 }
 
