@@ -1,0 +1,14 @@
+// error: 구조체 값
+// fix: x = 1
+// A field's value written name: value.
+// name: value 로 쓴 필드 값.
+struct Point {
+    i32 x;
+    i32 y;
+}
+
+void main() {
+    Point at = Point { x: 1, y: 2 };
+
+    println!("{at.x} {at.y}");
+}

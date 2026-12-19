@@ -25,9 +25,10 @@ So the meaning of a program is Rust's. Only the way it is written changes.
 6. **`=>` picks one of several, `->` flows on** (a closure's body, a function type's result).
 7. **Nothing about references is hidden**: a name that holds a reference says so with `&` in its mark.
 
-These Rust forms are errors in a `.crs` file: `let`, `fn`, `match`, `if let`, `while let`, `|x| …`, `name: Type`,
-`[T; N]`, a value on the last line of a block, `Some(n)` with no mark, `&x` in a pattern. For most of them the
-compiler's fix shows the CRust form, so read the `help:` lines of an error before trying again.
+These Rust forms are errors in a `.crs` file: `let`, `fn`, `match`, `if let`, `while let`, a condition with no
+parentheses (`if x > 0 {`, `for i in 0..3 {`), `|x| …`, `name: Type` (a parameter, a field, a declaration),
+`Point { x: 1 }`, `[T; N]`, a value on the last line of a block, `Some(n)` with no mark, `&x` in a pattern.
+The compiler's fix shows the CRust form for each of them, so read the `help:` lines of an error before trying again.
 
 What is not listed on this page is written as in Rust: `use`, `mod`, `pub`, attributes, lifetimes, operators, `?`,
 `as`, method calls, `impl` blocks, `unsafe`, `async`/`.await`, and every macro of the standard library.

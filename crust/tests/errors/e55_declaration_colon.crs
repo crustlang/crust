@@ -1,0 +1,9 @@
+// error: 선언
+// fix: i32 count = 3
+// A declaration written name: Type = value, with no let in front.
+// 앞에 let 없이 name: Type = value 로 쓴 선언.
+void main() {
+    count: i32 = 3;
+
+    println!("{count}");
+}

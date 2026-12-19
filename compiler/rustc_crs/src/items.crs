@@ -10,7 +10,7 @@
 //   constant()       const Type NAME = value;   static …             (상수, 정적 변수)
 //   implItem()       impl<…> [Trait for] Type { … }                   (타입에 함수 붙이기)
 use crate::generics::{boundList, genericParams, whereClause};
-use crate::parser::{add, arrayType, expect, expectName, expression, function, initial, isAt, isKindAt, nextText, report, reportFix, skipGroup, textAt, textOf, topLevel, words, ABOVE_ASSIGNMENT, Parser};
+use crate::parser::{add, arrayType, expect, expectName, expression, function, initial, isAt, isKindAt, nextText, pieceEnd, report, reportFix, skipGroup, sourceOf, textAt, textOf, topLevel, words, ABOVE_ASSIGNMENT, Parser};
 use crate::token::{Kind, Token, KEYWORDS};
 use crate::tree::{Node, NodeId};
 use crate::types::{isFunction, isNameLast, typeNode};
@@ -181,6 +181,30 @@ Vec<NodeId> fieldsIn(&mut Parser parser) {
 NodeId field(&mut Parser parser) {
     Vec<NodeId> marks = attributes(parser);
     Option<Token> public = publicWord(parser);
+    bool colon = isKindAt(parser, Kind::Identifier) && nextText(parser) == ":";
+    NodeId member = colon => refusedField(parser) else typedField(parser, public);
+
+    return(marked(parser, marks, member));
+}
+
+// x: i32, as Rust writes a field: the type goes in front of the name, and the field ends with a ; .
+// Rust 가 쓰는 필드 x: i32, . 타입은 이름 앞에 오고 필드는 ; 로 끝난다.
+NodeId refusedField(&mut Parser parser) {
+    Token token = parser.tokens[parser.at];
+    usize first = parser.at;
+    usize end = pieceEnd(parser, first);
+    bool closed = textOf(parser, parser.tokens[end]) in [",", ";"];
+    usize last = closed => end else end - 1;
+    String name = sourceOf(parser, first, first);
+    String declared = sourceOf(parser, first + 2, end - 1);
+
+    reportFix(parser, first, last, words("필드(field)의 타입은 이름 앞에 쓰고, 필드는 ; 로 끝냅니다", "a field's type goes in front of its name, and a field ends with ;"), words("이렇게 씁니다", "write it like this"), Some(format!("{declared} {name};")));
+    parser.at = last + 1;
+
+    return(add(parser, Node::Invalid { token }));
+}
+
+NodeId typedField(&mut Parser parser, Option<Token> public) {
     NodeId found = typeNode(parser);
     Token name = expectName(parser);
     NodeId declared = arrayType(parser, found);
@@ -193,9 +217,7 @@ NodeId field(&mut Parser parser) {
 
     expect(parser, ";");
 
-    NodeId member = add(parser, Node::Member { public, declared, name, fallback });
-
-    return(marked(parser, marks, member));
+    return(add(parser, Node::Member { public, declared, name, fallback }));
 }
 
 // An item, a field or a case with the attributes found in front of it.

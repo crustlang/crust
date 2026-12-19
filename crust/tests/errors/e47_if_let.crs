@@ -1,0 +1,11 @@
+// error: if let 은
+// fix: with (Some(auto n) = v)
+// Rust's if let: here a value is asked and taken apart with with, and the name it makes carries a mark.
+// Rust 의 if let. 여기서는 with 로 값을 꺼내며 묻고, 만드는 이름에 표시를 붙인다.
+void main() {
+    Option<i32> v = Some(3);
+
+    if let Some(n) = v {
+        println!("{n}");
+    }
+}

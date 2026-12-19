@@ -1,0 +1,11 @@
+// error: while let 은
+// fix: while (Some(auto n) = list.pop())
+// Rust's while let: the pattern and its value go in the parentheses of the while.
+// Rust 의 while let. 패턴과 값은 while 의 괄호 안에 쓴다.
+void main() {
+    mut Vec<i32> list = Vec::init(1, 3);
+
+    while let Some(n) = list.pop() {
+        println!("{n}");
+    }
+}

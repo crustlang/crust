@@ -149,7 +149,7 @@ Messages come in English or Korean (`CRUST_LANG=en`, `CRUST_LANG=ko`); otherwise
 | **Crates** | itertools and rayon pass their own tests with every source file turned into `.crs`. |
 | **Android** | An app with a screen from one `.crs` file: no Java, no Gradle, no outside library ([`crust/examples/android/hello`](crust/examples/android/hello)). |
 | **Both ways** | Official Rust builds the `.rs` set written out from this compiler's `.crs` parts, and this toolchain builds rust-lang's own rustc unchanged. Both are checked before every release. |
-| **Tests** | 675 language tests: programs with their output, errors with the fix they must suggest, the formatter, and the parser at each of its 50 steps. |
+| **Tests** | 685 language tests: programs with their output, errors with the fix they must suggest, the formatter, and the parser at each of its 50 steps. |
 
 ## Getting it
 
@@ -283,7 +283,7 @@ Rust 위에 얹은 C 순서의 문법. rustc 안에 들어 있습니다.</p>
 | **크레이트** | itertools와 rayon이 소스 전체를 `.crs`로 바꾼 채 자기 테스트를 통과합니다. |
 | **안드로이드** | `.crs` 파일 하나로 화면이 뜨는 앱. Java, Gradle, 외부 라이브러리가 없습니다. |
 | **양방향** | 이 컴파일러의 `.crs` 부분을 `.rs`로 써낸 묶음을 공식 Rust가 빌드하고, 이 툴체인이 rust-lang의 rustc를 그대로 빌드합니다. 릴리스마다 둘 다 확인합니다. |
-| **테스트** | 언어 테스트 675개: 프로그램과 출력, 에러와 고친 모양, 포매터, 그리고 파서의 50개 단계. |
+| **테스트** | 언어 테스트 685개: 프로그램과 출력, 에러와 고친 모양, 포매터, 그리고 파서의 50개 단계. |
 
 ### 받기
 

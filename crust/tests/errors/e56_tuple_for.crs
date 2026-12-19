@@ -1,0 +1,9 @@
+// error: for 의 헤더
+// fix: for ((auto i, auto item) in [10, 20].iter().enumerate())
+// A for head whose parentheses hold only the pattern, as Rust writes it.
+// Rust 처럼 괄호가 패턴만 감싼 for 헤더.
+void main() {
+    for (i, item) in [10, 20].iter().enumerate() {
+        println!("{i} {item}");
+    }
+}

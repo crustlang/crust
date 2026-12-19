@@ -1,0 +1,13 @@
+// error: if let 은
+// fix: with (Some(auto n) = v, n > 2)
+// A let chain: the parts joined by && become items split by commas.
+// let 체인. && 로 이은 부분은 쉼표로 나눈 항목이 된다.
+void main() {
+    Option<i32> v = Some(3);
+
+    if let Some(n) = v && n > 2 {
+        println!("{n}");
+    } else {
+        println!("none");
+    }
+}

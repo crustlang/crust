@@ -1,0 +1,11 @@
+// error: if 의 조건
+// fix: if (v > 2)
+// A condition with no parentheses around it, as Rust writes it.
+// Rust 처럼 괄호 없이 쓴 조건.
+void main() {
+    i32 v = 3;
+
+    if v > 2 {
+        println!("{v}");
+    }
+}

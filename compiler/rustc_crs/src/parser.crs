@@ -659,7 +659,7 @@ Vec<NodeId> parameters(&mut Parser parser) {
     expect(parser, "(");
 
     while(more && parser.at < parser.tokens.len() && isAt(parser, ")") == false) {
-        found.push(parameter(parser));
+        found.push(isNameColon(parser) => refusedParameter(parser) else parameter(parser));
 
         if(isAt(parser, ",")) {
             parser.at++;
@@ -961,6 +961,9 @@ NodeId statement(&mut Parser parser) {
         // A macro may be named like a word of this language, require!(…): the ! says it is a macro.
         // 매크로 이름이 이 언어의 낱말과 같을 수 있다(require!(…)). ! 가 매크로라고 말한다.
         _ if isKindAt(parser, Kind::Identifier) && nextText(parser) == "!" => simple(parser),
+        // count: i32 = 3; the way Rust writes the type: turned down with the declaration it means.
+        // Rust 식으로 타입을 뒤에 쓴 선언. 뜻하는 선언을 보여 주며 거절한다.
+        _ if isNameColon(parser) => refusedColon(parser),
         // emit value; in a gen block: looked at before a function is (emit for_each(a, b) has a function's shape)
         // gen 블록 안의 emit 값; 은 함수보다 먼저 본다(emit for_each(a, b) 는 함수와 모양이 같다)
         "emit" if parser.gens > 0 && (nextText(parser) ~in [".", "=", "::", "!"]) => simple(parser),
@@ -1278,6 +1281,10 @@ NodeId condition(&mut Parser parser) {
 // in all its else parts.
 // 파서는 if 에 서 있다. 앞에 선언이 올 수 있다. 그 이름은 이 if 와 모든 else 안에서 산다.
 NodeId ifStatement(&mut Parser parser) {
+    return(isRustHead(parser) => rustHead(parser) else plainIf(parser));
+}
+
+NodeId plainIf(&mut Parser parser) {
     mut Option<NodeId> otherwise = None;
     mut Option<NodeId> declared = None;
 
@@ -1326,6 +1333,10 @@ NodeId ifStatement(&mut Parser parser) {
 // while(auto Some(item) = stack.pop()).
 // while(auto pattern = value) 는 값이 그 모양인 동안 돈다.
 NodeId whileStatement(&mut Parser parser) {
+    return(isRustHead(parser) => rustHead(parser) else plainWhile(parser));
+}
+
+NodeId plainWhile(&mut Parser parser) {
     NodeId found;
 
     parser.at++;
@@ -1508,6 +1519,10 @@ bool hasLoneEqual(&Parser parser, usize start) {
 // 파서는 for 에 서 있다. 여기의 in 은 반복문의 것이지 멤버십 연산자가 아니다. 그 앞부분을 식이 아니라
 // 패턴으로 읽기 때문이다. 패턴도 올 수 있다.
 NodeId forStatement(&mut Parser parser) {
+    return(isRustHead(parser) => rustHead(parser) else plainFor(parser));
+}
+
+NodeId plainFor(&mut Parser parser) {
     parser.at++;
     expect(parser, "(");
 
@@ -1991,7 +2006,7 @@ Vec<NodeId> namedList(&mut Parser parser) {
 // name = value, 이름만, 아니면 값(다시 { … } 목록일 수 있다). 앞에 속성이 올 수 있다(Rust 와 같다).
 NodeId namedItem(&mut Parser parser) {
     Vec<NodeId> marks = attributes(parser);
-    bool named = isKindAt(parser, Kind::Identifier) && (nextText(parser) in ["=", ",", "}"]);
+    bool named = isKindAt(parser, Kind::Identifier) && (nextText(parser) in ["=", ",", "}", ":"]);
     NodeId found;
 
     if(isAt(parser, "...")) {
@@ -2004,7 +2019,13 @@ NodeId namedItem(&mut Parser parser) {
 
         parser.at++;
 
-        if(isAt(parser, "=")) {
+        // x: 1, as Rust writes the value of a field: the fix puts a = there, and the value is read on.
+        // Rust 가 필드 값을 쓰는 형태 x: 1 . 고칠 방법이 그 자리에 = 를 놓고, 값은 계속 읽는다.
+        if(isAt(parser, ":")) {
+            reportFix(parser, parser.at, parser.at, words("구조체 값(struct value)의 필드는 `이름 = 값` 으로 씁니다", "a field of a struct value is written `name = value`"), words(": 자리에 = 를 씁니다", "put a = where the : is"), Some(" =".to_string()));
+        }
+
+        if(isAt(parser, "=") || isAt(parser, ":")) {
             parser.at++;
             value = Some(initial(parser));
         }
@@ -2153,6 +2174,318 @@ NodeId refusedMatch(&mut Parser parser, bool valued) {
     return(add(parser, Node::Invalid { token }));
 }
 
+// ---- Rust forms written by habit ----------------------------------------------------------------
+// Someone who comes over from Rust (a person or an AI model) writes these first. Each is turned down
+// with a fix that shows the same thing in the way of this language.
+// Rust 에서 넘어온 사람(이나 AI 모델)이 먼저 쓰는 형태들. 저마다 이 언어의 형태로 고친 코드와 함께 거절한다.
+
+// The first `text` of first..=last that stands outside ( ), [ ] and { }.
+// first..=last 에서 ( ), [ ], { } 밖에 선 첫 text.
+Option<usize> findAtTop(&Parser parser, usize first, usize last, &str text) {
+    mut usize at = first;
+    mut i32 depth = 0;
+    mut Option<usize> found = None;
+
+    while(found.is_none() && at <= last && at < parser.tokens.len()) {
+        if(depth == 0 && textOf(parser, parser.tokens[at]) == text) {
+            found = Some(at);
+        }
+
+        depth += bracketStep(parser, at);
+        at++;
+    }
+
+    return(found);
+}
+
+// Where one piece of a list ends: at the , or ; of its own level, or at the bracket that closes the list.
+// A < and a > count here, because the piece is a name and a type: map: HashMap<K, V>.
+// 목록의 한 토막이 끝나는 곳: 제 깊이의 , 나 ; , 아니면 목록을 닫는 괄호. 토막이 이름과 타입이라서 < 와 > 도 센다.
+pub usize pieceEnd(&Parser parser, usize from) {
+    mut usize at = from;
+    mut i32 depth = 0;
+    mut Option<usize> found = None;
+
+    while(found.is_none() && at < parser.tokens.len()) {
+        i32 step = nesting(parser, at);
+
+        if(depth == 0 && (step < 0 || (textOf(parser, parser.tokens[at]) in [",", ";"]))) {
+            found = Some(at);
+        }
+
+        depth += step;
+        at++;
+    }
+
+    return(found.unwrap_or(parser.tokens.len() - 1));
+}
+
+// Whether a name and then a : stand at the parser, as Rust writes a parameter or a declaration:
+// n: i32, mut n: i32. self: Box<Self> is left alone.
+// 파서 자리에 이름과 : 가 서 있는가. Rust 가 매개변수나 선언을 쓰는 형태다. self: … 는 건드리지 않는다.
+bool isNameColon(&Parser parser) {
+    usize name = isAt(parser, "mut") => parser.at + 1 else parser.at;
+
+    return(name + 1 < parser.tokens.len()
+        && parser.tokens[name].kind == Kind::Identifier
+        && textOf(parser, parser.tokens[name]) != "self"
+        && textOf(parser, parser.tokens[name + 1]) == ":");
+}
+
+// n: i32 in a parameter list: the type goes in front of the name.
+// 매개변수 목록의 n: i32. 타입은 이름 앞에 온다.
+NodeId refusedParameter(&mut Parser parser) {
+    Token token = parser.tokens[parser.at];
+    usize first = parser.at;
+    usize end = pieceEnd(parser, first);
+    String fix = parameterFix(parser, Stretch { first, last = end - 1 });
+
+    reportFix(parser, first, end - 1, words("매개변수(parameter)의 타입은 이름 앞에 씁니다", "a parameter's type goes in front of its name"), words("이렇게 씁니다", "write it like this"), Some(fix));
+    parser.at = end;
+
+    return(add(parser, Node::Invalid { token }));
+}
+
+// count: i32 = 3; as a statement: a declaration with the type after the name.
+// 문장으로 쓴 count: i32 = 3; . 타입을 이름 뒤에 쓴 선언이다.
+NodeId refusedColon(&mut Parser parser) {
+    Token token = parser.tokens[parser.at];
+    usize first = parser.at;
+
+    while(parser.at < parser.tokens.len() && isAt(parser, ";") == false) {
+        parser.at++;
+    }
+
+    usize last = parser.at - 1;
+    Option<String> fix = declarationFix(parser, first, last);
+
+    reportFix(parser, first, last, words("선언(declaration)의 타입은 이름 앞에 씁니다", "the type of a declaration goes in front of its name"), words("선언은 `타입 이름 = 값;`이나 `auto 이름 = 값;`으로 씁니다", "declare with `Type name = value;` or `auto name = value;`"), fix);
+    endStatement(parser);
+
+    return(add(parser, Node::Invalid { token }));
+}
+
+// The { that opens the body after a head written the way of Rust, with no ( ) around it: if x > 0 {,
+// while let Some(n) = v {. A { that belongs to a pattern (between a let and its =) is stepped over.
+// None when the statement runs out before a body turns up.
+// Rust 식으로 ( ) 없이 쓴 헤더 뒤에서 몸통을 여는 { . 패턴의 { (let 과 그 = 사이)는 건너뛴다.
+// 몸통이 나오기 전에 문장이 끝나면 None.
+Option<usize> bodyOpen(&Parser parser, usize from) {
+    mut usize at = from;
+    mut i32 depth = 0;
+    mut bool shape = false;
+    mut bool over = false;
+    mut Option<usize> found = None;
+
+    while(found.is_none() && over == false && at < parser.tokens.len()) {
+        &str text = textOf(parser, parser.tokens[at]);
+
+        if(depth == 0 && text == "let") {
+            shape = true;
+        } else if(depth == 0 && text == "=") {
+            shape = false;
+        }
+
+        if(depth == 0 && text == "{" && shape == false) {
+            found = Some(at);
+        } else if(depth == 0 && (text in [";", "}", ")", "]"])) {
+            over = true;
+        }
+
+        depth += bracketStep(parser, at);
+        at++;
+    }
+
+    return(found);
+}
+
+// Whether the if, while or for the parser is at has its head written the way of Rust: the ( ) do not hold
+// the whole head (if x > 0 {, for (i, x) in list {), or a let stands right inside them.
+// 파서가 선 if, while, for 의 헤더가 Rust 식인가: ( ) 가 헤더 전체를 감싸지 않거나, 그 안이 let 으로 시작한다.
+bool isRustHead(&Parser parser) {
+    usize next = parser.at + 1;
+    mut bool found = false;
+
+    require usize body = bodyOpen(parser, next) {
+        if(body > next) {
+            &str text = textOf(parser, parser.tokens[next]);
+            bool wrapped = text == "(" && findAtTop(parser, next + 1, body - 1, ")") == Some(body - 1);
+            bool held = wrapped && textOf(parser, parser.tokens[next + 1]) == "let";
+
+            found = text != "auto" && (wrapped == false || held);
+        }
+    }
+
+    return(found);
+}
+
+// Whether the token at `at` is a name that a Rust pattern makes: it starts with a small letter and is
+// no path, no call and no word of the language.
+// at 의 토큰이 Rust 패턴이 만드는 이름인가: 소문자로 시작하고, 경로도 호출도 언어의 단어도 아니다.
+bool makesName(&Parser parser, usize at, usize first, usize last) {
+    Token token = parser.tokens[at];
+    &str text = textOf(parser, token);
+    bool small = text != "_" && text.starts_with((char c) -> c.is_lowercase() || c == '_');
+    bool word = text in ["mut", "true", "false", "self", "crate", "super"];
+    bool before = at > first && (textOf(parser, parser.tokens[at - 1]) in ["::", "."]);
+    bool after = at < last && (textOf(parser, parser.tokens[at + 1]) in ["::", "(", "!", "."]);
+
+    return(token.kind == Kind::Identifier && small && word == false && before == false && after == false);
+}
+
+// A Rust pattern, tokens first..=last, with auto put in front of each name it makes: Some(n) becomes
+// Some(auto n). A pattern with ref, & or @ in it, or with fields in { }, is left as it is written:
+// the next error tells about its marks.
+// Rust 패턴(first..=last)이 만드는 이름마다 앞에 auto 를 붙인다: Some(n) → Some(auto n).
+// ref, &, @ 가 있거나 { } 안에 필드가 있는 패턴은 쓴 대로 둔다. 다음 에러가 표시를 알려 준다.
+String markedShape(&Parser parser, usize first, usize last) {
+    mut String text = String::new();
+
+    if(first <= last && last < parser.tokens.len()) {
+        bool plain = (first..=last).all((usize at) -> (textOf(parser, parser.tokens[at]) in ["ref", "&", "&&", "@", "{"]) == false);
+        mut usize from = parser.tokens[first].start;
+
+        for(usize at in first..=last) {
+            if(plain && makesName(parser, at, first, last)) {
+                text.push_str(&parser.source[from..parser.tokens[at].start]);
+                text.push_str("auto ");
+                from = parser.tokens[at].start;
+            }
+        }
+
+        text.push_str(&parser.source[from..parser.tokens[last].end]);
+    }
+
+    return(text);
+}
+
+// What a Rust head says, in the way of this language. `takes` tells whether a let stood in it.
+// Rust 헤더가 말하는 것을 이 언어의 형태로. takes 는 그 안에 let 이 있었는지 알린다.
+struct Head {
+    String text;
+    bool takes;
+}
+
+// The head in tokens first..=last. The parts joined by && become items split by commas, and each
+// let pattern = value drops its let and gets its names marked: let Some(n) = v && n > 0 becomes
+// Some(auto n) = v, n > 0. A head with no let is kept as it is. The ( ) around a whole head go.
+// first..=last 의 헤더. && 로 이은 부분은 쉼표로 나눈 항목이 되고, let 패턴 = 값 은 let 을 떼고 이름에 표시를 붙인다.
+// let 이 없는 헤더는 그대로 둔다. 헤더 전체를 감싼 ( ) 는 뗀다.
+Head headOf(&Parser parser, usize first, usize last) {
+    mut usize start = first;
+    mut usize stop = last;
+    mut Vec<String> items = Vec::new();
+    mut bool takes = false;
+
+    if(textOf(parser, parser.tokens[first]) == "(" && findAtTop(parser, first + 1, last, ")") == Some(last)) {
+        start = first + 1;
+        stop = last - 1;
+    }
+
+    mut usize piece = start;
+
+    while(piece <= stop) {
+        usize end = findAtTop(parser, piece, stop, "&&").map((usize found) -> found - 1).unwrap_or(stop);
+
+        if(end >= piece && textOf(parser, parser.tokens[piece]) == "let") {
+            takes = true;
+            items.push(takeOf(parser, piece + 1, end));
+        } else if(end >= piece) {
+            items.push(sourceOf(parser, piece, end));
+        }
+
+        piece = end + 2;
+    }
+
+    String text = takes => items.join(", ") else sourceOf(parser, start, stop);
+
+    return(Head { text, takes });
+}
+
+// pattern = value, tokens first..=last, with the names of the pattern marked.
+// first..=last 의 패턴 = 값. 패턴의 이름에 표시를 붙인다.
+String takeOf(&Parser parser, usize first, usize last) {
+    mut String text = sourceOf(parser, first, last);
+
+    require usize equal = findAtTop(parser, first, last, "=") {
+        if(equal > first) {
+            String shape = markedShape(parser, first, equal - 1);
+            String value = sourceOf(parser, equal + 1, last);
+
+            text = format!("{shape} = {value}");
+        }
+    }
+
+    return(text);
+}
+
+// if x > 0 { … }, if let Some(n) = v { … }, while let … { … }, for i in 0..3 { … }: a head written
+// the way of Rust. The parser is at the if, while or for, and isRustHead() said yes. The body and the
+// else parts are read too, so that one error is all there is to see.
+// Rust 식으로 쓴 헤더. 파서는 if, while, for 에 서 있고 isRustHead() 가 그렇다고 했다.
+// 몸통과 else 부분도 읽어서, 에러가 하나만 보이게 한다.
+NodeId rustHead(&mut Parser parser) {
+    Token token = parser.tokens[parser.at];
+    &str word = textAt(parser);
+    usize first = parser.at;
+    usize open = bodyOpen(parser, first + 1).unwrap_or(first + 2);
+    usize last = open - 1;
+    Head head = headOf(parser, first + 1, last);
+    String inside = head.text;
+    String fix;
+    Text message;
+    mut Text help = words("이렇게 씁니다", "write it like this");
+
+    if(word == "for") {
+        mut String items = inside.clone();
+        Option<usize> split = findAtTop(parser, first + 1, last, "in");
+
+        require usize found = split {
+            if(found > first + 1 && head.takes == false) {
+                String shape = markedShape(parser, first + 1, found - 1);
+                String values = sourceOf(parser, found + 1, last);
+
+                items = format!("{shape} in {values}");
+            }
+        }
+
+        fix = format!("for ({items})");
+        message = words("for 의 헤더(for header)는 괄호 안에 쓰고, 새 이름에는 auto 나 타입을 붙입니다", "the head of a for goes in parentheses, and its new name is marked with auto or its type");
+    } else if(head.takes && word == "while") {
+        fix = format!("while ({inside})");
+        message = words("while let 은 쓰지 않습니다", "while let is not used");
+        help = words("`while (패턴 = 값) { … }` 로 쓰고, 패턴이 만드는 이름에는 auto 나 타입을 붙입니다. && 로 이은 조건은 쉼표로 나눕니다", "write `while (pattern = value) { … }` and mark each name the pattern makes with auto or its type; conditions joined by && are split by commas");
+    } else if(head.takes) {
+        fix = format!("with ({inside})");
+        message = words("if let 은 쓰지 않습니다", "if let is not used");
+        help = words("값을 꺼내며 묻는 것은 `with (패턴 = 값) { … }` 로 쓰고, 패턴이 만드는 이름에는 auto 나 타입을 붙입니다. && 로 이은 조건은 쉼표로 나눕니다", "write `with (pattern = value) { … }` and mark each name the pattern makes with auto or its type; conditions joined by && are split by commas");
+    } else if(word == "while") {
+        fix = format!("while ({inside})");
+        message = words("while 의 조건(while condition)은 괄호 안에 씁니다", "the condition of a while goes in parentheses");
+    } else {
+        fix = format!("if ({inside})");
+        message = words("if 의 조건(if condition)은 괄호 안에 씁니다", "the condition of an if goes in parentheses");
+    }
+
+    reportFix(parser, first, last, message, help, Some(fix));
+    parser.at = open;
+    braced(parser);
+
+    if(word == "if" && isAt(parser, "else")) {
+        parser.at++;
+
+        if(isAt(parser, "if")) {
+            ifStatement(parser);
+        } else if(isAt(parser, "with")) {
+            withStatement(parser);
+        } else {
+            braced(parser);
+        }
+    }
+
+    return(add(parser, Node::Invalid { token }));
+}
+
 // let name = value: a name made with no type in front of it.
 // 앞에 타입 없이 만드는 이름.
 NodeId refusedLet(&mut Parser parser) {
@@ -2165,7 +2498,7 @@ NodeId refusedLet(&mut Parser parser) {
     }
 
     usize last = parser.at - 1;
-    Option<String> fix = (last > first) => letFix(parser, first, last) else None;
+    Option<String> fix = (last > first) => declarationFix(parser, first + 1, last) else None;
 
     reportFix(parser, first, last, words("let 선언(let statement)은 쓰지 않습니다", "let statements are not used"), words("선언은 `타입 이름 = 값;`이나 `auto 이름 = 값;`으로 씁니다", "declare with `Type name = value;` or `auto name = value;`"), fix);
     endStatement(parser);
@@ -2197,8 +2530,8 @@ NodeId refusedFn(&mut Parser parser) {
 // let [mut] name [: Type] [= value] in the way of this language: [mut] Type name [= value], with auto
 // when no type is written. None when there is nothing to go on (let x;) or it is a let … else.
 // 이 언어의 선언으로 쓴 let. 타입이 없으면 auto. 알 것이 없거나(let x;) let … else 면 None.
-Option<String> letFix(&Parser parser, usize first, usize last) {
-    mut usize at = first + 1;
+Option<String> declarationFix(&Parser parser, usize from, usize last) {
+    mut usize at = from;
     mut String mark = String::new();
     mut Option<String> fix = None;
 

@@ -1,0 +1,14 @@
+// error: 필드
+// fix: i32 x;
+// A field written name: Type, with a comma after it.
+// name: Type 으로 쓰고 쉼표를 붙인 필드.
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+void main() {
+    Point at = Point { x = 1, y = 2 };
+
+    println!("{at.x} {at.y}");
+}

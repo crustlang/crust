@@ -1,0 +1,9 @@
+// error: for 의 헤더
+// fix: for (auto i in 0..3)
+// A for head with no parentheses and no mark on its name.
+// 괄호도 없고 이름에 표시도 없는 for 헤더.
+void main() {
+    for i in 0..3 {
+        println!("{i}");
+    }
+}

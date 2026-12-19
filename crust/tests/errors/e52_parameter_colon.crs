@@ -1,0 +1,11 @@
+// error: 매개변수
+// fix: i32 n
+// A parameter written name: Type.
+// name: Type 으로 쓴 매개변수.
+i32 twice(n: i32) {
+    return n * 2;
+}
+
+void main() {
+    println!("{twice(2)}");
+}
