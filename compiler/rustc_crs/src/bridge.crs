@@ -727,6 +727,49 @@ impl<'a> Bridge<'a> {
         *self.shadowing.borrow_mut() = names;
     }
 
+    // A name that holds a mutable reference, &mut auto arms, and is read again before its block begins: by a
+    // later item of the chain (Some(auto last) = arms.last_mut()) or by the guard of its arm. The let at the top
+    // of the block would move the reference while what was borrowed through it is still held, which rustc
+    // refuses. Such a name is not let again either. The text is walked from the name to the end of the head:
+    // the { after the ) that closes it, or the => of an arm.
+    // 가변 참조를 담은 이름(&mut auto arms)을 블록이 시작되기 전에 다시 읽는 경우: 체인의 뒤 항목이나 갈래의
+    // 가드가 읽는다. 블록 첫머리의 let 은 그 참조를 옮기는데, 그것을 통해 빌린 것이 아직 살아 있어서 rustc 가
+    // 받지 않는다. 그런 이름도 다시 let 하지 않는다. 이름부터 머리의 끝까지 글을 따라가며 찾는다.
+    bool held_on(&self, Token name, NodeId written) {
+        bool mutable = choose(&self.state.nodes[written]) {
+            Node::TypeReference { &auto mutable, .. } => *mutable,
+            _ => false,
+        };
+        auto tokens = self.state.tokens;
+        mut usize at = tokens.partition_point((&Token token) -> token.start <= name.start);
+        mut i32 depth = 0;
+        mut bool read = false;
+        mut bool looking = mutable;
+        usize last = (at + 600).min(tokens.len());
+
+        while(looking && at < last) {
+            &str text = self.text(tokens[at]);
+
+            if(text in ["(", "[", "{"]) {
+                // the { of the block: it follows the ) that closed the head
+                if(text == "{" && depth < 0 && self.text(tokens[at - 1]) == ")") {
+                    looking = false;
+                }
+                depth += 1;
+            } else if(text in [")", "]", "}"]) {
+                depth -= 1;
+            } else if((text == "=>" || text == ";") && depth <= 0) {
+                looking = false;
+            } else if(text == self.text(name) && tokens[at].kind == Kind::Identifier) {
+                read = true;
+                looking = false;
+            }
+            at += 1;
+        }
+
+        return(read);
+    }
+
     // Is this name made again by a later item of the chain being lowered?
     // 지금 내리는 체인의 뒤 항목이 이 이름을 다시 만드는가?
     bool shadowed(&self, Token name) {
@@ -740,8 +783,8 @@ impl<'a> Bridge<'a> {
             Node::PatternBinding { &auto declared, &auto name, &auto shape, &auto mutable, .. } => {
                 // Type _ has no name to declare again. Rust has no type there either, so it is not checked.
                 // Type _ 는 다시 선언할 이름이 없다. Rust 도 그 자리에 타입이 없으니 검사하지 않는다.
-                require auto found = declared.as_ref().filter((auto _) -> self.text(*name) != "_" &&
-                    self.shadowed(*name) == false) {
+                require auto found = declared.as_ref().filter((auto written) -> self.text(*name) != "_" &&
+                    self.shadowed(*name) == false && self.held_on(*name, **written) == false) {
                     self.retyped.borrow_mut().push(id);
                     auto ident = self.ident(*name);
                     auto again = self.made(ExprKind::Path(None,

@@ -1,0 +1,22 @@
+// expect: 9|[1, 2, 9]|5
+// A name that holds a mutable reference may be read again by a later item of the same chain, or by the guard of
+// its arm: with (Some(&mut auto row) = rows.first_mut(), Some(auto last) = row.last_mut()). What the later item
+// borrowed through it stays good in the block.
+// 가변 참조를 담은 이름을 같은 체인의 뒤 항목이나 갈래의 가드가 다시 읽을 수 있다. 뒤 항목이 그것을 통해 빌린
+// 것은 블록 안에서도 그대로 쓸 수 있다.
+void main() {
+    mut Vec<Vec<u8>> rows = Vec::from([Vec::from([1u8, 2, 3])]);
+
+    with (Some(&mut auto row) = rows.first_mut(), Some(auto last) = row.last_mut()) {
+        *last = 9;
+        println!("{last}");
+    }
+    println!("{:?}", rows[0]);
+
+    mut Option<Vec<u8>> held = Some(Vec::from([5u8]));
+
+    switch(&mut held) {
+        Some(&mut auto list) if ([&u8 only] = &list[..]) => { println!("{only}"); }
+        _ => { println!("none"); }
+    }
+}
