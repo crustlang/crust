@@ -34,16 +34,16 @@ shows the same files as pages, in Korean.
 | `03_functions.crs` | functions: what they take, what they give back, `void`, `return` | 함수 |
 | `04_choice.crs` | `if`, and `condition => this else that` for a value | 조건으로 고르기 |
 | `05_switch_choose.crs` | `switch` does work, `choose` picks a value, patterns | 값에 따라 가르기 |
-| `06_loops.crs` | `for`, `while` that takes values out, `loop`, a label and `goto` | 반복 |
-| `07_arrays.crs` | arrays (`u8 buf[4]` or `u8[4]`), `Vec`, filling | 배열과 목록 |
-| `08_structs_variants.crs` | `struct`, field defaults, `variant`, `enum`, `impl` | 구조체와 variant |
-| `09_ownership.crs` | one owner for every value; giving it away moves it | 주인은 하나: 값의 이동 |
-| `10_borrowing.crs` | `&` lends to look, `&mut` to change; the two rules; `'a` | 빌려 쓰기 |
-| `11_text.crs` | text: `String` owns, `&str` borrows; characters and bytes; `$$ … $$` and `$tag$ … $tag$` | 글: String 과 &str, `$$ … $$` |
-| `12_missing_values.crs` | `Option` and `Result`, `require`, `?` | 없을 수 있는 값 |
-| `13_take_borrow.crs` | in a pattern: `auto x` takes, `&auto x` borrows, `&mut auto x` | 꺼내기와 빌리기 |
-| `14_with.crs` | `with`: a block that runs when everything is there | with |
-| `15_is_in.crs` | `is` asks about a shape, `in` about values | is 와 in |
+| `06_is_in.crs` | `is` asks about a shape, `in` about values | is 와 in |
+| `07_loops.crs` | `for`, `while` that takes values out, `loop`, a label and `goto` | 반복 |
+| `08_arrays.crs` | arrays (`u8 buf[4]` or `u8[4]`), `Vec`, filling | 배열과 목록 |
+| `09_structs_variants.crs` | `struct`, field defaults, `variant`, `enum`, `impl` | 구조체와 variant |
+| `10_ownership.crs` | one owner for every value; giving it away moves it | 주인은 하나: 값의 이동 |
+| `11_borrowing.crs` | `&` lends to look, `&mut` to change; the two rules; `'a` | 빌려 쓰기 |
+| `12_text.crs` | text: `String` owns, `&str` borrows; characters and bytes; `$$ … $$` and `$tag$ … $tag$` | 글: String 과 &str, `$$ … $$` |
+| `13_missing_values.crs` | `Option` and `Result`, `require`, `?` | 없을 수 있는 값 |
+| `14_take_borrow.crs` | in a pattern: `auto x` takes, `&auto x` borrows, `&mut auto x` | 꺼내기와 빌리기 |
+| `15_with.crs` | `with`: a block that runs when everything is there | with |
 | `16_closures.crs` | closures: `(Type x) -> body`, `move` | 클로저 |
 | `17_generics.crs` | traits, `<Clone T>`, `where` | 트레이트와 제네릭 |
 | `18_define.crs` | `define`: macros whose bodies are CRust | define |
