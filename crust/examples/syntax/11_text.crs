@@ -1,0 +1,82 @@
+// expect: hello, crust|12 letters|HELLO, CRUST|hello|한 글 2 6|quote " tab	end|C:\new\table "as it is"|select '$$' from t|line one, line two
+// Text: String and &str
+// 글: String 과 &str
+// There are two types for text, and the difference is who owns the letters. A `String` owns its text: it keeps
+// the letters in memory of its own, and it can grow and change. A `&str` is borrowed text: it only looks at
+// letters that are kept somewhere else, in a `String` or in the program itself. Text written between double
+// quotes is a `&str`. A function that only reads text takes a `&str`, so it works with both.
+// 글의 타입은 둘이고, 차이는 글자의 주인이 누구냐다. `String` 은 글을 가진다. 글자를 제 메모리에 담아 두고, 늘리고
+// 바꿀 수 있다. `&str` 은 빌린 글이다. 다른 곳(`String` 안이나 프로그램 자체)에 있는 글자를 보기만 한다. 큰따옴표
+// 사이에 쓴 글은 `&str` 이다. 글을 읽기만 하는 함수는 `&str` 을 받는다. 그러면 둘 다에 쓸 수 있다.
+
+void main() {
+    // `String::from` makes a `String` out of written text. `push_str` adds text at its end, `push` one
+    // character; the name must be `mut` for that.
+    // `String::from` 은 쓴 글로 `String` 을 만든다. `push_str` 은 끝에 글을 붙이고, `push` 는 글자 하나를 붙인다.
+    // 그러려면 이름이 `mut` 이어야 한다.
+    mut String greeting = String::from("hello");
+
+    greeting.push_str(", crust");
+    println!("{greeting}");
+
+    // `&greeting` lends the `String` as a `&str`. `len()` counts bytes, which is the number of letters only
+    // for plain English text.
+    // `&greeting` 은 `String` 을 `&str` 로 빌려준다. `len()` 은 바이트를 센다. 영어 글자만 있을 때만 글자 수와 같다.
+    println!("{letters_of(&greeting)} letters");
+    println!("{greeting.to_uppercase()}");
+
+    // A piece of text is borrowed with a range of byte places: `[0..5]` is the first five.
+    // 글의 한 부분은 바이트 자리의 범위로 빌린다. `[0..5]` 는 앞의 다섯 바이트다.
+    &str first = &greeting[0..5];
+
+    println!("{first}");
+
+    // Text is kept as UTF-8, so a Korean letter takes three bytes. `chars()` hands the characters out one by
+    // one; a `char` is one character, written in single quotes.
+    // 글은 UTF-8 로 담긴다. 그래서 한글 한 글자는 3 바이트다. `chars()` 는 글자를 하나씩 내준다. `char` 는 글자
+    // 하나이고 작은따옴표로 쓴다.
+    &str korean = "한글";
+    mut String spaced = String::new();
+
+    for(char c in korean.chars()) {
+        spaced.push(c);
+        spaced.push(' ');
+    }
+
+    println!("{spaced}{korean.chars().count()} {korean.len()}");
+
+    // Inside double quotes a backslash starts an escape: `\"` is a quote, `\t` a tab, `\n` a new line, `\\`
+    // a backslash.
+    // 큰따옴표 안에서 역슬래시는 이스케이프를 시작한다. `\"` 는 따옴표, `\t` 는 탭, `\n` 은 줄바꿈, `\\` 는 역슬래시다.
+    &str escaped = "quote \" tab\tend";
+
+    println!("{escaped}");
+
+    // Between `$$` and `$$` text is taken exactly as it stands: no escapes, and quotes and backslashes are
+    // plain characters. It is good for paths, patterns and text in another language.
+    // `$$` 와 `$$` 사이의 글은 쓴 그대로 받는다. 이스케이프가 없고, 따옴표와 역슬래시도 보통 글자다. 경로, 패턴,
+    // 다른 언어로 쓴 글에 좋다.
+    &str path = $$C:\new\table "as it is"$$;
+
+    println!("{path}");
+
+    // When the text itself holds `$$`, put a tag of your own between the dollars: the text ends only where
+    // the very same tag stands again.
+    // 글 안에 `$$` 가 있으면 달러 사이에 태그를 넣는다. 똑같은 태그가 다시 나오는 곳에서만 글이 끝난다.
+    &str query = $sql$select '$$' from t$sql$;
+
+    println!("{query}");
+
+    // `format!` builds a `String` the way `println!` writes a line.
+    // `format!` 은 `println!` 이 줄을 쓰는 것과 같은 방식으로 `String` 을 만든다.
+    Vec<&str> lines = Vec::from(["line one", "line two"]);
+    String joined = format!("{lines[0]}, {lines[1]}");
+
+    println!("{joined}");
+}
+
+// A `&str` parameter takes a `String` that is lent (`&greeting`) and written text ("…") alike.
+// `&str` 매개변수는 빌려준 `String`(`&greeting`)도, 쓴 글("…")도 받는다.
+usize letters_of(&str text) {
+    return(text.len());
+}

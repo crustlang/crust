@@ -180,7 +180,7 @@ For Android there is a second, optional file, `crust-*-android-std.tar.zst`: the
 
 | | |
 |---|---|
-| [`crust/examples/syntax`](crust/examples/syntax) | learning the language from the first program on: eighteen short documents that run, for someone new to it |
+| [`crust/examples/syntax`](crust/examples/syntax) | learning the language from the first program on: nineteen short documents that run, for someone new to it |
 | [`crust/examples/tour.crs`](crust/examples/tour.crs) | every form in one file |
 | [`crust/examples/procedural`](crust/examples/procedural), [`object_oriented`](crust/examples/object_oriented), [`functional`](crust/examples/functional) | the same programs in three styles, from basics to classic algorithms |
 | [`crust/examples/from-rust`](crust/examples/from-rust) | Rust and what the converter writes for it, side by side |
@@ -301,7 +301,7 @@ cargo 크레이트에서는 `cargo +crust run`으로 씁니다. 안드로이드�
 
 ### 처음 볼 것
 
-- [`crust/examples/syntax`](crust/examples/syntax): 첫 프로그램부터 차례로 배웁니다. 처음 보는 사람을 위한 짧은 문서 열여덟 개이고, 모두 돌아가는 프로그램입니다.
+- [`crust/examples/syntax`](crust/examples/syntax): 첫 프로그램부터 차례로 배웁니다. 처음 보는 사람을 위한 짧은 문서 열아홉 개이고, 모두 돌아가는 프로그램입니다.
 - [`crust/examples/tour.crs`](crust/examples/tour.crs): 모든 형태를 한 파일에서 둘러봅니다.
 - [`procedural`](crust/examples/procedural), [`object_oriented`](crust/examples/object_oriented),
   [`functional`](crust/examples/functional): 같은 프로그램을 세 가지 스타일로 썼습니다. 기초부터 알고리즘까지 있습니다.

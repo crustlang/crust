@@ -39,14 +39,15 @@ shows the same files as pages, in Korean.
 | `08_structs_variants.crs` | `struct`, field defaults, `variant`, `enum`, `impl` | 구조체와 variant |
 | `09_ownership.crs` | one owner for every value; giving it away moves it | 주인은 하나: 값의 이동 |
 | `10_borrowing.crs` | `&` lends to look, `&mut` to change; the two rules; `'a` | 빌려 쓰기 |
-| `11_missing_values.crs` | `Option` and `Result`, `require`, `?` | 없을 수 있는 값 |
-| `12_take_borrow.crs` | in a pattern: `auto x` takes, `&auto x` borrows, `&mut auto x` | 꺼내기와 빌리기 |
-| `13_with.crs` | `with`: a block that runs when everything is there | with |
-| `14_is_in.crs` | `is` asks about a shape, `in` about values | is 와 in |
-| `15_closures.crs` | closures: `(Type x) -> body`, `move` | 클로저 |
-| `16_generics.crs` | traits, `<Clone T>`, `where` | 트레이트와 제네릭 |
-| `17_define.crs` | `define`: macros whose bodies are CRust | define |
-| `18_value_blocks.crs` | blocks that give a value with `yield`, `unsafe`, `goto label(value)` | 값을 내는 블록 |
+| `11_text.crs` | text: `String` owns, `&str` borrows; characters and bytes; `$$ … $$` and `$tag$ … $tag$` | 글: String 과 &str, `$$ … $$` |
+| `12_missing_values.crs` | `Option` and `Result`, `require`, `?` | 없을 수 있는 값 |
+| `13_take_borrow.crs` | in a pattern: `auto x` takes, `&auto x` borrows, `&mut auto x` | 꺼내기와 빌리기 |
+| `14_with.crs` | `with`: a block that runs when everything is there | with |
+| `15_is_in.crs` | `is` asks about a shape, `in` about values | is 와 in |
+| `16_closures.crs` | closures: `(Type x) -> body`, `move` | 클로저 |
+| `17_generics.crs` | traits, `<Clone T>`, `where` | 트레이트와 제네릭 |
+| `18_define.crs` | `define`: macros whose bodies are CRust | define |
+| `19_value_blocks.crs` | blocks that give a value with `yield`, `unsafe`, `goto label(value)` | 값을 내는 블록 |
 
 ## One task, three styles · 일 하나, 스타일 셋
 
