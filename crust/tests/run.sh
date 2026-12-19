@@ -3,6 +3,7 @@
 #   features/NN_name.crs  (and ../examples/*.crs, ../examples/{procedural,object_oriented,functional}/<theme>/*.crs) first line "// expect: a|b|c": compiled, run, and its output lines compared
 #   ../examples/syntax/NN_name.crs   the same, and it must build with no warning at all: these are the files a
 #                         reader meets first
+#   ../GUIDE.md           every ```crust block of the guide for AI models is such a program too, with no warning
 #   errors/eNN_name.crs   first line "// error: word": the compiler must stop, its first error naming the word;
 #                         a second line "// fix: text" asks for that text in the fix it suggests
 #   ../examples/parser/stepNN   the parser as it stood at each step: it must build with no warning at all and
@@ -35,13 +36,29 @@ mkdir -p "${OUT}"
 (cd "${MACROS}" && env -u LD_LIBRARY_PATH RUSTC="${RUSTC}" "${CARGO}" build -q --release --target-dir "${OUT}/macros") || exit 1
 LIB="${OUT}/macros/release/libxen_macros.so"
 
+# The programs of the guide for AI models (crust/GUIDE.md), each ```crust block written out as a file of its own:
+# what the guide tells a model to write must be what the compiler takes. Files of an earlier run are emptied
+# first, and an empty one is passed over below (the guide may have fewer blocks now).
+# AI 용 안내서의 프로그램들. ```crust 블록마다 파일 하나로 꺼낸다. 안내서가 쓰라고 한 대로 컴파일돼야 한다.
+mkdir -p "${OUT}/guide"
+for old in "${OUT}"/guide/*.crs; do
+    [ -e "${old}" ] && : > "${old}"
+done
+awk -v dir="${OUT}/guide" '/^```crust$/ { n++; file = sprintf("%s/%02d.crs", dir, n); printf "" > file; inside = 1; next }
+    /^```$/ { inside = 0 }
+    inside { print >> file }' "${HERE}/../GUIDE.md"
+
 # The single-file examples run the same way, so they keep working.
-for file in "${HERE}"/features/*.crs "${HERE}"/../examples/*.crs "${HERE}"/../examples/syntax/*.crs "${HERE}"/../examples/{procedural,object_oriented,functional}/*/*.crs; do
+for file in "${HERE}"/features/*.crs "${HERE}"/../examples/*.crs "${HERE}"/../examples/syntax/*.crs "${OUT}"/guide/*.crs "${HERE}"/../examples/{procedural,object_oriented,functional}/*/*.crs; do
+    [ -s "${file}" ] || continue
     name="$(basename "${file}" .crs)"
     # The syntax examples are built with their warnings shown, and one warning is a failure.
     # 문법 예제는 경고를 숨기지 않고 빌드하고, 경고가 하나라도 나오면 실패다.
     quiet="-A warnings"
-    case "${file}" in */examples/syntax/*) quiet=""; name="syntax-${name}" ;; esac
+    case "${file}" in
+        */examples/syntax/*) quiet=""; name="syntax-${name}" ;;
+        */.out/guide/*) quiet=""; name="guide-${name}" ;;
+    esac
     # The style examples share their file names: the style goes in front, procedural-calculator.
     # 스타일 예제는 파일 이름이 같아서 스타일을 앞에 붙인다.
     style="$(echo "${file}" | sed -n 's#.*/examples/\(procedural\|object_oriented\|functional\)/.*#\1#p')"
@@ -144,7 +161,8 @@ for file in "${HERE}"/fmt/*.crs; do
     fi
 done
 untidy=0
-for file in "${HERE}"/features/*.crs "${HERE}"/../examples/*.crs "${HERE}"/../examples/syntax/*.crs "${HERE}"/../examples/{procedural,object_oriented,functional}/*/*.crs; do
+for file in "${HERE}"/features/*.crs "${HERE}"/../examples/*.crs "${HERE}"/../examples/syntax/*.crs "${OUT}"/guide/*.crs "${HERE}"/../examples/{procedural,object_oriented,functional}/*/*.crs; do
+    [ -s "${file}" ] || continue
     if ! "${RUSTC}" -Zunpretty=crs --edition 2024 "${file}" 2> /dev/null | cmp -s - "${file}"; then
         echo "DIFF fmt: ${file#"${HERE}"/} is not laid out as crustfmt lays it"
         untidy=1

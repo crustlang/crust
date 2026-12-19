@@ -8,6 +8,7 @@ rustc's own lexer and parser, `compiler/rustc_lexer` and `compiler/rustc_parse`,
 
 | file | what it does |
 |---|---|
+| `GUIDE.md` | the language on one page, written for an AI model to read before it writes CRust; `Crust guide` prints it, and the tests build every program in it |
 | `bootstrap.toml.example` | the build settings: copy it to `bootstrap.toml` and point it at a released toolchain |
 | `build.sh` | builds the stage 1 compiler, the standard library and rustdoc (log in `build/crust-logs/`) |
 | `check.sh` | type-checks `rustc_crs` only (quick) |
