@@ -4,7 +4,7 @@ This page is all an AI model needs to write CRust. Paste it into a conversation,
 Every program below is built and run by the language tests, so what it shows is what the compiler takes.
 The first line of each program, `// expect: a|b|c`, is what it prints, line by line.
 
-CRust is Rust written the way C reads. It is a front end of rustc itself: a `.crs` file is parsed into rustc's own
+CRust is Rust written the way C is written. It is a front end of rustc itself: a `.crs` file is parsed into rustc's own
 tree, and from there on everything is Rust: the type check, the borrow check, the standard library, cargo, crates.
 So the meaning of a program is Rust's. Only the way it is written changes.
 
