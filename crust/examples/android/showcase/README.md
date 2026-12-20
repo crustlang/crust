@@ -24,12 +24,13 @@ One app that uses each part of `crust/android`, so that what works is seen worki
 | 다른 jar | 앱이 들고 다니는 자바 라이브러리(`lib/`)를 묶어 부름(`--bind`), 배열의 배열(CRust 자체 배열 그대로, 세 겹까지), 인터페이스의 기본 메서드 · a Java library the app brings along, bound and called; arrays of arrays; a default method of an interface |
 | Application, ContentProvider | 안드로이드가 가장 먼저 만드는 두 클래스에 답하고, 앱이 자기 프로바이더에 물어 답을 받음 · the two classes Android makes first, answered; the app asks its own provider |
 | 카메라, 클립보드, 진동 | 다른 앱을 띄워 결과(사진)를 돌려받음, 복사하고 다시 읽음 · another app started and its result (a picture) taken back; copied and read again |
+| 카메라 직접 제어, 위치, 블루투스 | 한꺼번에 물은 권한 셋의 답을 받아, Camera2 미리보기(추상 클래스 둘을 상속), 마지막 위치, 블루투스 상태 · three permissions asked for at once; a Camera2 preview (two abstract classes extended), the last place, the state of Bluetooth |
 | 화면에 일어나는 일 | resume, pause 세기 · counting resume and pause |
 
 ## 빌드 · Build
 
 ```
-bash build.sh            # build/showcase-crust.apk (x86_64 + arm64, 730 KB)
+bash build.sh            # build/showcase-crust.apk (x86_64 + arm64, 754 KB)
 bash build.sh install    # adb 가 보는 기기나 에뮬레이터에 설치하고 실행 · install and start
 ```
 
@@ -47,6 +48,8 @@ The app has a view of its own, so `build.sh` first writes out the Java class tha
 통신(두 방법 모두 200), 권한을 받은 뒤의 알림, 배터리 방송, 가속도 센서, 서비스의 시작 요청도 같은 날 같은 폰에서
 확인했습니다. 다른 jar의 클래스, 배열의 배열, 기본 메서드(앱의 인터페이스와 `java.util.Comparator`), Application,
 콘텐츠 프로바이더, 카메라가 돌려준 사진, 클립보드와 진동, 스크롤 안에서 끊기지 않는 그리기도 같은 날 확인했습니다.
+타입 매개변수(`ArrayList<JavaString>`), 세 겹 배열, 배열을 돌려주는 콜백, 와일드카드 인자, Camera2 미리보기(카메라 2대
+가운데 첫째), 블루투스 상태도 같은 날 확인했습니다. 위치는 호출은 됐고 그 폰에 마지막으로 알려진 위치가 없었습니다.
 "다른 앱 열기" 버튼(브라우저)은 로그를 남기지 않아서, 손으로 눌러 본 것으로 확인했습니다.
 
 On a real phone, each line of the table was tried by hand and checked in the log. The "open another app" button

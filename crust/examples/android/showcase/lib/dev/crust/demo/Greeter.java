@@ -61,6 +61,20 @@ public class Greeter {
         return total;
     }
 
+    // An interface whose one method gives an array of arrays back.
+    public interface Table {
+        int[][] rows(int size);
+    }
+
+    public static int sumOf(Table table, int size) {
+        return sum(table.rows(size));
+    }
+
+    // A parameter with a wildcard: a collection of anything.
+    public static int count(java.util.Collection<?> any) {
+        return any.size();
+    }
+
     public static String through(Voice voice, String name) {
         return voice.twice(name);
     }

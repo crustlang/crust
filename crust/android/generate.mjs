@@ -249,9 +249,9 @@ function typeAt(text, at) {
             at++
             while (text[at] !== '>') {
                 if (text[at] === '*') { args.push(null); at++; continue }
-                if (text[at] === '+' || text[at] === '-') at++
+                const wild = text[at] === '+' || text[at] === '-' ? text[at++] : null
                 const inner = typeAt(text, at)
-                args.push(inner.type)
+                args.push(wild ? { ...inner.type, wild } : inner.type)
                 at = inner.end
             }
             at++
@@ -332,6 +332,11 @@ const writtenAs = (name) => {
 // The type parameters that may be named where the code is being written (the class's, then the method's).
 let SCOPE = []
 
+// While the parameters of a call are written: the names made for the wildcards in their types (List<?>,
+// Collection<? extends E>). Each takes any type argument, as Java's wildcard does. null: no names are made,
+// and a wildcard is read as its bound, or as Object.
+let WILDS = null
+
 const isNumber = (type) => type.primitive !== undefined
 const isText = (type) => !type.variable && type.object !== undefined && TEXT.has(type.object)
 const isString = (type) => !type.variable && type.object === 'java/lang/String'
@@ -343,8 +348,14 @@ function classPath(type) {
     const name = writtenAs(type.object)
     const params = classParams(name)
     if (params.length === 0 || name !== type.object || type.variable || !type.args || type.args.length !== params.length) return pathOf(name)
-    const arg = (inner) => (inner === null || inner.dims || isNumber(inner) || (!inner.object && !inner.variable) ? pathOf(OBJECT)
-        : inner.variable && !SCOPE.includes(inner.variable) ? pathOf(OBJECT) : classPath(inner))
+    const arg = (inner) => {
+        if (WILDS && (inner === null || inner.wild)) {
+            WILDS.push(`W${WILDS.length + 1}`)
+            return WILDS[WILDS.length - 1]
+        }
+        if (inner === null || inner.wild === '-' || inner.dims || isNumber(inner) || (!inner.object && !inner.variable)) return pathOf(OBJECT)
+        return inner.variable && !SCOPE.includes(inner.variable) ? pathOf(OBJECT) : classPath(inner)
+    }
     return `${pathOf(name)}<${type.args.map(arg).join(', ')}>`
 }
 
@@ -377,9 +388,6 @@ function arrayValue(type, value, rows, depth = type.dims) {
     if (isNumber(type)) return `${JNI}::array(${value})`
     return isText(type) ? `${JNI}::texts(${value})` : `${JNI}::objects(${value})`
 }
-
-// Whether no array of arrays is in the signature: only such methods can be answered by CRust for now.
-const flat = (signature) => [...signature.params, signature.back].every((type) => type.dims < 2)
 
 // ---- one class -----------------------------------------------------------------------------------
 
@@ -435,10 +443,11 @@ function namer() {
 
 // The parameters of a call into Java: how each is written, what is made ready before the call, what goes over,
 // and what is brought back after it.
-function paramsOf(signature) {
+function paramsOf(signature, wild = true) {
     const fresh = namer()
     let levels = 0
-    return signature.params.map((type) => {
+    WILDS = wild ? [] : null
+    const found = signature.params.map((type) => {
         const name = fresh(type)
         if (type.dims > 1) {
             // An array of arrays: the rows of each level are a type of the caller's (A1, A2, …).
@@ -462,6 +471,9 @@ function paramsOf(signature) {
         }
         return { written: `&${classPath(type)} ${name}`, over: `${JNI}::raw_of(${name}) as i64` }
     })
+    found.wilds = WILDS || []
+    WILDS = null
+    return found
 }
 
 const member = (owner, method, fixed) => `static ${JNI}::Member M = ${JNI}::Member { class = ${cstr(owner)}, name = ${cstr(method.name)}, signature = ${cstr(method.descriptor)}, fixed = ${fixed}, id = ${JNI}::EMPTY };`
@@ -492,7 +504,7 @@ function ownParams(signature, outer) {
 
 // <Java T, Row<i32> A1>: a method's own type parameters, then the rows of the arrays of arrays it takes.
 function genericsText(names, params) {
-    const all = [...(params.some((param) => param.lives) ? ["'r"] : []), ...names.map((name) => `${JNI}::Java ${name}`), ...params.flatMap((param) => param.generics || [])]
+    const all = [...(params.some((param) => param.lives) ? ["'r"] : []), ...[...names, ...(params.wilds || [])].map((name) => `${JNI}::Java ${name}`), ...params.flatMap((param) => param.generics || [])]
     return all.length > 0 ? `<${all.join(', ')}>` : ''
 }
 
@@ -562,7 +574,7 @@ function writeField(lines, pad, owner, field, used) {
     lines.push(`${pad}}`)
     lines.push('')
     if ((field.flags & FINAL) === 0 && !type.dims) {
-        const [param] = paramsOf({ params: [type] })
+        const [param] = paramsOf({ params: [type] }, false)
         const name = param.written.split(' ').pop()
         const value = type.primitive === 'Z' ? `${name} as u8` : isNumber(type) ? name : param.over.replace(' as i64', '')
         lines.push(`${pad}pub void ${setter}(${[...(fixed ? [] : ['&self']), param.written].join(', ')}) {`)
@@ -579,9 +591,7 @@ function writeField(lines, pad, owner, field, used) {
 
 // An argument Java handed over (the expression `raw`) as the value a CRust method takes.
 function arriving(type, raw) {
-    if (type.dims && isNumber(type)) return `&${JNI}::numbers::<${PRIMITIVES[type.primitive].crs}>(${raw})`
-    if (type.dims && isString(type)) return `&${JNI}::texts_of(${raw})`
-    if (type.dims) return `&${JNI}::made_all::<${classPath(type)}>(${raw})`
+    if (type.dims) return `&${backValue(type, raw)}`
     if (isNumber(type)) return `<${PRIMITIVES[type.primitive].crs} as ${JNI}::Boxed>::unboxed(${raw})`
     if (isString(type)) return `&${JNI}::text_in(${raw})`
     return `&${JNI}::lent::<${classPath(type)}>(${raw})`
@@ -589,14 +599,21 @@ function arriving(type, raw) {
 
 // How a CRust method that answers Java writes a parameter of the type.
 function arrivingType(type) {
-    if (type.dims) return `&[${one(type)}]`
+    if (type.dims) return `&[${backType({ ...type, dims: type.dims - 1 })}]`
     if (isNumber(type)) return PRIMITIVES[type.primitive].crs
     return isString(type) ? '&str' : `&${classPath(type)}`
 }
 
-// What a CRust method gave back (the expression `value`), as the reference Java takes. null: no way yet.
+// A Java array made of the Vecs a CRust method gave back (the expression `value`, a reference to them).
+function outValue(type, value, depth) {
+    if (depth > 1) return `${JNI}::nest(${rowClass(type, depth - 1)}, ${value}, (&${backType({ ...type, dims: depth - 1 })} row) -> ${outValue(type, 'row', depth - 1)})`
+    if (isNumber(type)) return `${JNI}::array(${value})`
+    return isString(type) ? `${JNI}::texts_out(${value})` : `${JNI}::objects_out(${value})`
+}
+
+// What a CRust method gave back (the expression `value`), as the reference Java takes.
 function leaving(type, value) {
-    if (type.dims) return null
+    if (type.dims) return `${outValue(type, `&${value}`, type.dims)}.give()`
     if (isNumber(type)) return `${JNI}::Boxed::boxed(${value})`
     return isString(type) ? `${JNI}::text(&${value}).give()` : `${JNI}::give(${value})`
 }
@@ -622,7 +639,6 @@ const ownMethods = (found) => found.methods.filter((method) => (method.flags & P
 function answerable(found) {
     const open = ownMethods(found)
         .map((method) => ({ ...method, signature: { ...signatureOf(method), own: [] }, written: (method.flags & ABSTRACT) === 0 }))
-        .filter((method) => flat(method.signature) && (method.signature.back.nothing || leaving(method.signature.back, 'x') !== null))
     return nameMethods(open)
 }
 
@@ -895,8 +911,7 @@ function writeExtension(spec, crs, javaOut) {
             const key = `${method.name}${method.descriptor.slice(0, method.descriptor.indexOf(')'))}`
             const open = (method.flags & (PUBLIC | PROTECTED)) !== 0 && (method.flags & (STATIC | FINAL | BRIDGE | SYNTHETIC)) === 0
             const signature = erased(method)
-            if (!names.has(method.name) || !open || seen.has(key) || !flat(signature)) continue
-            if (!signature.back.nothing && leaving(signature.back, 'x') === null) continue
+            if (!names.has(method.name) || !open || seen.has(key)) continue
             seen.add(key)
             over.push({ ...method, signature, owner: at })
         }
@@ -943,7 +958,7 @@ function writeExtension(spec, crs, javaOut) {
         // CRust left the call alone: the class above answers it, now that the object's answers are free again.
         if (abstract) java.push('        if (back == dev.crust.Handler.PASS) back = null;')
         else java.push(`        if (back == dev.crust.Handler.PASS) { ${back.nothing ? `${above}; return;` : `return ${above};`} }`)
-        if (isNumber(back)) {
+        if (isNumber(back) && !back.dims) {
             java.push(`        return back == null ? (${PRIMITIVES[back.primitive].java}) dev.crust.Handler.zero(${PRIMITIVES[back.primitive].java}.class) : (${PRIMITIVES[back.primitive].box}) back;`)
         } else if (!back.nothing) java.push(`        return (${javaType(back)}) back;`)
         java.push('    }')
@@ -1006,7 +1021,7 @@ function writeExtension(spec, crs, javaOut) {
         const params = paramsOf(method.signature)
         const args = `&[${params.map((p) => p.over).join(', ')}]`
         crs.push(`    // ${method.name} as the class above has it.`)
-        crs.push(`    pub ${backType(method.signature.back)} above_${method.crs}(${['&self', ...params.map((p) => p.written)].join(', ')}) {`)
+        crs.push(`    pub ${backType(method.signature.back)} above_${method.crs}${genericsText([], params)}(${['&self', ...params.map((p) => p.written)].join(', ')}) {`)
         crs.push(`        ${member(method.owner, method, false)}`)
         callLines(crs, '        ', method.signature.back, params, (kind, read) => `${JNI}::call_above::<${read}>(${JNI}::${kind}, ${JNI}::raw_of(self), &M, ${args})`)
         crs.push('    }')

@@ -966,6 +966,20 @@ pub Ref texts(&[&str] items) {
     return(array_of(c"java/lang/String", &raws));
 }
 
+// Java arrays made of what a CRust method gives back: its strings, its class values.
+// CRust 메서드가 돌려주는 것으로 만든 자바 배열: 그 문자열들, 그 클래스 값들.
+pub Ref texts_out(&[String] items) {
+    Vec<&str> views = items.iter().map((&String item) -> item.as_str()).collect();
+
+    return(texts(&views));
+}
+
+pub Ref objects_out<Java T>(&[T] items) {
+    Vec<Raw> raws = items.iter().map((&T item) -> raw_of(item)).collect();
+
+    return(array_of(T::CLASS, &raws));
+}
+
 // The references in a Java array, each under a reference of its own.
 // 자바 배열 안의 참조들. 저마다 제 참조를 갖는다.
 Vec<Raw> elements(Raw array) {

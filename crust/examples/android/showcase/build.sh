@@ -17,7 +17,7 @@ JAVA_HOME="${HOME}/.local/opt/android-studio/jbr"
 API="24"
 PACKAGE="dev.crust.showcase"
 # The Java classes this app stands above, each with the methods it answers.
-EXTENDED="android/view/View:onDraw,onTouchEvent android/content/BroadcastReceiver:onReceive android/app/Service:onStartCommand android/app/Application:onCreate android/content/ContentProvider:onCreate"
+EXTENDED='android/view/View:onDraw,onTouchEvent android/content/BroadcastReceiver:onReceive android/app/Service:onStartCommand android/app/Application:onCreate android/content/ContentProvider:onCreate android/hardware/camera2/CameraDevice$StateCallback:onOpened android/hardware/camera2/CameraCaptureSession$StateCallback:onConfigured'
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 BASE="$(cd "${HERE}/../../../android" && pwd)"

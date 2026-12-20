@@ -32,9 +32,9 @@ layout.addView(&button);
 | `build.sh` | 위의 것들을 라이브러리 `sdk`와 `classes.dex`로 만듭니다 (SDK 하나에 한 번, 7분쯤) · builds these into the library `sdk` and `classes.dex` (once for an SDK, about 7 minutes) |
 
 찍어 낸 양 (android-37) · what is written out: 클래스 6,435개(230개는 타입 매개변수가 있음), 메서드 58,105개, 상수 26,651개, 필드 5,937개,
-CRust가 답할 수 있는 인터페이스 954개 · 6,435 classes, 58,105 methods, 26,651 constants, 5,937 fields, 954 interfaces that
-CRust can answer. 앱에는 쓴 것만 들어갑니다: `showcase`의 APK는 730 KB입니다 · only what an app uses goes into it:
-the `showcase` .apk is 730 KB.
+CRust가 답할 수 있는 인터페이스 963개 · 6,435 classes, 58,105 methods, 26,651 constants, 5,937 fields, 963 interfaces that
+CRust can answer. 앱에는 쓴 것만 들어갑니다: `showcase`의 APK는 754 KB입니다 · only what an app uses goes into it:
+the `showcase` .apk is 754 KB.
 
 ## 자바가 CRust 로 옮겨지는 규칙 · How Java comes over
 
@@ -58,10 +58,12 @@ the `showcase` .apk is 730 KB.
 | `null` | `Button::null()`, `x.is_null()` |
 | `int[][]`, `int[][][]` … | 넘길 때는 CRust에 있는 그대로: 자체 배열(`i32 grid[3][2]`), `Vec`의 `Vec`, 슬라이스의 슬라이스. 받을 때는 `Vec<Vec<i32>>` · handed over as CRust has it: its own arrays, Vecs of Vecs, slices of slices; given back as Vecs of Vecs |
 | `List<String>`, `Map<K, V>` (타입 매개변수 · type parameters) | 그대로: `ArrayList<JavaString> words`, `words.get(0)`은 문자열. 안 쓰면 `Object`입니다(`List`는 `List<Object>`) · kept: what comes out is a string; with none written it means `Object` |
+| `Collection<?>`, `List<? extends E>` (와일드카드 · wildcards) | 어떤 타입 인자든 받습니다: `Greeter::count(&words)` · takes any type argument |
 | `<T> void sort(List<T>, Comparator<T>)` | `Collections::sort_List_Comparator(&list, &comparator)`: `T`는 인자에서 정해집니다 · `T` comes from the arguments |
 | Java 문자열 객체 (리스트에 넣을 때) · a Java string as an object | `String::from_text("…")` |
 | 다른 jar의 클래스 · classes of another jar | `generate.mjs --bind` → 앱의 `mod bound;` · the app's `mod bound;` |
 | 메서드 하나짜리 인터페이스 · an interface with one method | 클로저: `View_OnClickListener::new((&View v) -> { … })`, 값을 돌려주는 것도 · a closure, also one that gives a value back |
+| 배열을 받거나 돌려주는 콜백 · a callback that takes or gives back arrays | 받을 때 `&[i32]`, `&[Vec<i32>]`; 돌려줄 때 `Vec<i32>`, `Vec<Vec<i32>>` |
 | 메서드가 여럿인 인터페이스 · an interface with several | `TextWatcher_Methods`를 채운 타입: `TextWatcher::implement(mine)`. 채우지 않은 메서드는 아무것도 하지 않습니다 · a type that fills in `TextWatcher_Methods`; a method left out does nothing |
 | 클래스 상속과 `@Override` · a class extended | `generate.mjs --extend android/view/View:onDraw,onTouchEvent` → `View_Over`를 채운 타입으로 `View_Crust::new(mine, &context)`; `super.onDraw(c)`는 `this.above_onDraw(c)` |
 | `try { … } catch (Exception e)` | `jni::attempt(() -> { … })` → `Ok(값)` / `Err(예외)`, `problem.getMessage()` |
@@ -94,22 +96,19 @@ it the Java calls after the first exception are passed over, and it comes out as
 
 ## 아직 없는 것 · Not there yet
 
-- 인터페이스의 기본 메서드를 자바가 쓴 대로 돌리는 것은 안드로이드 13(API 33)부터입니다. 그 전에는 0을 돌려줍니다 ·
-  a default method runs as Java wrote it from Android 13 on; before that it gives zero back
-- 와일드카드(`? extends E`, `? super E`)는 `E`로 읽습니다. 자바보다 좁게 받는 자리가 생길 수 있고, 그때는 `cast`를
-  씁니다 · a wildcard is read as `E`; where that takes less than Java would, `cast` is used
-- 자기 타입 매개변수를 가진 인터페이스 메서드에 CRust가 답할 때, 그 타입은 지워진 채로 옵니다 · when CRust answers
-  an interface method that has type parameters of its own, those come as the classes they come down to
-- 줄 길이가 다른 배열의 배열을 리터럴 한 줄로 바로 넘길 수는 없습니다. 타입을 적은 변수로 먼저 받습니다
-  (`&[i32] rows[3] = […]`) · rows of different lengths cannot be handed over as one literal; they go into a typed
-  name first
 - `androidx`처럼 리소스(테마, 레이아웃)가 딸린 라이브러리: `--bind`는 어느 jar든 받지만 리소스를 APK에 넣는 일은 하지
   않습니다 · libraries that come with resources: `--bind` takes any jar, but nothing puts their resources into the .apk
+- 인터페이스의 기본 메서드를 자바가 쓴 대로 돌리는 것은 안드로이드 13(API 33)부터입니다. 그 전에는 0을 돌려줍니다 ·
+  a default method runs as Java wrote it from Android 13 on; before that it gives zero back
+- 자기 타입 매개변수를 가진 인터페이스 메서드에 CRust가 답할 때, 그 타입은 지워진 채로 옵니다(자바가 실행 중에 알려
+  주지 않습니다) · when CRust answers an interface method that has type parameters of its own, those come as the
+  classes they come down to: Java does not tell them at run time
 - 고쳐 쓴 메서드 안에서 위 클래스를 불렀는데(`above_…`) 그것이 같은 객체의 다른 고쳐 쓴 메서드로 돌아오면, 그 호출은
   위 클래스가 답합니다 (한 객체의 답은 한 번에 하나만 돕니다) · when an overridden method calls the class above and that
   comes back to another overridden method of the same object, the class above answers it
-- 위치, 블루투스, 카메라 직접 제어는 클래스는 다 있지만 돌려 보지 않았습니다 · location, Bluetooth and the camera
-  itself: the classes are there, not tried
+- 줄 길이가 다른 배열의 배열을 리터럴 한 줄로 바로 넘길 수는 없습니다. 타입을 적은 변수로 먼저 받습니다
+  (`&[i32] rows[3] = […]`) · rows of different lengths cannot be handed over as one literal; they go into a typed
+  name first
 
 ## 확인한 것 · Checked
 

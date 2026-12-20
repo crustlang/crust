@@ -17,10 +17,12 @@ mod bound;
 #[path = "../build/gen/extended.crs"]
 mod extended;
 
-use bound::dev::crust::demo::{Greeter, Greeter_Voice};
+use bound::dev::crust::demo::{Greeter, Greeter_Table, Greeter_Voice};
 use extended::{
-    Application_Crust, Application_Over, BroadcastReceiver_Crust, BroadcastReceiver_Over, ContentProvider_Crust,
-    ContentProvider_Over, Service_Crust, Service_Over, View_Crust, View_Over,
+    Application_Crust, Application_Over, BroadcastReceiver_Crust, BroadcastReceiver_Over,
+    CameraCaptureSession_StateCallback_Crust, CameraCaptureSession_StateCallback_Over, CameraDevice_StateCallback_Crust,
+    CameraDevice_StateCallback_Over, ContentProvider_Crust, ContentProvider_Over, Service_Crust, Service_Over, View_Crust,
+    View_Over,
 };
 use sdk::android::R_drawable;
 use sdk::android::app::{Activity, AlertDialog_Builder, Notification, NotificationChannel, NotificationManager, Notification_Builder, Service};
@@ -29,13 +31,22 @@ use sdk::android::content::{
     SharedPreferences,
 };
 use sdk::android::database::{Cursor, MatrixCursor};
-use sdk::android::graphics::{Bitmap, Canvas, Paint};
+use sdk::android::bluetooth::{BluetoothAdapter, BluetoothManager};
+use sdk::android::graphics::{Bitmap, Canvas, Paint, SurfaceTexture};
+use sdk::android::hardware::camera2::{
+    CameraCaptureSession, CameraCaptureSession_CaptureCallback, CameraDevice, CameraManager, CaptureRequest,
+    CaptureRequest_Builder,
+};
+use sdk::android::location::{Location, LocationManager};
 use sdk::android::hardware::{Sensor, SensorEvent, SensorEventListener, SensorEventListener_Methods, SensorManager};
 use sdk::android::net::Uri;
 use sdk::android::os::{Build, Build_VERSION, Handler, IBinder, Looper, Vibrator};
 use sdk::android::provider::MediaStore;
 use sdk::android::text::{Editable, TextWatcher, TextWatcher_Methods};
-use sdk::android::view::{Gravity, MotionEvent, View, ViewGroup_LayoutParams, View_OnClickListener, View_OnLongClickListener};
+use sdk::android::view::{
+    Gravity, MotionEvent, Surface, TextureView, View, ViewGroup_LayoutParams, View_OnClickListener,
+    View_OnLongClickListener,
+};
 use sdk::android::widget::{
     Button, CheckBox, CompoundButton, CompoundButton_OnCheckedChangeListener, EditText, ImageView, LinearLayout,
     LinearLayout_LayoutParams, ProgressBar, ScrollView, SeekBar, SeekBar_OnSeekBarChangeListener,
@@ -45,7 +56,7 @@ use sdk::java::io::InputStream;
 use sdk::java::lang::String as JavaString;
 use sdk::java::lang::{Integer, Object, Runnable};
 use sdk::java::net::{HttpURLConnection, URL, URLConnection};
-use sdk::java::util::{ArrayList, Collections, Comparator, List, TimeZone};
+use sdk::java::util::{ArrayList, Collection, Collections, Comparator, List, TimeZone};
 use sdk::jni;
 
 // ------------------------------------------------------------------
@@ -59,6 +70,11 @@ const i32 PAPER = 0xfff3_f4f6_u32 as i32;
 // The number the camera's answer comes back under.
 // 카메라의 답이 달고 돌아오는 번호.
 const i32 CAMERA = 9;
+
+// The numbers the answers to the permissions come back under: the notification, and the three asked for at once.
+// 권한의 답이 달고 돌아오는 번호: 알림, 그리고 한꺼번에 묻는 셋.
+const i32 NOTIFY = 7;
+const i32 THREE = 8;
 
 TextView new_label(&Activity activity, &str text, f32 size) {
     TextView label = TextView::new(activity);
@@ -256,6 +272,14 @@ Vec<String> self_checks(&Activity activity, &TextView title) {
 
     lines.push(format!("정렬 (긴 것부터): {words.toString()}, 맨 앞 {longest.toString()} ({longest.length()}글자)"));
 
+    // A closure that gives an array of arrays back to Java, and a parameter with a wildcard (a collection of
+    // anything takes our list of strings).
+    // 배열의 배열을 자바에 돌려주는 클로저, 그리고 와일드카드 인자(아무것의 컬렉션 자리에 우리 문자열 리스트가 들어간다).
+    i32 made = Greeter::sumOf(&Greeter_Table::new((i32 size) -> Vec::init(Vec::init(size, size as usize), size as usize)), 3);
+    i32 counted = Greeter::count(words.cast::<Collection<JavaString>>());
+
+    lines.push(format!("배열을 돌려주는 콜백: 합 {made}. 와일드카드 인자: 원소 {counted}개"));
+
     // A content provider of our own, asked through Android.
     // 우리 콘텐츠 프로바이더에 안드로이드를 거쳐 묻는다.
     Cursor cursor = activity.getContentResolver().query_Uri_StringArray_String_StringArray_String(&Uri::parse("content://dev.crust.showcase.provider/hello"), &[], "", &[], "");
@@ -395,6 +419,108 @@ pub extern "C" void crust_android_load() {
 
         return(worker);
     });
+}
+
+// The camera itself. Android tells of each step through an abstract class of its own, so two Java classes
+// stand below those with CRust above them: one hears that the camera is open, the other that the session is set.
+// 카메라 직접 제어. 안드로이드는 단계마다 자기 추상 클래스로 알려 온다. 그래서 그 둘 아래에 자바 클래스가 서고
+// CRust 가 그 위에 선다: 하나는 카메라가 열렸다는 것을, 하나는 세션이 차려졌다는 것을 듣는다.
+struct Opened {
+    SurfaceTexture texture;
+    TextView shown;
+}
+
+impl CameraDevice_StateCallback_Over for Opened {
+    void onOpened(&mut self, &CameraDevice_StateCallback_Crust _this, &CameraDevice camera) {
+        Surface target = Surface::new_SurfaceTexture(&self.texture);
+        CaptureRequest_Builder builder = camera.createCaptureRequest(CameraDevice::TEMPLATE_PREVIEW);
+        ArrayList<Surface> targets = ArrayList::new();
+        Handler main = Handler::new_Looper(&Looper::getMainLooper());
+
+        builder.addTarget(&target);
+        targets.add(&target);
+
+        CameraCaptureSession_StateCallback_Crust set = CameraCaptureSession_StateCallback_Crust::new(Session { request = builder.build().keep(), shown = self.shown.keep() });
+
+        camera.createCaptureSession_List_CameraCaptureSession_StateCallback_Handler(targets.cast::<List<Surface>>(), &set, &main);
+    }
+
+    void onDisconnected(&mut self, &CameraDevice_StateCallback_Crust _this, &CameraDevice camera) {
+        camera.close();
+    }
+
+    void onError(&mut self, &CameraDevice_StateCallback_Crust _this, &CameraDevice camera, i32 code) {
+        report(&self.shown, &format!("카메라를 열지 못했습니다 (코드 {code})"));
+        camera.close();
+    }
+}
+
+struct Session {
+    CaptureRequest request;
+    TextView shown;
+}
+
+impl CameraCaptureSession_StateCallback_Over for Session {
+    void onConfigured(&mut self, &CameraCaptureSession_StateCallback_Crust _this, &CameraCaptureSession session) {
+        session.setRepeatingRequest(&self.request, &CameraCaptureSession_CaptureCallback::null(), &Handler::null());
+        report(&self.shown, "카메라 미리보기가 돌고 있습니다");
+    }
+
+    void onConfigureFailed(&mut self, &CameraCaptureSession_StateCallback_Crust _this, &CameraCaptureSession _session) {
+        report(&self.shown, "카메라 세션을 차리지 못했습니다");
+    }
+}
+
+// Opens the first camera onto the view given.
+// 첫 카메라를 받은 뷰에 연다.
+void start_preview(&Activity activity, &TextureView preview, &TextView shown) {
+    SurfaceTexture texture = preview.getSurfaceTexture();
+    Object service = activity.getSystemService_String("camera");
+    &CameraManager cameras = service.cast::<CameraManager>();
+    Vec<String> ids = cameras.getCameraIdList();
+
+    if(texture.is_null() || ids.is_empty()) {
+        report(shown, "카메라나 미리보기 자리가 없습니다");
+    } else {
+        texture.setDefaultBufferSize(640, 480);
+
+        CameraDevice_StateCallback_Crust opened = CameraDevice_StateCallback_Crust::new(Opened { texture = texture.keep(), shown = shown.keep() });
+
+        cameras.openCamera_String_CameraDevice_StateCallback_Handler(&ids[0], &opened, &Handler::new_Looper(&Looper::getMainLooper()));
+        report(shown, &format!("카메라 {ids.len()}대 가운데 첫째를 여는 중…"));
+    }
+}
+
+// Where the phone last was. The numbers go to the screen only, never to the log.
+// 폰이 마지막에 있던 곳. 숫자는 화면에만 보이고 로그에는 남기지 않는다.
+void show_place(&Activity activity, &TextView shown) {
+    Object service = activity.getSystemService_String("location");
+    &LocationManager places = service.cast::<LocationManager>();
+    mut Location last = places.getLastKnownLocation("network");
+
+    if(last.is_null()) {
+        last = places.getLastKnownLocation("passive");
+    }
+
+    if(last.is_null()) {
+        report(shown, "위치: 마지막으로 알려진 위치가 없습니다");
+    } else {
+        shown.setText(&format!("위치: 위도 {last.getLatitude():.3}, 경도 {last.getLongitude():.3} ({last.getProvider()})"));
+        jni::log("위치를 받았습니다 (좌표는 화면에만 보입니다)");
+    }
+}
+
+// Whether Bluetooth is on, and how many devices the phone knows. No names, no addresses.
+// 블루투스가 켜져 있는지, 폰이 아는 기기가 몇 개인지. 이름과 주소는 읽지 않는다.
+void show_bluetooth(&Activity activity, &TextView shown) {
+    Object service = activity.getSystemService_String("bluetooth");
+    BluetoothAdapter adapter = service.cast::<BluetoothManager>().getAdapter();
+
+    if(adapter.is_null()) {
+        report(shown, "블루투스: 이 기기에는 없습니다");
+    } else {
+        report(shown, &format!("블루투스: 켜짐 {adapter.isEnabled()}, 등록된 기기 {adapter.getBondedDevices().size()}개"));
+    }
 }
 
 // A page fetched with nothing but the standard library: the app opens the connection itself.
@@ -694,7 +820,7 @@ pub void crust_android_main(jni::Raw raw) {
     ask_leave.setOnClickListener(&View_OnClickListener::new(move (&View _view) -> {
         if(Build_VERSION::SDK_INT() >= 33) {
             report(&asked, "권한을 묻는 중…");
-            for_leave.requestPermissions(&["android.permission.POST_NOTIFICATIONS"], 7);
+            for_leave.requestPermissions(&["android.permission.POST_NOTIFICATIONS"], NOTIFY);
         } else {
             notify_now(&for_leave);
             report(&asked, "알림을 올렸습니다 (이 버전은 권한을 묻지 않음)");
@@ -761,7 +887,29 @@ pub void crust_android_main(jni::Raw raw) {
     layout.addView(&copy);
     layout.addView(&photo);
 
-    // 13. what happens to the screen
+    // 13. the camera itself, where the phone is, Bluetooth: each behind a permission asked for at once
+    TextView live = new_label(&activity, "권한을 받으면 아래에 카메라 미리보기가 뜹니다", 16.0);
+    TextView place = new_label(&activity, "위치: 아직 묻지 않았습니다", 16.0);
+    TextView radio = new_label(&activity, "블루투스: 아직 묻지 않았습니다", 16.0);
+    Button ask_three = new_button(&activity, "카메라·위치·블루투스 권한 받고 보기");
+    TextureView preview = TextureView::new(&activity);
+    LinearLayout_LayoutParams frame = LinearLayout_LayoutParams::new_int_int(ViewGroup_LayoutParams::MATCH_PARENT, 640);
+    Activity for_three = activity.keep();
+
+    frame.set_leftMargin(40);
+    frame.set_rightMargin(40);
+    preview.setLayoutParams(&frame);
+    ask_three.setOnClickListener(&View_OnClickListener::new(move (&View _view) -> {
+        for_three.requestPermissions(&["android.permission.CAMERA", "android.permission.ACCESS_COARSE_LOCATION", "android.permission.BLUETOOTH_CONNECT"], THREE);
+    }));
+    layout.addView(&new_heading(&activity, "카메라 직접 제어, 위치, 블루투스"));
+    layout.addView(&ask_three);
+    layout.addView(&place);
+    layout.addView(&radio);
+    layout.addView(&live);
+    layout.addView(&preview);
+
+    // 14. what happens to the screen
     TextView seen = new_label(&activity, "", 16.0);
     TextView told = seen.keep();
     mut u32 resumes = 0;
@@ -769,6 +917,10 @@ pub void crust_android_main(jni::Raw raw) {
 
     Activity for_note = activity.keep();
     TextView answered = allowed.keep();
+    TextureView for_preview = preview.keep();
+    TextView live_told = live.keep();
+    TextView place_told = place.keep();
+    TextView radio_told = radio.keep();
     ImageView shot = photo.keep();
     TextView shot_told = taken.keep();
 
@@ -777,6 +929,35 @@ pub void crust_android_main(jni::Raw raw) {
             resumes += 1;
         } else if(what == "pause") {
             pauses += 1;
+        } else if(what == "permissions" && args.len() == 3 && <i32 as jni::Boxed>::unboxed(args[0]) == THREE) {
+            // The three asked for at once: each that was given is used at once. 0 is yes.
+            // 한꺼번에 물은 셋. 받은 것마다 바로 쓴다. 0 이 허락이다.
+            Vec<String> names = jni::texts_of(args[1]);
+            Vec<i32> results = jni::numbers::<i32>(args[2]);
+
+            for((&String name, &i32 result) in names.iter().zip(results.iter())) {
+                bool given = *result == 0;
+
+                if(name.ends_with("CAMERA")) {
+                    if(given) {
+                        start_preview(&for_note, &for_preview, &live_told);
+                    } else {
+                        report(&live_told, "카메라 권한을 받지 못했습니다");
+                    }
+                } else if(name.ends_with("ACCESS_COARSE_LOCATION")) {
+                    if(given) {
+                        show_place(&for_note, &place_told);
+                    } else {
+                        report(&place_told, "위치 권한을 받지 못했습니다");
+                    }
+                } else if(name.ends_with("BLUETOOTH_CONNECT")) {
+                    if(given) {
+                        show_bluetooth(&for_note, &radio_told);
+                    } else {
+                        report(&radio_told, "블루투스 권한을 받지 못했습니다");
+                    }
+                }
+            }
         } else if(what == "permissions" && args.len() == 3) {
             // What the user said to the permission asked for above: 0 is yes.
             // 위에서 물은 권한에 대한 사용자의 답. 0 이 허락이다.

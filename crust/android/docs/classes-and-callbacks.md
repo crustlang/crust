@@ -222,5 +222,8 @@ impl ContentProvider_Over for Store {
 - **다른 스레드에서 불리는 콜백**도 그대로 됩니다. 다만 다른 스레드로 넘길 자바 객체는 `jni::share(&label)`로
   만듭니다.
 - **자바가 던진 예외**를 값으로 받으려면 `jni::attempt(() -> { … })`로 감쌉니다. 그 밖에서는 로그에 쓰고 넘어갑니다.
+- **배열을 주고받는 콜백**도 됩니다. 받을 때는 `&[i32]`나 `&[Vec<i32>]`로 오고, 돌려줄 때는 `Vec<i32>`나
+  `Vec<Vec<i32>>`를 돌려줍니다: `Greeter_Table::new((i32 size) -> Vec::init(Vec::init(size, size as usize), size as usize))`.
+- **안드로이드의 추상 클래스**(카메라의 `CameraDevice.StateCallback` 같은 것)도 `--extend`로 같은 식으로 씁니다.
+  열어 둔 메서드가 전부 트레이트에 들어옵니다.
 - **아직 안 되는 것**: 자기 타입 매개변수를 가진 인터페이스 메서드에 답할 때 그 타입은 지워진 채로 옵니다.
-  배열의 배열을 인자로 받는 콜백 메서드는 답할 수 없습니다(부르는 것은 됩니다).
