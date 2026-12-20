@@ -20,6 +20,7 @@ rustc's own lexer and parser, `compiler/rustc_lexer` and `compiler/rustc_parse`,
 | `tools/parser-messages.mjs` | the messages of our own parser and bridge are written in Korean and English in the source; `list <file.json>` writes the English ones out, `diag-lang translate <file.json> compiler/rustc_errors/lang zh,ja` puts them into the Chinese and Japanese tables, and `check` (run by the tests) finds a message that has no translation yet |
 | `sync.sh` | copies the parser's `.crs` files from a working copy of the parser (the folder given) into `compiler/rustc_crs/src` |
 | `patches/` | the changes to rustc itself, as scripts that can be run again on a new rustc checkout |
+| `android/` | the classes of the Android SDK written out as CRust (`generate.mjs` reads `android.jar`), on a bridge to Java of our own; the apps are in `examples/android/` |
 | `tests/` | the language tests: `bash crust/tests/run.sh` |
 | `examples/` | examples, and the parser step by step |
 | `cli/` | the `Crust` tool |
