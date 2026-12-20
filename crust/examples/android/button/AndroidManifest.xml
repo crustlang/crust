@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's screen is built by lib/<abi>/libbutton_crust.so. dev.crust.Main is the small Java door that loads it. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.crust.button"
+    android:versionCode="1"
+    android:versionName="0.1">
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="37" />
+    <application
+        android:label="Button CRust"
+        android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar"
+        android:extractNativeLibs="true">
+        <activity
+            android:name="dev.crust.Main"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
