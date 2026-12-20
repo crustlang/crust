@@ -19,6 +19,8 @@ layout.addView(&button);
 예제 · examples: [`widgets`](../examples/android/widgets) (화면 하나 · one screen),
 [`showcase`](../examples/android/showcase) (아래의 전부 · everything below)
 
+문서 · document: [자바 클래스 상속과 콜백 인터페이스를 CRust 로 쓰는 법](docs/classes-and-callbacks.md) (한국어 · in Korean)
+
 ## 들어 있는 것 · What is here
 
 | | |
