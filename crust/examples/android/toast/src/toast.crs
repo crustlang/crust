@@ -1,0 +1,286 @@
+// A toast from CRust: the first call across the bridge to Java (JNI), with no Java code of our own.
+// Android's NativeActivity loads this library and hands over the Java side (JNIEnv) and the activity object.
+// The app looks up android.widget.Toast, makes a toast and shows it. It also times the bridge: how long one
+// call into Java takes, and how long it takes to hand a string over.
+// CRust 에서 띄우는 토스트: 자바로 건너가는 다리(JNI)의 첫 호출. 우리가 쓴 자바 코드는 없다.
+// NativeActivity 가 이 라이브러리를 불러 자바 쪽(JNIEnv)과 액티비티 객체를 넘겨준다.
+// 다리를 한 번 건너는 시간과 문자열 하나를 넘기는 시간도 잰다.
+
+use std::ffi::{CStr, CString, c_char, c_void};
+use std::time::Instant;
+
+// ------------------------------------------------------------------
+// 1. What Android gives us (android/native_activity.h, jni.h, android/log.h)
+//    안드로이드가 주는 것
+// ------------------------------------------------------------------
+
+// A Java object, class or string as JNI hands it over: a reference that is good until this call returns.
+// JNI 가 넘겨주는 자바 객체, 클래스, 문자열. 이 호출이 끝날 때까지 쓸 수 있는 참조다.
+typedef *mut c_void Object;
+
+// A Java method that was looked up by its name and signature.
+// 이름과 시그니처로 찾아 둔 자바 메서드.
+typedef *mut c_void Method;
+
+// JNIEnv: a pointer to a table of function pointers. Every JNI call goes through one slot of the table.
+// JNIEnv: 함수 포인터 테이블을 가리키는 포인터. JNI 호출은 모두 이 테이블의 한 칸을 거친다.
+#[repr(C)]
+pub struct Env {
+    *const Table table;
+}
+
+#[repr(C)]
+pub struct Table {
+    *const c_void slots[229];
+}
+
+// The first fields of the activity, as far as this app reads them.
+// 액티비티 구조체의 앞부분. 이 앱이 읽는 데까지만 적는다.
+#[repr(C)]
+pub struct ANativeActivity {
+    *mut c_void callbacks;
+    *mut c_void vm;
+    *mut Env env;
+    Object clazz;
+}
+
+// The slots of the table this app uses (their places are counted from jni.h).
+// 이 앱이 쓰는 칸들. 번호는 jni.h 에서 센 것이다.
+const usize FIND_CLASS = 6;
+const usize EXCEPTION_DESCRIBE = 16;
+const usize EXCEPTION_CLEAR = 17;
+const usize DELETE_LOCAL_REF = 23;
+const usize GET_METHOD_ID = 33;
+const usize CALL_VOID_METHOD = 63;
+const usize GET_STATIC_METHOD_ID = 113;
+const usize CALL_STATIC_OBJECT_METHOD = 116;
+const usize CALL_STATIC_LONG_METHOD = 134;
+const usize NEW_STRING_UTF = 167;
+const usize EXCEPTION_CHECK = 228;
+
+typedef unsafe extern "C" Object fn(*mut Env, *const c_char) ByName;
+
+typedef unsafe extern "C" Method fn(*mut Env, Object, *const c_char, *const c_char) FindMethod;
+
+typedef unsafe extern "C" Object fn(*mut Env, Object, Method, *const i64) CallForObject;
+
+typedef unsafe extern "C" i64 fn(*mut Env, Object, Method, *const i64) CallForLong;
+
+typedef unsafe extern "C" void fn(*mut Env, Object, Method, *const i64) CallForNothing;
+
+typedef unsafe extern "C" void fn(*mut Env, Object) WithObject;
+
+typedef unsafe extern "C" void fn(*mut Env) Plain;
+
+typedef unsafe extern "C" u8 fn(*mut Env) Ask;
+
+const i32 LOG_INFO = 4;
+const i64 TOAST_LONG = 1;
+
+#[link(name = "log")]
+unsafe extern "C" {
+    i32 __android_log_write(i32 priority, *const c_char tag, *const c_char text);
+}
+
+// ------------------------------------------------------------------
+// 2. The bridge: each JNI call behind a plain function, so the rest of the file has no `unsafe` to read around.
+//    Arguments go over as an array of 8-byte values (jvalue): a reference or a number in each.
+//    다리: JNI 호출마다 평범한 함수 하나. 인자는 8바이트 값(jvalue)의 배열로 넘어간다.
+// ------------------------------------------------------------------
+
+// One slot of the table.
+// 테이블의 한 칸.
+*const c_void slot(*mut Env env, usize at) {
+    *const c_void found = unsafe { yield (*(*env).table).slots[at]; };
+
+    return(found);
+}
+
+Object find_class(*mut Env env, &CStr name) {
+    Object found = unsafe {
+        ByName call = std::mem::transmute(slot(env, FIND_CLASS));
+
+        yield call(env, name.as_ptr());
+    };
+
+    return(found);
+}
+
+Method find_method(*mut Env env, Object class, &CStr name, &CStr signature) {
+    Method found = unsafe {
+        FindMethod call = std::mem::transmute(slot(env, GET_METHOD_ID));
+
+        yield call(env, class, name.as_ptr(), signature.as_ptr());
+    };
+
+    return(found);
+}
+
+Method find_static_method(*mut Env env, Object class, &CStr name, &CStr signature) {
+    Method found = unsafe {
+        FindMethod call = std::mem::transmute(slot(env, GET_STATIC_METHOD_ID));
+
+        yield call(env, class, name.as_ptr(), signature.as_ptr());
+    };
+
+    return(found);
+}
+
+// A Java string made from our text. The text has no zero byte in it.
+// 우리 글로 만든 자바 문자열.
+Object new_string(*mut Env env, &str text) {
+    CString bytes = CString::new(text).unwrap_or_default();
+    Object found = unsafe {
+        ByName call = std::mem::transmute(slot(env, NEW_STRING_UTF));
+
+        yield call(env, bytes.as_ptr());
+    };
+
+    return(found);
+}
+
+// Lets go of a reference before the call returns: needed in a loop, where they would pile up.
+// 호출이 끝나기 전에 참조를 놓는다. 반복문에서는 쌓이므로 놓아야 한다.
+void release(*mut Env env, Object object) {
+    unsafe {
+        WithObject call = std::mem::transmute(slot(env, DELETE_LOCAL_REF));
+
+        call(env, object);
+    }
+}
+
+Object call_static_object(*mut Env env, Object class, Method method, &[i64] args) {
+    Object found = unsafe {
+        CallForObject call = std::mem::transmute(slot(env, CALL_STATIC_OBJECT_METHOD));
+
+        yield call(env, class, method, args.as_ptr());
+    };
+
+    return(found);
+}
+
+i64 call_static_long(*mut Env env, Object class, Method method, &[i64] args) {
+    i64 found = unsafe {
+        CallForLong call = std::mem::transmute(slot(env, CALL_STATIC_LONG_METHOD));
+
+        yield call(env, class, method, args.as_ptr());
+    };
+
+    return(found);
+}
+
+void call_void(*mut Env env, Object object, Method method, &[i64] args) {
+    unsafe {
+        CallForNothing call = std::mem::transmute(slot(env, CALL_VOID_METHOD));
+
+        call(env, object, method, args.as_ptr());
+    }
+}
+
+// Whether Java threw an exception in the last call. It is written to the log and cleared, so the app goes on.
+// 마지막 호출에서 자바가 예외를 던졌는가. 로그에 쓰고 지워서 앱은 계속 간다.
+bool failed(*mut Env env) {
+    bool thrown = unsafe {
+        Ask check = std::mem::transmute(slot(env, EXCEPTION_CHECK));
+
+        yield call_ask(check, env) != 0;
+    };
+
+    if(thrown) {
+        unsafe {
+            Plain describe = std::mem::transmute(slot(env, EXCEPTION_DESCRIBE));
+            Plain clear = std::mem::transmute(slot(env, EXCEPTION_CLEAR));
+
+            describe(env);
+            clear(env);
+        }
+    }
+
+    return(thrown);
+}
+
+unsafe u8 call_ask(Ask check, *mut Env env) {
+    return(unsafe { yield check(env); });
+}
+
+// A line in Android's log (adb logcat -s crust).
+// 안드로이드 로그에 한 줄.
+void log(&str text) {
+    CString bytes = CString::new(text).unwrap_or_default();
+
+    unsafe { __android_log_write(LOG_INFO, c"crust".as_ptr(), bytes.as_ptr()); }
+}
+
+// ------------------------------------------------------------------
+// 3. The app
+//    앱
+// ------------------------------------------------------------------
+
+const u32 ROUNDS = 100_000;
+
+// How many nanoseconds one call into Java takes: System.nanoTime() is called ROUNDS times.
+// 자바로 한 번 건너가는 데 걸리는 나노초. System.nanoTime() 을 ROUNDS 번 부른다.
+u64 time_a_call(*mut Env env) {
+    Object system = find_class(env, c"java/lang/System");
+    Method nano_time = find_static_method(env, system, c"nanoTime", c"()J");
+    Instant start = Instant::now();
+    mut i64 last = 0;
+
+    for(u32 _ in 0..ROUNDS) {
+        last = call_static_long(env, system, nano_time, &[]);
+    }
+
+    u64 each = start.elapsed().as_nanos() as u64 / ROUNDS as u64;
+
+    log(&format!("one call into Java: {each} ns (System.nanoTime, {ROUNDS} rounds, last {last})"));
+    return(each);
+}
+
+// How many nanoseconds it takes to hand a short string over to Java and let go of it.
+// 짧은 문자열 하나를 자바로 넘기고 놓는 데 걸리는 나노초.
+u64 time_a_string(*mut Env env) {
+    Instant start = Instant::now();
+
+    for(u32 _ in 0..ROUNDS) {
+        Object text = new_string(env, "hello");
+
+        release(env, text);
+    }
+
+    u64 each = start.elapsed().as_nanos() as u64 / ROUNDS as u64;
+
+    log(&format!("one string handed over: {each} ns ({ROUNDS} rounds)"));
+    return(each);
+}
+
+// Toast.makeText(activity, text, Toast.LENGTH_LONG).show()
+void toast(*mut Env env, Object activity, &str text) {
+    Object class = find_class(env, c"android/widget/Toast");
+    Method make = find_static_method(env, class, c"makeText",
+        c"(Landroid/content/Context;Ljava/lang/CharSequence;I)Landroid/widget/Toast;");
+    Method show = find_method(env, class, c"show", c"()V");
+    Object words = new_string(env, text);
+    Object made = call_static_object(env, class, make, &[activity as i64, words as i64, TOAST_LONG]);
+
+    if(failed(env) == false) {
+        call_void(env, made, show, &[]);
+    }
+
+    if(failed(env)) {
+        log("the toast was not shown");
+    } else {
+        log(&format!("toast shown: {text}"));
+    }
+}
+
+// Android calls this on the main thread when the activity is made: the one place this app does its work.
+// 액티비티가 만들어질 때 안드로이드가 메인 스레드에서 부른다. 이 앱의 일은 여기서 다 한다.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" void ANativeActivity_onCreate(*mut ANativeActivity activity, *mut c_void _saved, usize _size) {
+    *mut Env env = unsafe { yield (*activity).env; };
+    Object this = unsafe { yield (*activity).clazz; };
+    u64 call = time_a_call(env);
+    u64 string = time_a_string(env);
+
+    toast(env, this, &format!("CRust 에서 보낸 토스트 · 호출 {call} ns · 문자열 {string} ns"));
+}
