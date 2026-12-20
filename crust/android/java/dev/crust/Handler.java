@@ -2,6 +2,7 @@ package dev.crust;
 
 import android.content.Context;
 import android.content.pm.PackageManager;
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -10,6 +11,9 @@ import java.lang.reflect.Proxy;
 // CRust with the number of the answer. A class that CRust code stands above passes its overridden methods on
 // through over(). These lines are the same for every app.
 public class Handler implements InvocationHandler {
+    // What CRust gives back for a call it has nothing to say to: Java then does what it would have done itself.
+    public static final Object PASS = new Object();
+
     private static boolean loaded;
     private final long id;
 
@@ -47,11 +51,13 @@ public class Handler implements InvocationHandler {
     // its answers at its first call. 0 when CRust has none for its class.
     public static long adopt(Object self) {
         if (self instanceof Context) load((Context) self);
+        // A content provider is made before anything else of the app; it knows the app's context.
+        if (self instanceof android.content.ContentProvider) load(((android.content.ContentProvider) self).getContext());
         return loaded ? adopted(self.getClass().getName(), self) : 0;
     }
 
     @Override
-    public Object invoke(Object proxy, Method method, Object[] arguments) {
+    public Object invoke(Object proxy, Method method, Object[] arguments) throws Throwable {
         // What every Java object is asked now and then is answered here, not in CRust.
         if (method.getDeclaringClass() == Object.class) {
             switch (method.getName()) {
@@ -61,6 +67,18 @@ public class Handler implements InvocationHandler {
             }
         }
         Object back = invoke(id, method.getName(), arguments);
+        if (back == PASS) {
+            // A method the interface gave a body of its own (a default method) runs as it was written, on
+            // Android 13 and later; before that, and for a method with no body, the answer is zero.
+            if (method.isDefault() && android.os.Build.VERSION.SDK_INT >= 33) {
+                // Looked up from the object's own class: Android lets no one look into its own interfaces
+                // (java.util.Comparator), but the class that stands in for one may call what it takes over.
+                return MethodHandles.privateLookupIn(proxy.getClass(), MethodHandles.lookup())
+                    .unreflectSpecial(method, proxy.getClass()).bindTo(proxy)
+                    .invokeWithArguments(arguments == null ? new Object[0] : arguments);
+            }
+            back = null;
+        }
         return back != null ? back : zero(method.getReturnType());
     }
 

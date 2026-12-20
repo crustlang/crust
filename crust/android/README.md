@@ -29,10 +29,10 @@ layout.addView(&button);
 | `java/dev/crust/Handler.java` | CRust가 답하는 자바 인터페이스를 대신 섭니다. 어느 앱이든 같습니다 · stands in for any Java interface that CRust answers, the same for every app |
 | `build.sh` | 위의 것들을 라이브러리 `sdk`와 `classes.dex`로 만듭니다 (SDK 하나에 한 번, 7분쯤) · builds these into the library `sdk` and `classes.dex` (once for an SDK, about 7 minutes) |
 
-찍어 낸 양 (android-37) · what is written out: 클래스 6,435개, 메서드 58,084개, 상수 26,651개, 필드 5,937개,
-CRust가 답할 수 있는 인터페이스 935개 · 6,435 classes, 58,084 methods, 26,651 constants, 5,937 fields, 935 interfaces that
-CRust can answer. 앱에는 쓴 것만 들어갑니다: `showcase`의 APK는 689 KB입니다 · only what an app uses goes into it:
-the `showcase` .apk is 689 KB.
+찍어 낸 양 (android-37) · what is written out: 클래스 6,435개, 메서드 58,105개, 상수 26,651개, 필드 5,937개,
+CRust가 답할 수 있는 인터페이스 954개 · 6,435 classes, 58,105 methods, 26,651 constants, 5,937 fields, 954 interfaces that
+CRust can answer. 앱에는 쓴 것만 들어갑니다: `showcase`의 APK는 726 KB입니다 · only what an app uses goes into it:
+the `showcase` .apk is 726 KB.
 
 ## 자바가 CRust 로 옮겨지는 규칙 · How Java comes over
 
@@ -54,6 +54,9 @@ the `showcase` .apk is 689 KB.
 | `String[]`, `View[]` 인자 · as a parameter | `&[&str]`, `&[&View]` |
 | 배열 반환 · an array given back | `Vec<i32>`, `Vec<String>`, `Vec<View>` |
 | `null` | `Button::null()`, `x.is_null()` |
+| `int[][]` | `&[&[i32]]` 넘기기, `Vec<Vec<i32>>` 받기 · handed over and given back |
+| Java 문자열 객체 (리스트에 넣을 때) · a Java string as an object | `String::from_text("…")` |
+| 다른 jar의 클래스 · classes of another jar | `generate.mjs --bind` → 앱의 `mod bound;` · the app's `mod bound;` |
 | 메서드 하나짜리 인터페이스 · an interface with one method | 클로저: `View_OnClickListener::new((&View v) -> { … })`, 값을 돌려주는 것도 · a closure, also one that gives a value back |
 | 메서드가 여럿인 인터페이스 · an interface with several | `TextWatcher_Methods`를 채운 타입: `TextWatcher::implement(mine)`. 채우지 않은 메서드는 아무것도 하지 않습니다 · a type that fills in `TextWatcher_Methods`; a method left out does nothing |
 | 클래스 상속과 `@Override` · a class extended | `generate.mjs --extend android/view/View:onDraw,onTouchEvent` → `View_Over`를 채운 타입으로 `View_Crust::new(mine, &context)`; `super.onDraw(c)`는 `this.above_onDraw(c)` |
@@ -87,13 +90,18 @@ it the Java calls after the first exception are passed over, and it comes out as
 
 ## 아직 없는 것 · Not there yet
 
-- 배열의 배열 (`int[][]`): 그런 멤버 21개가 빠집니다 · arrays of arrays: 21 members are left out
-- 인터페이스의 기본 메서드(`default`)는 CRust로 오지 않고 0을 돌려줍니다 · a default method of an interface does not come to
-  CRust and gives zero back
+- 배열의 배열의 배열(`int[][][]`) · arrays of arrays of arrays
+- 인터페이스의 기본 메서드를 자바가 쓴 대로 돌리는 것은 안드로이드 13(API 33)부터입니다. 그 전에는 0을 돌려줍니다 ·
+  a default method runs as Java wrote it from Android 13 on; before that it gives zero back
 - 제네릭은 지워집니다: `List<String>`의 원소는 `Object`로 오고 `cast`로 읽습니다 · generics are gone: what is in a
   `List<String>` comes as `Object` and is read with `cast`
-- `androidx`와 구글 플레이 라이브러리는 `android.jar`에 없습니다. `generate.mjs`는 어느 jar든 읽지만 해 보지 않았습니다 ·
-  `androidx` and the Play libraries are not in `android.jar`; `generate.mjs` reads any jar, but that is not tried
+- `androidx`처럼 리소스(테마, 레이아웃)가 딸린 라이브러리: `--bind`는 어느 jar든 받지만 리소스를 APK에 넣는 일은 하지
+  않습니다 · libraries that come with resources: `--bind` takes any jar, but nothing puts their resources into the .apk
+- 고쳐 쓴 메서드 안에서 위 클래스를 불렀는데(`above_…`) 그것이 같은 객체의 다른 고쳐 쓴 메서드로 돌아오면, 그 호출은
+  위 클래스가 답합니다 (한 객체의 답은 한 번에 하나만 돕니다) · when an overridden method calls the class above and that
+  comes back to another overridden method of the same object, the class above answers it
+- 위치, 블루투스, 카메라 직접 제어는 클래스는 다 있지만 돌려 보지 않았습니다 · location, Bluetooth and the camera
+  itself: the classes are there, not tried
 
 ## 확인한 것 · Checked
 

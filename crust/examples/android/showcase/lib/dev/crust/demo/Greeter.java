@@ -1,0 +1,48 @@
+package dev.crust.demo;
+
+// A small Java library of the kind an app may bring along as a jar: the showcase binds it for CRust
+// (generate.mjs --bind) and calls it like the classes of Android.
+public class Greeter {
+    // An interface with one method left open and one it gives a body of its own.
+    public interface Voice {
+        String say(String name);
+
+        default String twice(String name) {
+            return say(name) + " " + say(name);
+        }
+    }
+
+    private final String greeting;
+    public int greeted;
+
+    public Greeter(String greeting) {
+        this.greeting = greeting;
+    }
+
+    public String greet(String name) {
+        greeted++;
+        return greeting + ", " + name;
+    }
+
+    // An array of arrays: the times table up to size.
+    public static int[][] table(int size) {
+        int[][] rows = new int[size][size];
+        for (int a = 0; a < size; a++) {
+            for (int b = 0; b < size; b++) rows[a][b] = (a + 1) * (b + 1);
+        }
+        return rows;
+    }
+
+    // The sum of an array of arrays handed in.
+    public static int sum(int[][] rows) {
+        int total = 0;
+        for (int[] row : rows) {
+            for (int value : row) total += value;
+        }
+        return total;
+    }
+
+    public static String through(Voice voice, String name) {
+        return voice.twice(name);
+    }
+}

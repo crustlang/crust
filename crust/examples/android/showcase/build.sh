@@ -17,7 +17,7 @@ JAVA_HOME="${HOME}/.local/opt/android-studio/jbr"
 API="24"
 PACKAGE="dev.crust.showcase"
 # The Java classes this app stands above, each with the methods it answers.
-EXTENDED="android/view/View:onDraw,onTouchEvent android/content/BroadcastReceiver:onReceive android/app/Service:onStartCommand,onBind"
+EXTENDED="android/view/View:onDraw,onTouchEvent android/content/BroadcastReceiver:onReceive android/app/Service:onStartCommand android/app/Application:onCreate android/content/ContentProvider:onCreate"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 BASE="$(cd "${HERE}/../../../android" && pwd)"
@@ -29,19 +29,25 @@ NODE="$(command -v node || ls -d "${HOME}"/.nvm/versions/node/*/bin/node | tail 
 OUT="${HERE}/build"
 export JAVA_HOME PATH="${JAVA_HOME}/bin:${PATH}"
 
-mkdir -p "${OUT}/apk/lib/x86_64" "${OUT}/apk/lib/arm64-v8a" "${OUT}/classes" "${OUT}/gen"
+mkdir -p "${OUT}/apk/lib/x86_64" "${OUT}/apk/lib/arm64-v8a" "${OUT}/classes" "${OUT}/gen" "${OUT}/demo"
 
 # 1. what the app stands on
 bash "${BASE}/build.sh"
 
-# 2. the classes the app stands above: Java for Android, CRust for the app
+# 2. a Java library the app brings along (lib/), as a jar, and its classes written out for CRust
+javac -nowarn -source 11 -target 11 -Xlint:-options -d "${OUT}/demo" "${HERE}"/lib/dev/crust/demo/*.java
+jar cf "${OUT}/demo.jar" -C "${OUT}/demo" .
+"${NODE}" "${BASE}/generate.mjs" "${PLATFORM}/android.jar" --bind "${OUT}/gen" "${OUT}/demo.jar"
+cp -r "${OUT}/demo/." "${OUT}/classes/"
+
+# 3. the classes the app stands above: Java for Android, CRust for the app
 "${NODE}" "${BASE}/generate.mjs" "${PLATFORM}/android.jar" --extend "${OUT}/gen" ${EXTENDED}
 javac -nowarn -source 11 -target 11 -Xlint:-options -cp "${PLATFORM}/android.jar" -d "${OUT}/classes" \
     "${BASE}"/java/dev/crust/*.java "${OUT}"/gen/java/dev/crust/gen/*.java
 "${TOOLS}/d8" --lib "${PLATFORM}/android.jar" --min-api "${API}" --output "${OUT}/apk" \
     $(find "${OUT}/classes" -name '*.class')
 
-# 3. the app's library, once for each kind of processor
+# 4. the app's library, once for each kind of processor
 build() {
     target="$1"
     abi="$2"
@@ -53,12 +59,12 @@ build() {
 build x86_64-linux-android x86_64
 build aarch64-linux-android arm64-v8a
 
-# 4. the package: the manifest first, then the Java classes and the libraries beside it
+# 5. the package: the manifest first, then the Java classes and the libraries beside it
 "${TOOLS}/aapt2" link -o "${OUT}/base.apk" --manifest "${HERE}/AndroidManifest.xml" -I "${PLATFORM}/android.jar"
 (cd "${OUT}/apk" && cp ../base.apk ../unaligned.apk && zip -q -r ../unaligned.apk classes.dex lib)
 "${TOOLS}/zipalign" -f 4 "${OUT}/unaligned.apk" "${OUT}/showcase-crust.apk"
 
-# 5. the signature: Android takes no package without one. A key for trying things out is made once.
+# 6. the signature: Android takes no package without one. A key for trying things out is made once.
 KEY="${OUT}/debug.keystore"
 if [ ! -f "${KEY}" ]; then
     keytool -genkeypair -keystore "${KEY}" -storepass android -keypass android -alias debug -keyalg RSA \
@@ -67,7 +73,7 @@ fi
 "${TOOLS}/apksigner" sign --ks "${KEY}" --ks-pass pass:android --key-pass pass:android "${OUT}/showcase-crust.apk" 2> /dev/null
 echo "built: ${OUT}/showcase-crust.apk ($(stat -c %s "${OUT}/showcase-crust.apk") bytes)"
 
-# 6. onto the device, and started
+# 7. onto the device, and started
 if [ "${1:-}" = "install" ]; then
     ADB="${SDK}/platform-tools/adb"
     "${ADB}" install -r "${OUT}/showcase-crust.apk"

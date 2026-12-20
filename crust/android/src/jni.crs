@@ -7,7 +7,7 @@
 //   get, set              a field read and written
 //   text, array, objects  strings and arrays across the bridge
 //   Boxed                 numbers as the Java objects that carry them (Integer, Boolean, …)
-//   implement, extend     a Java interface or class answered by CRust code
+//   implement, extend     a Java interface or class answered by CRust code (pass: left to Java after all)
 //   attempt               a Java exception as a value
 //   on_activity           what happens to the app's screen (resume, pause, a result coming back, …)
 // 자바로 가는 다리(JNI). generate.mjs 가 찍어 낸 안드로이드 클래스들이 이 파일을 부른다. 앱이 직접 부를 일은 드물다.
@@ -852,6 +852,47 @@ pub Vec<T> numbers<Prim T>(Raw array) {
     return(found);
 }
 
+// Arrays of arrays: each row is an array of its own, and the whole is an array of those.
+// 배열의 배열: 줄마다 배열 하나이고, 전체는 그것들의 배열이다.
+pub Ref number_rows<Prim T>(&'static CStr row_class, &[&[T]] rows) {
+    Vec<Ref> made = rows.iter().map((&&[T] row) -> array(*row)).collect();
+    Vec<Raw> raws = made.iter().map((&Ref item) -> item.raw).collect();
+
+    return(array_of(row_class, &raws));
+}
+
+pub Ref text_rows(&[&[&str]] rows) {
+    Vec<Ref> made = rows.iter().map((&&[&str] row) -> texts(*row)).collect();
+    Vec<Raw> raws = made.iter().map((&Ref item) -> item.raw).collect();
+
+    return(array_of(c"[Ljava/lang/String;", &raws));
+}
+
+pub Ref object_rows<Java T>(&'static CStr row_class, &[&[&T]] rows) {
+    Vec<Ref> made = rows.iter().map((&&[&T] row) -> objects(*row)).collect();
+    Vec<Raw> raws = made.iter().map((&Ref item) -> item.raw).collect();
+
+    return(array_of(row_class, &raws));
+}
+
+pub Vec<Vec<T>> numbers_rows<Prim T>(Raw array) {
+    Ref held = Ref::local(array);
+
+    return(elements(held.raw).into_iter().map((Raw row) -> numbers::<T>(row)).collect());
+}
+
+pub Vec<Vec<String>> texts_rows(Raw array) {
+    Ref held = Ref::local(array);
+
+    return(elements(held.raw).into_iter().map((Raw row) -> texts_of(row)).collect());
+}
+
+pub Vec<Vec<T>> made_rows<Java T>(Raw array) {
+    Ref held = Ref::local(array);
+
+    return(elements(held.raw).into_iter().map((Raw row) -> made_all::<T>(row)).collect());
+}
+
 // A Java array of the class named, with the references given in it.
 // 이름을 준 클래스의 자바 배열. 준 참조들을 담는다.
 Ref array_of(&'static CStr class, &[Raw] items) {
@@ -1059,6 +1100,17 @@ void put<T>(&Mutex<Vec<Option<Kept<T>>>> shelf, i64 id, Kept<T> answer) {
     kept[(id - 1) as usize] = Some(answer);
 }
 
+thread_local! {
+    static PASSED: Cell<bool> = const { Cell::new(false) };
+}
+
+// Said by an answer that has nothing to say to this call: Java does what it would have done itself (a default
+// method of the interface runs as Java wrote it).
+// 이 호출에는 할 말이 없다고 답이 알린다. 그러면 자바가 스스로 했을 일을 한다(인터페이스의 기본 메서드가 자바가 쓴 대로 돈다).
+pub void pass() {
+    PASSED.with((&Cell<bool> passed) -> passed.set(true));
+}
+
 // An object that stands for the Java interface named: each call on it runs `answer`.
 // 이름을 준 자바 인터페이스 노릇을 하는 객체. 거기에 오는 호출마다 answer 가 돈다.
 pub Raw implement(&'static CStr interface, Answer answer) {
@@ -1127,19 +1179,49 @@ pub unsafe extern "C" Raw Java_dev_crust_Handler_invoke(*mut Env _env, Raw _this
         put(&ANSWERS, id, kept);
     }
 
+    // The answer handed the call back: Java is told so with the mark it knows.
+    // 답이 호출을 되돌렸다. 자바가 아는 표시로 그렇게 알린다.
+    if(PASSED.with((&Cell<bool> passed) -> passed.replace(false))) {
+        back = pass_mark();
+    }
+
     return(back);
 }
 
-// Java calls this for every overridden method of an object made with extend().
-// extend() 로 만든 객체의 고쳐 쓴 메서드마다 자바가 부른다.
+// The mark Java knows for "CRust left this call alone" (Handler.PASS).
+// "CRust 가 이 호출을 그냥 두었다"는, 자바가 아는 표시.
+Raw pass_mark() {
+    static Field PASS = Field {
+        class = HANDLER,
+        name = c"PASS",
+        signature = c"Ljava/lang/Object;",
+        fixed = true,
+        id = EMPTY,
+    };
+    usize mark = get(OBJECT, std::ptr::null_mut(), &PASS);
+
+    return(mark as Raw);
+}
+
+// Java calls this for every overridden method of an object made with extend(). The call is left to the class
+// above when the method was not filled in, and also when the object's answers are in the middle of another
+// call (a method of ours called the class above, and that came back to another overridden method).
+// extend() 로 만든 객체의 고쳐 쓴 메서드마다 자바가 부른다. 채우지 않은 메서드는 위 클래스에 맡긴다.
+// 그 객체의 답이 다른 호출을 처리하는 중일 때도 그렇다(우리 메서드가 위 클래스를 불렀고, 그것이 다른 고쳐 쓴 메서드로 돌아온 경우).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" Raw Java_dev_crust_Handler_over(*mut Env _env, Raw _class, i64 id, i32 method, Raw this, Raw arguments) {
     Vec<Raw> values = elements(arguments);
     mut Raw back = std::ptr::null_mut();
+    mut bool left = true;
 
     with (Some(mut auto kept) = taken(&OVERS, id)) {
         back = (kept.answer)(method, this, &values);
         put(&OVERS, id, kept);
+        left = PASSED.with((&Cell<bool> passed) -> passed.replace(false));
+    }
+
+    if(left) {
+        back = pass_mark();
     }
 
     return(back);
