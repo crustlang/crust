@@ -1,0 +1,73 @@
+// A screen of Android's own widgets, written the way Android's own documents write it.
+// The classes come from crust/android: every public class of the SDK written out as a CRust type whose methods
+// go across the bridge to Java. There is no JNI to see here, and no Java of the app's own.
+// 안드로이드의 위젯으로 만든 화면. 안드로이드 문서가 쓰는 그대로 쓴다.
+// 클래스들은 crust/android 에서 온다: SDK 의 공개 클래스를 CRust 타입으로 찍어 낸 것이고, 메서드는 자바로 가는 다리를 건넌다.
+// 여기에는 JNI 도, 앱이 쓴 자바도 보이지 않는다.
+
+use sdk::android::app::Activity;
+use sdk::android::view::{Gravity, View, View_OnClickListener};
+use sdk::android::widget::{Button, LinearLayout, TextView, Toast};
+use sdk::jni;
+
+// A line of text in the middle, with room around it.
+// 가운데에 놓인 글 한 줄. 둘레에 여백을 둔다.
+TextView new_label(&Activity activity, &str text, f32 size) {
+    TextView label = TextView::new(activity);
+
+    label.setText(text);
+    label.setTextSize(size);
+    label.setGravity(Gravity::CENTER);
+    label.setPadding(48, 48, 48, 48);
+    return(label);
+}
+
+Button new_button(&Activity activity, &str text) {
+    Button button = Button::new(activity);
+
+    button.setText(text);
+    button.setTextSize(20.0);
+    return(button);
+}
+
+// Android calls this when the app's screen is made.
+// 앱의 화면이 만들어질 때 안드로이드가 부른다.
+#[unsafe(no_mangle)]
+pub void crust_android_main(jni::Raw raw) {
+    Activity activity = Activity::borrowed(raw);
+    LinearLayout layout = LinearLayout::new(&activity);
+    TextView title = new_label(&activity, "CRust 로 만든 화면", 28.0);
+    TextView label = new_label(&activity, "아직 누르지 않았습니다", 22.0);
+    Button count_up = new_button(&activity, "눌러 보세요");
+    Button reset = new_button(&activity, "처음으로");
+    Button hello = new_button(&activity, "토스트");
+
+    layout.setOrientation(LinearLayout::VERTICAL);
+    layout.setGravity(Gravity::CENTER);
+    layout.addView(&title);
+    layout.addView(&label);
+    layout.addView(&count_up);
+    layout.addView(&reset);
+    layout.addView(&hello);
+    activity.setContentView(&layout);
+
+    // What a click needs later is kept past this call: the label twice, the activity once.
+    // 클릭이 나중에 쓸 것은 이 호출이 끝난 뒤에도 쥐고 있는다.
+    TextView counted = label.keep();
+    TextView cleared = label.keep();
+    Activity shown_on = activity.keep();
+    mut u32 count = 0;
+
+    count_up.setOnClickListener(&View_OnClickListener::new(move (&View _view) -> {
+        count += 1;
+        counted.setText(&format!("{count}번 눌렀습니다"));
+    }));
+
+    reset.setOnClickListener(&View_OnClickListener::new(move (&View _view) -> {
+        cleared.setText("아직 누르지 않았습니다");
+    }));
+
+    hello.setOnClickListener(&View_OnClickListener::new(move (&View _view) -> {
+        Toast::makeText(&shown_on, "CRust 에서 보낸 토스트", Toast::LENGTH_SHORT).show();
+    }));
+}

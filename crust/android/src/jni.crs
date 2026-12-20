@@ -1,0 +1,554 @@
+// The bridge to Java (JNI), under the Android classes that crust/android/generate.mjs writes out.
+// The written-out classes call into this file; an app seldom does. What is here:
+//   env()            the way into Java for the thread that asks
+//   Ref              a Java reference that is let go of when its value goes away
+//   Member           a method or constructor, looked up once and then kept
+//   call, construct  the call itself, with the arguments as 8-byte values
+//   text, text_of    strings across the bridge
+//   implement        a Java interface answered by a CRust closure
+// 자바로 가는 다리(JNI). generate.mjs 가 찍어 낸 안드로이드 클래스들이 이 파일을 부른다. 앱이 직접 부를 일은 드물다.
+
+use std::collections::BTreeMap;
+use std::ffi::{CStr, CString, c_char, c_void};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicPtr, Ordering};
+
+// ------------------------------------------------------------------
+// 1. What Java gives us (jni.h, android/log.h)
+//    자바가 주는 것
+// ------------------------------------------------------------------
+
+// A Java reference as JNI hands it over, with nothing looking after it.
+// JNI 가 넘겨주는 자바 참조 그대로. 돌봐 주는 것이 없다.
+pub typedef *mut c_void Raw;
+
+// JNIEnv: a pointer to a table of function pointers. Every JNI call goes through one slot of the table.
+// JNIEnv: 함수 포인터 테이블을 가리키는 포인터. JNI 호출은 모두 이 테이블의 한 칸을 거친다.
+#[repr(C)]
+pub struct Env {
+    *const Table table;
+}
+
+#[repr(C)]
+pub struct Table {
+    *const c_void slots[229];
+}
+
+// JavaVM: the same shape, one for the whole process. It gives each thread its JNIEnv.
+// JavaVM: 같은 모양이고 프로세스에 하나다. 스레드마다 그 스레드의 JNIEnv 를 내준다.
+#[repr(C)]
+pub struct Vm {
+    *const VmTable table;
+}
+
+#[repr(C)]
+pub struct VmTable {
+    *const c_void slots[8];
+}
+
+// The slots of the two tables (their places are counted from jni.h).
+// 두 테이블의 칸들. 번호는 jni.h 에서 센 것이다.
+const usize VM_GET_ENV = 6;
+const usize FIND_CLASS = 6;
+const usize EXCEPTION_DESCRIBE = 16;
+const usize EXCEPTION_CLEAR = 17;
+const usize NEW_GLOBAL_REF = 21;
+const usize DELETE_GLOBAL_REF = 22;
+const usize DELETE_LOCAL_REF = 23;
+const usize NEW_OBJECT = 30;
+const usize GET_METHOD_ID = 33;
+const usize GET_STATIC_METHOD_ID = 113;
+const usize NEW_STRING = 163;
+const usize GET_STRING_LENGTH = 164;
+const usize GET_ARRAY_LENGTH = 171;
+const usize GET_OBJECT_ARRAY_ELEMENT = 173;
+const usize GET_STRING_REGION = 220;
+const usize EXCEPTION_CHECK = 228;
+
+// The slot that calls a method, by what the method gives back. A static method's slot is STATIC further on.
+// 메서드를 부르는 칸. 메서드가 돌려주는 것에 따라 고른다. static 메서드의 칸은 STATIC 만큼 뒤에 있다.
+pub const usize OBJECT = 36;
+pub const usize BOOLEAN = 39;
+pub const usize BYTE = 42;
+pub const usize CHAR = 45;
+pub const usize SHORT = 48;
+pub const usize INT = 51;
+pub const usize LONG = 54;
+pub const usize FLOAT = 57;
+pub const usize DOUBLE = 60;
+pub const usize VOID = 63;
+const usize STATIC = 80;
+
+const i32 JNI_VERSION = 0x0001_0006;
+const i32 LOG_INFO = 4;
+
+typedef unsafe extern "C" i32 fn(*mut Vm, *mut *mut Env, i32) GetEnv;
+
+typedef unsafe extern "C" Raw fn(*mut Env, *const c_char) ByName;
+
+typedef unsafe extern "C" Raw fn(*mut Env, Raw, *const c_char, *const c_char) FindMember;
+
+typedef unsafe extern "C" T fn(*mut Env, Raw, Raw, *const i64) Call<T>;
+
+typedef unsafe extern "C" T fn(*mut Env, Raw) WithObject<T>;
+
+typedef unsafe extern "C" Raw fn(*mut Env, Raw, i32) Element;
+
+typedef unsafe extern "C" Raw fn(*mut Env, *const u16, i32) NewText;
+
+typedef unsafe extern "C" void fn(*mut Env, Raw, i32, i32, *mut u16) CopyText;
+
+typedef unsafe extern "C" T fn(*mut Env) Plain<T>;
+
+#[link(name = "log")]
+unsafe extern "C" {
+    i32 __android_log_write(i32 priority, *const c_char tag, *const c_char text);
+}
+
+// A line in Android's log (adb logcat -s crust).
+// 안드로이드 로그에 한 줄.
+pub void log(&str text) {
+    CString bytes = CString::new(text).unwrap_or_default();
+
+    unsafe { __android_log_write(LOG_INFO, c"crust".as_ptr(), bytes.as_ptr()); }
+}
+
+// ------------------------------------------------------------------
+// 2. The way in: Java hands the VM over when it loads the library, and each thread asks it for its JNIEnv.
+//    들어가는 길: 자바가 라이브러리를 부를 때 VM 을 넘겨주고, 스레드마다 거기서 제 JNIEnv 를 받는다.
+// ------------------------------------------------------------------
+
+static AtomicPtr<Vm> VM = AtomicPtr::new(std::ptr::null_mut());
+
+// Java calls this once, when System.loadLibrary brings the library in. The handler class is looked up here,
+// while the app's own class loader is the one that answers.
+// System.loadLibrary 가 라이브러리를 올릴 때 자바가 한 번 부른다. 받침 클래스는 여기서 찾아 둔다
+// (지금은 앱의 클래스 로더가 답하는 때다).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" i32 JNI_OnLoad(*mut Vm vm, *mut c_void _reserved) {
+    VM.store(vm, Ordering::Relaxed);
+    class_named(HANDLER);
+    return(JNI_VERSION);
+}
+
+// The JNIEnv of the thread that asks.
+// 묻는 스레드의 JNIEnv.
+pub *mut Env env() {
+    *mut Vm vm = VM.load(Ordering::Relaxed);
+    mut *mut Env found = std::ptr::null_mut();
+
+    unsafe {
+        GetEnv call = std::mem::transmute((*(*vm).table).slots[VM_GET_ENV]);
+
+        call(vm, &mut found, JNI_VERSION);
+    }
+
+    return(found);
+}
+
+// One slot of the table.
+// 테이블의 한 칸.
+*const c_void slot(*mut Env env, usize at) {
+    *const c_void found = unsafe { yield (*(*env).table).slots[at]; };
+
+    return(found);
+}
+
+// Whether Java threw an exception in the last call. It is written to the log and cleared, so the app goes on.
+// 마지막 호출에서 자바가 예외를 던졌는가. 로그에 쓰고 지워서 앱은 계속 간다.
+bool thrown(*mut Env env) {
+    bool found = unsafe {
+        Plain<u8> check = std::mem::transmute(slot(env, EXCEPTION_CHECK));
+
+        yield check(env) != 0;
+    };
+
+    if(found) {
+        unsafe {
+            Plain<()> describe = std::mem::transmute(slot(env, EXCEPTION_DESCRIBE));
+            Plain<()> clear = std::mem::transmute(slot(env, EXCEPTION_CLEAR));
+
+            describe(env);
+            clear(env);
+        }
+    }
+
+    return(found);
+}
+
+// ------------------------------------------------------------------
+// 3. References
+//    참조
+// ------------------------------------------------------------------
+
+// Who looks after a reference.
+// 참조를 누가 돌보는가.
+#[derive(Clone, Copy, PartialEq)]
+enum Hold {
+    // Ours until the call from Java returns; let go of earlier when the value goes away.
+    // 자바에서 온 호출이 끝날 때까지 우리 것. 값이 사라지면 그 전에 놓는다.
+    Local,
+    // Ours for as long as the value lives, across calls and threads.
+    // 값이 사는 동안 우리 것. 호출과 스레드를 넘어 쓴다.
+    Global,
+    // Someone else's: an argument Java handed in. Never let go of here.
+    // 남의 것: 자바가 넘겨준 인자. 여기서 놓지 않는다.
+    Borrowed,
+}
+
+// A Java reference that is let go of when its value goes away.
+// 값이 사라질 때 놓는 자바 참조.
+pub struct Ref {
+    Raw raw;
+    Hold hold;
+}
+
+impl Ref {
+    pub Ref local(Raw raw) {
+        return(Ref { raw, hold = Hold::Local });
+    }
+
+    pub Ref borrowed(Raw raw) {
+        return(Ref { raw, hold = Hold::Borrowed });
+    }
+
+    pub Ref null() {
+        return(Ref { raw = std::ptr::null_mut(), hold = Hold::Borrowed });
+    }
+
+    pub Raw raw(&self) {
+        return(self.raw);
+    }
+
+    // The same object under a reference that stays good after this call returns.
+    // 같은 객체를, 이 호출이 끝난 뒤에도 쓸 수 있는 참조로.
+    pub Ref keep(&self) {
+        *mut Env env = env();
+        Raw kept = unsafe {
+            WithObject<Raw> call = std::mem::transmute(slot(env, NEW_GLOBAL_REF));
+
+            yield call(env, self.raw);
+        };
+
+        return(Ref { raw = kept, hold = Hold::Global });
+    }
+}
+
+impl Drop for Ref {
+    void drop(&mut self) {
+        if(self.raw.is_null() == false && self.hold != Hold::Borrowed) {
+            *mut Env env = env();
+            usize at = (self.hold == Hold::Global) => DELETE_GLOBAL_REF else DELETE_LOCAL_REF;
+
+            unsafe {
+                WithObject<()> call = std::mem::transmute(slot(env, at));
+
+                call(env, self.raw);
+            }
+        }
+    }
+}
+
+// Every class written out is a Ref under another name, so one can be read as another.
+// 찍어 낸 클래스는 모두 이름만 다른 Ref 다. 그래서 하나를 다른 것으로 읽을 수 있다.
+pub trait Java {}
+
+// A value read as a class above it (Button as TextView), or as any other class when the caller knows better.
+// 값을 위 클래스로 읽는다(Button 을 TextView 로). 부르는 쪽이 안다면 다른 어떤 클래스로든.
+pub &B up<Java A, Java B>(&A from) {
+    &B found = unsafe { yield &*(from as *const A as *const B); };
+
+    return(found);
+}
+
+// ------------------------------------------------------------------
+// 4. Classes and members, looked up once
+//    클래스와 멤버. 한 번만 찾는다
+// ------------------------------------------------------------------
+
+// The classes found so far, each under a reference that stays good.
+// 지금까지 찾은 클래스들. 저마다 계속 쓸 수 있는 참조로 쥐고 있다.
+static Mutex<BTreeMap<&'static CStr, usize>> CLASSES = Mutex::new(BTreeMap::new());
+
+pub Raw class_named(&'static CStr name) {
+    mut auto classes = CLASSES.lock().unwrap_or_else((auto broken) -> broken.into_inner());
+    mut Raw found = classes.get(name).copied().unwrap_or(0) as Raw;
+
+    if(found.is_null()) {
+        *mut Env env = env();
+        Raw local = unsafe {
+            ByName call = std::mem::transmute(slot(env, FIND_CLASS));
+
+            yield call(env, name.as_ptr());
+        };
+
+        if(thrown(env) || local.is_null()) {
+            log(&format!("class not found: {}", name.to_string_lossy()));
+        } else {
+            found = Ref::borrowed(local).keep().into_raw();
+            Ref::local(local);
+            classes.insert(name, found as usize);
+        }
+    }
+
+    return(found);
+}
+
+impl Ref {
+    // The reference itself, with nothing looking after it any more.
+    // 참조 그 자체. 이제 돌봐 주는 것이 없다.
+    Raw into_raw(self) {
+        Raw raw = self.raw;
+
+        std::mem::forget(self);
+        return(raw);
+    }
+}
+
+// An empty place for what a Member finds.
+// Member 가 찾은 것을 둘 빈 자리.
+pub const AtomicPtr<c_void> EMPTY = AtomicPtr::new(std::ptr::null_mut());
+
+// A method or a constructor of a class: its names as Java writes them, and its id once it was looked up.
+// 클래스의 메서드나 생성자: 자바가 쓰는 이름들, 그리고 한 번 찾은 뒤의 id.
+pub struct Member {
+    pub &'static CStr class;
+    pub &'static CStr name;
+    pub &'static CStr signature;
+    pub bool fixed;
+    pub AtomicPtr<c_void> id;
+}
+
+impl Member {
+    Raw id(&self) {
+        mut Raw found = self.id.load(Ordering::Relaxed);
+
+        if(found.is_null()) {
+            Raw class = class_named(self.class);
+            *mut Env env = env();
+            usize at = self.fixed => GET_STATIC_METHOD_ID else GET_METHOD_ID;
+
+            if(class.is_null() == false) {
+                found = unsafe {
+                    FindMember call = std::mem::transmute(slot(env, at));
+
+                    yield call(env, class, self.name.as_ptr(), self.signature.as_ptr());
+                };
+            }
+
+            if(thrown(env) || found.is_null()) {
+                log(&format!("member not found: {}.{}{}", self.class.to_string_lossy(), self.name.to_string_lossy(), self.signature.to_string_lossy()));
+                found = std::ptr::null_mut();
+            } else {
+                self.id.store(found, Ordering::Relaxed);
+            }
+        }
+
+        return(found);
+    }
+}
+
+// ------------------------------------------------------------------
+// 5. Calls. Arguments go over as an array of 8-byte values (jvalue): a reference or a number in each.
+//    호출. 인자는 8바이트 값(jvalue)의 배열로 넘어간다.
+// ------------------------------------------------------------------
+
+// A float and a double as they go into an argument slot.
+// 인자 칸에 들어가는 float 와 double.
+pub i64 float(f32 value) {
+    return(value.to_bits() as i64);
+}
+
+pub i64 double(f64 value) {
+    return(value.to_bits() as i64);
+}
+
+// object.method(args). `kind` is the slot for what the method gives back (OBJECT, INT, VOID, …) and T the
+// type that goes with it; an object comes back as a usize, to be read as a Raw. When the member is not there, or
+// Java throws, what comes back is zero.
+// object.method(args). kind 는 돌려주는 것에 맞는 칸이고 T 는 그 타입이다. 멤버가 없거나 자바가 예외를 던지면 0 이 온다.
+pub T call<Default T>(usize kind, Raw object, &Member member, &[i64] args) {
+    return(invoke(kind, object, member, args));
+}
+
+// Class.method(args) for a static method.
+// static 메서드.
+pub T call_static<Default T>(usize kind, &Member member, &[i64] args) {
+    return(invoke(kind + STATIC, class_named(member.class), member, args));
+}
+
+// new Class(args).
+pub Raw construct(&Member member, &[i64] args) {
+    usize made = invoke(NEW_OBJECT, class_named(member.class), member, args);
+
+    return(made as Raw);
+}
+
+T invoke<Default T>(usize at, Raw target, &Member member, &[i64] args) {
+    Raw id = member.id();
+    mut T found = T::default();
+
+    if(id.is_null() == false && target.is_null() == false) {
+        *mut Env env = env();
+
+        found = unsafe {
+            Call<T> call = std::mem::transmute(slot(env, at));
+
+            yield call(env, target, id, args.as_ptr());
+        };
+
+        if(thrown(env)) {
+            found = T::default();
+        }
+    } else if(id.is_null() == false) {
+        log(&format!("null object: {}.{}", member.class.to_string_lossy(), member.name.to_string_lossy()));
+    }
+
+    return(found);
+}
+
+// ------------------------------------------------------------------
+// 6. Strings
+//    문자열
+// ------------------------------------------------------------------
+
+// A Java string made from our text.
+// 우리 글로 만든 자바 문자열.
+pub Ref text(&str value) {
+    Vec<u16> units = value.encode_utf16().collect();
+    *mut Env env = env();
+    Raw made = unsafe {
+        NewText call = std::mem::transmute(slot(env, NEW_STRING));
+
+        yield call(env, units.as_ptr(), units.len() as i32);
+    };
+
+    return(Ref::local(made));
+}
+
+// Our text from a Java string that a call gave back; the reference is let go of. Null gives empty text.
+// 호출이 돌려준 자바 문자열에서 우리 글을. 참조는 놓는다. null 이면 빈 글.
+pub String text_of(Raw string) {
+    Ref held = Ref::local(string);
+    mut Vec<u16> units = Vec::new();
+
+    if(string.is_null() == false) {
+        *mut Env env = env();
+
+        unsafe {
+            WithObject<i32> length = std::mem::transmute(slot(env, GET_STRING_LENGTH));
+            CopyText copy = std::mem::transmute(slot(env, GET_STRING_REGION));
+            i32 count = length(env, held.raw());
+
+            units.resize(count as usize, 0);
+            copy(env, held.raw(), 0, count, units.as_mut_ptr());
+        }
+    }
+
+    return(String::from_utf16_lossy(&units));
+}
+
+// ------------------------------------------------------------------
+// 7. Java interfaces answered by CRust closures. One small Java class (dev.crust.Handler) stands in for
+//    every interface: it passes each call on to `Java_dev_crust_Handler_invoke` with the closure's number.
+//    CRust 클로저가 답하는 자바 인터페이스. 작은 자바 클래스 하나(dev.crust.Handler)가 모든 인터페이스를 대신 서고,
+//    호출마다 클로저의 번호와 함께 이쪽으로 넘긴다.
+// ------------------------------------------------------------------
+
+const &'static CStr HANDLER = c"dev/crust/Handler";
+
+// What answers a call: it gets the call's arguments as they are.
+// 호출에 답하는 것. 호출의 인자를 그대로 받는다.
+pub typedef Box<dyn FnMut(&[Raw])> Answer;
+
+struct Kept {
+    Answer answer;
+}
+
+// The closures are made and called on the threads Java picks; the lock around them keeps one at a time.
+// 클로저는 자바가 고른 스레드에서 만들어지고 불린다. 둘러싼 잠금이 한 번에 하나만 들여보낸다.
+unsafe impl Send for Kept {}
+
+static Mutex<Vec<Option<Kept>>> ANSWERS = Mutex::new(Vec::new());
+
+// An object that stands for the Java interface named: each call on it runs `answer`.
+// 이름을 준 자바 인터페이스 노릇을 하는 객체. 거기에 오는 호출마다 answer 가 돈다.
+pub Raw implement(&'static CStr interface, Answer answer) {
+    static Member MAKE = Member {
+        class = HANDLER,
+        name = c"make",
+        signature = c"(Ljava/lang/Class;J)Ljava/lang/Object;",
+        fixed = true,
+        id = EMPTY,
+    };
+
+    usize id = keep_answer(answer);
+    usize made = call_static(OBJECT, &MAKE, &[class_named(interface) as i64, id as i64]);
+
+    return(made as Raw);
+}
+
+// Puts a closure away and gives its number.
+// 클로저를 넣어 두고 그 번호를 준다.
+usize keep_answer(Answer answer) {
+    mut auto answers = ANSWERS.lock().unwrap_or_else((auto broken) -> broken.into_inner());
+
+    answers.push(Some(Kept { answer }));
+    return(answers.len() - 1);
+}
+
+// Java calls this for every call on such an object. The closure is taken out while it runs, so it may make
+// other closures itself.
+// 그런 객체에 호출이 올 때마다 자바가 부른다. 클로저는 도는 동안 꺼내 둔다. 그래서 그 안에서 다른 클로저를 만들어도 된다.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" Raw Java_dev_crust_Handler_invoke(*mut Env env, Raw _this, i64 id, Raw arguments) {
+    mut Vec<Raw> values = Vec::new();
+
+    if(arguments.is_null() == false) {
+        unsafe {
+            WithObject<i32> length = std::mem::transmute(slot(env, GET_ARRAY_LENGTH));
+            Element element = std::mem::transmute(slot(env, GET_OBJECT_ARRAY_ELEMENT));
+
+            for(i32 at in 0..length(env, arguments)) {
+                values.push(element(env, arguments, at));
+            }
+        }
+    }
+
+    Option<Kept> taken = take_answer(id as usize);
+
+    with (Some(mut auto kept) = taken) {
+        (kept.answer)(&values);
+        put_answer(id as usize, kept);
+    }
+
+    return(std::ptr::null_mut());
+}
+
+Option<Kept> take_answer(usize id) {
+    mut auto answers = ANSWERS.lock().unwrap_or_else((auto broken) -> broken.into_inner());
+
+    return((id < answers.len()) => answers[id].take() else None);
+}
+
+void put_answer(usize id, Kept kept) {
+    mut auto answers = ANSWERS.lock().unwrap_or_else((auto broken) -> broken.into_inner());
+
+    answers[id] = Some(kept);
+}
+
+// ------------------------------------------------------------------
+// 8. The door: Java's Main.onCreate comes in here and goes on to the app's own start.
+//    문: 자바의 Main.onCreate 가 여기로 들어와 앱의 시작 함수로 간다.
+// ------------------------------------------------------------------
+
+unsafe extern "Rust" {
+    // The app writes this: #[unsafe(no_mangle)] pub void crust_android_main(jni::Raw activity)
+    // 앱이 쓰는 함수.
+    void crust_android_main(Raw activity);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" void Java_dev_crust_Main_created(*mut Env _env, Raw activity) {
+    unsafe { crust_android_main(activity); }
+}

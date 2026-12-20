@@ -1,0 +1,6 @@
+build/
+build.old.*/
+# written out by generate.mjs
+src/android.crs
+src/java.crs
+src/lib.crs
