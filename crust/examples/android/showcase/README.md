@@ -46,11 +46,11 @@ The app has a view of its own, so `build.sh` first writes out the Java class tha
 점이 찍히는 판, 다른 스레드의 계산(3,000,000 아래 소수 216,816개, 1.1초), 대화 상자의 선택, resume과 pause.
 통신(두 방법 모두 200), 권한을 받은 뒤의 알림, 배터리 방송, 가속도 센서, 서비스의 시작 요청도 같은 날 같은 폰에서
 확인했습니다. 다른 jar의 클래스, 배열의 배열, 기본 메서드(앱의 인터페이스와 `java.util.Comparator`), Application,
-콘텐츠 프로바이더, 클립보드와 진동, 스크롤 안에서 끊기지 않는 그리기도 같은 날 확인했습니다.
-"다른 앱 열기"와 "카메라로 사진 찍기" 버튼은 눌러 보지 않았습니다.
+콘텐츠 프로바이더, 카메라가 돌려준 사진, 클립보드와 진동, 스크롤 안에서 끊기지 않는 그리기도 같은 날 확인했습니다.
+"다른 앱 열기" 버튼은 눌러 보지 않았습니다.
 
-On a real phone, each line of the table was tried by hand and checked in the log. The "open another app" and "take a picture" buttons
-were not pressed.
+On a real phone, each line of the table was tried by hand and checked in the log. The "open another app" button
+was not pressed.
 
 매니페스트의 `android:configChanges`에 설정 변경을 모두 적었습니다. 화면을 코드로 만드는 앱은 설정이 바뀔 때
 안드로이드가 화면을 새로 만들면 상태를 잃기 때문입니다.
