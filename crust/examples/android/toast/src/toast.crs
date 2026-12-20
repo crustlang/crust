@@ -38,10 +38,20 @@ pub struct Table {
 // 액티비티 구조체의 앞부분. 이 앱이 읽는 데까지만 적는다.
 #[repr(C)]
 pub struct ANativeActivity {
-    *mut c_void callbacks;
+    *mut Callbacks callbacks;
     *mut c_void vm;
     *mut Env env;
     Object clazz;
+}
+
+typedef unsafe extern "C" void fn(*mut ANativeActivity) ActivityCall;
+
+// The calls Android makes into the app, as far as this app answers them: only "the app came to the front".
+// 안드로이드가 앱으로 거는 호출들. 이 앱이 받는 것은 "앱이 앞으로 나왔다" 하나뿐이다.
+#[repr(C)]
+pub struct Callbacks {
+    *const c_void on_start;
+    Option<ActivityCall> on_resume;
 }
 
 // The slots of the table this app uses (their places are counted from jni.h).
@@ -273,14 +283,23 @@ void toast(*mut Env env, Object activity, &str text) {
     }
 }
 
-// Android calls this on the main thread when the activity is made: the one place this app does its work.
-// 액티비티가 만들어질 때 안드로이드가 메인 스레드에서 부른다. 이 앱의 일은 여기서 다 한다.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" void ANativeActivity_onCreate(*mut ANativeActivity activity, *mut c_void _saved, usize _size) {
+// Android calls this on the main thread each time the app comes to the front: when it is started, and when it
+// is picked again while it still lives in the background. The app does its work here.
+// 앱이 앞으로 나올 때마다 안드로이드가 메인 스레드에서 부른다: 처음 켤 때도, 뒤에 살아 있다가 다시 골랐을 때도.
+unsafe extern "C" void resumed(*mut ANativeActivity activity) {
     *mut Env env = unsafe { yield (*activity).env; };
     Object this = unsafe { yield (*activity).clazz; };
     u64 call = time_a_call(env);
     u64 string = time_a_string(env);
 
     toast(env, this, &format!("CRust 에서 보낸 토스트 · 호출 {call} ns · 문자열 {string} ns"));
+}
+
+// Android calls this when the activity is made. The app only says which call it answers.
+// 액티비티가 만들어질 때 안드로이드가 부른다. 앱은 어떤 호출을 받을지만 알린다.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" void ANativeActivity_onCreate(*mut ANativeActivity activity, *mut c_void _saved, usize _size) {
+    &mut Callbacks callbacks = unsafe { yield &mut *(*activity).callbacks; };
+
+    callbacks.on_resume = Some(resumed);
 }
