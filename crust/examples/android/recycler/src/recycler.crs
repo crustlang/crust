@@ -1,0 +1,115 @@
+// A list of a thousand cards: Android libraries that are not part of Android itself (androidx), used from CRust.
+// RecyclerView and CardView come down from Google's store as .aar files, each with classes and resources;
+// build.sh puts the resources into the .apk and writes the classes out for CRust (generate.mjs --bind).
+// The list asks this file for its rows through an adapter: a class of the library with CRust standing above it.
+// 카드 천 장의 목록: 안드로이드 자체에 들어 있지 않은 안드로이드 라이브러리(androidx)를 CRust 에서 쓴다.
+// RecyclerView 와 CardView 는 구글 저장소에서 .aar 로 받아 온다(클래스와 리소스). build.sh 가 리소스를 .apk 에 넣고
+// 클래스를 CRust 로 찍어 낸다. 목록은 어댑터를 통해 이 파일에 줄을 묻는다: 라이브러리의 클래스 위에 CRust 가 선다.
+
+#[path = "../build/gen/bound.crs"]
+mod bound;
+#[path = "../build/gen/extended.crs"]
+mod extended;
+
+use bound::androidx::cardview::widget::CardView;
+use bound::androidx::recyclerview::widget::{LinearLayoutManager, RecyclerView, RecyclerView_LayoutParams, RecyclerView_ViewHolder};
+use extended::{RecyclerView_Adapter_Crust, RecyclerView_Adapter_Over, RecyclerView_ViewHolder_Crust, RecyclerView_ViewHolder_Over};
+use sdk::android::app::Activity;
+use sdk::android::view::{View, ViewGroup, ViewGroup_LayoutParams, View_OnClickListener};
+use sdk::android::widget::{LinearLayout, LinearLayout_LayoutParams, TextView, Toast};
+use sdk::jni;
+
+const i32 ROWS = 1000;
+
+// What holds the views of one row. The library's class leaves nothing open, so there is nothing to fill in.
+// 한 줄의 뷰들을 쥐는 것. 라이브러리의 클래스가 열어 둔 메서드가 없어서 채울 것이 없다.
+struct Row {}
+
+impl RecyclerView_ViewHolder_Over for Row {}
+
+// The rows of the list. The list makes only as many cards as fit the screen and asks for each to be filled
+// again as it comes round.
+// 목록의 줄들. 목록은 화면에 들어갈 만큼만 카드를 만들고, 카드가 돌아올 때마다 다시 채워 달라고 한다.
+struct Rows {
+    Activity activity;
+    TextView shown;
+    u32 made;
+    u32 filled;
+}
+
+impl RecyclerView_Adapter_Over for Rows {
+    i32 getItemCount(&mut self, &RecyclerView_Adapter_Crust _this) {
+        return(ROWS);
+    }
+
+    RecyclerView_ViewHolder onCreateViewHolder(&mut self, &RecyclerView_Adapter_Crust _this, &ViewGroup _parent, i32 _kind) {
+        CardView card = CardView::new(&self.activity);
+        TextView text = TextView::new(&self.activity);
+
+        text.setTextSize(18.0);
+        card.setRadius(28.0);
+        card.setCardElevation(10.0);
+        card.setUseCompatPadding(true);
+        card.setContentPadding(48, 40, 48, 40);
+        card.setLayoutParams(&RecyclerView_LayoutParams::new_int_int(ViewGroup_LayoutParams::MATCH_PARENT, ViewGroup_LayoutParams::WRAP_CONTENT));
+        card.addView(&text);
+
+        RecyclerView_ViewHolder holder = RecyclerView_ViewHolder::borrowed(RecyclerView_ViewHolder_Crust::new(Row {}, &card).raw()).keep();
+        RecyclerView_ViewHolder clicked = holder.keep();
+        Activity told_on = self.activity.keep();
+
+        // A card is told its row when it is clicked: it may hold another row by then.
+        // 카드는 눌릴 때 제 줄을 묻는다. 그때는 다른 줄을 담고 있을 수 있다.
+        card.setOnClickListener(&View_OnClickListener::new(move (&View _view) -> {
+            String text = format!("{clicked.getAdapterPosition() + 1}번째 줄을 눌렀습니다");
+
+            jni::log(&text);
+            Toast::makeText(&told_on, &text, Toast::LENGTH_SHORT).show();
+        }));
+
+        self.made += 1;
+        return(holder);
+    }
+
+    void onBindViewHolder(&mut self, &RecyclerView_Adapter_Crust _this, &RecyclerView_ViewHolder holder, i32 at) {
+        View item = holder.itemView();
+        View inside = item.cast::<CardView>().getChildAt(0);
+
+        inside.cast::<TextView>().setText(&format!("{at + 1}번째 줄 · CRust 가 채운 카드"));
+        self.filled += 1;
+
+        // Now and then, how few cards carry the thousand rows.
+        // 가끔, 천 줄을 카드 몇 장이 실어 나르는지 알린다.
+        if(self.filled % 25 == 1) {
+            String text = format!("만든 카드 {self.made}장, 채운 횟수 {self.filled}번 (줄은 {ROWS}개)");
+
+            jni::log(&text);
+            self.shown.setText(&text);
+        }
+    }
+}
+
+// Android calls this when the app's screen is made.
+// 앱의 화면이 만들어질 때 안드로이드가 부른다.
+#[unsafe(no_mangle)]
+pub void crust_android_main(jni::Raw raw) {
+    Activity activity = Activity::borrowed(raw);
+    LinearLayout layout = LinearLayout::new(&activity);
+    TextView title = TextView::new(&activity);
+    TextView shown = TextView::new(&activity);
+    RecyclerView list = RecyclerView::new(&activity);
+    RecyclerView_Adapter_Crust rows = RecyclerView_Adapter_Crust::new(Rows { activity = activity.keep(), shown = shown.keep(), made = 0, filled = 0 });
+
+    title.setText("androidx 를 CRust 에서: RecyclerView + CardView");
+    title.setTextSize(20.0);
+    title.setPadding(48, 120, 48, 8);
+    shown.setPadding(48, 0, 48, 24);
+    list.setLayoutManager(&LinearLayoutManager::new(&activity));
+    list.setAdapter(&rows);
+    list.setLayoutParams(&LinearLayout_LayoutParams::new_int_int_float(ViewGroup_LayoutParams::MATCH_PARENT, 0, 1.0));
+    layout.setOrientation(LinearLayout::VERTICAL);
+    layout.addView(&title);
+    layout.addView(&shown);
+    layout.addView(&list);
+    activity.setContentView(&layout);
+}

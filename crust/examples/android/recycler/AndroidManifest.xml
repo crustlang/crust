@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's screen is built by lib/<abi>/librecycler_crust.so. dev.crust.Main is the Java door of crust/android,
+     the same for every app; dev.crust.lib tells it which library to load. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.crust.recycler"
+    android:versionCode="1"
+    android:versionName="0.1">
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="37" />
+    <application
+        android:label="Recycler CRust"
+        android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar"
+        android:extractNativeLibs="true">
+        <meta-data android:name="dev.crust.lib" android:value="recycler_crust" />
+        <activity
+            android:name="dev.crust.Main"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection|touchscreen|mcc|mnc">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

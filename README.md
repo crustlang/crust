@@ -148,7 +148,7 @@ the system language decides.
 | **The whole compiler** | The converter turns all 2,012 Rust files of rustc's `compiler/` into `.crs`. That tree builds, passes rustc's own UI tests (23,015 pass; the 12 that differ only print a file name ending in `.crs`), and builds itself again. |
 | **Its own parser** | The CRust parser is written in CRust, and so are rustc's lexer and parser in this fork. |
 | **Crates** | itertools and rayon pass their own tests with every source file turned into `.crs`. |
-| **Android** | Apps written in CRust alone, with no Kotlin and no Java of their own: the 6,435 classes of the Android SDK are written out as CRust types ([`crust/android`](crust/android)), so a screen is `Button::new(&activity)`, `button.setText("…")` and a closure for the click. [`showcase`](crust/examples/android/showcase) uses each part on a real phone: widgets, listeners, a view of its own, a service, the network, the camera. The .apk is 754 KB. |
+| **Android** | Apps written in CRust alone, with no Kotlin and no Java of their own: the 6,435 classes of the Android SDK are written out as CRust types ([`crust/android`](crust/android)), so a screen is `Button::new(&activity)`, `button.setText("…")` and a closure for the click. [`showcase`](crust/examples/android/showcase) uses each part on a real phone: widgets, listeners, a view of its own, a service, the network, the camera. The .apk is 754 KB. Libraries from outside Android (androidx) come down and go in too: [`recycler`](crust/examples/android/recycler). |
 | **Both ways** | Official Rust builds the `.rs` set written out from this compiler's `.crs` parts, and this toolchain builds rust-lang's own rustc unchanged. Both are checked before every release. |
 | **Tests** | 690 language tests: programs with their output, errors with the fix they must suggest, the formatter, and the parser at each of its 50 steps. |
 
@@ -188,7 +188,7 @@ For Android there is a second, optional file, `crust-*-android-std.tar.zst`: the
 | [`crust/examples/parser`](crust/examples/parser) | the parser itself step by step, from a bare lexer (step 1) to the one in the compiler (step 50) |
 | [`crust/android`](crust/android) | the Android SDK as CRust: how Java comes over, and what is here |
 | [`crust/android/docs`](crust/android/docs/classes-and-callbacks.md) | how callbacks and extended Java classes are written in CRust (Korean) |
-| [`crust/examples/android`](crust/examples/android) | five Android apps, from one that paints its own pixels (`hello`) to `showcase` |
+| [`crust/examples/android`](crust/examples/android) | six Android apps, from one that paints its own pixels (`hello`) to `showcase` and `recycler` (androidx) |
 | [`crust/docs/design-notes.md`](crust/docs/design-notes.md) | why each form is the way it is (Korean), kept from the start |
 
 ## Tools
@@ -284,7 +284,7 @@ Rust 위에 얹은 C 순서의 문법. rustc 안에 들어 있습니다.</p>
 | **컴파일러 전체** | 변환기가 rustc `compiler/`의 Rust 파일 2,012개를 전부 `.crs`로 바꿉니다. 그 트리가 빌드되고, rustc 자체 UI 테스트를 통과하고(23,015개 통과, 다른 12개는 출력의 파일 이름이 `.crs`로 끝나는 차이뿐), 자기 자신을 다시 빌드합니다. |
 | **자기 파서** | CRust 파서는 CRust로 쓰여 있습니다. 이 포크에서는 rustc의 렉서와 파서도 `.crs`입니다. |
 | **크레이트** | itertools와 rayon이 소스 전체를 `.crs`로 바꾼 채 자기 테스트를 통과합니다. |
-| **안드로이드** | CRust만으로 쓰는 앱. Kotlin도, 앱이 쓴 Java도 없습니다. 안드로이드 SDK의 클래스 6,435개를 CRust 타입으로 찍어 내서([`crust/android`](crust/android)), 화면은 `Button::new(&activity)`, `button.setText("…")`, 클릭을 받는 클로저로 씁니다. [`showcase`](crust/examples/android/showcase)가 실제 폰에서 부분마다 씁니다: 위젯, 리스너, 직접 그리는 뷰, 서비스, 통신, 카메라. APK는 754 KB입니다. |
+| **안드로이드** | CRust만으로 쓰는 앱. Kotlin도, 앱이 쓴 Java도 없습니다. 안드로이드 SDK의 클래스 6,435개를 CRust 타입으로 찍어 내서([`crust/android`](crust/android)), 화면은 `Button::new(&activity)`, `button.setText("…")`, 클릭을 받는 클로저로 씁니다. [`showcase`](crust/examples/android/showcase)가 실제 폰에서 부분마다 씁니다: 위젯, 리스너, 직접 그리는 뷰, 서비스, 통신, 카메라. APK는 754 KB입니다. 안드로이드 바깥의 라이브러리(androidx)도 받아서 씁니다: [`recycler`](crust/examples/android/recycler). |
 | **양방향** | 이 컴파일러의 `.crs` 부분을 `.rs`로 써낸 묶음을 공식 Rust가 빌드하고, 이 툴체인이 rust-lang의 rustc를 그대로 빌드합니다. 릴리스마다 둘 다 확인합니다. |
 | **테스트** | 언어 테스트 690개: 프로그램과 출력, 에러와 고친 모양, 포매터, 그리고 파서의 50개 단계. |
 

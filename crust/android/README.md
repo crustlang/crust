@@ -17,7 +17,8 @@ layout.addView(&button);
 ```
 
 예제 · examples: [`widgets`](../examples/android/widgets) (화면 하나 · one screen),
-[`showcase`](../examples/android/showcase) (아래의 전부 · everything below)
+[`showcase`](../examples/android/showcase) (아래의 전부 · everything below),
+[`recycler`](../examples/android/recycler) (androidx: RecyclerView, CardView)
 
 문서 · document: [자바 클래스 상속과 콜백 인터페이스를 CRust 로 쓰는 법](docs/classes-and-callbacks.md) (한국어 · in Korean)
 
@@ -29,6 +30,7 @@ layout.addView(&button);
 | `src/jni.crs` | 자바로 가는 다리(JNI). 찍어 낸 클래스들이 부릅니다 · the bridge to Java (JNI), called by the classes written out |
 | `java/dev/crust/Main.java` | 안드로이드가 들어오는 문. 어느 앱이든 같습니다 · the door Android comes in by, the same for every app |
 | `java/dev/crust/Handler.java` | CRust가 답하는 자바 인터페이스를 대신 섭니다. 어느 앱이든 같습니다 · stands in for any Java interface that CRust answers, the same for every app |
+| `fetch.mjs` | 구글과 메이븐 저장소에서 라이브러리(`.aar`, `.jar`)를, 그것이 필요로 하는 것과 함께 받아 옵니다 · brings libraries down from Google's and Maven's stores, with what they need |
 | `build.sh` | 위의 것들을 라이브러리 `sdk`와 `classes.dex`로 만듭니다 (SDK 하나에 한 번, 7분쯤) · builds these into the library `sdk` and `classes.dex` (once for an SDK, about 7 minutes) |
 
 찍어 낸 양 (android-37) · what is written out: 클래스 6,435개(230개는 타입 매개변수가 있음), 메서드 58,105개, 상수 26,651개, 필드 5,937개,
@@ -62,6 +64,7 @@ the `showcase` .apk is 754 KB.
 | `<T> void sort(List<T>, Comparator<T>)` | `Collections::sort_List_Comparator(&list, &comparator)`: `T`는 인자에서 정해집니다 · `T` comes from the arguments |
 | Java 문자열 객체 (리스트에 넣을 때) · a Java string as an object | `String::from_text("…")` |
 | 다른 jar의 클래스 · classes of another jar | `generate.mjs --bind` → 앱의 `mod bound;` · the app's `mod bound;` |
+| `androidx` 같은 라이브러리(`.aar`: 클래스와 리소스) · a library with classes and resources | `fetch.mjs`로 받고, 리소스는 `aapt2`로 APK에, 클래스는 `--bind`로: [`recycler`](../examples/android/recycler) 예제의 `build.sh` · brought down with `fetch.mjs`, resources into the .apk, classes bound |
 | 메서드 하나짜리 인터페이스 · an interface with one method | 클로저: `View_OnClickListener::new((&View v) -> { … })`, 값을 돌려주는 것도 · a closure, also one that gives a value back |
 | 배열을 받거나 돌려주는 콜백 · a callback that takes or gives back arrays | 받을 때 `&[i32]`, `&[Vec<i32>]`; 돌려줄 때 `Vec<i32>`, `Vec<Vec<i32>>` |
 | 메서드가 여럿인 인터페이스 · an interface with several | `TextWatcher_Methods`를 채운 타입: `TextWatcher::implement(mine)`. 채우지 않은 메서드는 아무것도 하지 않습니다 · a type that fills in `TextWatcher_Methods`; a method left out does nothing |
@@ -96,8 +99,9 @@ it the Java calls after the first exception are passed over, and it comes out as
 
 ## 아직 없는 것 · Not there yet
 
-- `androidx`처럼 리소스(테마, 레이아웃)가 딸린 라이브러리: `--bind`는 어느 jar든 받지만 리소스를 APK에 넣는 일은 하지
-  않습니다 · libraries that come with resources: `--bind` takes any jar, but nothing puts their resources into the .apk
+- 라이브러리를 쓰는 앱에서 안 쓰는 코드를 덜어내지 않고, 라이브러리의 매니페스트를 앱의 것에 합치지 않습니다
+  ([`recycler`](../examples/android/recycler)) · in an app that uses libraries, nothing takes the unused code out,
+  and the libraries' manifests are not merged into the app's
 - 인터페이스의 기본 메서드를 자바가 쓴 대로 돌리는 것은 안드로이드 13(API 33)부터입니다. 그 전에는 0을 돌려줍니다 ·
   a default method runs as Java wrote it from Android 13 on; before that it gives zero back
 - 자기 타입 매개변수를 가진 인터페이스 메서드에 CRust가 답할 때, 그 타입은 지워진 채로 옵니다(자바가 실행 중에 알려

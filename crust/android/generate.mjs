@@ -1,7 +1,7 @@
 // Writes the Android classes out as CRust: reads android.jar (the class files of the SDK) and gives each public
 // class a CRust type whose methods go across the bridge to Java (src/jni.crs).
 //   node generate.mjs <android.jar> <out folder> [prefix ...]
-//   node generate.mjs <android.jar> --extend <out folder> <Class:method,method> ...
+//   node generate.mjs <android.jar> --extend <out folder> [other.jar ...] <Class:method,method> ...
 //   node generate.mjs <android.jar> --bind <out folder> <other.jar> ...
 // A prefix picks classes by their Java name with slashes: android/widget/ takes the package, android/net/Uri
 // one class, and the classes above a picked one come along. With no prefix every public class is written out.
@@ -150,9 +150,11 @@ function parseClass(bytes) {
 // ---- which classes -------------------------------------------------------------------------------
 
 const entries = zipEntries(jar)
-// The classes of the other jars (--bind): found like Android's own, written out apart.
+// The classes of the other jars (named with --bind, or in front of the classes to --extend): found like
+// Android's own, written out apart.
 const extras = new Set()
-for (const path of BIND ? GIVEN : []) {
+const JARS = EXTEND || BIND ? GIVEN.filter((item) => item.endsWith('.jar')) : []
+for (const path of JARS) {
     for (const [file, entry] of zipEntries(readFileSync(path))) {
         entries.set(file, entry)
         if (file.endsWith('.class')) extras.add(file.slice(0, -6))
@@ -981,7 +983,8 @@ function writeExtension(spec, crs, javaOut) {
     writeBasics(crs, '    ', type)
     crs.push('    // The answers of one object: each overridden method goes to the method of the same name in `over`.')
     crs.push(`    ${JNI}::Over answers(Box<dyn ${typeOf(base)}_Over> over) {`)
-    crs.push('        mut auto over = over;')
+    // A class with no method to answer holds what it was given and is asked nothing.
+    crs.push(named.length > 0 ? '        mut auto over = over;' : '        auto over = over;')
     crs.push(`        ${JNI}::Over answer = Box::new(move (i32 method, ${JNI}::Raw itself, &[${JNI}::Raw] args) -> {`)
     crs.push(`            ${type} this = ${type}::borrowed(itself);`)
     crs.push(`            ${mutIf(named)}${JNI}::Raw back = std::ptr::null_mut();`)
@@ -1035,9 +1038,10 @@ mkdirSync(OUT, { recursive: true })
 
 if (EXTEND) {
     const crs = []
-    for (const spec of GIVEN) writeExtension(spec, crs, `${OUT}/java`)
+    const specs = GIVEN.filter((item) => !item.endsWith('.jar'))
+    for (const spec of specs) writeExtension(spec, crs, `${OUT}/java`)
     writeFileSync(`${OUT}/extended.crs`, `${NOTE}#![allow(non_snake_case, non_camel_case_types, unused_variables, dead_code)]\n\n${crs.join('\n')}`)
-    console.log(`${GIVEN.length} classes extended: ${OUT}/extended.crs, ${OUT}/java`)
+    console.log(`${specs.length} classes extended: ${OUT}/extended.crs, ${OUT}/java`)
     process.exit(0)
 }
 
@@ -1066,7 +1070,7 @@ if (BIND) {
     const lines = []
     writeModule(lines, 0, tree)
     writeFileSync(`${OUT}/bound.crs`, `${NOTE}#![allow(non_snake_case, non_camel_case_types, non_upper_case_globals, unused_variables, dead_code)]\n\n${lines.join('\n')}`)
-    console.log(`${counts.classes} classes of ${GIVEN.length} other jar(s) written out: ${OUT}/bound.crs (${counts.methods} methods)`)
+    console.log(`${counts.classes} classes of ${JARS.length} other jar(s) written out: ${OUT}/bound.crs (${counts.methods} methods)`)
     process.exit(0)
 }
 
