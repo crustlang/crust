@@ -1,8 +1,10 @@
 # crust/android
 
 안드로이드 SDK의 클래스를 CRust 타입으로 찍어 낸 것입니다. 앱은 안드로이드 문서에 나오는 대로 씁니다.
+Kotlin도, 앱이 쓴 Java도 없습니다.
 
-The classes of the Android SDK written out as CRust types. An app writes what Android's own documents write.
+The classes of the Android SDK written out as CRust types. An app writes what Android's own documents write,
+with no Kotlin and no Java of its own.
 
 ```c
 Button button = Button::new(&activity);
@@ -14,17 +16,23 @@ button.setOnClickListener(&View_OnClickListener::new(move (&View _view) -> {
 layout.addView(&button);
 ```
 
-예제 · example: [`../examples/android/widgets`](../examples/android/widgets)
+예제 · examples: [`widgets`](../examples/android/widgets) (화면 하나 · one screen),
+[`showcase`](../examples/android/showcase) (아래의 전부 · everything below)
 
 ## 들어 있는 것 · What is here
 
 | | |
 |---|---|
-| `generate.mjs` | `android.jar`를 읽어 `src/`에 CRust를 찍어 냅니다 (`android.crs`, `java.crs`, `lib.crs`) · reads `android.jar` and writes CRust into `src/` |
+| `generate.mjs` | `android.jar`를 읽어 `src/`에 CRust를 찍어 냅니다. 자바 없이 zip과 클래스 파일을 직접 읽습니다 · reads `android.jar` and writes CRust into `src/`; it reads the zip and the class files itself, with no Java |
 | `src/jni.crs` | 자바로 가는 다리(JNI). 찍어 낸 클래스들이 부릅니다 · the bridge to Java (JNI), called by the classes written out |
 | `java/dev/crust/Main.java` | 안드로이드가 들어오는 문. 어느 앱이든 같습니다 · the door Android comes in by, the same for every app |
-| `java/dev/crust/Handler.java` | CRust 클로저가 답하는 자바 인터페이스를 대신 섭니다 · stands in for a Java interface that a CRust closure answers |
-| `build.sh` | 위의 것들을 라이브러리 `sdk`와 `classes.dex`로 만듭니다 · builds these into the library `sdk` and `classes.dex` |
+| `java/dev/crust/Handler.java` | CRust가 답하는 자바 인터페이스를 대신 섭니다. 어느 앱이든 같습니다 · stands in for any Java interface that CRust answers, the same for every app |
+| `build.sh` | 위의 것들을 라이브러리 `sdk`와 `classes.dex`로 만듭니다 (SDK 하나에 한 번, 7분쯤) · builds these into the library `sdk` and `classes.dex` (once for an SDK, about 7 minutes) |
+
+찍어 낸 양 (android-37) · what is written out: 클래스 6,435개, 메서드 58,084개, 상수 26,651개, 필드 5,937개,
+CRust가 답할 수 있는 인터페이스 935개 · 6,435 classes, 58,084 methods, 26,651 constants, 5,937 fields, 935 interfaces that
+CRust can answer. 앱에는 쓴 것만 들어갑니다: `showcase`의 APK는 590 KB입니다 · only what an app uses goes into it:
+the `showcase` .apk is 590 KB.
 
 ## 자바가 CRust 로 옮겨지는 규칙 · How Java comes over
 
@@ -35,21 +43,33 @@ layout.addView(&button);
 | `new Button(context)` | `Button::new(&context)` |
 | `button.setText("…")` | `button.setText("…")` |
 | `Toast.makeText(…)` (static) | `Toast::makeText(…)` |
-| `LinearLayout.VERTICAL` | `LinearLayout::VERTICAL` |
+| `LinearLayout.VERTICAL` (상수 · constant) | `LinearLayout::VERTICAL` |
+| `params.width`, `params.width = 8` (필드 · field) | `params.width()`, `params.set_width(8)` |
+| `Build.MODEL` (상수가 아닌 static 필드 · a static field that is no constant) | `Build::MODEL()` |
 | 상속: `Button`은 `TextView`이고 `View`다 · a `Button` is a `TextView` and a `View` | 그대로 통합니다: `layout.addView(&button)` · read through, with no word |
+| `(Button) view`, `view instanceof Button` | `view.cast::<Button>()`, `view.is_a::<Button>()` |
 | `String`, `CharSequence` 인자 · as a parameter | `&str` |
 | `String` 반환 · given back | `String` |
-| 메서드 하나짜리 리스너 · a listener with one method | 클로저로 만듭니다: `View_OnClickListener::new((&View v) -> { … })` · made from a closure |
+| `int[]` 인자 · as a parameter | `&mut [i32]` (자바가 써 넣은 것이 돌아옵니다 · what Java writes into it comes back) |
+| `String[]`, `View[]` 인자 · as a parameter | `&[&str]`, `&[&View]` |
+| 배열 반환 · an array given back | `Vec<i32>`, `Vec<String>`, `Vec<View>` |
 | `null` | `Button::null()`, `x.is_null()` |
+| 메서드 하나짜리 인터페이스 · an interface with one method | 클로저: `View_OnClickListener::new((&View v) -> { … })`, 값을 돌려주는 것도 · a closure, also one that gives a value back |
+| 메서드가 여럿인 인터페이스 · an interface with several | `TextWatcher_Methods`를 채운 타입: `TextWatcher::implement(mine)`. 채우지 않은 메서드는 아무것도 하지 않습니다 · a type that fills in `TextWatcher_Methods`; a method left out does nothing |
+| 클래스 상속과 `@Override` · a class extended | `generate.mjs --extend android/view/View:onDraw,onTouchEvent` → `View_Over`를 채운 타입으로 `View_Crust::new(mine, &context)`; `super.onDraw(c)`는 `this.above_onDraw(c)` |
+| `try { … } catch (Exception e)` | `jni::attempt(() -> { … })` → `Ok(값)` / `Err(예외)`, `problem.getMessage()` |
+| 다른 스레드 · another thread | `std::thread::spawn`; 스레드로 넘길 값은 `jni::share(&label)` · what goes to the thread is `jni::share(&label)` |
+| `onResume`, `onPause`, `onActivityResult` … | `jni::on_activity((&str what, &[jni::Raw] with) -> { … })` |
 
 **이름이 같은 메서드 · methods that share a name.** 자바는 `setText(CharSequence)`와 `setText(int)`를 함께 둘 수 있고,
-CRust는 이름 하나에 함수 하나입니다. 매개변수가 가장 적은 것이 이름을 그대로 갖고(그중에서는 숫자 매개변수가
-가장 적은 것), 나머지는 매개변수 타입이 이름 뒤에 붙습니다: `setText("…")`, `setText_int(id)`,
-`Button::new_Context_AttributeSet(…)`.
+CRust는 이름 하나에 함수 하나입니다. 순서대로 따져서 하나가 이름을 그대로 갖고, 나머지는 매개변수 타입이 이름 뒤에
+붙습니다(`setText_int`, `setColor_long`, `Button::new_Context_AttributeSet`):
 
-Java lets `setText(CharSequence)` and `setText(int)` stand together; CRust has one function to a name. The one with
-the fewest parameters keeps the plain name (among those, the one with the fewest numbers), and the others get
-their parameter types behind the name.
+1. 매개변수가 가장 적은 것 · the fewest parameters
+2. 그중 숫자 매개변수가 가장 적은 것 (`setText("…")`가 `setText(int)`보다 먼저) · among those, the fewest numbers
+3. 그중 숫자가 작은 타입인 것 (`setColor(int)`가 `setColor(long)`보다 먼저) · among those, the smaller numbers
+
+그래도 가려지지 않으면 모두 타입이 붙습니다 · when that still leaves a tie, every one of them gets its types.
 
 **참조 · references.** 호출이 돌려준 객체는 값이 사라질 때 놓입니다. 이 호출이 끝난 뒤에도 쓸 것(클릭 때 바꿀 글 등)은
 `keep()`으로 쥡니다: `TextView label = made.keep();`
@@ -57,22 +77,26 @@ their parameter types behind the name.
 An object a call gave back is let go of when its value goes away. What is needed after this call returns (a text
 to change at a click) is held with `keep()`.
 
+**예외 · exceptions.** `attempt` 밖에서 자바가 던진 예외는 로그(`adb logcat -s crust`)에 쓰고 지우며, 그 호출은 0을 돌려줍니다.
+`attempt` 안에서는 첫 예외 뒤의 자바 호출을 건너뛰고 `Err`로 나옵니다.
+
+Outside `attempt` an exception Java throws is written to the log and cleared, and the call gives zero back. Inside
+it the Java calls after the first exception are passed over, and it comes out as `Err`.
+
 ## 아직 없는 것 · Not there yet
 
-- 배열이 든 메서드(가변 인자 포함) · methods with arrays (varargs too)
-- 값을 돌려주는 리스너, 메서드가 여럿인 리스너(`TextWatcher`) · listeners that give a value back or have several methods
-- 필드 읽고 쓰기(`LayoutParams.width`) · reading and writing fields
-- 자바 클래스를 CRust 에서 상속하기(`onDraw`를 고쳐 쓰는 뷰) · a CRust class above which a Java class stands (a view with its own `onDraw`)
-- 자바 예외는 로그에 쓰고 지웁니다. 호출은 0을 돌려줍니다 · a Java exception is logged and cleared; the call gives zero back
-- 지금은 패키지 11개만 찍습니다(위젯, 뷰, 앱, 콘텐츠, OS, 그래픽, 텍스트, 유틸, `java.lang`, `java.util`): 클래스 1,298개,
-  메서드 14,956개. `generate.mjs` 뒤에 접두어를 적어 고릅니다 · eleven packages for now: 1,298 classes, 14,956 methods
+- 배열의 배열 (`int[][]`): 그런 멤버 21개가 빠집니다 · arrays of arrays: 21 members are left out
+- 인터페이스의 기본 메서드(`default`)는 CRust로 오지 않고 0을 돌려줍니다 · a default method of an interface does not come to
+  CRust and gives zero back
+- 제네릭은 지워집니다: `List<String>`의 원소는 `Object`로 오고 `cast`로 읽습니다 · generics are gone: what is in a
+  `List<String>` comes as `Object` and is read with `cast`
+- `androidx`와 구글 플레이 라이브러리는 `android.jar`에 없습니다. `generate.mjs`는 어느 jar든 읽지만 해 보지 않았습니다 ·
+  `androidx` and the Play libraries are not in `android.jar`; `generate.mjs` reads any jar, but that is not tried
+- 서비스, 브로드캐스트 리시버처럼 안드로이드가 직접 만드는 클래스는 `--extend`로 찍은 뒤 매니페스트에 적어야 하는데,
+  그 생성자에는 답의 번호가 없습니다 (화면 `Main`만 문이 있습니다) · classes that Android itself makes (a service, a
+  receiver) have no way in yet; only the screen has its door
 
 ## 확인한 것 · Checked
 
-2026-12-20: 찍어 낸 것 전체가 경고 없이 컴파일됩니다(31초). `widgets` 예제가 실제 폰(POCO F3, Android 13)에서
-화면을 띄우고, 클로저로 만든 리스너가 클릭을 받고, 토스트를 띄웁니다. APK는 443 KB입니다(쓰지 않는 클래스는
-링크 때 빠집니다).
-
-2026-12-20: everything written out compiles with no warning (31 s). The `widgets` example shows its screen on a
-real phone (POCO F3, Android 13), the listeners made from closures take the clicks, and a toast shows. The .apk
-is 443 KB (classes that are not used are left out at link time).
+2026-12-20, 실제 폰(POCO F3, Android 13) · on a real phone: `showcase`가 위 표의 줄마다 하나씩 씁니다 · `showcase` uses each
+line of the table above. 찍어 낸 전체가 경고 없이 컴파일됩니다 · everything written out compiles with no warning.

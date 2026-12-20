@@ -1,6 +1,5 @@
 build/
 build.old.*/
-# written out by generate.mjs
-src/android.crs
-src/java.crs
-src/lib.crs
+# written out by generate.mjs: everything in src but the bridge
+src/*.crs
+!src/jni.crs

@@ -5,7 +5,8 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 
 // Stands in for any Java interface that CRust code answers: each call on the object it makes is passed on to
-// CRust with the number of the closure. These lines are the same for every app.
+// CRust with the number of the answer. A class that CRust code stands above passes its overridden methods on
+// through over(). These lines are the same for every app.
 public class Handler implements InvocationHandler {
     private final long id;
 
@@ -18,7 +19,11 @@ public class Handler implements InvocationHandler {
         return Proxy.newProxyInstance(face.getClassLoader(), new Class<?>[] { face }, new Handler(id));
     }
 
-    native Object invoke(long id, Object[] arguments);
+    native Object invoke(long id, String name, Object[] arguments);
+
+    // An overridden method of a class written out by extend.mjs: the answer's number, the method's number,
+    // the object itself and the arguments.
+    public static native Object over(long id, int method, Object self, Object[] arguments);
 
     @Override
     public Object invoke(Object proxy, Method method, Object[] arguments) {
@@ -30,6 +35,20 @@ public class Handler implements InvocationHandler {
                 default: return "crust handler " + id;
             }
         }
-        return invoke(id, arguments);
+        Object back = invoke(id, method.getName(), arguments);
+        return back != null ? back : zero(method.getReturnType());
+    }
+
+    // What a method gives back when CRust gave nothing: zero for a number, else null.
+    public static Object zero(Class<?> type) {
+        if (!type.isPrimitive() || type == void.class) return null;
+        if (type == boolean.class) return false;
+        if (type == char.class) return (char) 0;
+        if (type == byte.class) return (byte) 0;
+        if (type == short.class) return (short) 0;
+        if (type == int.class) return 0;
+        if (type == long.class) return 0L;
+        if (type == float.class) return 0f;
+        return 0d;
     }
 }

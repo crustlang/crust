@@ -13,7 +13,7 @@
         <activity
             android:name="dev.crust.Main"
             android:exported="true"
-            android:configChanges="orientation|screenSize|keyboardHidden">
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection|touchscreen|mcc|mnc">
             <meta-data android:name="dev.crust.lib" android:value="widgets_crust" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

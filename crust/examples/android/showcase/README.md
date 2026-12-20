@@ -1,0 +1,48 @@
+# Showcase CRust on Android
+
+`crust/android`의 부분마다 하나씩 쓰는 앱입니다. 되는 것을 되는 모습으로 보이려고 만들었습니다.
+`src/showcase.crs` 한 파일이고, 앱이 쓴 Java는 없습니다.
+
+One app that uses each part of `crust/android`, so that what works is seen working. It is one file,
+`src/showcase.crs`, with no Java of the app's own.
+
+| 화면의 부분 · part of the screen | 보이는 것 · what it shows |
+|---|---|
+| 스스로 확인한 것 | 상수가 아닌 필드(`Build::MODEL()`), 배열 반환, 자바가 답을 써 넣는 배열, 값으로 받는 예외(`jni::attempt`), 인터페이스의 연쇄(설정 저장) · fields that are no constants, an array given back, an array Java writes into, an exception as a value, interfaces that give interfaces back |
+| 클로저 리스너 | 클릭, 그리고 값을 돌려주는 길게 누르기 · a click, and a long click that gives a value back |
+| TextWatcher | 메서드 셋 가운데 하나만 채운 타입 · a type that fills in one method of three |
+| SeekBar → ProgressBar | 수와 불리언이 오는 리스너 · a listener that gets numbers and a flag |
+| 다른 위젯들 | 체크 상자, 스위치 · a check box, a switch |
+| 우리가 그리는 뷰 | 자바 클래스 상속: `onDraw`, `onTouchEvent`; 필드로 정한 배치(`set_topMargin`) · a Java class with CRust above it; layout set through fields |
+| 스레드 | `std::thread::spawn`으로 계산하고 화면 스레드로 결과를 넘김 · work on a thread of our own, its result handed back to the screen |
+| 대화 상자 | 문자열 배열, 토스트, 다른 앱 열기(`Intent`) · an array of strings, a toast, another app opened |
+| 화면에 일어나는 일 | resume, pause 세기 · counting resume and pause |
+
+## 빌드 · Build
+
+```
+bash build.sh            # build/showcase-crust.apk (x86_64 + arm64, 590 KB)
+bash build.sh install    # adb 가 보는 기기나 에뮬레이터에 설치하고 실행 · install and start
+```
+
+앱에 직접 그리는 뷰가 있어서, `build.sh`가 `android.view.View` 아래에 서는 자바 클래스를 먼저 찍어 냅니다
+(`generate.mjs --extend android/view/View:onDraw,onTouchEvent`). `crust/android`를 처음 빌드할 때는 7분쯤 걸립니다.
+
+The app has a view of its own, so `build.sh` first writes out the Java class that stands below
+`android.view.View`. The first build of `crust/android` takes about 7 minutes.
+
+## 확인한 것 · Checked
+
+2026-12-20, 실제 폰(POCO F3, arm64, Android 13)에서 표의 줄마다 손으로 해 보고 로그(`adb logcat -s crust`)로 확인했습니다:
+스스로 확인하는 여섯 줄, 클릭과 길게 누르기, 한글 입력(조합 중인 글자까지), 슬라이더와 막대, 체크 상자와 스위치,
+점이 찍히는 판, 다른 스레드의 계산(3,000,000 아래 소수 216,816개, 1.1초), 대화 상자의 선택, resume과 pause.
+"다른 앱 열기" 버튼은 눌러 보지 않았습니다.
+
+On a real phone, each line of the table was tried by hand and checked in the log. The "open another app" button
+was not pressed.
+
+매니페스트의 `android:configChanges`에 설정 변경을 모두 적었습니다. 화면을 코드로 만드는 앱은 설정이 바뀔 때
+안드로이드가 화면을 새로 만들면 상태를 잃기 때문입니다.
+
+The manifest names every configuration change in `android:configChanges`: an app that builds its screen in code
+loses its state when Android makes the screen anew.
