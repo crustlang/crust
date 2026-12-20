@@ -31,8 +31,8 @@ layout.addView(&button);
 
 찍어 낸 양 (android-37) · what is written out: 클래스 6,435개, 메서드 58,084개, 상수 26,651개, 필드 5,937개,
 CRust가 답할 수 있는 인터페이스 935개 · 6,435 classes, 58,084 methods, 26,651 constants, 5,937 fields, 935 interfaces that
-CRust can answer. 앱에는 쓴 것만 들어갑니다: `showcase`의 APK는 590 KB입니다 · only what an app uses goes into it:
-the `showcase` .apk is 590 KB.
+CRust can answer. 앱에는 쓴 것만 들어갑니다: `showcase`의 APK는 689 KB입니다 · only what an app uses goes into it:
+the `showcase` .apk is 689 KB.
 
 ## 자바가 CRust 로 옮겨지는 규칙 · How Java comes over
 
@@ -59,7 +59,9 @@ the `showcase` .apk is 590 KB.
 | 클래스 상속과 `@Override` · a class extended | `generate.mjs --extend android/view/View:onDraw,onTouchEvent` → `View_Over`를 채운 타입으로 `View_Crust::new(mine, &context)`; `super.onDraw(c)`는 `this.above_onDraw(c)` |
 | `try { … } catch (Exception e)` | `jni::attempt(() -> { … })` → `Ok(값)` / `Err(예외)`, `problem.getMessage()` |
 | 다른 스레드 · another thread | `std::thread::spawn`; 스레드로 넘길 값은 `jni::share(&label)` · what goes to the thread is `jni::share(&label)` |
-| `onResume`, `onPause`, `onActivityResult` … | `jni::on_activity((&str what, &[jni::Raw] with) -> { … })` |
+| `onResume`, `onPause`, `onActivityResult`, `onRequestPermissionsResult` … | `jni::on_activity((&str what, &[jni::Raw] args) -> { … })` |
+| 매니페스트에 적는 서비스, 리시버 (안드로이드가 만드는 객체) · a service or a receiver named in the manifest | `--extend android/app/Service:onStartCommand,onBind` → `Service_Crust::made_by_android((&Service_Crust s) -> { … })`, 앱의 `crust_android_load()`에서 부릅니다 · called from the app's `crust_android_load()` |
+| 통신 · the network | 안드로이드의 클래스(`HttpURLConnection` …)도, Rust 표준 라이브러리(`std::net`)도 그대로 됩니다. 매니페스트에 `INTERNET` 권한 · Android's classes and the Rust standard library both work; the manifest names the `INTERNET` permission |
 
 **이름이 같은 메서드 · methods that share a name.** 자바는 `setText(CharSequence)`와 `setText(int)`를 함께 둘 수 있고,
 CRust는 이름 하나에 함수 하나입니다. 순서대로 따져서 하나가 이름을 그대로 갖고, 나머지는 매개변수 타입이 이름 뒤에
@@ -92,9 +94,6 @@ it the Java calls after the first exception are passed over, and it comes out as
   `List<String>` comes as `Object` and is read with `cast`
 - `androidx`와 구글 플레이 라이브러리는 `android.jar`에 없습니다. `generate.mjs`는 어느 jar든 읽지만 해 보지 않았습니다 ·
   `androidx` and the Play libraries are not in `android.jar`; `generate.mjs` reads any jar, but that is not tried
-- 서비스, 브로드캐스트 리시버처럼 안드로이드가 직접 만드는 클래스는 `--extend`로 찍은 뒤 매니페스트에 적어야 하는데,
-  그 생성자에는 답의 번호가 없습니다 (화면 `Main`만 문이 있습니다) · classes that Android itself makes (a service, a
-  receiver) have no way in yet; only the screen has its door
 
 ## 확인한 것 · Checked
 

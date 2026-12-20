@@ -689,7 +689,16 @@ function writeExtension(spec, crs, javaOut) {
 
     // The Java class.
     const java = [`package dev.crust.gen;`, '', `// Written out by crust/android/generate.mjs --extend ${spec}: passes the methods named on to CRust.`,
-        `public class ${type} extends ${base.replaceAll('/', '.').replaceAll('$', '.')} {`, '    private long crust;', '']
+        `public class ${type} extends ${base.replaceAll('/', '.').replaceAll('$', '.')} {`, '    private long crust;', '',
+        '    // Set when Android itself made the object (it knows no number): CRust is asked for one at the first call.', '    private boolean adopt;', '']
+    const plainMaker = makers.find((maker) => maker.signature.params.length === 0)
+    if (plainMaker) {
+        java.push(`    public ${type}() {`)
+        java.push('        super();')
+        java.push('        this.adopt = true;')
+        java.push('    }')
+        java.push('')
+    }
     for (const maker of makers) {
         const params = maker.signature.params.map((p, n) => `${javaType(p)} a${n}`)
         java.push(`    public ${type}(${['long crust', ...params].join(', ')}) {`)
@@ -707,6 +716,7 @@ function writeExtension(spec, crs, javaOut) {
         java.push('    @Override')
         java.push(`    ${(method.flags & PUBLIC) !== 0 ? 'public' : 'protected'} ${javaType(back)} ${method.name}(${params.join(', ')}) {`)
         // Before the constructor has set the number (the class above may call in from its own constructor).
+        java.push('        if (crust == 0 && adopt) crust = dev.crust.Handler.adopt(this);')
         if (!abstract) java.push(`        if (crust == 0) { ${back.nothing ? `${above}; return;` : `return ${above};`} }`)
         const call = `dev.crust.Handler.over(crust, ${n}, this, new Object[] { ${args} })`
         if (back.nothing) java.push(`        ${abstract ? 'if (crust != 0) ' : ''}${call};`)
@@ -732,21 +742,37 @@ function writeExtension(spec, crs, javaOut) {
     })
     crs.push(`impl ${type} {`)
     writeBasics(crs, '    ', type)
+    crs.push(`    // The answers of one object: each overridden method goes to the method of the same name in \`over\`.`)
+    crs.push(`    ${JNI}::Over answers(Box<dyn ${typeOf(base)}_Over> over) {`)
+    crs.push('        mut auto over = over;')
+    crs.push(`        ${JNI}::Over answer = Box::new(move (i32 method, ${JNI}::Raw itself, &[${JNI}::Raw] args) -> {`)
+    crs.push(`            ${type} this = ${type}::borrowed(itself);`)
+    crs.push(`            ${named.every((method) => method.signature.back.nothing) ? "" : "mut "}${JNI}::Raw back = std::ptr::null_mut();`)
+    crs.push('')
+    branches(crs, '            ', named, (method, n) => `method == ${n}`, (method, args) => `over.${method.crs}(${['&this', ...args].join(', ')})`)
+    crs.push('')
+    crs.push('            return(back);')
+    crs.push('        });')
+    crs.push('')
+    crs.push('        return(answer);')
+    crs.push('    }')
+    crs.push('')
+    if (plainMaker) {
+        crs.push(`    // For a class named in the manifest, which Android itself makes: \`make\` gives the answers for each object`)
+        crs.push('    // Android makes. Call it from crust_android_load, so that it is set however the app was started.')
+        crs.push(`    pub void made_by_android(impl FnMut(&${type}) -> Box<dyn ${typeOf(base)}_Over> + 'static make) {`)
+        crs.push('        mut auto make = make;')
+        crs.push('')
+        crs.push(`        ${JNI}::adoptable("${javaName.replaceAll('/', '.')}", Box::new(move (${JNI}::Raw itself) -> ${type}::answers(make(&${type}::borrowed(itself)))));`)
+        crs.push('    }')
+        crs.push('')
+    }
     for (const maker of makers) {
         const params = paramsOf(maker.signature)
         const descriptor = `(J${maker.descriptor.slice(1)}`
         crs.push(`    pub ${type} ${maker.crs}(${[`impl ${typeOf(base)}_Over + 'static over`, ...params.map((p) => p.written)].join(', ')}) {`)
         crs.push(`        static ${JNI}::Member M = ${JNI}::Member { class = ${cstr(javaName)}, name = c"<init>", signature = ${cstr(descriptor)}, fixed = false, id = ${JNI}::EMPTY };`)
-        crs.push('        mut auto over = over;')
-        crs.push(`        ${JNI}::Over answer = Box::new(move (i32 method, ${JNI}::Raw itself, &[${JNI}::Raw] args) -> {`)
-        crs.push(`            ${type} this = ${type}::borrowed(itself);`)
-        crs.push(`            ${named.every((method) => method.signature.back.nothing) ? "" : "mut "}${JNI}::Raw back = std::ptr::null_mut();`)
-        crs.push('')
-        branches(crs, '            ', named, (method, n) => `method == ${n}`, (method, args) => `over.${method.crs}(${['&this', ...args].join(', ')})`)
-        crs.push('')
-        crs.push('            return(back);')
-        crs.push('        });')
-        crs.push(`        i64 id = ${JNI}::extend(answer);`)
+        crs.push(`        i64 id = ${JNI}::extend(${type}::answers(Box::new(over)));`)
         for (const param of params) if (param.ready) crs.push(`        ${param.ready}`)
         crs.push('')
         crs.push(`        return(${type}::owned(${JNI}::construct(&M, &[${['id', ...params.map((p) => p.over)].join(', ')}])));`)
@@ -810,7 +836,7 @@ for (const [part, node] of tree.modules) {
     writeFileSync(`${OUT}/${part}.crs`, `${NOTE}\n${lines.join('\n')}`)
     tops.push(part)
 }
-writeFileSync(`${OUT}/lib.crs`, `${NOTE}#![allow(non_snake_case, non_camel_case_types, non_upper_case_globals, unused_variables)]\n\n#[path = "jni.crs"]\npub mod jni;\n\n${tops.map((part) => `#[path = "${part}.crs"]\npub mod ${part};\n`).join('\n')}`)
+writeFileSync(`${OUT}/lib.crs`, `${NOTE}#![feature(linkage)]\n#![allow(non_snake_case, non_camel_case_types, non_upper_case_globals, unused_variables)]\n\n#[path = "jni.crs"]\npub mod jni;\n\n${tops.map((part) => `#[path = "${part}.crs"]\npub mod ${part};\n`).join('\n')}`)
 
 console.log(`${counts.classes} classes, ${counts.methods} methods, ${counts.constants} constants, ${counts.fields} fields`)
 console.log(`${counts.faces} interfaces that CRust can answer, ${counts.listeners} of them by a closure`)

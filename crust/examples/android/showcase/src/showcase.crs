@@ -6,17 +6,21 @@
 //   5. a view of our own: a Java class with CRust standing above it (onDraw, onTouchEvent)
 //   6. a thread started by CRust that hands its result back to the screen
 //   7. what happens to the screen (resume, pause), a dialog, saved settings, another app opened
+//   8. what reaches outside the app: the network (two ways), a permission and a notification, a broadcast,
+//      a sensor, and a service that Android itself makes
 // 한꺼번에 전부: crust/android 의 부분마다 쓰는 안드로이드 앱 하나. 되는 것을 되는 모습으로 보인다.
 
 #[path = "../build/gen/extended.crs"]
 mod extended;
 
-use extended::{View_Crust, View_Over};
-use sdk::android::app::{Activity, AlertDialog_Builder};
-use sdk::android::content::{DialogInterface, DialogInterface_OnClickListener, Intent, SharedPreferences};
+use extended::{BroadcastReceiver_Crust, BroadcastReceiver_Over, Service_Crust, Service_Over, View_Crust, View_Over};
+use sdk::android::R_drawable;
+use sdk::android::app::{Activity, AlertDialog_Builder, Notification, NotificationChannel, NotificationManager, Notification_Builder, Service};
+use sdk::android::content::{Context, DialogInterface, DialogInterface_OnClickListener, Intent, IntentFilter, SharedPreferences};
 use sdk::android::graphics::{Canvas, Paint};
+use sdk::android::hardware::{Sensor, SensorEvent, SensorEventListener, SensorEventListener_Methods, SensorManager};
 use sdk::android::net::Uri;
-use sdk::android::os::{Build, Build_VERSION, Handler, Looper};
+use sdk::android::os::{Build, Build_VERSION, Handler, IBinder, Looper};
 use sdk::android::text::{Editable, TextWatcher, TextWatcher_Methods};
 use sdk::android::view::{Gravity, MotionEvent, View, ViewGroup_LayoutParams, View_OnClickListener, View_OnLongClickListener};
 use sdk::android::widget::{
@@ -24,7 +28,9 @@ use sdk::android::widget::{
     LinearLayout_LayoutParams, ProgressBar, ScrollView, SeekBar, SeekBar_OnSeekBarChangeListener,
     SeekBar_OnSeekBarChangeListener_Methods, Switch, TextView, Toast,
 };
+use sdk::java::io::InputStream;
 use sdk::java::lang::{Integer, Runnable};
+use sdk::java::net::{HttpURLConnection, URL, URLConnection};
 use sdk::java::util::TimeZone;
 use sdk::jni;
 
@@ -182,6 +188,162 @@ Vec<String> self_checks(&Activity activity, &TextView title) {
     settings.edit().putInt("runs", runs).apply();
     lines.push(format!("저장된 설정: {runs}번째 실행"));
     return(lines);
+}
+
+// A broadcast from the system, taken by a receiver of our own: how full the battery is.
+// 시스템이 보내는 방송을 우리 리시버가 받는다: 배터리가 얼마나 찼는지.
+struct Battery {
+    TextView shown;
+    i32 last;
+}
+
+impl BroadcastReceiver_Over for Battery {
+    void onReceive(&mut self, &BroadcastReceiver_Crust _this, &Context _context, &Intent intent) {
+        i32 level = intent.getIntExtra("level", -1);
+        i32 scale = intent.getIntExtra("scale", 100);
+
+        // The system sends this every few seconds: only a new level is shown.
+        // 시스템이 몇 초마다 보낸다. 값이 바뀔 때만 보인다.
+        if(level != self.last) {
+            self.last = level;
+            report(&self.shown, &format!("배터리 {level}/{scale} (방송으로 받음)"));
+        }
+    }
+}
+
+// A sensor: the values come as an array that is a field of the event.
+// 센서: 값은 이벤트의 필드인 배열로 온다.
+struct Tilt {
+    TextView shown;
+    u32 seen;
+}
+
+impl SensorEventListener_Methods for Tilt {
+    void onSensorChanged(&mut self, &SensorEvent event) {
+        self.seen += 1;
+
+        if(self.seen % 15 == 1) {
+            Vec<f32> values = event.values();
+
+            if(values.len() >= 3) {
+                String text = format!("가속도 x {values[0]:.1}  y {values[1]:.1}  z {values[2]:.1}  ({self.seen}번째 측정)");
+
+                if(self.seen == 1) {
+                    jni::log(&text);
+                }
+
+                self.shown.setText(&text);
+            }
+        }
+    }
+}
+
+// A service: Android makes the object itself when the app asks for the service to be started, and CRust
+// answers its methods.
+// 서비스: 앱이 서비스를 시작해 달라고 하면 안드로이드가 객체를 직접 만들고, 그 메서드에 CRust 가 답한다.
+struct Worker {
+    u32 starts;
+}
+
+impl Service_Over for Worker {
+    i32 onStartCommand(&mut self, &Service_Crust this, &Intent _intent, i32 _flags, i32 id) {
+        self.starts += 1;
+        jni::log(&format!("서비스가 시작 요청을 받음: {self.starts}번째 (id {id})"));
+        Toast::makeText(this, &format!("CRust 서비스가 받았습니다 ({self.starts}번째)"), Toast::LENGTH_SHORT).show();
+        return(Service::START_NOT_STICKY);
+    }
+
+    IBinder onBind(&mut self, &Service_Crust _this, &Intent _intent) {
+        return(IBinder::null());
+    }
+}
+
+// Android calls this as soon as the library is loaded, however the app was started: the classes Android itself
+// makes are named here.
+// 라이브러리가 올라오자마자 안드로이드가 부른다(앱이 어떻게 시작됐든). 안드로이드가 직접 만드는 클래스를 여기서 정한다.
+#[unsafe(no_mangle)]
+pub extern "C" void crust_android_load() {
+    Service_Crust::made_by_android((&Service_Crust _service) -> {
+        Box<dyn Service_Over> worker = Box::new(Worker { starts = 0 });
+
+        return(worker);
+    });
+}
+
+// A page fetched with nothing but the standard library: the app opens the connection itself.
+// 표준 라이브러리만으로 가져온 페이지: 앱이 직접 연결을 연다.
+String fetch_plain() {
+    use std::io::{Read, Write};
+
+    String found;
+
+    switch(std::net::TcpStream::connect("example.com:80")) {
+        Ok(mut auto stream) => {
+            mut Vec<u8> body = Vec::new();
+            bool sent = stream.write_all(b"GET / HTTP/1.0\r\nHost: example.com\r\n\r\n").is_ok();
+            usize got = stream.read_to_end(&mut body).unwrap_or(0);
+            String first = String::from_utf8_lossy(&body).lines().next().unwrap_or("").to_string();
+
+            found = format!("std::net: {first} ({got} 바이트, 보냄 {sent})");
+        }
+        Err(auto problem) => {
+            found = format!("std::net 실패: {problem}");
+        }
+    }
+
+    return(found);
+}
+
+// The same page over HTTPS through Android's own classes; what Java throws comes out as a value.
+// 같은 페이지를 안드로이드의 클래스로 HTTPS 로. 자바가 던지는 것은 값으로 나온다.
+String fetch_https() {
+    Result<String, sdk::java::lang::Throwable> tried = jni::attempt(() -> {
+        URL url = URL::new("https://example.com/");
+        URLConnection opened = url.openConnection();
+        &HttpURLConnection http = opened.cast::<HttpURLConnection>();
+        i32 code = http.getResponseCode();
+        InputStream stream = http.getInputStream();
+        mut Vec<u8> body = Vec::new();
+        mut i8 buffer[4096] = {0};
+        mut i32 got = stream.read_byteArray(&mut buffer);
+
+        while(got > 0) {
+            body.extend(buffer[..got as usize].iter().map((&i8 byte) -> *byte as u8));
+            got = stream.read_byteArray(&mut buffer);
+        }
+
+        stream.close();
+        http.disconnect();
+
+        String page = String::from_utf8_lossy(&body).to_string();
+        String title = page.split("<title>").nth(1).and_then((&str rest) -> rest.split("</title>").next()).unwrap_or("?").to_string();
+
+        return(format!("HttpURLConnection: {code}, {body.len()} 바이트, 제목 \"{title}\""));
+    });
+    String found = choose(tried) {
+        Ok(auto text) => text,
+        Err(auto problem) => format!("HttpURLConnection 실패: {problem.toString()}"),
+    };
+
+    return(found);
+}
+
+// A notification, on a channel of the app's own.
+// 앱의 채널에 올리는 알림.
+void notify_now(&Activity activity) {
+    sdk::java::lang::Object service = activity.getSystemService_String("notification");
+    &NotificationManager manager = service.cast::<NotificationManager>();
+    NotificationChannel channel = NotificationChannel::new("crust", "CRust 알림", NotificationManager::IMPORTANCE_DEFAULT);
+
+    manager.createNotificationChannel(&channel);
+
+    Notification note = Notification_Builder::new_Context_String(activity, "crust")
+        .setSmallIcon_int(R_drawable::ic_dialog_info)
+        .setContentTitle("CRust 에서 보낸 알림")
+        .setContentText("권한을 받고 알림을 올렸습니다")
+        .build();
+
+    manager.notify(1, &note);
 }
 
 // How many primes there are below `limit`: work for another thread.
@@ -372,17 +534,101 @@ pub void crust_android_main(jni::Raw raw) {
     layout.addView(&ask);
     layout.addView(&open);
 
-    // 8. what happens to the screen
+    // 8. the network, two ways, on a thread of our own
+    TextView fetched = new_label(&activity, "아직 가져오지 않았습니다", 16.0);
+    Button fetch = new_button(&activity, "example.com 가져오기 (두 가지 방법)");
+    TextView fetching = fetched.keep();
+    std::sync::Arc<jni::Shared<TextView>> page = std::sync::Arc::new(jni::share(&fetched));
+
+    fetch.setOnClickListener(&View_OnClickListener::new(move (&View _view) -> {
+        std::sync::Arc<jni::Shared<TextView>> target = page.clone();
+
+        report(&fetching, "가져오는 중…");
+        std::thread::spawn(move () -> {
+            String plain = fetch_plain();
+            String secure = fetch_https();
+            Handler main = Handler::new_Looper(&Looper::getMainLooper());
+
+            main.post(&Runnable::new(move () -> {
+                report(&target, &format!("{plain}\n{secure}"));
+            }));
+        });
+    }));
+    layout.addView(&new_heading(&activity, "통신: 표준 라이브러리 소켓과 안드로이드 HTTPS"));
+    layout.addView(&fetched);
+    layout.addView(&fetch);
+
+    // 9. a permission asked for, and a notification when it is given
+    TextView allowed = new_label(&activity, "알림 권한을 아직 묻지 않았습니다", 16.0);
+    Button ask_leave = new_button(&activity, "권한 묻고 알림 올리기");
+    Activity for_leave = activity.keep();
+    TextView asked = allowed.keep();
+
+    ask_leave.setOnClickListener(&View_OnClickListener::new(move (&View _view) -> {
+        if(Build_VERSION::SDK_INT() >= 33) {
+            report(&asked, "권한을 묻는 중…");
+            for_leave.requestPermissions(&["android.permission.POST_NOTIFICATIONS"], 7);
+        } else {
+            notify_now(&for_leave);
+            report(&asked, "알림을 올렸습니다 (이 버전은 권한을 묻지 않음)");
+        }
+    }));
+    layout.addView(&new_heading(&activity, "권한과 알림"));
+    layout.addView(&allowed);
+    layout.addView(&ask_leave);
+
+    // 10. a broadcast and a sensor
+    TextView battery = new_label(&activity, "배터리 방송을 기다리는 중", 16.0);
+    TextView tilt = new_label(&activity, "가속도 센서를 기다리는 중", 16.0);
+    BroadcastReceiver_Crust receiver = BroadcastReceiver_Crust::new(Battery { shown = battery.keep(), last = -1 });
+    sdk::java::lang::Object sensor_service = activity.getSystemService_String("sensor");
+    &SensorManager sensors = sensor_service.cast::<SensorManager>();
+    Sensor accelerometer = sensors.getDefaultSensor(Sensor::TYPE_ACCELEROMETER);
+
+    activity.registerReceiver(&receiver, &IntentFilter::new_String(Intent::ACTION_BATTERY_CHANGED));
+    sensors.registerListener_SensorEventListener_Sensor_int(&SensorEventListener::implement(Tilt { shown = tilt.keep(), seen = 0 }), &accelerometer, SensorManager::SENSOR_DELAY_UI);
+    layout.addView(&new_heading(&activity, "방송 수신과 센서"));
+    layout.addView(&battery);
+    layout.addView(&tilt);
+
+    // 11. a service that Android makes
+    Button serve = new_button(&activity, "서비스 시작");
+    Activity for_service = activity.keep();
+
+    serve.setOnClickListener(&View_OnClickListener::new(move (&View _view) -> {
+        Intent intent = Intent::new();
+
+        intent.setClassName_Context_String(&for_service, "dev.crust.gen.Service_Crust");
+        for_service.startService(&intent);
+    }));
+    layout.addView(&new_heading(&activity, "서비스 (안드로이드가 만드는 클래스)"));
+    layout.addView(&serve);
+
+    // 12. what happens to the screen
     TextView seen = new_label(&activity, "", 16.0);
     TextView told = seen.keep();
     mut u32 resumes = 0;
     mut u32 pauses = 0;
 
-    jni::on_activity(move (&str what, &[jni::Raw] _with) -> {
+    Activity for_note = activity.keep();
+    TextView answered = allowed.keep();
+
+    jni::on_activity(move (&str what, &[jni::Raw] args) -> {
         if(what == "resume") {
             resumes += 1;
         } else if(what == "pause") {
             pauses += 1;
+        } else if(what == "permissions" && args.len() == 3) {
+            // What the user said to the permission asked for above: 0 is yes.
+            // 위에서 물은 권한에 대한 사용자의 답. 0 이 허락이다.
+            Vec<i32> results = jni::numbers::<i32>(args[2]);
+
+            if(results.first().copied() == Some(0)) {
+                notify_now(&for_note);
+                report(&answered, "권한을 받았고 알림을 올렸습니다");
+            } else {
+                report(&answered, "권한을 받지 못했습니다");
+            }
         }
 
         report(&told, &format!("앞으로 나온 횟수 {resumes}, 뒤로 간 횟수 {pauses} (마지막: {what})"));

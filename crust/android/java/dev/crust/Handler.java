@@ -1,5 +1,7 @@
 package dev.crust;
 
+import android.content.Context;
+import android.content.pm.PackageManager;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -8,10 +10,24 @@ import java.lang.reflect.Proxy;
 // CRust with the number of the answer. A class that CRust code stands above passes its overridden methods on
 // through over(). These lines are the same for every app.
 public class Handler implements InvocationHandler {
+    private static boolean loaded;
     private final long id;
 
     private Handler(long id) {
         this.id = id;
+    }
+
+    // Brings the app's CRust library in, once. Its name comes from the manifest:
+    // <meta-data android:name="dev.crust.lib" android:value="…" /> inside <application>.
+    public static synchronized void load(Context context) {
+        if (loaded) return;
+        try {
+            System.loadLibrary(context.getPackageManager()
+                .getApplicationInfo(context.getPackageName(), PackageManager.GET_META_DATA).metaData.getString("dev.crust.lib"));
+        } catch (Exception problem) {
+            throw new RuntimeException(problem);
+        }
+        loaded = true;
     }
 
     // An object that implements `face`; CRust calls this.
@@ -21,9 +37,18 @@ public class Handler implements InvocationHandler {
 
     native Object invoke(long id, String name, Object[] arguments);
 
-    // An overridden method of a class written out by extend.mjs: the answer's number, the method's number,
-    // the object itself and the arguments.
+    // An overridden method of a class written out by generate.mjs --extend: the answer's number, the method's
+    // number, the object itself and the arguments.
     public static native Object over(long id, int method, Object self, Object[] arguments);
+
+    static native long adopted(String name, Object self);
+
+    // An object that Android itself made (a service, a receiver named in the manifest) asks for the number of
+    // its answers at its first call. 0 when CRust has none for its class.
+    public static long adopt(Object self) {
+        if (self instanceof Context) load((Context) self);
+        return loaded ? adopted(self.getClass().getName(), self) : 0;
+    }
 
     @Override
     public Object invoke(Object proxy, Method method, Object[] arguments) {

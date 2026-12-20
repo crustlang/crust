@@ -165,7 +165,24 @@ static AtomicPtr<Vm> VM = AtomicPtr::new(std::ptr::null_mut());
 pub unsafe extern "C" i32 JNI_OnLoad(*mut Vm vm, *mut c_void _reserved) {
     VM.store(vm, Ordering::Relaxed);
     class_named(HANDLER);
+
+    // The app may have something to set up as soon as it is loaded, in whatever way Android started it
+    // (a service or a receiver may be made with no screen at all): the classes Android itself makes.
+    // 앱이 올라오자마자 차려 둘 것이 있을 수 있다(화면 없이 서비스나 리시버만 만들어질 수도 있다).
+    Option<unsafe extern "C" void fn()> hook = unsafe { yield crust_android_load; };
+
+    with (Some(auto load) = hook) {
+        unsafe { load(); }
+    }
+
     return(JNI_VERSION);
+}
+
+unsafe extern "C" {
+    // The app may write this: #[unsafe(no_mangle)] pub extern "C" void crust_android_load()
+    // 앱이 써도 되고 안 써도 되는 함수.
+    #[linkage = "extern_weak"]
+    static Option<unsafe extern "C" void fn()> crust_android_load;
 }
 
 // A thread that CRust code started (std::thread) is not known to Java until it is made known, and has to
@@ -1063,6 +1080,38 @@ pub Raw implement(&'static CStr interface, Answer answer) {
 // 클래스의 고쳐 쓴 메서드들의 답을 넣어 둔 번호. 그 클래스의 생성자가 받는다.
 pub i64 extend(Over over) {
     return(put_away(&OVERS, over));
+}
+
+// What makes the answers for an object of a class that Android itself makes (a service, a receiver named in
+// the manifest): it gets the object and gives its answers back.
+// 안드로이드가 직접 만드는 클래스(매니페스트에 적힌 서비스, 리시버)의 객체에 답을 만들어 주는 것.
+pub typedef Box<dyn FnMut(Raw) -> Over> Maker;
+
+static Mutex<BTreeMap<String, Kept<Maker>>> MAKERS = Mutex::new(BTreeMap::new());
+
+// Names the maker for a class written out by extend.mjs, by its Java name with dots (dev.crust.gen.Service_Crust).
+// extend 로 찍어 낸 클래스에 답을 만드는 것을 정한다. 이름은 점으로 쓴 자바 이름이다.
+pub void adoptable(&str class, Maker maker) {
+    mut auto makers = MAKERS.lock().unwrap_or_else((auto broken) -> broken.into_inner());
+
+    makers.insert(class.to_string(), Kept { answer = maker });
+}
+
+// Java calls this the first time a method of such an object is called: the number of its answers, or 0 when
+// nobody named a maker for the class.
+// 그런 객체의 메서드가 처음 불릴 때 자바가 부른다. 그 답의 번호, 그 클래스에 정해 둔 것이 없으면 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" i64 Java_dev_crust_Handler_adopted(*mut Env _env, Raw _class, Raw name, Raw object) {
+    String class = text_in(name);
+    Option<Kept<Maker>> maker = MAKERS.lock().unwrap_or_else((auto broken) -> broken.into_inner()).remove(&class);
+    mut i64 id = 0;
+
+    with (Some(mut auto kept) = maker) {
+        id = put_away(&OVERS, (kept.answer)(object));
+        MAKERS.lock().unwrap_or_else((auto broken) -> broken.into_inner()).insert(class, kept);
+    }
+
+    return(id);
 }
 
 // Java calls this for every call on an object made by implement().

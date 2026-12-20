@@ -16,17 +16,21 @@ One app that uses each part of `crust/android`, so that what works is seen worki
 | 우리가 그리는 뷰 | 자바 클래스 상속: `onDraw`, `onTouchEvent`; 필드로 정한 배치(`set_topMargin`) · a Java class with CRust above it; layout set through fields |
 | 스레드 | `std::thread::spawn`으로 계산하고 화면 스레드로 결과를 넘김 · work on a thread of our own, its result handed back to the screen |
 | 대화 상자 | 문자열 배열, 토스트, 다른 앱 열기(`Intent`) · an array of strings, a toast, another app opened |
+| 통신 | 표준 라이브러리 소켓(`std::net`)과 안드로이드의 HTTPS(`HttpURLConnection`), 우리 스레드에서 · the standard library's socket and Android's HTTPS, on a thread of our own |
+| 권한과 알림 | 권한을 묻고(`requestPermissions`), 답이 오면 알림을 올림 · a permission asked for, and a notification when the answer comes |
+| 방송 수신과 센서 | 배터리 방송을 받는 리시버(상속), 가속도 센서(필드로 오는 배열) · a receiver of our own for the battery broadcast, the accelerometer (an array that is a field) |
+| 서비스 | 안드로이드가 직접 만드는 클래스에 CRust가 답함(`made_by_android`) · a class Android itself makes, answered by CRust |
 | 화면에 일어나는 일 | resume, pause 세기 · counting resume and pause |
 
 ## 빌드 · Build
 
 ```
-bash build.sh            # build/showcase-crust.apk (x86_64 + arm64, 590 KB)
+bash build.sh            # build/showcase-crust.apk (x86_64 + arm64, 689 KB)
 bash build.sh install    # adb 가 보는 기기나 에뮬레이터에 설치하고 실행 · install and start
 ```
 
-앱에 직접 그리는 뷰가 있어서, `build.sh`가 `android.view.View` 아래에 서는 자바 클래스를 먼저 찍어 냅니다
-(`generate.mjs --extend android/view/View:onDraw,onTouchEvent`). `crust/android`를 처음 빌드할 때는 7분쯤 걸립니다.
+앱에 직접 그리는 뷰가 있어서, `build.sh`가 `android.view.View`, `BroadcastReceiver`, `Service` 아래에 서는 자바 클래스를 먼저 찍어 냅니다
+(`generate.mjs --extend android/view/View:onDraw,onTouchEvent …`). `crust/android`를 처음 빌드할 때는 7분쯤 걸립니다.
 
 The app has a view of its own, so `build.sh` first writes out the Java class that stands below
 `android.view.View`. The first build of `crust/android` takes about 7 minutes.
@@ -36,7 +40,8 @@ The app has a view of its own, so `build.sh` first writes out the Java class tha
 2026-12-20, 실제 폰(POCO F3, arm64, Android 13)에서 표의 줄마다 손으로 해 보고 로그(`adb logcat -s crust`)로 확인했습니다:
 스스로 확인하는 여섯 줄, 클릭과 길게 누르기, 한글 입력(조합 중인 글자까지), 슬라이더와 막대, 체크 상자와 스위치,
 점이 찍히는 판, 다른 스레드의 계산(3,000,000 아래 소수 216,816개, 1.1초), 대화 상자의 선택, resume과 pause.
-"다른 앱 열기" 버튼은 눌러 보지 않았습니다.
+통신(두 방법 모두 200), 권한을 받은 뒤의 알림, 배터리 방송, 가속도 센서, 서비스의 시작 요청도 같은 날 같은 폰에서
+확인했습니다. "다른 앱 열기" 버튼은 눌러 보지 않았습니다.
 
 On a real phone, each line of the table was tried by hand and checked in the log. The "open another app" button
 was not pressed.
