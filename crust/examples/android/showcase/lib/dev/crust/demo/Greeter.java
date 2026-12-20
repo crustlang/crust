@@ -42,6 +42,25 @@ public class Greeter {
         return total;
     }
 
+    // An array three levels deep: a cube of numbers that count up.
+    public static int[][][] cube(int size) {
+        int[][][] planes = new int[size][size][size];
+        int next = 1;
+        for (int[][] plane : planes) {
+            for (int[] row : plane) {
+                for (int at = 0; at < size; at++) row[at] = next++;
+            }
+        }
+        return planes;
+    }
+
+    // The sum of an array three levels deep.
+    public static int total(int[][][] planes) {
+        int total = 0;
+        for (int[][] plane : planes) total += sum(plane);
+        return total;
+    }
+
     public static String through(Voice voice, String name) {
         return voice.twice(name);
     }

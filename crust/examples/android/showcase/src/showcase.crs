@@ -211,12 +211,25 @@ Vec<String> self_checks(&Activity activity, &TextView title) {
 
     lines.push(format!("다른 jar 의 클래스: {greeting} (인사 {greeter.greeted()}번)"));
 
-    // Arrays of arrays, out and in.
-    // 배열의 배열. 받기와 넘기기.
+    // Arrays of arrays, out and in. What goes in is CRust's own array, as it stands; rows of different
+    // lengths go in as slices.
+    // 배열의 배열. 받기와 넘기기. 넘기는 것은 CRust 자체의 배열 그대로다. 길이가 다른 줄들은 슬라이스로 넘긴다.
     Vec<Vec<i32>> table = Greeter::table(3);
-    i32 sum = Greeter::sum(&[&[1, 2, 3], &[4, 5], &[6]]);
+    i32 grid[3][2] = [[1, 2], [3, 4], [5, 6]];
+    &[i32] ragged[3] = [&[1, 2, 3], &[4, 5], &[6]];
+    i32 sum = Greeter::sum(&grid);
+    i32 uneven = Greeter::sum(&ragged);
 
-    lines.push(format!("배열의 배열: 3x3 표의 끝 값 {table[2][2]}, 넘긴 것의 합 {sum}"));
+    lines.push(format!("배열의 배열: 3x3 표의 끝 값 {table[2][2]}, 넘긴 배열의 합 {sum}, 길이가 다른 줄들의 합 {uneven}"));
+
+    // Three levels deep, out and in.
+    // 세 겹. 받기와 넘기기.
+    Vec<Vec<Vec<i32>>> cube = Greeter::cube(2);
+    i32 block[2][2][2] = [[[1, 2], [3, 4]], [[5, 6], [7, 8]]];
+    i32 total = Greeter::total(&block);
+    i32 again = Greeter::total(&cube);
+
+    lines.push(format!("3차원 배열: 받은 것의 끝 값 {cube[1][1][1]}, 넘긴 배열의 합 {total}, 받은 것을 도로 넘긴 합 {again}"));
 
     // A default method: CRust answers only `say`, and Java's own `twice` calls it two times.
     // 기본 메서드: CRust 는 say 에만 답하고, 자바가 쓴 twice 가 그것을 두 번 부른다.
@@ -224,18 +237,24 @@ Vec<String> self_checks(&Activity activity, &TextView title) {
 
     lines.push(format!("인터페이스 기본 메서드: {twice}"));
 
-    // A list sorted by a comparator of ours; the turning round is the comparator's own default method.
-    // 우리 비교 함수로 정렬한 리스트. 뒤집기는 Comparator 의 기본 메서드다.
-    ArrayList words = ArrayList::new();
+    // A list of strings, with its type parameter as Java writes it: what comes out of it is a string, with no
+    // reading as another class. It is sorted by a comparator of ours; the turning round is the comparator's own
+    // default method.
+    // 문자열의 리스트. 타입 매개변수를 자바가 쓰는 대로 쓴다: 꺼낸 것이 바로 문자열이고, 다른 클래스로 읽을 일이 없다.
+    // 우리 비교 함수로 정렬하고, 뒤집기는 Comparator 의 기본 메서드다.
+    ArrayList<JavaString> words = ArrayList::new();
 
     for(&str word in ["bb", "a", "dddd", "ccc"]) {
         words.add(&JavaString::from_text(word));
     }
 
-    Comparator by_length = Comparator::new((&Object a, &Object b) -> a.toString().len() as i32 - b.toString().len() as i32);
+    Comparator<JavaString> by_length = Comparator::new((&JavaString a, &JavaString b) -> a.length() - b.length());
 
-    Collections::sort_List_Comparator(words.cast::<List>(), &by_length.reversed());
-    lines.push(format!("정렬 (긴 것부터): {words.toString()}"));
+    Collections::sort_List_Comparator(words.cast::<List<JavaString>>(), &by_length.reversed());
+
+    JavaString longest = words.get(0);
+
+    lines.push(format!("정렬 (긴 것부터): {words.toString()}, 맨 앞 {longest.toString()} ({longest.length()}글자)"));
 
     // A content provider of our own, asked through Android.
     // 우리 콘텐츠 프로바이더에 안드로이드를 거쳐 묻는다.

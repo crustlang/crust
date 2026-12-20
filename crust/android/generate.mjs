@@ -9,19 +9,23 @@
 // What a class becomes:
 //   a type            android.widget.Button → android::widget::Button; a class inside a class joins the names
 //                     with _ (View.OnClickListener → View_OnClickListener)
+//   its type parameters   List<E> stays List<E>: list.get(0) gives an E. A type written with none means Object
+//                     (List is List<Object>), as Java's raw types do
 //   the class above   read through: a Button is used as a TextView, a View, an Object without a word
 //   a constructor     Button::new(context)
 //   a method          button.setText("…"); a static one Toast::makeText(…)
 //   a constant        LinearLayout::VERTICAL
 //   a field           params.width(), params.set_width(8); a static one Build::MODEL()
-//   an interface      answered by a closure when it has one method, View_OnClickListener::new((&View v) -> { … }),
-//                     and by a type that fills in X_Methods for any number of them: TextWatcher::implement(mine)
+//   an interface      answered by a closure when it leaves one method open,
+//                     View_OnClickListener::new((&View v) -> { … }), and by a type that fills in X_Methods for
+//                     any number of them: TextWatcher::implement(mine)
 // Java lets several methods share a name; CRust has one function to a name. The one with the fewest parameters
 // keeps the plain name (among those, the one with the fewest numbers in it: setText(CharSequence) before
 // setText(int); and then the one with the smaller numbers: setColor(int) before setColor(long)); the others get
 // their parameter types behind the name: setText_int, setColor_long, new_Context_AttributeSet.
 // Text goes in as &str and comes back as String; an array of numbers goes in as &mut [T] (Java may write into
-// it) and comes back as a Vec.
+// it) and comes back as a Vec; arrays of arrays, however deep, go in in whatever form CRust has them (its own
+// arrays, i32 grid[2][3]; Vecs of Vecs; slices of slices) and come back as Vecs of Vecs.
 //
 // --bind writes the classes of other jars out for an app that stands on the library: <out>/bound.crs, to be
 // brought in as `mod bound;` at the root of the app. The app puts the jar's classes into its own classes.dex.
@@ -31,10 +35,10 @@
 // one method for each, and View_Crust::new(mine, context).
 //
 // 안드로이드 클래스를 CRust 로 찍어 낸다. android.jar 를 읽어 공개 클래스마다 CRust 타입을 만들고,
-// 그 메서드는 자바로 가는 다리(src/jni.crs)를 건넌다.
+// 그 메서드는 자바로 가는 다리(src/jni.crs)를 건넌다. 타입 매개변수는 그대로 남는다(List<E>).
 // 자바는 같은 이름의 메서드를 여럿 둘 수 있고 CRust 는 이름 하나에 함수 하나다. 매개변수가 가장 적은 것이 이름을
-// 그대로 갖고(그중에서는 숫자가 가장 적은 것), 나머지는 이름 뒤에 매개변수 타입이 붙는다.
-// --extend 는 이름을 준 클래스 아래에 서는 자바 클래스와, 거기에 맞는 CRust(트레이트와 생성자)를 찍어 낸다.
+// 그대로 갖고(그중에서는 숫자가 가장 적은 것, 그다음은 숫자가 작은 타입인 것), 나머지는 이름 뒤에 매개변수 타입이 붙는다.
+// --bind 는 다른 jar 의 클래스를 앱에 묶고, --extend 는 이름을 준 클래스 아래에 서는 자바 클래스와 거기에 맞는 CRust 를 찍어 낸다.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { inflateRawSync } from 'node:zlib'
 
@@ -64,13 +68,14 @@ function zipEntries(zip) {
     for (let n = 0; n < count; n++) {
         const nameLength = zip.readUInt16LE(at + 28)
         const name = zip.toString('utf8', at + 46, at + 46 + nameLength)
-        entries.set(name, { packed: zip.readUInt16LE(at + 10), size: zip.readUInt32LE(at + 20), header: zip.readUInt32LE(at + 42) })
+        entries.set(name, { packed: zip.readUInt16LE(at + 10), size: zip.readUInt32LE(at + 20), header: zip.readUInt32LE(at + 42), zip })
         at += 46 + nameLength + zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32)
     }
     return entries
 }
 
-function zipBytes(zip, entry) {
+function zipBytes(entry) {
+    const zip = entry.zip
     const start = entry.header + 30 + zip.readUInt16LE(entry.header + 26) + zip.readUInt16LE(entry.header + 28)
     const bytes = zip.subarray(start, start + entry.size)
     return entry.packed === 0 ? bytes : inflateRawSync(bytes)
@@ -87,7 +92,8 @@ const INTERFACE = 0x0200
 const ABSTRACT = 0x0400
 const SYNTHETIC = 0x1000
 
-// The parts of a class file this tool needs: names, flags, fields with their constant values, methods.
+// The parts of a class file this tool needs: names, flags, fields with their constant values, methods, and
+// the signatures that keep the type parameters (the descriptors have lost them).
 function parseClass(bytes) {
     let at = 8
     const u1 = () => bytes[at++]
@@ -113,36 +119,42 @@ function parseClass(bytes) {
     const above = className(u2())
     const faces = []
     for (let n = u2(); n > 0; n--) faces.push(className(u2()))
+    // The attributes at the place: the constant value and the signature are kept, the rest stepped over.
+    const attributes = (into) => {
+        for (let a = u2(); a > 0; a--) {
+            const attribute = text(u2())
+            const length = u4()
+            if (attribute === 'ConstantValue') {
+                const entry = pool[bytes.readUInt16BE(at)]
+                into.value = entry.tag === 8 ? { string: text(entry.ref) } : entry
+            } else if (attribute === 'Signature') {
+                into.generic = text(bytes.readUInt16BE(at))
+            }
+            at += length
+        }
+    }
     const members = () => {
         const found = []
         for (let n = u2(); n > 0; n--) {
-            const member = { flags: u2(), name: text(u2()), descriptor: text(u2()), value: null }
-            for (let a = u2(); a > 0; a--) {
-                const attribute = text(u2())
-                const length = u4()
-                if (attribute === 'ConstantValue') {
-                    const entry = pool[bytes.readUInt16BE(at)]
-                    member.value = entry.tag === 8 ? { string: text(entry.ref) } : entry
-                }
-                at += length
-            }
+            const member = { flags: u2(), name: text(u2()), descriptor: text(u2()), value: null, generic: null }
+            attributes(member)
             found.push(member)
         }
         return found
     }
-    return { flags, name, above, faces, fields: members(), methods: members() }
+    const found = { flags, name, above, faces, fields: members(), methods: members(), generic: null }
+    attributes(found)
+    return found
 }
 
 // ---- which classes -------------------------------------------------------------------------------
 
 const entries = zipEntries(jar)
-for (const entry of entries.values()) entry.zip = jar
 // The classes of the other jars (--bind): found like Android's own, written out apart.
 const extras = new Set()
 for (const path of BIND ? GIVEN : []) {
-    const other = readFileSync(path)
-    for (const [file, entry] of zipEntries(other)) {
-        entries.set(file, { ...entry, zip: other })
+    for (const [file, entry] of zipEntries(readFileSync(path))) {
+        entries.set(file, entry)
         if (file.endsWith('.class')) extras.add(file.slice(0, -6))
     }
 }
@@ -150,7 +162,7 @@ const parsed = new Map()
 const classOf = (name) => {
     if (!parsed.has(name)) {
         const entry = entries.get(`${name}.class`)
-        parsed.set(name, entry ? parseClass(zipBytes(entry.zip, entry)) : null)
+        parsed.set(name, entry ? parseClass(zipBytes(entry)) : null)
     }
     return parsed.get(name)
 }
@@ -188,6 +200,7 @@ const typeOf = (name) => name.split('/').pop().replaceAll('$', '_')
 const pathOf = (name) => `${extras.has(name) ? 'crate::bound' : ROOT}::${[...modulesOf(name), typeOf(name)].join('::')}`
 const OBJECT = 'java/lang/Object'
 const JNI = `${ROOT}::jni`
+const cstr = (text) => `c"${text}"`
 
 // Two classes may come down to one CRust name (A_B and A$B): the first keeps it.
 const taken = new Map()
@@ -211,29 +224,101 @@ const PRIMITIVES = {
 }
 const TEXT = new Set(['java/lang/String', 'java/lang/CharSequence'])
 
-// One type of a descriptor, starting at `at`: { primitive | object | nothing, array } and where it ends.
-function typeAt(descriptor, at) {
+// One type of a descriptor or a signature, starting at `at`, and where it ends:
+// { primitive | nothing | object, args | variable } with dims for arrays. In a signature a class may carry type
+// arguments (Ljava/util/List<TE;>;) and a type may be a type parameter (TE;).
+function typeAt(text, at) {
     let dims = 0
-    while (descriptor[at] === '[') { dims++; at++ }
-    const letter = descriptor[at]
-    if (letter === 'L') {
-        const end = descriptor.indexOf(';', at)
-        return { type: { object: descriptor.slice(at + 1, end), dims }, end: end + 1 }
+    while (text[at] === '[') { dims++; at++ }
+    const letter = text[at]
+    if (letter === 'T') {
+        const end = text.indexOf(';', at)
+        return { type: { variable: text.slice(at + 1, end), dims }, end: end + 1 }
     }
-    return { type: letter === 'V' ? { nothing: true, dims } : { primitive: letter, dims }, end: at + 1 }
+    if (letter !== 'L') return { type: letter === 'V' ? { nothing: true, dims } : { primitive: letter, dims }, end: at + 1 }
+    let name = ''
+    let args = null
+    at++
+    for (;;) {
+        const start = at
+        while (!'<;.'.includes(text[at])) at++
+        name += text.slice(start, at)
+        args = null
+        if (text[at] === '<') {
+            args = []
+            at++
+            while (text[at] !== '>') {
+                if (text[at] === '*') { args.push(null); at++; continue }
+                if (text[at] === '+' || text[at] === '-') at++
+                const inner = typeAt(text, at)
+                args.push(inner.type)
+                at = inner.end
+            }
+            at++
+        }
+        if (text[at] === '.') { name += '$'; at++; continue }
+        return { type: { object: name, args, dims }, end: at + 1 }
+    }
 }
 
-// (Landroid/content/Context;I)V → the parameter types and what comes back. null when an array of arrays is in it.
-function signatureOf(descriptor) {
-    const params = []
-    let at = 1
-    while (descriptor[at] !== ')') {
-        const found = typeAt(descriptor, at)
-        params.push(found.type)
-        at = found.end
+// <T:Ljava/lang/Object;U::Ljava/lang/Comparable<TU;>;> at `at`: the names, and where the list ends.
+function typeParamsAt(text, at) {
+    const names = []
+    if (text[at] !== '<') return { names, end: at }
+    at++
+    while (text[at] !== '>') {
+        const colon = text.indexOf(':', at)
+        names.push(text.slice(at, colon))
+        at = colon
+        while (text[at] === ':') {
+            at++
+            if ('LT['.includes(text[at])) at = typeAt(text, at).end
+        }
     }
-    const back = typeAt(descriptor, at + 1).type
-    return [...params, back].some((type) => type.dims > 2) ? null : { params, back }
+    return { names, end: at + 1 }
+}
+
+// The type parameters of a class, by its own signature (one that is a word of the language is not kept).
+const paramsMemo = new Map()
+function classParams(name) {
+    if (!paramsMemo.has(name)) {
+        const found = classOf(name)
+        const names = found && found.generic ? typeParamsAt(found.generic, 0).names : []
+        paramsMemo.set(name, names.some((param, n) => WORDS.has(param) || names.indexOf(param) !== n) ? [] : names)
+    }
+    return paramsMemo.get(name)
+}
+
+// (Landroid/content/Context;I)V → the parameter types and what comes back, with the type parameters the
+// signature keeps when it tells of the same parameters; `own` are the method's own type parameters.
+function signatureOf(member) {
+    const plain = (text) => {
+        const params = []
+        let at = text.indexOf('(') + 1
+        while (text[at] !== ')') {
+            const found = typeAt(text, at)
+            params.push(found.type)
+            at = found.end
+        }
+        return { params, back: typeAt(text, at + 1).type }
+    }
+    const erased = plain(member.descriptor)
+    if (!member.generic) return { ...erased, own: [] }
+    const own = typeParamsAt(member.generic, 0)
+    const kept = plain(member.generic.slice(own.end))
+    if (kept.params.length !== erased.params.length) return { ...erased, own: [] }
+    // A type parameter is remembered with the class it comes down to in the descriptor.
+    const merge = (generic, flat) => (generic.variable ? { ...generic, object: flat.object }
+        : generic.object && flat.object ? generic : flat)
+    return { params: kept.params.map((type, n) => merge(type, erased.params[n])), back: merge(kept.back, erased.back), own: own.names.filter((name) => !WORDS.has(name)) }
+}
+
+// The type of a field, the same way.
+function fieldType(field) {
+    const flat = typeAt(field.descriptor, 0).type
+    if (!field.generic) return flat
+    const generic = typeAt(field.generic, 0).type
+    return generic.variable ? { ...generic, object: flat.object } : generic.object && flat.object ? generic : flat
 }
 
 // The class a type is written as: itself when it is written out, else the nearest class above that is, else Object.
@@ -243,37 +328,62 @@ const writtenAs = (name) => {
     }
     return OBJECT
 }
-const isText = (type) => type.object !== undefined && TEXT.has(type.object)
-const simple = (type) => (type.primitive ? PRIMITIVES[type.primitive].java : type.object.split('/').pop().replaceAll('$', '_')) + 'Array'.repeat(type.dims)
 
-// What a call gives back, as CRust writes the type.
-function backType(type, owner) {
-    if (type.nothing) return 'void'
-    const one = type.primitive ? PRIMITIVES[type.primitive].crs : type.object === 'java/lang/String' ? 'std::string::String' : pathOf(writtenAs(type.object))
-    return type.dims === 2 ? `std::vec::Vec<std::vec::Vec<${one}>>` : type.dims ? `std::vec::Vec<${one}>` : one
+// The type parameters that may be named where the code is being written (the class's, then the method's).
+let SCOPE = []
+
+const isNumber = (type) => type.primitive !== undefined
+const isText = (type) => !type.variable && type.object !== undefined && TEXT.has(type.object)
+const isString = (type) => !type.variable && type.object === 'java/lang/String'
+const simple = (type) => (isNumber(type) ? PRIMITIVES[type.primitive].java : type.object.split('/').pop().replaceAll('$', '_')) + 'Array'.repeat(type.dims)
+
+// A class type as CRust writes it, with its type arguments: List<E>, Map<String, Object>.
+function classPath(type) {
+    if (type.variable && SCOPE.includes(type.variable)) return type.variable
+    const name = writtenAs(type.object)
+    const params = classParams(name)
+    if (params.length === 0 || name !== type.object || type.variable || !type.args || type.args.length !== params.length) return pathOf(name)
+    const arg = (inner) => (inner === null || inner.dims || isNumber(inner) || (!inner.object && !inner.variable) ? pathOf(OBJECT)
+        : inner.variable && !SCOPE.includes(inner.variable) ? pathOf(OBJECT) : classPath(inner))
+    return `${pathOf(name)}<${type.args.map(arg).join(', ')}>`
 }
 
-// The Java name of one row of an array of arrays: [I, [Ljava/lang/String;
-const rowClass = (type) => cstr(type.primitive ? `[${type.primitive}` : `[L${type.object};`)
+// One element of a type (what an array of it holds).
+const one = (type) => (isNumber(type) ? PRIMITIVES[type.primitive].crs : isString(type) ? 'std::string::String' : classPath(type))
+
+// What a call gives back, as CRust writes the type.
+const backType = (type) => (type.nothing ? 'void' : `${'std::vec::Vec<'.repeat(type.dims)}${one(type)}${'>'.repeat(type.dims)}`)
+
+// The Java name of the rows of an array, `depth` levels down: [I, [[Ljava/lang/String;
+const rowClass = (type, depth) => cstr(`${'['.repeat(depth)}${isNumber(type) ? type.primitive : `L${type.object};`}`)
+
+// A reference that a call gave back (the expression `raw`), as a value of the type.
+function backValue(type, raw, depth = type.dims) {
+    if (depth > 1) return `${JNI}::unnest(${raw}, (${JNI}::Raw row) -> ${backValue(type, 'row', depth - 1)})`
+    if (depth === 1 && isNumber(type)) return `${JNI}::numbers::<${PRIMITIVES[type.primitive].crs}>(${raw})`
+    if (depth === 1 && isString(type)) return `${JNI}::texts_of(${raw})`
+    if (depth === 1) return `${JNI}::made_all::<${classPath(type)}>(${raw})`
+    if (isString(type)) return `${JNI}::text_of(${raw})`
+    return `${JNI}::made::<${classPath(type)}>(${raw})`
+}
+
+// One cell of an array as a call takes it: i32, &str, &View.
+const cellType = (type) => (isNumber(type) ? PRIMITIVES[type.primitive].crs : isText(type) ? '&str' : `&${classPath(type)}`)
+
+// The Java array made of ours (the expression `value`). Below the top, each level of rows is a type of the
+// caller's, named in `rows`, that is read as a slice with cells().
+function arrayValue(type, value, rows, depth = type.dims) {
+    if (depth > 1) return `${JNI}::nest(${rowClass(type, depth - 1)}, ${value}, (&${rows[0]} row) -> ${arrayValue(type, `${JNI}::Row::cells(row)`, rows.slice(1), depth - 1)})`
+    if (isNumber(type)) return `${JNI}::array(${value})`
+    return isText(type) ? `${JNI}::texts(${value})` : `${JNI}::objects(${value})`
+}
 
 // Whether no array of arrays is in the signature: only such methods can be answered by CRust for now.
 const flat = (signature) => [...signature.params, signature.back].every((type) => type.dims < 2)
 
-// A reference that a call gave back (the expression `raw`), as a value of the type.
-function backValue(type, raw) {
-    if (type.dims === 2 && type.primitive) return `${JNI}::numbers_rows::<${PRIMITIVES[type.primitive].crs}>(${raw})`
-    if (type.dims === 2 && type.object === 'java/lang/String') return `${JNI}::texts_rows(${raw})`
-    if (type.dims === 2) return `${JNI}::made_rows::<${pathOf(writtenAs(type.object))}>(${raw})`
-    if (type.dims && type.primitive) return `${JNI}::numbers::<${PRIMITIVES[type.primitive].crs}>(${raw})`
-    if (type.dims && type.object === 'java/lang/String') return `${JNI}::texts_of(${raw})`
-    if (type.dims) return `${JNI}::made_all::<${pathOf(writtenAs(type.object))}>(${raw})`
-    if (type.object === 'java/lang/String') return `${JNI}::text_of(${raw})`
-    return `${pathOf(writtenAs(type.object))}::owned(${raw})`
-}
-
 // ---- one class -----------------------------------------------------------------------------------
 
-const counts = { classes: 0, methods: 0, constants: 0, fields: 0, listeners: 0, faces: 0, arrays: 0, clashes: 0 }
+const counts = { classes: 0, generic: 0, methods: 0, constants: 0, fields: 0, listeners: 0, faces: 0, clashes: 0 }
 
 // The CRust names of a class's methods. Constructors are the methods named <init>.
 function nameMethods(methods, reserved = new Set()) {
@@ -287,8 +397,8 @@ function nameMethods(methods, reserved = new Set()) {
     const used = new Set(reserved)
     for (const [name, group] of groups) {
         const base = name !== 'new' && (WORDS.has(name) || HELPERS.has(name)) ? `${name}_` : name
-        const numbers = (method) => method.signature.params.filter((type) => type.primitive).length
-        const width = (method) => method.signature.params.reduce((sum, type) => sum + (type.primitive ? "ZBCSIFJD".indexOf(type.primitive) : 0), 0)
+        const numbers = (method) => method.signature.params.filter(isNumber).length
+        const width = (method) => method.signature.params.reduce((sum, type) => sum + (isNumber(type) ? 'ZBCSIFJD'.indexOf(type.primitive) : 0), 0)
         const order = (a, b) => a.signature.params.length - b.signature.params.length || numbers(a) - numbers(b) || width(a) - width(b)
         const ranked = [...group].sort(order)
         const first = ranked[0]
@@ -327,44 +437,44 @@ function namer() {
 // and what is brought back after it.
 function paramsOf(signature) {
     const fresh = namer()
+    let levels = 0
     return signature.params.map((type) => {
         const name = fresh(type)
-        if (type.dims === 2) {
-            const made = type.primitive ? `${JNI}::number_rows(${rowClass(type)}, ${name})` : isText(type) ? `${JNI}::text_rows(${name})` : `${JNI}::object_rows(${rowClass(type)}, ${name})`
-            const one = type.primitive ? PRIMITIVES[type.primitive].crs : isText(type) ? '&str' : `&${pathOf(writtenAs(type.object))}`
-            return { written: `&[&[${one}]] ${name}`, ready: `${JNI}::Ref ${name}_ref = ${made};`, over: `${name}_ref.raw() as i64` }
-        }
-        if (type.dims && type.primitive) {
-            return { written: `&mut [${PRIMITIVES[type.primitive].crs}] ${name}`, ready: `${JNI}::Ref ${name}_ref = ${JNI}::array(${name});`, over: `${name}_ref.raw() as i64`, after: `${JNI}::array_back(&${name}_ref, ${name});` }
-        }
-        if (type.dims && isText(type)) {
-            return { written: `&[&str] ${name}`, ready: `${JNI}::Ref ${name}_ref = ${JNI}::texts(${name});`, over: `${name}_ref.raw() as i64` }
+        if (type.dims > 1) {
+            // An array of arrays: the rows of each level are a type of the caller's (A1, A2, …).
+            const rows = Array.from({ length: type.dims - 1 }, () => `A${++levels}`)
+            // A cell that is a reference (text, an object) lives as long as the rows do: that is said with 'r.
+            const cell = isNumber(type) ? cellType(type) : cellType(type).replace('&', "&'r ")
+            const generics = rows.map((row, n) => `${JNI}::Row<${n + 1 < rows.length ? rows[n + 1] : cell}> ${row}`)
+            return { written: `&[${rows[0]}] ${name}`, generics, lives: !isNumber(type), ready: `${JNI}::Ref ${name}_ref = ${arrayValue(type, name, rows)};`, over: `${name}_ref.raw() as i64` }
         }
         if (type.dims) {
-            return { written: `&[&${pathOf(writtenAs(type.object))}] ${name}`, ready: `${JNI}::Ref ${name}_ref = ${JNI}::objects(${name});`, over: `${name}_ref.raw() as i64` }
+            const written = isNumber(type) ? `&mut [${cellType(type)}]` : `&[${cellType(type)}]`
+            const back = isNumber(type) ? `${JNI}::array_back(&${name}_ref, ${name});` : null
+            return { written: `${written} ${name}`, ready: `${JNI}::Ref ${name}_ref = ${arrayValue(type, name, [])};`, over: `${name}_ref.raw() as i64`, after: back }
         }
-        if (type.primitive) {
+        if (isNumber(type)) {
             const over = type.primitive === 'F' ? `${JNI}::float(${name})` : type.primitive === 'D' ? `${JNI}::double(${name})` : type.primitive === 'J' ? name : `${name} as i64`
             return { written: `${PRIMITIVES[type.primitive].crs} ${name}`, over }
         }
         if (isText(type)) {
             return { written: `&str ${name}`, ready: `${JNI}::Ref ${name}_ref = ${JNI}::text(${name});`, over: `${name}_ref.raw() as i64` }
         }
-        return { written: `&${pathOf(writtenAs(type.object))} ${name}`, over: `${name}.raw() as i64` }
+        return { written: `&${classPath(type)} ${name}`, over: `${JNI}::raw_of(${name}) as i64` }
     })
 }
 
-const cstr = (text) => `c"${text}"`
 const member = (owner, method, fixed) => `static ${JNI}::Member M = ${JNI}::Member { class = ${cstr(owner)}, name = ${cstr(method.name)}, signature = ${cstr(method.descriptor)}, fixed = ${fixed}, id = ${JNI}::EMPTY };`
 
 // The lines that make the call and hand its answer back. `call(kind, read)` writes the call for one kind.
 function callLines(lines, pad, back, params, call) {
     for (const param of params) if (param.ready) lines.push(`${pad}${param.ready}`)
     const after = params.filter((param) => param.after).map((param) => param.after)
+    const number = isNumber(back) && !back.dims
     let value = null
-    if (back.nothing && !back.dims) lines.push(`${pad}${call('VOID', '()')};`)
-    else if (back.primitive === 'Z' && !back.dims) value = `${call('BOOLEAN', 'u8')} != 0`
-    else if (back.primitive && !back.dims) value = call(PRIMITIVES[back.primitive].kind, PRIMITIVES[back.primitive].read)
+    if (back.nothing) lines.push(`${pad}${call('VOID', '()')};`)
+    else if (number && back.primitive === 'Z') value = `${call('BOOLEAN', 'u8')} != 0`
+    else if (number) value = call(PRIMITIVES[back.primitive].kind, PRIMITIVES[back.primitive].read)
     else value = backValue(back, `${call('OBJECT', 'usize')} as ${JNI}::Raw`)
     if (value !== null && after.length > 0) {
         lines.push(`${pad}${backType(back)} found = ${value};`)
@@ -374,28 +484,41 @@ function callLines(lines, pad, back, params, call) {
     if (value !== null) lines.push(`${pad}return(${after.length > 0 ? 'found' : value});`)
 }
 
-function writeMethod(lines, pad, owner, method, isAbstractClass) {
+// The type parameters a method names itself (one named like the class's is the class's).
+function ownParams(signature, outer) {
+    const names = signature.own.filter((name, n, all) => !outer.includes(name) && all.indexOf(name) === n)
+    return { names }
+}
+
+// <Java T, Row<i32> A1>: a method's own type parameters, then the rows of the arrays of arrays it takes.
+function genericsText(names, params) {
+    const all = [...(params.some((param) => param.lives) ? ["'r"] : []), ...names.map((name) => `${JNI}::Java ${name}`), ...params.flatMap((param) => param.generics || [])]
+    return all.length > 0 ? `<${all.join(', ')}>` : ''
+}
+
+function writeMethod(lines, pad, owner, type, method, outer) {
+    const own = ownParams(method.signature, outer)
+    SCOPE = [...outer, ...own.names]
     const params = paramsOf(method.signature)
     const fixed = (method.flags & STATIC) !== 0
     const constructor = method.name === '<init>'
-    if (constructor && isAbstractClass) return
-    const type = pathOf(owner)
     const returns = constructor ? type : backType(method.signature.back)
     const self = fixed || constructor ? [] : ['&self']
     const args = `&[${params.map((p) => p.over).join(', ')}]`
 
-    lines.push(`${pad}pub ${returns} ${method.crs}(${[...self, ...params.map((p) => p.written)].join(', ')}) {`)
+    lines.push(`${pad}pub ${returns} ${method.crs}${genericsText(own.names, params)}(${[...self, ...params.map((p) => p.written)].join(', ')}) {`)
     lines.push(`${pad}    ${member(owner, method, fixed)}`)
     if (constructor) {
         for (const param of params) if (param.ready) lines.push(`${pad}    ${param.ready}`)
-        lines.push(`${pad}    return(${type}::owned(${JNI}::construct(&M, ${args})));`)
+        lines.push(`${pad}    return(${JNI}::made::<${type}>(${JNI}::construct(&M, ${args})));`)
     } else {
         callLines(lines, `${pad}    `, method.signature.back, params, (kind, read) => (fixed
             ? `${JNI}::call_static::<${read}>(${JNI}::${kind}, &M, ${args})`
-            : `${JNI}::call::<${read}>(${JNI}::${kind}, self.raw(), &M, ${args})`))
+            : `${JNI}::call::<${read}>(${JNI}::${kind}, ${JNI}::raw_of(self), &M, ${args})`))
     }
     lines.push(`${pad}}`)
     lines.push('')
+    SCOPE = outer
     counts.methods++
 }
 
@@ -422,8 +545,7 @@ function constantOf(field) {
 
 // A field that is no constant: read by a function of its name, written by set_<name>.
 function writeField(lines, pad, owner, field, used) {
-    const type = typeAt(field.descriptor, 0).type
-    if (type.dims > 2) { counts.arrays++; return }
+    const type = fieldType(field)
     const fixed = (field.flags & STATIC) !== 0
     let getter = safe(field.name)
     if (used.has(getter) || HELPERS.has(getter)) getter = `${getter}_`
@@ -431,7 +553,7 @@ function writeField(lines, pad, owner, field, used) {
     if (used.has(getter) || used.has(setter)) { counts.clashes++; return }
     used.add(getter)
     used.add(setter)
-    const target = fixed ? 'std::ptr::null_mut()' : 'self.raw()'
+    const target = fixed ? 'std::ptr::null_mut()' : `${JNI}::raw_of(self)`
     const place = `static ${JNI}::Field F = ${JNI}::Field { class = ${cstr(owner)}, name = ${cstr(field.name)}, signature = ${cstr(field.descriptor)}, fixed = ${fixed}, id = ${JNI}::EMPTY };`
 
     lines.push(`${pad}pub ${backType(type)} ${getter}(${fixed ? '' : '&self'}) {`)
@@ -442,11 +564,11 @@ function writeField(lines, pad, owner, field, used) {
     if ((field.flags & FINAL) === 0 && !type.dims) {
         const [param] = paramsOf({ params: [type] })
         const name = param.written.split(' ').pop()
-        const value = type.primitive === 'Z' ? `${name} as u8` : type.primitive ? name : param.over.replace(' as i64', '')
+        const value = type.primitive === 'Z' ? `${name} as u8` : isNumber(type) ? name : param.over.replace(' as i64', '')
         lines.push(`${pad}pub void ${setter}(${[...(fixed ? [] : ['&self']), param.written].join(', ')}) {`)
         lines.push(`${pad}    ${place}`)
         if (param.ready) lines.push(`${pad}    ${param.ready}`)
-        lines.push(`${pad}    ${JNI}::set(${JNI}::${type.primitive ? PRIMITIVES[type.primitive].kind : 'OBJECT'}, ${target}, &F, ${value});`)
+        lines.push(`${pad}    ${JNI}::set(${JNI}::${isNumber(type) ? PRIMITIVES[type.primitive].kind : 'OBJECT'}, ${target}, &F, ${value});`)
         lines.push(`${pad}}`)
         lines.push('')
     }
@@ -457,36 +579,33 @@ function writeField(lines, pad, owner, field, used) {
 
 // An argument Java handed over (the expression `raw`) as the value a CRust method takes.
 function arriving(type, raw) {
-    if (type.dims && type.primitive) return `&${JNI}::numbers::<${PRIMITIVES[type.primitive].crs}>(${raw})`
-    if (type.dims && type.object === 'java/lang/String') return `&${JNI}::texts_of(${raw})`
-    if (type.dims) return `&${JNI}::made_all::<${pathOf(writtenAs(type.object))}>(${raw})`
-    if (type.primitive) return `<${PRIMITIVES[type.primitive].crs} as ${JNI}::Boxed>::unboxed(${raw})`
-    if (type.object === 'java/lang/String') return `&${JNI}::text_in(${raw})`
-    return `&${pathOf(writtenAs(type.object))}::borrowed(${raw})`
+    if (type.dims && isNumber(type)) return `&${JNI}::numbers::<${PRIMITIVES[type.primitive].crs}>(${raw})`
+    if (type.dims && isString(type)) return `&${JNI}::texts_of(${raw})`
+    if (type.dims) return `&${JNI}::made_all::<${classPath(type)}>(${raw})`
+    if (isNumber(type)) return `<${PRIMITIVES[type.primitive].crs} as ${JNI}::Boxed>::unboxed(${raw})`
+    if (isString(type)) return `&${JNI}::text_in(${raw})`
+    return `&${JNI}::lent::<${classPath(type)}>(${raw})`
 }
 
 // How a CRust method that answers Java writes a parameter of the type.
 function arrivingType(type) {
-    if (type.dims) return `&[${backType({ ...type, dims: 0 })}]`
-    if (type.primitive) return PRIMITIVES[type.primitive].crs
-    if (type.object === 'java/lang/String') return '&str'
-    return `&${pathOf(writtenAs(type.object))}`
+    if (type.dims) return `&[${one(type)}]`
+    if (isNumber(type)) return PRIMITIVES[type.primitive].crs
+    return isString(type) ? '&str' : `&${classPath(type)}`
 }
 
 // What a CRust method gave back (the expression `value`), as the reference Java takes. null: no way yet.
 function leaving(type, value) {
     if (type.dims) return null
-    if (type.primitive) return `${JNI}::Boxed::boxed(${value})`
-    if (type.object === 'java/lang/String') return `${JNI}::text(&${value}).give()`
-    return `${JNI}::give(${value})`
+    if (isNumber(type)) return `${JNI}::Boxed::boxed(${value})`
+    return isString(type) ? `${JNI}::text(&${value}).give()` : `${JNI}::give(${value})`
 }
 
 // What a method gives back when nobody filled it in.
 function zeroOf(type) {
     if (type.dims) return 'std::vec::Vec::new()'
-    if (type.primitive) return PRIMITIVES[type.primitive].zero
-    if (type.object === 'java/lang/String') return 'std::string::String::new()'
-    return `${pathOf(writtenAs(type.object))}::null()`
+    if (isNumber(type)) return PRIMITIVES[type.primitive].zero
+    return isString(type) ? 'std::string::String::new()' : `${JNI}::none::<${classPath(type)}>()`
 }
 
 // What every Java object has: an interface may name these again, and Java answers them itself.
@@ -499,10 +618,11 @@ const ownMethods = (found) => found.methods.filter((method) => (method.flags & P
 
 // The methods of an interface that CRust code can answer, with their CRust names: the ones it leaves open, and
 // the ones it gives a body of its own (default methods), which run as Java wrote them when they are left out.
+// A method with type parameters of its own is answered with those read as the classes they come down to.
 function answerable(found) {
     const open = ownMethods(found)
-        .map((method) => ({ ...method, signature: signatureOf(method.descriptor), written: (method.flags & ABSTRACT) === 0 }))
-        .filter((method) => method.signature !== null && flat(method.signature) && (method.signature.back.nothing || leaving(method.signature.back, 'x') !== null))
+        .map((method) => ({ ...method, signature: { ...signatureOf(method), own: [] }, written: (method.flags & ABSTRACT) === 0 }))
+        .filter((method) => flat(method.signature) && (method.signature.back.nothing || leaving(method.signature.back, 'x') !== null))
     return nameMethods(open)
 }
 
@@ -522,56 +642,50 @@ function branches(lines, pad, methods, test, callOf, otherwise = null) {
     if (methods.length > 0) lines.push(`${pad}}`)
 }
 
-function writeFace(lines, inner, name, found, used) {
-    const path = pathOf(name)
+const mutIf = (methods) => (methods.every((method) => method.signature.back.nothing) ? '' : 'mut ')
+
+function writeFace(lines, inner, name, type, traitArgs, found, used) {
     const methods = answerable(found)
     const open = ownMethods(found).filter((method) => (method.flags & ABSTRACT) !== 0)
     const only = methods.find((method) => !method.written)
     if (methods.length === 0 || used.has('implement')) return
+    const answerLines = (list, callOf) => {
+        lines.push(`${inner}    ${JNI}::Answer answer = Box::new(move (&str name, &[${JNI}::Raw] args) -> {`)
+        lines.push(`${inner}        ${mutIf(list)}${JNI}::Raw back = std::ptr::null_mut();`)
+        lines.push('')
+        branches(lines, `${inner}        `, list, (method) => `name == "${method.name}" && args.len() == ${method.signature.params.length}`, callOf, `${JNI}::pass();`)
+        lines.push('')
+        lines.push(`${inner}        return(back);`)
+        lines.push(`${inner}    });`)
+        lines.push('')
+        lines.push(`${inner}    return(${JNI}::made::<${type}>(${JNI}::implement(${cstr(name)}, answer)));`)
+        lines.push(`${inner}}`)
+        lines.push('')
+    }
 
     // One method left open: a closure answers it.
     if (open.length === 1 && only && only.name === open[0].name && only.descriptor === open[0].descriptor && !used.has('new')) {
         const types = only.signature.params.map(arrivingType)
         const gives = only.signature.back.nothing ? '' : ` -> ${backType(only.signature.back)}`
         lines.push(`${inner}// ${only.name}: answered by a closure.`)
-        lines.push(`${inner}pub ${path} new(impl FnMut(${types.join(', ')})${gives} + 'static run) {`)
+        lines.push(`${inner}pub ${type} new(impl FnMut(${types.join(', ')})${gives} + 'static run) {`)
         lines.push(`${inner}    mut auto run = run;`)
-        lines.push(`${inner}    ${JNI}::Answer answer = Box::new(move (&str name, &[${JNI}::Raw] args) -> {`)
-        lines.push(`${inner}        ${only.signature.back.nothing ? "" : "mut "}${JNI}::Raw back = std::ptr::null_mut();`)
-        lines.push('')
-        branches(lines, `${inner}        `, [only], (method) => `name == "${method.name}" && args.len() == ${method.signature.params.length}`, (method, args) => `run(${args.join(', ')})`, `${JNI}::pass();`)
-        lines.push('')
-        lines.push(`${inner}        return(back);`)
-        lines.push(`${inner}    });`)
-        lines.push('')
-        lines.push(`${inner}    return(${path}::owned(${JNI}::implement(${cstr(name)}, answer)));`)
-        lines.push(`${inner}}`)
-        lines.push('')
+        answerLines([only], (method, args) => `run(${args.join(', ')})`)
         counts.listeners++
     }
 
     // Any number of methods: a type that fills in the trait written out after this class.
     lines.push(`${inner}// Answered by a type that fills in ${typeOf(name)}_Methods. A method left out does nothing; one that Java gave`)
     lines.push(`${inner}// a body of its own (a default method) runs as Java wrote it.`)
-    lines.push(`${inner}pub ${path} implement(impl ${path}_Methods + 'static methods) {`)
+    lines.push(`${inner}pub ${type} implement(impl ${pathOf(name)}_Methods${traitArgs} + 'static methods) {`)
     lines.push(`${inner}    mut auto methods = methods;`)
-    lines.push(`${inner}    ${JNI}::Answer answer = Box::new(move (&str name, &[${JNI}::Raw] args) -> {`)
-    lines.push(`${inner}        ${methods.every((method) => method.signature.back.nothing) ? "" : "mut "}${JNI}::Raw back = std::ptr::null_mut();`)
-    lines.push('')
-    branches(lines, `${inner}        `, methods, (method) => `name == "${method.name}" && args.len() == ${method.signature.params.length}`, (method, args) => `methods.${method.crs}(${args.join(', ')})`, `${JNI}::pass();`)
-    lines.push('')
-    lines.push(`${inner}        return(back);`)
-    lines.push(`${inner}    });`)
-    lines.push('')
-    lines.push(`${inner}    return(${path}::owned(${JNI}::implement(${cstr(name)}, answer)));`)
-    lines.push(`${inner}}`)
-    lines.push('')
+    answerLines(methods, (method, args) => `methods.${method.crs}(${args.join(', ')})`)
     counts.faces++
 }
 
-// The trait a type fills in to answer methods: each has a body that does nothing, so only what matters is written.
-function writeTrait(lines, pad, traitName, methods, first, bodyOf) {
-    lines.push(`${pad}pub trait ${traitName} {`)
+// The trait a type fills in to answer methods: each has a body, so only what matters is written.
+function writeTrait(lines, pad, head, methods, first, bodyOf) {
+    lines.push(`${pad}pub trait ${head} {`)
     for (const method of methods) {
         const fresh = namer()
         const params = method.signature.params.map((type) => `${arrivingType(type)} ${fresh(type)}`)
@@ -587,36 +701,41 @@ function writeTrait(lines, pad, traitName, methods, first, bodyOf) {
 }
 
 // What every class has: made from a reference Java handed in, from one a call gave back, empty, and kept.
-function writeBasics(lines, inner, path) {
-    for (const [name, made] of [['borrowed', `${JNI}::Ref::borrowed(raw)`], ['owned', `${JNI}::Ref::local(raw)`], ['null', `${JNI}::Ref::null()`], ['keep', 'self.object.keep()']]) {
+function writeBasics(lines, inner, type) {
+    for (const [name, made] of [['borrowed', `${JNI}::lent::<${type}>(raw)`], ['owned', `${JNI}::made::<${type}>(raw)`], ['null', `${JNI}::none::<${type}>()`], ['keep', `${JNI}::kept(self)`]]) {
         const param = name === 'null' ? '' : name === 'keep' ? '&self' : `${JNI}::Raw raw`
-        lines.push(`${inner}pub ${path} ${name}(${param}) {`)
-        lines.push(`${inner}    return(${path} { object = ${made} });`)
+        lines.push(`${inner}pub ${type} ${name}(${param}) {`)
+        lines.push(`${inner}    return(${made});`)
         lines.push(`${inner}}`)
         lines.push('')
     }
 }
 
-function writeHead(lines, pad, type, javaName, above) {
+// The type itself: a reference under the class's name, what the class is in Java, and the class above read through.
+function writeHead(lines, pad, short, params, javaName, aboveType) {
+    const bound = params.length > 0 ? `<${params.map((name) => `${JNI}::Java ${name}`).join(', ')}>` : ''
+    const args = params.length > 0 ? `<${params.join(', ')}>` : ''
     lines.push(`${pad}#[repr(transparent)]`)
-    lines.push(`${pad}pub struct ${type} {`)
+    lines.push(`${pad}pub struct ${short}${params.length > 0 ? `<${params.map((name) => `${name} = ${pathOf(OBJECT)}`).join(', ')}>` : ''} {`)
     lines.push(`${pad}    pub ${JNI}::Ref object;`)
+    if (params.length > 0) lines.push(`${pad}    pub std::marker::PhantomData<(${params.join(', ')},)> of;`)
     lines.push(`${pad}}`)
     lines.push('')
-    lines.push(`${pad}impl ${JNI}::Java for ${type} {`)
+    lines.push(`${pad}impl${bound} ${JNI}::Java for ${short}${args} {`)
     lines.push(`${pad}    const &'static std::ffi::CStr CLASS = ${cstr(javaName)};`)
     lines.push(`${pad}}`)
     lines.push('')
-    if (above) {
-        lines.push(`${pad}impl std::ops::Deref for ${type} {`)
-        lines.push(`${pad}    typedef ${pathOf(above)} Target;`)
+    if (aboveType) {
+        lines.push(`${pad}impl${bound} std::ops::Deref for ${short}${args} {`)
+        lines.push(`${pad}    typedef ${aboveType} Target;`)
         lines.push('')
-        lines.push(`${pad}    &${pathOf(above)} deref(&self) {`)
+        lines.push(`${pad}    &${aboveType} deref(&self) {`)
         lines.push(`${pad}        return(${JNI}::up(self));`)
         lines.push(`${pad}    }`)
         lines.push(`${pad}}`)
         lines.push('')
     }
+    return { bound, args }
 }
 
 // The public methods of a class file, without the copies the Java compiler adds.
@@ -625,29 +744,63 @@ function methodsOf(found) {
     const seen = new Set()
     for (const method of found.methods) {
         if ((method.flags & PUBLIC) === 0 || (method.flags & (BRIDGE | SYNTHETIC)) !== 0 || method.name === '<clinit>') continue
-        const signature = signatureOf(method.descriptor)
-        if (signature === null) { counts.arrays++; continue }
         const key = `${method.name}(${method.descriptor.slice(0, method.descriptor.indexOf(')'))}`
         if (seen.has(key) || method.name.includes('$')) continue
         seen.add(key)
-        methods.push({ ...method, signature })
+        methods.push({ ...method, signature: signatureOf(method) })
     }
     return methods
+}
+
+function closeBlock(lines, pad) {
+    while (lines[lines.length - 1] === '') lines.pop()
+    lines.push(`${pad}}`)
+    lines.push('')
 }
 
 function writeClass(lines, depth, name) {
     const found = classOf(name)
     const pad = '    '.repeat(depth)
     const inner = `${pad}    `
-    const type = typeOf(name)
-    const path = pathOf(name)
+    const short = typeOf(name)
+    const params = classParams(name)
     const face = (found.flags & INTERFACE) !== 0
-    const above = name === OBJECT ? null : face ? OBJECT : writtenAs(found.above || OBJECT)
+    const abstract = (found.flags & ABSTRACT) !== 0
+    SCOPE = params
+
+    // The class above, with the type arguments this class hands up to it.
+    let aboveType = null
+    if (name !== OBJECT) {
+        const aboveName = face ? OBJECT : writtenAs(found.above || OBJECT)
+        const told = !face && found.generic ? typeAt(found.generic, typeParamsAt(found.generic, 0).end).type : null
+        aboveType = told && told.object === aboveName ? classPath(told) : pathOf(aboveName)
+    }
 
     lines.push(`${pad}// ${name.replaceAll('/', '.').replaceAll('$', '.')}`)
-    writeHead(lines, pad, type, name, above)
-    lines.push(`${pad}impl ${type} {`)
-    writeBasics(lines, inner, path)
+    const head = writeHead(lines, pad, short, params, name, aboveType)
+    const type = `${pathOf(name)}${head.args}`
+    const looseArgs = params.length > 0 ? `<${params.map(() => pathOf(OBJECT)).join(', ')}>` : ''
+    if (params.length > 0) counts.generic++
+
+    const named = nameMethods(methodsOf(found))
+    const used = new Set(named.map((method) => method.crs))
+    const constants = []
+    const fields = []
+    for (const field of found.fields) {
+        if ((field.flags & PUBLIC) === 0 || (field.flags & SYNTHETIC) !== 0 || field.name.includes('$')) continue
+        const constant = (field.flags & STATIC) !== 0 && (field.flags & FINAL) !== 0 ? constantOf(field) : null
+        if (constant === null) { fields.push(field); continue }
+        const fieldName = safe(field.name)
+        if (used.has(fieldName) || HELPERS.has(fieldName)) { counts.clashes++; continue }
+        used.add(fieldName)
+        constants.push(`${inner}pub const ${constant.type} ${fieldName} = ${constant.text};`)
+        counts.constants++
+    }
+    const fixed = (member) => (member.flags & STATIC) !== 0
+
+    // What belongs to an object of the class: it may name the class's type parameters.
+    lines.push(`${pad}impl${head.bound} ${short}${head.args} {`)
+    writeBasics(lines, inner, type)
     if (name === OBJECT) {
         lines.push(`${inner}pub ${JNI}::Raw raw(&self) {`)
         lines.push(`${inner}    return(self.object.raw());`)
@@ -667,48 +820,51 @@ function writeClass(lines, depth, name) {
         lines.push(`${inner}}`)
         lines.push('')
     }
-
     if (name === 'java/lang/String') {
         lines.push(`${inner}// Our text as a Java string object, for where Java wants an object (a list, an array of objects).`)
-        lines.push(`${inner}pub ${path} from_text(&str text) {`)
-        lines.push(`${inner}    return(${path} { object = ${JNI}::text(text) });`)
+        lines.push(`${inner}pub ${type} from_text(&str text) {`)
+        lines.push(`${inner}    return(${type} { object = ${JNI}::text(text) });`)
         lines.push(`${inner}}`)
         lines.push('')
     }
-
-    const named = nameMethods(methodsOf(found))
-    const used = new Set(named.map((method) => method.crs))
-    const fields = []
-    for (const field of found.fields) {
-        if ((field.flags & PUBLIC) === 0 || (field.flags & SYNTHETIC) !== 0 || field.name.includes('$')) continue
-        const constant = (field.flags & STATIC) !== 0 && (field.flags & FINAL) !== 0 ? constantOf(field) : null
-        if (constant === null) { fields.push(field); continue }
-        const fieldName = safe(field.name)
-        if (used.has(fieldName) || HELPERS.has(fieldName)) { counts.clashes++; continue }
-        used.add(fieldName)
-        lines.push(`${inner}pub const ${constant.type} ${fieldName} = ${constant.text};`)
-        counts.constants++
+    for (const field of fields.filter((field) => !fixed(field))) writeField(lines, inner, name, field, used)
+    if (face) writeFace(lines, inner, name, type, head.args, found, used)
+    for (const method of named.filter((method) => !fixed(method))) {
+        if (method.name === '<init>' && abstract) continue
+        writeMethod(lines, inner, name, type, method, params)
     }
-    if (lines[lines.length - 1] !== '') lines.push('')
-    for (const field of fields) writeField(lines, inner, name, field, used)
-    if (face) writeFace(lines, inner, name, found, used)
-    for (const method of named) writeMethod(lines, inner, name, method, (found.flags & ABSTRACT) !== 0)
-    while (lines[lines.length - 1] === '') lines.pop()
-    lines.push(`${pad}}`)
-    lines.push('')
+    // A class with no type parameters has one block for everything.
+    if (params.length > 0) {
+        closeBlock(lines, pad)
+        lines.push(`${pad}// What belongs to the class itself (static): written for the class with no type arguments.`)
+        lines.push(`${pad}impl ${short}${looseArgs} {`)
+        SCOPE = []
+    }
+    for (const line of constants) lines.push(line)
+    if (constants.length > 0) lines.push('')
+    for (const field of fields.filter(fixed)) writeField(lines, inner, name, field, used)
+    for (const method of named.filter(fixed)) writeMethod(lines, inner, name, `${pathOf(name)}${looseArgs}`, method, [])
+    closeBlock(lines, pad)
+
+    SCOPE = params
     if (face && answerable(found).length > 0 && !used.has('implement')) {
-        writeTrait(lines, pad, `${type}_Methods`, answerable(found), [], (method) => [
+        const defaults = params.length > 0 ? `<${params.map((param) => `${JNI}::Java ${param} = ${pathOf(OBJECT)}`).join(', ')}>` : ''
+        writeTrait(lines, pad, `${short}_Methods${defaults}`, answerable(found), [], (method) => [
             ...(method.written ? [`${JNI}::pass();`] : []),
             ...(method.signature.back.nothing ? [] : [`return(${zeroOf(method.signature.back)});`])
         ])
     }
+    SCOPE = []
     counts.classes++
 }
 
 // ---- --extend: a Java class below the one named, and the CRust that answers it ----------------------
 
 // The Java source name of a type.
-const javaType = (type) => (type.nothing ? 'void' : (type.primitive ? PRIMITIVES[type.primitive].java : type.object.replaceAll('/', '.').replaceAll('$', '.')) + (type.dims ? '[]' : ''))
+const javaType = (type) => (type.nothing ? 'void' : (isNumber(type) ? PRIMITIVES[type.primitive].java : type.object.replaceAll('/', '.').replaceAll('$', '.')) + '[]'.repeat(type.dims))
+
+// A signature with the type parameters read as the classes they come down to.
+const erased = (method) => signatureOf({ ...method, generic: null })
 
 function writeExtension(spec, crs, javaOut) {
     const [base, list] = spec.split(':')
@@ -717,6 +873,7 @@ function writeExtension(spec, crs, javaOut) {
     if (!found) throw new Error(`no such class in the jar: ${base}`)
     const type = `${typeOf(base)}_Crust`
     const javaName = `dev/crust/gen/${type}`
+    SCOPE = []
     // What the classes above leave open has to be answered, named or not: Java makes no object of a class
     // with a method left open.
     const asked = new Set(names)
@@ -737,8 +894,8 @@ function writeExtension(spec, crs, javaOut) {
         for (const method of classOf(at).methods) {
             const key = `${method.name}${method.descriptor.slice(0, method.descriptor.indexOf(')'))}`
             const open = (method.flags & (PUBLIC | PROTECTED)) !== 0 && (method.flags & (STATIC | FINAL | BRIDGE | SYNTHETIC)) === 0
-            const signature = signatureOf(method.descriptor)
-            if (!names.has(method.name) || !open || seen.has(key) || signature === null || !flat(signature)) continue
+            const signature = erased(method)
+            if (!names.has(method.name) || !open || seen.has(key) || !flat(signature)) continue
             if (!signature.back.nothing && leaving(signature.back, 'x') === null) continue
             seen.add(key)
             over.push({ ...method, signature, owner: at })
@@ -749,11 +906,10 @@ function writeExtension(spec, crs, javaOut) {
     const named = nameMethods(over)
     const makers = nameMethods(found.methods
         .filter((method) => method.name === '<init>' && (method.flags & (PUBLIC | PROTECTED)) !== 0)
-        .map((method) => ({ ...method, signature: signatureOf(method.descriptor) }))
-        .filter((method) => method.signature !== null))
+        .map((method) => ({ ...method, signature: erased(method) })))
 
     // The Java class.
-    const java = [`package dev.crust.gen;`, '', `// Written out by crust/android/generate.mjs --extend ${spec}: passes the methods named on to CRust.`,
+    const java = ['package dev.crust.gen;', '', `// Written out by crust/android/generate.mjs --extend ${spec}: passes the methods named on to CRust.`,
         `public class ${type} extends ${base.replaceAll('/', '.').replaceAll('$', '.')} {`, '    private long crust;', '',
         '    // Set when Android itself made the object (it knows no number): CRust is asked for one at the first call.', '    private boolean adopt;', '']
     const plainMaker = makers.find((maker) => maker.signature.params.length === 0)
@@ -780,15 +936,14 @@ function writeExtension(spec, crs, javaOut) {
         const above = `super.${method.name}(${args})`
         java.push('    @Override')
         java.push(`    ${(method.flags & PUBLIC) !== 0 ? 'public' : 'protected'} ${javaType(back)} ${method.name}(${params.join(', ')}) {`)
-        // Before the constructor has set the number (the class above may call in from its own constructor).
         java.push('        if (crust == 0 && adopt) crust = dev.crust.Handler.adopt(this);')
+        // Before the constructor has set the number (the class above may call in from its own constructor).
         if (!abstract) java.push(`        if (crust == 0) { ${back.nothing ? `${above}; return;` : `return ${above};`} }`)
-        const call = `dev.crust.Handler.over(crust, ${n}, this, new Object[] { ${args} })`
-        java.push(`        Object back = ${abstract ? 'crust == 0 ? null : ' : ''}${call};`)
+        java.push(`        Object back = ${abstract ? 'crust == 0 ? null : ' : ''}dev.crust.Handler.over(crust, ${n}, this, new Object[] { ${args} });`)
         // CRust left the call alone: the class above answers it, now that the object's answers are free again.
         if (abstract) java.push('        if (back == dev.crust.Handler.PASS) back = null;')
         else java.push(`        if (back == dev.crust.Handler.PASS) { ${back.nothing ? `${above}; return;` : `return ${above};`} }`)
-        if (back.primitive) {
+        if (isNumber(back)) {
             java.push(`        return back == null ? (${PRIMITIVES[back.primitive].java}) dev.crust.Handler.zero(${PRIMITIVES[back.primitive].java}.class) : (${PRIMITIVES[back.primitive].box}) back;`)
         } else if (!back.nothing) java.push(`        return (${javaType(back)}) back;`)
         java.push('    }')
@@ -801,19 +956,20 @@ function writeExtension(spec, crs, javaOut) {
 
     // The CRust that goes with it.
     crs.push(`// ${base.replaceAll('/', '.')} with ${[...names].join(', ')} answered by CRust.`)
-    writeHead(crs, '', type, javaName, base)
-    writeTrait(crs, '', `${typeOf(base)}_Over`, named, [`&${type} this`], (method, args) => {
-        // A method that is not filled in is left to the class above: Java calls it once this call has returned.
-        return [...((method.flags & ABSTRACT) !== 0 ? [] : [`${JNI}::pass();`]), ...(method.signature.back.nothing ? [] : [`return(${zeroOf(method.signature.back)});`])]
-    })
+    writeHead(crs, '', type, [], javaName, pathOf(base))
+    // A method that is not filled in is left to the class above: Java calls it once this call has returned.
+    writeTrait(crs, '', `${typeOf(base)}_Over`, named, [`&${type} this`], (method) => [
+        ...((method.flags & ABSTRACT) !== 0 ? [] : [`${JNI}::pass();`]),
+        ...(method.signature.back.nothing ? [] : [`return(${zeroOf(method.signature.back)});`])
+    ])
     crs.push(`impl ${type} {`)
     writeBasics(crs, '    ', type)
-    crs.push(`    // The answers of one object: each overridden method goes to the method of the same name in \`over\`.`)
+    crs.push('    // The answers of one object: each overridden method goes to the method of the same name in `over`.')
     crs.push(`    ${JNI}::Over answers(Box<dyn ${typeOf(base)}_Over> over) {`)
     crs.push('        mut auto over = over;')
     crs.push(`        ${JNI}::Over answer = Box::new(move (i32 method, ${JNI}::Raw itself, &[${JNI}::Raw] args) -> {`)
     crs.push(`            ${type} this = ${type}::borrowed(itself);`)
-    crs.push(`            ${named.every((method) => method.signature.back.nothing) ? "" : "mut "}${JNI}::Raw back = std::ptr::null_mut();`)
+    crs.push(`            ${mutIf(named)}${JNI}::Raw back = std::ptr::null_mut();`)
     crs.push('')
     branches(crs, '            ', named, (method, n) => `method == ${n}`, (method, args) => `over.${method.crs}(${['&this', ...args].join(', ')})`)
     crs.push('')
@@ -824,7 +980,7 @@ function writeExtension(spec, crs, javaOut) {
     crs.push('    }')
     crs.push('')
     if (plainMaker) {
-        crs.push(`    // For a class named in the manifest, which Android itself makes: \`make\` gives the answers for each object`)
+        crs.push('    // For a class named in the manifest, which Android itself makes: `make` gives the answers for each object')
         crs.push('    // Android makes. Call it from crust_android_load, so that it is set however the app was started.')
         crs.push(`    pub void made_by_android(impl FnMut(&${type}) -> Box<dyn ${typeOf(base)}_Over> + 'static make) {`)
         crs.push('        mut auto make = make;')
@@ -836,7 +992,7 @@ function writeExtension(spec, crs, javaOut) {
     for (const maker of makers) {
         const params = paramsOf(maker.signature)
         const descriptor = `(J${maker.descriptor.slice(1)}`
-        crs.push(`    pub ${type} ${maker.crs}(${[`impl ${typeOf(base)}_Over + 'static over`, ...params.map((p) => p.written)].join(', ')}) {`)
+        crs.push(`    pub ${type} ${maker.crs}${genericsText([], params)}(${[`impl ${typeOf(base)}_Over + 'static over`, ...params.map((p) => p.written)].join(', ')}) {`)
         crs.push(`        static ${JNI}::Member M = ${JNI}::Member { class = ${cstr(javaName)}, name = c"<init>", signature = ${cstr(descriptor)}, fixed = false, id = ${JNI}::EMPTY };`)
         crs.push(`        i64 id = ${JNI}::extend(${type}::answers(Box::new(over)));`)
         for (const param of params) if (param.ready) crs.push(`        ${param.ready}`)
@@ -852,13 +1008,11 @@ function writeExtension(spec, crs, javaOut) {
         crs.push(`    // ${method.name} as the class above has it.`)
         crs.push(`    pub ${backType(method.signature.back)} above_${method.crs}(${['&self', ...params.map((p) => p.written)].join(', ')}) {`)
         crs.push(`        ${member(method.owner, method, false)}`)
-        callLines(crs, '        ', method.signature.back, params, (kind, read) => `${JNI}::call_above::<${read}>(${JNI}::${kind}, self.raw(), &M, ${args})`)
+        callLines(crs, '        ', method.signature.back, params, (kind, read) => `${JNI}::call_above::<${read}>(${JNI}::${kind}, ${JNI}::raw_of(self), &M, ${args})`)
         crs.push('    }')
         crs.push('')
     }
-    while (crs[crs.length - 1] === '') crs.pop()
-    crs.push('}')
-    crs.push('')
+    closeBlock(crs, '')
 }
 
 const NOTE = `// Written out by crust/android/generate.mjs from ${JAR.split('/').slice(-2).join('/')}: do not change by hand.\n// generate.mjs 가 찍어 낸 파일. 손으로 고치지 않는다.\n`
@@ -889,9 +1043,7 @@ function writeModule(lines, depth, node) {
     for (const [part, below] of node.modules) {
         lines.push(`${'    '.repeat(depth)}pub mod ${part} {`)
         writeModule(lines, depth + 1, below)
-        while (lines[lines.length - 1] === '') lines.pop()
-        lines.push(`${'    '.repeat(depth)}}`)
-        lines.push('')
+        closeBlock(lines, '    '.repeat(depth))
     }
 }
 
@@ -912,6 +1064,6 @@ for (const [part, node] of tree.modules) {
 }
 writeFileSync(`${OUT}/lib.crs`, `${NOTE}#![feature(linkage)]\n#![allow(non_snake_case, non_camel_case_types, non_upper_case_globals, unused_variables)]\n\n#[path = "jni.crs"]\npub mod jni;\n\n${tops.map((part) => `#[path = "${part}.crs"]\npub mod ${part};\n`).join('\n')}`)
 
-console.log(`${counts.classes} classes, ${counts.methods} methods, ${counts.constants} constants, ${counts.fields} fields`)
+console.log(`${counts.classes} classes (${counts.generic} with type parameters), ${counts.methods} methods, ${counts.constants} constants, ${counts.fields} fields`)
 console.log(`${counts.faces} interfaces that CRust can answer, ${counts.listeners} of them by a closure`)
-console.log(`left out: ${counts.arrays} members with arrays of arrays, ${counts.clashes} fields named like a method`)
+console.log(`left out: ${counts.clashes} fields named like a method`)

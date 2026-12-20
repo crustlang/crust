@@ -20,7 +20,8 @@ One app that uses each part of `crust/android`, so that what works is seen worki
 | 권한과 알림 | 권한을 묻고(`requestPermissions`), 답이 오면 알림을 올림 · a permission asked for, and a notification when the answer comes |
 | 방송 수신과 센서 | 배터리 방송을 받는 리시버(상속), 가속도 센서(필드로 오는 배열) · a receiver of our own for the battery broadcast, the accelerometer (an array that is a field) |
 | 서비스 | 안드로이드가 직접 만드는 클래스에 CRust가 답함(`made_by_android`) · a class Android itself makes, answered by CRust |
-| 다른 jar | 앱이 들고 다니는 자바 라이브러리(`lib/`)를 묶어 부름(`--bind`), 배열의 배열, 인터페이스의 기본 메서드 · a Java library the app brings along, bound and called; arrays of arrays; a default method of an interface |
+| 타입 매개변수 | `ArrayList<JavaString>`: 꺼낸 것이 바로 문자열, 우리 `Comparator<JavaString>`로 정렬 · what comes out of the list is a string; sorted by a comparator of ours |
+| 다른 jar | 앱이 들고 다니는 자바 라이브러리(`lib/`)를 묶어 부름(`--bind`), 배열의 배열(CRust 자체 배열 그대로, 세 겹까지), 인터페이스의 기본 메서드 · a Java library the app brings along, bound and called; arrays of arrays; a default method of an interface |
 | Application, ContentProvider | 안드로이드가 가장 먼저 만드는 두 클래스에 답하고, 앱이 자기 프로바이더에 물어 답을 받음 · the two classes Android makes first, answered; the app asks its own provider |
 | 카메라, 클립보드, 진동 | 다른 앱을 띄워 결과(사진)를 돌려받음, 복사하고 다시 읽음 · another app started and its result (a picture) taken back; copied and read again |
 | 화면에 일어나는 일 | resume, pause 세기 · counting resume and pause |
@@ -28,7 +29,7 @@ One app that uses each part of `crust/android`, so that what works is seen worki
 ## 빌드 · Build
 
 ```
-bash build.sh            # build/showcase-crust.apk (x86_64 + arm64, 726 KB)
+bash build.sh            # build/showcase-crust.apk (x86_64 + arm64, 730 KB)
 bash build.sh install    # adb 가 보는 기기나 에뮬레이터에 설치하고 실행 · install and start
 ```
 

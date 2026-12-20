@@ -444,6 +444,32 @@ pub T made<Java T>(Raw raw) {
     return(found);
 }
 
+// A class value around a reference that stays someone else's (an argument Java handed in).
+// 남의 것으로 남는 참조(자바가 넘겨준 인자)를 감싼 클래스 값.
+pub T lent<Java T>(Raw raw) {
+    Ref held = Ref::borrowed(raw);
+    T found = unsafe { yield std::ptr::read(&held as *const Ref as *const T); };
+
+    std::mem::forget(held);
+    return(found);
+}
+
+// A class value with no object in it (Java's null).
+// 객체가 없는 클래스 값(자바의 null).
+pub T none<Java T>() {
+    return(lent::<T>(std::ptr::null_mut()));
+}
+
+// The same object under a reference that stays good after this call returns.
+// 같은 객체를, 이 호출이 끝난 뒤에도 쓸 수 있는 참조로.
+pub T kept<Java T>(&T value) {
+    Ref held = Ref::borrowed(raw_of(value)).keep();
+    T found = unsafe { yield std::ptr::read(&held as *const Ref as *const T); };
+
+    std::mem::forget(held);
+    return(found);
+}
+
 // A class value handed back to Java as the answer to a call it made.
 // 자바가 건 호출의 답으로 넘기는 클래스 값.
 pub Raw give<Java T>(T value) {
@@ -852,45 +878,54 @@ pub Vec<T> numbers<Prim T>(Raw array) {
     return(found);
 }
 
-// Arrays of arrays: each row is an array of its own, and the whole is an array of those.
-// 배열의 배열: 줄마다 배열 하나이고, 전체는 그것들의 배열이다.
-pub Ref number_rows<Prim T>(&'static CStr row_class, &[&[T]] rows) {
-    Vec<Ref> made = rows.iter().map((&&[T] row) -> array(*row)).collect();
+// One row of an array of arrays: anything of CRust's that can be read as a slice of its cells. So a call that
+// takes an array of arrays takes CRust's own arrays (i32 grid[2][3]), Vecs of Vecs and slices of slices alike.
+// 배열의 배열의 한 줄: 칸들의 슬라이스로 읽을 수 있는 CRust 의 어떤 것이든. 그래서 배열의 배열을 받는 호출은
+// CRust 자체의 배열(i32 grid[2][3])도, Vec 의 Vec 도, 슬라이스의 슬라이스도 똑같이 받는다.
+pub trait Row<L> {
+    &[L] cells(&self);
+}
+
+impl<L, const usize N> Row<L> for L[N] {
+    &[L] cells(&self) {
+        return(self);
+    }
+}
+
+impl<L, const usize N> Row<L> for &(L[N]) {
+    &[L] cells(&self) {
+        return(*self);
+    }
+}
+
+impl<L> Row<L> for &[L] {
+    &[L] cells(&self) {
+        return(self);
+    }
+}
+
+impl<L> Row<L> for Vec<L> {
+    &[L] cells(&self) {
+        return(self);
+    }
+}
+
+// Arrays of arrays, however deep: each row is an array of its own (`make` makes it), and the whole is an array
+// of those. `row_class` is the Java name of one row ([I for a row of int).
+// 깊이가 얼마든 배열의 배열: 줄마다 배열 하나이고(make 가 만든다), 전체는 그것들의 배열이다.
+pub Ref nest<R>(&'static CStr row_class, &[R] rows, impl Fn(&R) -> Ref make) {
+    Vec<Ref> made = rows.iter().map((&R row) -> make(row)).collect();
     Vec<Raw> raws = made.iter().map((&Ref item) -> item.raw).collect();
 
     return(array_of(row_class, &raws));
 }
 
-pub Ref text_rows(&[&[&str]] rows) {
-    Vec<Ref> made = rows.iter().map((&&[&str] row) -> texts(*row)).collect();
-    Vec<Raw> raws = made.iter().map((&Ref item) -> item.raw).collect();
-
-    return(array_of(c"[Ljava/lang/String;", &raws));
-}
-
-pub Ref object_rows<Java T>(&'static CStr row_class, &[&[&T]] rows) {
-    Vec<Ref> made = rows.iter().map((&&[&T] row) -> objects(*row)).collect();
-    Vec<Raw> raws = made.iter().map((&Ref item) -> item.raw).collect();
-
-    return(array_of(row_class, &raws));
-}
-
-pub Vec<Vec<T>> numbers_rows<Prim T>(Raw array) {
+// The rows of an array of arrays that a call gave back, each read by `read`; the reference is let go of.
+// 호출이 돌려준 배열의 배열의 줄들. 줄마다 read 가 읽는다. 참조는 놓는다.
+pub Vec<R> unnest<R>(Raw array, impl Fn(Raw) -> R read) {
     Ref held = Ref::local(array);
 
-    return(elements(held.raw).into_iter().map((Raw row) -> numbers::<T>(row)).collect());
-}
-
-pub Vec<Vec<String>> texts_rows(Raw array) {
-    Ref held = Ref::local(array);
-
-    return(elements(held.raw).into_iter().map((Raw row) -> texts_of(row)).collect());
-}
-
-pub Vec<Vec<T>> made_rows<Java T>(Raw array) {
-    Ref held = Ref::local(array);
-
-    return(elements(held.raw).into_iter().map((Raw row) -> made_all::<T>(row)).collect());
+    return(elements(held.raw).into_iter().map((Raw row) -> read(row)).collect());
 }
 
 // A Java array of the class named, with the references given in it.
