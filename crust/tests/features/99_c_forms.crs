@@ -1,0 +1,24 @@
+// expect: 3 and 4|258|2 1
+// Two of C's own forms. A function of the C library that takes any number of values says so with three dots, as C
+// does. A union is written as a struct is: the type stands in front of the name.
+unsafe extern "C" {
+    i32 snprintf(*mut i8 buffer, usize size, *const i8 format, ...);
+}
+
+union Bits {
+    u16 whole;
+    u8 bytes[2];
+}
+
+void main() {
+    mut i8 buffer[32] = {0};
+    i32 length = unsafe { yield snprintf(buffer.as_mut_ptr(), 32, c"%d and %d".as_ptr(), 3i32, 4i32); };
+    Vec<u8> letters = buffer[..length as usize].iter().map((&i8 one) -> *one as u8).collect();
+
+    println!("{}", String::from_utf8_lossy(&letters));
+
+    Bits bits = Bits { whole = 258 };
+
+    println!("{}", unsafe { yield bits.whole; });
+    println!("{} {}", unsafe { yield bits.bytes[0]; }, unsafe { yield bits.bytes[1]; });
+}

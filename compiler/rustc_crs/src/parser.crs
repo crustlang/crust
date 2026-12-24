@@ -438,7 +438,7 @@ NodeId attributedItem(&mut Parser parser, Vec<NodeId> marks) {
         // Rust 식으로 쓴 macro 2.0 은 macro_rules! 처럼 쓴 그대로 둔다. CRust 식은 hygienic define 이다.
         "macro"                 => keptItem(parser),
         "extern"                => (isFunction(parser) => function(parser) else (isExternCrate(parser) => verbatimItem(parser) else externBlock(parser))),
-        "union"                 => keptItem(parser),
+        "union"                 => (isOwnUnion(parser) => structItem(parser) else keptItem(parser)),
         "unsafe"                => unsafeItem(parser),
         "static"                => constant(parser),
         "fn"                    => refusedFn(parser),
@@ -446,6 +446,25 @@ NodeId attributedItem(&mut Parser parser, Vec<NodeId> marks) {
     };
 
     return(marks.is_empty() => item else add(parser, Node::Attributed { attributes = marks, item }));
+}
+
+// Looks ahead: is the union here written our way, union Name { Type field; … }? One written the Rust way
+// (name: Type) is kept as written.
+// 미리 본다: 여기의 union 이 우리 식(타입이 이름 앞)으로 쓰였나? Rust 식(name: Type)으로 쓴 것은 쓴 그대로 둔다.
+bool isOwnUnion(&Parser parser) {
+    mut usize at = parser.at;
+
+    while(at < parser.tokens.len() && textOf(parser, parser.tokens[at]) != "{") {
+        at++;
+    }
+
+    at++;
+
+    if(at < parser.tokens.len() && textOf(parser, parser.tokens[at]) == "pub") {
+        at++;
+    }
+
+    return(at + 1 < parser.tokens.len() && textOf(parser, parser.tokens[at]) != "}" && textOf(parser, parser.tokens[at + 1]) != ":");
 }
 
 // Looks ahead: extern crate alloc; or extern crate core as std;: kept as written, like use.
@@ -659,12 +678,22 @@ Vec<NodeId> parameters(&mut Parser parser) {
     expect(parser, "(");
 
     while(more && parser.at < parser.tokens.len() && isAt(parser, ")") == false) {
-        found.push(isNameColon(parser) => refusedParameter(parser) else parameter(parser));
+        // i32 printf(*const i8 format, ...): the three dots stand as C writes them, and nothing comes after.
+        // 점 셋은 C 가 쓰는 그대로 서고, 그 뒤에는 아무것도 오지 않는다.
+        if(isAt(parser, "...")) {
+            Token token = parser.tokens[parser.at];
 
-        if(isAt(parser, ",")) {
             parser.at++;
-        } else {
+            found.push(add(parser, Node::Variadic { token }));
             more = false;
+        } else {
+            found.push(isNameColon(parser) => refusedParameter(parser) else parameter(parser));
+
+            if(isAt(parser, ",")) {
+                parser.at++;
+            } else {
+                more = false;
+            }
         }
     }
 

@@ -95,6 +95,9 @@ pub NodeId structItem(&mut Parser parser) {
     mut Vec<NodeId> fields = Vec::new();
     bool tuple;
     bool unit;
+    // union Name { Type field; … }: read as a struct, and marked as shared.
+    // union 은 구조체처럼 읽고, shared 로 표시한다.
+    bool shared = isAt(parser, "union");
 
     parser.at++;
 
@@ -119,7 +122,7 @@ pub NodeId structItem(&mut Parser parser) {
         fields = fieldsIn(parser);
     }
 
-    return(add(parser, Node::Struct { public, name, generics, fields, tuple, unit, wheres }));
+    return(add(parser, Node::Struct { public, name, generics, fields, tuple, unit, shared, wheres }));
 }
 
 // ( [pub] Type, … ) of a tuple struct: the parser is at the ( .

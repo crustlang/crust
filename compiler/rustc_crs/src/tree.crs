@@ -88,6 +88,9 @@ pub variant Node {
     // A parameter: [mut] Type name.
     // 매개변수.
     Param { Option<NodeId> declared; NodeId pattern; },
+    // i32 printf(*const i8 format, ...): C's "and any number more", the last parameter of a C function.
+    // C 함수의 마지막 매개변수 "그리고 몇 개든 더".
+    Variadic { Token token; },
     // Tokens first..=last, kept as written and handed to rustc's own parser: a use, a mod, a macro call.
     // They read the same here as in Rust (and inside a macro the words are the macro's own).
     // 쓴 그대로 두었다가 rustc 의 파서에게 넘기는 토큰들(first부터 last까지): use, mod, 매크로 호출.
@@ -109,7 +112,9 @@ pub variant Node {
     AttributesAlone { Vec<NodeId> attributes; },
     // [pub] struct Name<'a> { [pub] Type field; … }
     // A struct with named fields, a tuple struct, struct Id(pub u32);, or a unit struct, struct Nothing; .
-    Struct { Option<Token> public; Token name; Vec<NodeId> generics; Vec<NodeId> fields; bool tuple; bool unit; Vec<NodeId> wheres; },
+    // shared: the item is a union (its fields share one place), written as a struct is.
+    // shared: 항목이 union 이다(필드들이 한 자리를 나눠 쓴다). 구조체처럼 쓴다.
+    Struct { Option<Token> public; Token name; Vec<NodeId> generics; Vec<NodeId> fields; bool tuple; bool unit; bool shared; Vec<NodeId> wheres; },
     // A field of a tuple struct: [pub] Type.
     // 튜플 구조체의 필드.
     TupleMember { Option<Token> public; NodeId declared; },

@@ -2603,6 +2603,7 @@ impl<'a> Bridge<'a> {
                 &auto fields,
                 &auto tuple,
                 &auto unit,
+                &auto shared,
                 &auto wheres
             } => {
                 auto ident = self.ident(*name);
@@ -2613,8 +2614,10 @@ impl<'a> Bridge<'a> {
                         fields,
                         recovered = Recovered::No,
                     }));
-                yield (public, ident,
-                    ItemKind::Struct(ident, self.generics(generics, wheres, ident.span), data));
+                // union Bits { u32 whole; u8 bytes[4]; }  →  union Bits { whole: u32, bytes: [u8; 4] }
+                auto made = self.generics(generics, wheres, ident.span);
+
+                yield (public, ident, (*shared => ItemKind::Union(ident, made, data) else ItemKind::Struct(ident, made, data)));
             }
             Node::Enumeration {
                 &auto public, &auto name, &auto generics, &auto cases, &auto wheres,
@@ -3061,6 +3064,22 @@ impl<'a> Bridge<'a> {
             mut auto found = self.param(*item);
             found.attrs.extend(attributes.iter().map((auto mark) -> self.attribute(*mark)));
             return(found);
+        }
+        // i32 printf(*const i8 format, ...)  →  fn printf(format: *const i8, ...) -> i32: rustc's own "..." (CVarArgs),
+        // with no name, as its parser makes it in an extern block.
+        // rustc 자신의 "..."(CVarArgs). 이름은 없다. extern 블록에서 rustc 의 파서가 만드는 그대로다.
+        with(Node::Variadic { &auto token } = &self.state.nodes[id]) {
+            auto span = self.span(*token);
+
+            return(ast::Param {
+                attrs = AttrVec::new(),
+                ty = Box::new(ast::Ty { id = DUMMY_NODE_ID, kind = TyKind::CVarArgs, span }),
+                pat = Box::new(ast::Pat { id = DUMMY_NODE_ID, kind = PatKind::Missing, span }),
+                id = DUMMY_NODE_ID,
+                span,
+                is_placeholder = false,
+                has_const_keyword = false,
+            });
         }
         // &self, &mut self, self, mut self
         switch(&self.state.nodes[id]) {
