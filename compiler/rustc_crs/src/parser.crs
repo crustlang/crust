@@ -1115,8 +1115,13 @@ Option<NodeId> tryUnpack(&mut Parser parser) {
     usize problems = parser.problems.len();
     NodeId shape = pattern(parser);
     mut Option<NodeId> found = None;
+    // A declaration makes at least one name. `*(place!()) = 5;` and `(a, b) = (b, a);` make none: they put values
+    // into places that are there already, so they are expressions.
+    // 선언은 이름을 적어도 하나 만든다. `*(place!()) = 5;` 와 `(a, b) = (b, a);` 는 하나도 만들지 않는다: 이미 있는 자리에
+    // 값을 넣는 것이므로 식이다.
+    bool names = parser.nodes[nodes..].iter().any((&Node one) -> one is Node::PatternBinding { .. });
 
-    if(parser.problems.len() == problems && isAt(parser, "=")) {
+    if(parser.problems.len() == problems && isAt(parser, "=") && names) {
         parser.at++;
 
         NodeId value = initial(parser);

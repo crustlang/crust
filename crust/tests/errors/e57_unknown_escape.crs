@@ -1,0 +1,8 @@
+// error: escape that cannot be read
+// A text literal with an escape nobody knows is told as an error (it used to stop the compiler with a panic).
+// 아무도 모르는 이스케이프가 든 글자 리터럴은 오류로 알린다(전에는 컴파일러가 패닉으로 멈췄다).
+void main() {
+    *const i8 text = c"a\qb".as_ptr();
+
+    println!("{}", text.is_null());
+}

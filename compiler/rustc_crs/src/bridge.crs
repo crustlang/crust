@@ -4468,6 +4468,37 @@ impl<'a> Bridge<'a> {
             _ => self.psess.dcx().span_fatal(span, "this token cannot stand in an expression yet"),
         };
 
+        // An escape that cannot be read ("\q", a zero inside c"…") is told here, as rustc's own lexer tells it:
+        // rustc takes the text apart later and counts on it having been checked (for c"…" it stopped with a panic).
+        // 읽을 수 없는 이스케이프("\q", c"…" 안의 0)는 rustc 자신의 렉서가 알리듯 여기서 알린다: rustc 는 나중에 글자를
+        // 풀면서 이미 검사됐다고 믿는다(c"…" 에서는 패닉으로 멈췄다).
+        auto mode = choose(token.kind) {
+            Kind::String => Some(rustc_literal_escaper::Mode::Str),
+            Kind::Char => Some(rustc_literal_escaper::Mode::Char),
+            Kind::Byte => Some(rustc_literal_escaper::Mode::Byte),
+            Kind::ByteString => Some(rustc_literal_escaper::Mode::ByteStr),
+            Kind::CString => Some(rustc_literal_escaper::Mode::CStr),
+            _ => None,
+        };
+        mut Vec<String> wrong = Vec::new();
+
+        with(Some(auto mode) = mode) {
+            usize from = matches!(token.kind, Kind::String | Kind::Char) => 1 else 2;
+
+            rustc_literal_escaper::check_for_errors(&text[from..text.len() - 1], mode, (auto _place, auto error) -> {
+                if(error.is_fatal()) {
+                    wrong.push(format!("{error:?}"));
+                }
+            });
+        }
+
+        if(!wrong.is_empty()) {
+            &String first = &wrong[0];
+            auto told = self.psess.dcx().span_err(span, format!("this text holds an escape that cannot be read: {first}"));
+
+            return(self.made(ExprKind::Lit(token::Lit::new(token::LitKind::Err(told), sym::empty, None)), span));
+        }
+
         return(self.made(ExprKind::Lit(lit), span));
     }
 

@@ -1,0 +1,15 @@
+// expect: 5 7
+// A statement that puts a value into a place that is there already makes no name, so it is not a declaration:
+// *(place!()) = 5; goes through the place the macro gives.
+// 이미 있는 자리에 값을 넣는 문장은 이름을 만들지 않으므로 선언이 아니다.
+void main() {
+    mut u32 bytes = 1;
+    mut u32 list[2] = [0, 0];
+
+    unsafe {
+        *(core::ptr::addr_of_mut!(bytes)) = 5;
+        *(core::ptr::addr_of_mut!(list[1])) = 7;
+    }
+
+    println!("{bytes} {list[1]}");
+}
