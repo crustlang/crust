@@ -1,0 +1,29 @@
+// expect: 3 and four|7
+// A C function with a body that takes any number of values: the three dots get a name, the type in front as
+// everywhere (... more). What stands behind the name is C's va_list, handed on here to the C library.
+unsafe extern "C" {
+    i32 vsnprintf(*mut i8 buffer, usize size, *const i8 format, core::ffi::VaList list);
+}
+
+unsafe extern "C" i32 told(*mut i8 buffer, usize size, *const i8 format, ... more) {
+    return(unsafe { yield vsnprintf(buffer, size, format, more); });
+}
+
+unsafe extern "C" i32 sum(i32 count, mut ... numbers) {
+    mut i32 total = 0;
+
+    for(i32 _ in 0..count) {
+        total += unsafe { yield numbers.next_arg::<i32>(); };
+    }
+
+    return(total);
+}
+
+void main() {
+    mut i8 buffer[32] = {0};
+    i32 length = unsafe { yield told(buffer.as_mut_ptr(), 32, c"%d and %s".as_ptr(), 3i32, c"four".as_ptr()); };
+    Vec<u8> letters = buffer[..length as usize].iter().map((&i8 one) -> *one as u8).collect();
+
+    println!("{}", String::from_utf8_lossy(&letters));
+    println!("{}", unsafe { yield sum(3, 1i32, 2i32, 4i32); });
+}

@@ -680,11 +680,26 @@ Vec<NodeId> parameters(&mut Parser parser) {
     while(more && parser.at < parser.tokens.len() && isAt(parser, ")") == false) {
         // i32 printf(*const i8 format, ...): the three dots stand as C writes them, and nothing comes after.
         // 점 셋은 C 가 쓰는 그대로 서고, 그 뒤에는 아무것도 오지 않는다.
-        if(isAt(parser, "...")) {
+        if(isAt(parser, "...") || isMutDots(parser)) {
+            bool mutable = isAt(parser, "mut");
+
+            if(mutable) {
+                parser.at++;
+            }
+
             Token token = parser.tokens[parser.at];
+            mut Option<Token> name = None;
 
             parser.at++;
-            found.push(add(parser, Node::Variadic { token }));
+
+            // told(*const i8 format, ... more): a function with a body names them, the type in front as everywhere.
+            // 본문이 있는 함수는 이름을 붙인다. 어디서나처럼 타입이 앞에 선다.
+            if(parser.at < parser.tokens.len() && parser.tokens[parser.at].kind == Kind::Identifier) {
+                name = Some(parser.tokens[parser.at]);
+                parser.at++;
+            }
+
+            found.push(add(parser, Node::Variadic { token, name, mutable }));
             more = false;
         } else {
             found.push(isNameColon(parser) => refusedParameter(parser) else parameter(parser));
@@ -2257,6 +2272,12 @@ pub usize pieceEnd(&Parser parser, usize from) {
 // Whether a name and then a : stand at the parser, as Rust writes a parameter or a declaration:
 // n: i32, mut n: i32. self: Box<Self> is left alone.
 // 파서 자리에 이름과 : 가 서 있는가. Rust 가 매개변수나 선언을 쓰는 형태다. self: … 는 건드리지 않는다.
+// mut ... : the three dots of a C function whose name may be changed in the body.
+// 본문에서 바꿀 수 있는 이름이 붙는, C 함수의 점 셋.
+bool isMutDots(&Parser parser) {
+    return(isAt(parser, "mut") && parser.at + 1 < parser.tokens.len() && textOf(parser, parser.tokens[parser.at + 1]) == "...");
+}
+
 bool isNameColon(&Parser parser) {
     usize name = isAt(parser, "mut") => parser.at + 1 else parser.at;
 

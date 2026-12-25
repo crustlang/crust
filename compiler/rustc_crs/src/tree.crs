@@ -88,9 +88,10 @@ pub variant Node {
     // A parameter: [mut] Type name.
     // 매개변수.
     Param { Option<NodeId> declared; NodeId pattern; },
-    // i32 printf(*const i8 format, ...): C's "and any number more", the last parameter of a C function.
-    // C 함수의 마지막 매개변수 "그리고 몇 개든 더".
-    Variadic { Token token; },
+    // i32 printf(*const i8 format, ...): C's "and any number more", the last parameter of a C function. A function
+    // with a body gives them a name to read them by, the type in front as everywhere: ... more, mut ... more.
+    // C 함수의 마지막 매개변수 "그리고 몇 개든 더". 본문이 있는 함수는 읽을 이름을 붙인다. 어디서나처럼 타입이 앞에 선다.
+    Variadic { Token token; Option<Token> name; bool mutable; },
     // Tokens first..=last, kept as written and handed to rustc's own parser: a use, a mod, a macro call.
     // They read the same here as in Rust (and inside a macro the words are the macro's own).
     // 쓴 그대로 두었다가 rustc 의 파서에게 넘기는 토큰들(first부터 last까지): use, mod, 매크로 호출.

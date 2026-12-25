@@ -3066,15 +3066,21 @@ impl<'a> Bridge<'a> {
             return(found);
         }
         // i32 printf(*const i8 format, ...)  →  fn printf(format: *const i8, ...) -> i32: rustc's own "..." (CVarArgs),
-        // with no name, as its parser makes it in an extern block.
-        // rustc 자신의 "..."(CVarArgs). 이름은 없다. extern 블록에서 rustc 의 파서가 만드는 그대로다.
-        with(Node::Variadic { &auto token } = &self.state.nodes[id]) {
+        // with no name, as its parser makes it in an extern block. With a name, ... more  →  more: ...
+        // rustc 자신의 "..."(CVarArgs). 이름이 없으면 extern 블록에서 rustc 의 파서가 만드는 그대로다. 이름이 있으면
+        // ... more  →  more: ...
+        with(Node::Variadic { &auto token, &auto name, &auto mutable } = &self.state.nodes[id]) {
             auto span = self.span(*token);
+            auto changing = (*mutable => Mutability::Mut else Mutability::Not);
+            auto kind = choose(name) {
+                Some(auto found) => PatKind::Ident(BindingMode(ByRef::No, changing), self.ident(*found), None),
+                None => PatKind::Missing,
+            };
 
             return(ast::Param {
                 attrs = AttrVec::new(),
                 ty = Box::new(ast::Ty { id = DUMMY_NODE_ID, kind = TyKind::CVarArgs, span }),
-                pat = Box::new(ast::Pat { id = DUMMY_NODE_ID, kind = PatKind::Missing, span }),
+                pat = Box::new(ast::Pat { id = DUMMY_NODE_ID, kind, span }),
                 id = DUMMY_NODE_ID,
                 span,
                 is_placeholder = false,
