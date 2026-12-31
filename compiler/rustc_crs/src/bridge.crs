@@ -114,7 +114,7 @@ Option<Box<ast::Block>> block_from_source(&ParseSess psess, Span span) {
         shadowing = RefCell::new(Vec::new()),
         fragment = None,
     };
-    auto block = bridge.block(id);
+    auto block = bridge.block_inside(id);
 
     crate::macro_blocks::note_block(span.lo(), span.hi(), &block);
     return(Some(block));
@@ -317,6 +317,81 @@ impl<'a> Bridge<'a> {
         return(Span::with_root_ctxt(self.base + BytePos(start as u32), self.base + BytePos(end as u32)));
     }
 
+    // The place from `first` up to the end of the node: a call with its ), an index with its ], a struct value
+    // with its }. rustc counts on it: it takes the last character of a call for the ) .
+    // first 부터 노드의 끝까지의 자리: 호출은 ) 까지, 인덱스는 ] 까지, 구조체 값은 } 까지. rustc 는 호출의 마지막
+    // 글자를 ) 로 믿고 쓴다.
+    Span up_to_end(&self, Span first, NodeId id) {
+        auto last = self.state.tokens[self.last_token(id)];
+
+        return(first.to(self.stretch(last.start, self.state.ends[id])));
+    }
+
+    // The place of a node that is a bracket group, from the opening bracket to the closing one: (a, b), [a, b],
+    // { … }; for an index, the [index] alone.
+    // 괄호 묶음인 노드의 자리. 여는 괄호부터 닫는 괄호까지. 인덱스라면 [index] 만.
+    Span bracketed(&self, NodeId id) {
+        usize close = self.last_token(id);
+
+        return(self.from_token(self.opening(close), id));
+    }
+
+    // The place from a token (its index) to the end of the node.
+    // 토큰(인덱스)부터 노드의 끝까지의 자리.
+    Span from_token(&self, usize first, NodeId id) {
+        return(self.up_to_end(self.span(self.state.tokens[first]), id));
+    }
+
+    // The place of generic arguments, from the < after the name to the > that ends the node.
+    // 제네릭 인자의 자리. 이름 뒤의 < 부터 노드를 끝내는 > 까지.
+    Span angled(&self, usize name_end, NodeId id) {
+        auto tokens = self.state.tokens;
+        mut usize at = tokens.partition_point((&Token token) -> token.start < name_end);
+
+        if(self.text(tokens[at]) == "::") { at += 1; }
+
+        return(self.from_token(at, id));
+    }
+
+    // The index of the last token of a node.
+    // 노드의 마지막 토큰의 인덱스.
+    usize last_token(&self, NodeId id) {
+        usize end = self.state.ends[id];
+
+        return(self.state.tokens.partition_point((&Token token) -> token.start < end).saturating_sub(1));
+    }
+
+    // The index of the word in front of word(…) { : `brace` is the index of the { . None when no ( ) stands there.
+    // 낱말(…) { 의 앞 낱말의 인덱스. brace 는 { 의 인덱스다. 그 앞에 ( ) 가 없으면 None.
+    Option<usize> word_before(&self, usize brace) {
+        auto tokens = self.state.tokens;
+        usize open = (brace > 0 && self.text(tokens[brace - 1]) == ")") => self.opening(brace - 1) else 0;
+        bool worded = open > 0 && (self.text(tokens[open - 1]) in ["switch", "choose", "if", "with"]);
+
+        return(worded => Some(open - 1) else None);
+    }
+
+    // The index of the bracket that opens the one at `close`.
+    // close 의 괄호를 여는 괄호의 인덱스.
+    usize opening(&self, usize close) {
+        mut usize at = close;
+        mut usize depth = 1;
+
+        while(depth > 0 && at > 0) {
+            at -= 1;
+
+            &str text = self.text(self.state.tokens[at]);
+
+            if(text in [")", "]", "}"]) {
+                depth += 1;
+            } else if(text in ["(", "[", "{"]) {
+                depth -= 1;
+            }
+        }
+
+        return(at);
+    }
+
     // An empty place at the start: for what the bridge makes itself.
     // 처음의 빈 자리. 다리가 스스로 만드는 것에 쓴다.
     Span nowhere(&self) {
@@ -398,13 +473,25 @@ impl<'a> Bridge<'a> {
 
     // switch and choose: rustc's match. A switch arm's body is its block; a choose arm gives a value, or
     // is a block that gives one with yield (a break out of the arm's own labelled block).
-    Box<ast::Expr> cases(&self, NodeId value, &[NodeId] arms, bool valued) {
+    Box<ast::Expr> cases(&self, NodeId id, NodeId value, &[NodeId] arms, bool valued) {
         auto value = self.expr(self.unwrapped(value));
         ThinVec<ast::Arm> arms = arms.iter().map((auto found) ->
             self.arm(*found, valued)).collect();
-        auto span = value.span;
+        auto span = self.place_of_cases(id, value.span);
 
         return(self.made(ExprKind::Match(value, arms, MatchKind::Prefix), span));
+    }
+
+    // The place of a switch or a choose, from the word to the last } . choose auto x = value { … } has no ( ) and
+    // no word in front of the value: it starts at the value.
+    // switch 나 choose 의 자리. 낱말부터 마지막 } 까지. choose auto x = 값 { … } 은 값 앞에 낱말이 없으니 값부터다.
+    Span place_of_cases(&self, NodeId id, Span value) {
+        auto word = self.word_before(self.opening(self.last_token(id)));
+
+        return(choose(word) {
+            Some(usize first) => self.from_token(first, id),
+            None => self.up_to_end(value, id),
+        });
     }
 
     ast::Arm arm(&self, NodeId id, bool valued) {
@@ -430,7 +517,7 @@ impl<'a> Bridge<'a> {
         self.later_names(&guarded, *pattern);
         self.typed_bindings(*pattern, &mut lets);
         auto pat = self.pat(*pattern);
-        auto span = pat.span;
+        auto span = self.up_to_end(pat.span, id);
         auto guard = guard.map((auto found) ->
             {
                 // if (Ok(u32 n) = v.parse(), n > 3): Rust's if-let guard; the typed names join the arm's lets.
@@ -856,8 +943,9 @@ impl<'a> Bridge<'a> {
     // [move] |params| body  →  rustc's closure. A parameter's type, when written, goes after its name;
     // one not written is left to rustc (_), and so is what it gives back.
     // [move] [ReturnType] (params) -> body  →  [move] |params| [-> ReturnType] body
+    // first and last are the tokens of its head, from the move (or the first token) to the -> .
     Box<ast::Expr> closure(&self, bool moving, Option<NodeId> returns, &[NodeId] params,
-        NodeId body) {
+        NodeId body, usize first, usize last) {
         ThinVec<ast::Param> inputs = params.iter().map((auto found) ->
             {
                 // A type and then a pattern, as a function's parameter is: (&(i32, i32) (a, b)) -> …
@@ -907,10 +995,12 @@ impl<'a> Bridge<'a> {
             });
             body = self.made(ExprKind::Block(block, None), span);
         }
-        auto span = inputs.first().map((auto found) ->
-            found.span.to(body.span)).unwrap_or(body.span);
+        auto tokens = self.state.tokens;
+        auto head = self.span(tokens[first]).to(self.span(tokens[last - 1]));
+        auto params_place = self.span(tokens[self.opening(last - 1)]).to(self.span(tokens[last - 1]));
+        auto span = head.to(body.span);
         auto capture_clause = (moving => ast::CaptureBy::Value {
-            move_kw = span.shrink_to_lo(),
+            move_kw = self.span(tokens[first]),
         } else ast::CaptureBy::Ref);
         auto output = choose(returns) {
             Some(auto found) => self.returned(found, body.span.shrink_to_lo()),
@@ -925,8 +1015,8 @@ impl<'a> Bridge<'a> {
             movability = ast::Movability::Movable,
             fn_decl,
             body,
-            fn_decl_span = span,
-            fn_arg_span = span,
+            fn_decl_span = head,
+            fn_arg_span = params_place,
         };
 
         return(self.made(ExprKind::Closure(Box::new(made)), span));
@@ -1459,7 +1549,7 @@ impl<'a> Bridge<'a> {
     // with (…) { … } else { … }: every item a test of one if, joined by &&, in their order. The types written in
     // the patterns and declarations are checked as the block begins.
     // with 의 항목마다 if 의 검사 하나, && 로 차례대로 잇는다. 적은 타입은 블록 첫머리에서 검사한다.
-    Box<ast::Expr> with_if(&self, &[NodeId] items, NodeId body, Option<NodeId> otherwise,
+    Box<ast::Expr> with_if(&self, NodeId id, &[NodeId] items, NodeId body, Option<NodeId> otherwise,
         Option<NodeId> error) {
         require auto caught = error {
             return(self.with_caught(items, body, caught, otherwise));
@@ -1488,7 +1578,8 @@ impl<'a> Bridge<'a> {
         for((auto at, auto found) in lets.into_iter().enumerate()) {
             block.stmts.insert(at, found);
         }
-        auto span = test.span.to(block.span);
+        auto word = self.word_before(self.opening(self.last_token(body)));
+        auto span = word.map_or(test.span.to(block.span), (usize first) -> self.from_token(first, id));
         auto otherwise = otherwise.map((auto found) -> self.else_expr(found));
 
         return(self.made(ExprKind::If(test, block, otherwise), span));
@@ -2004,9 +2095,7 @@ impl<'a> Bridge<'a> {
             Node::PatternSlice { &auto items } => {
                 ThinVec<ast::Pat> items = items.iter().map((auto item) ->
                     *self.pat(*item)).collect();
-                auto span = items.first().map((auto item) ->
-                    item.span.to(items.last().map((auto last) -> last.span).unwrap_or(item.span))).unwrap_or(self.nowhere());
-                yield (PatKind::Slice(items), span);
+                yield (PatKind::Slice(items), self.bracketed(id));
             }
             Node::PatternTuple { &auto path, &auto items } => {
                 ThinVec<ast::Pat> items = items.iter().map((auto item) ->
@@ -2016,15 +2105,13 @@ impl<'a> Bridge<'a> {
                         mut auto segments = ThinVec::new();
                         auto span = self.path(*found, &mut segments);
                         yield (PatKind::TupleStruct(None,
-                            ast::Path { span, segments }, items), span);
+                            ast::Path { span, segments }, items), self.up_to_end(span, id));
                     }
                     None => {
-                        // From the first item to the last, not the first alone.
-                        // 첫 항목만이 아니라 첫 항목부터 마지막 항목까지.
-                        auto span = choose((items.first(), items.last())) {
-                            (Some(&auto first), Some(&auto last)) => first.span.to(last.span),
-                            _ => self.nowhere(),
-                        };
+                        // void has no ( ) of its own.
+                        // void 에는 제 ( ) 가 없다.
+                        usize last = self.last_token(id);
+                        auto span = (self.text(self.state.tokens[last]) == "void" => self.from_token(last, id) else self.bracketed(id));
                         yield (PatKind::Tuple(items), span);
                     }
                 }
@@ -2055,7 +2142,7 @@ impl<'a> Bridge<'a> {
                         });
                     }).collect();
                 auto rest = (*rest => PatFieldsRest::Rest(span) else PatFieldsRest::None);
-                yield (PatKind::Struct(None, ast::Path { span, segments }, fields, rest), span);
+                yield (PatKind::Struct(None, ast::Path { span, segments }, fields, rest), self.up_to_end(span, id));
             }
             Node::PatternReference { &auto mutable, &auto inner } => {
                 auto inner = self.pat(*inner);
@@ -2066,7 +2153,7 @@ impl<'a> Bridge<'a> {
             Node::PatternOr { &auto items } => {
                 ThinVec<ast::Pat> items = items.iter().map((auto item) ->
                     *self.pat(*item)).collect();
-                auto span = items.first().map((auto item) -> item.span).unwrap_or(self.nowhere());
+                auto span = items.first().map((auto item) -> self.up_to_end(item.span, id)).unwrap_or(self.nowhere());
                 yield (PatKind::Or(items), span);
             }
             _ => self.psess.dcx().fatal("this is not a pattern"),
@@ -2472,8 +2559,9 @@ impl<'a> Bridge<'a> {
                     (self.text(*name) == "::") => PathSegment::path_root(self.span(*name)) else PathSegment::from_ident(self.ident(*name))).collect();
                 auto first = names.first().map((auto name) ->
                     self.span(*name)).unwrap_or(self.nowhere());
-                auto last = names.last().map((auto name) -> self.span(*name)).unwrap_or(first);
+                mut auto last = names.last().map((auto name) -> self.span(*name)).unwrap_or(first);
                 if(arguments.is_empty() == false) {
+                    last = self.angled(names[names.len() - 1].end, id);
                     auto generic = self.generic_args(arguments, last);
                     require auto segment = segments.last_mut() {
                         segment.args = Some(generic);
@@ -2796,8 +2884,7 @@ impl<'a> Bridge<'a> {
             (Node::Array { &auto items }, Some(Node::TypeArray { &auto element, .. })) => {
                 ThinVec<Box<ast::Expr>> items = items.iter().map((auto item) ->
                     self.typed(*item, Some(*element))).collect();
-                auto span = items.first().map((auto item) -> item.span).unwrap_or(self.nowhere());
-                return(self.made(ExprKind::Array(items), span));
+                return(self.made(ExprKind::Array(items), self.bracketed(value)));
             }
             _ => {}
         }
@@ -2839,7 +2926,8 @@ impl<'a> Bridge<'a> {
             Some(Node::TypePath { &auto names, .. }) => {
                 ThinVec<PathSegment> segments = names.iter().map((auto name) ->
                     PathSegment::from_ident(self.ident(*name))).collect();
-                yield self.struct_value(ast::Path { span, segments }, items, span);
+                auto written = self.span(names[0]).to(self.span(names[names.len() - 1]));
+                yield self.struct_value(ast::Path { span = written, segments }, items, span);
             }
             _ => self.psess.dcx().span_fatal(span,
                 say("{ name = value } 목록은 구조체 타입을 아는 자리에만 씁니다",
@@ -2933,8 +3021,7 @@ impl<'a> Bridge<'a> {
     // A rough place for a node, for an error or a span: the place of its first token we can find.
     Span place_of(&self, NodeId id) {
         return(choose(&self.state.nodes[id]) {
-            Node::Braced { &auto items } => items.first().map((auto item) ->
-                self.place_of(*item)).unwrap_or(self.nowhere()),
+            Node::Braced { .. } => self.bracketed(id),
             Node::Named { &auto name, .. } => self.span(*name),
             _ => self.expr(id).span,
         });
@@ -3598,18 +3685,40 @@ impl<'a> Bridge<'a> {
             _ => StmtKind::Semi(self.expr(id)),
         };
         auto span = choose(&kind) {
-            StmtKind::Let(&auto local) => local.span,
+            StmtKind::Let(&auto local) => self.up_to_semicolon(local.span, id),
             StmtKind::Item(&auto found) => found.span,
-            StmtKind::Expr(&auto found) |
-                StmtKind::Semi(&auto found) => found.span,
+            StmtKind::Expr(&auto found) => found.span,
+            StmtKind::Semi(&auto found) => self.up_to_semicolon(found.span, id),
             _ => self.nowhere(),
         };
 
         return(ast::Stmt { id = DUMMY_NODE_ID, kind, span });
     }
 
-    // A block of ours: its statements. A body that is one statement and no block is made a block.
+    // The place of a statement with the ; after it: rustc takes the ; for what stands between the value and the end
+    // of the statement.
+    // 뒤의 ; 까지 넣은 문장의 자리. rustc 는 값의 끝과 문장의 끝 사이에 있는 것을 ; 로 본다.
+    Span up_to_semicolon(&self, Span found, NodeId id) {
+        auto next = self.state.tokens.get(self.last_token(id) + 1);
+
+        return(choose(next) {
+            Some(&Token token) if self.text(*token) == ";" => found.to(self.span(*token)),
+            _ => found,
+        });
+    }
+
+    // A block of ours: its statements, from its { to its } .
+    // 블록: { 부터 } 까지의 문장들.
     Box<ast::Block> block(&self, NodeId id) {
+        mut auto block = self.block_inside(id);
+
+        if(self.state.nodes[id] is Node::Block { .. }) { block.span = self.bracketed(id); }
+
+        return(block);
+    }
+
+    // The statements of a block, with no braces looked for. A body that is one statement and no block is made a block.
+    Box<ast::Block> block_inside(&self, NodeId id) {
         ThinVec<ast::Stmt> stmts = choose(&self.state.nodes[id]) {
             Node::Block { &auto statements } => statements.iter().flat_map((auto found) ->
                 self.stmts(*found)).collect(),
@@ -4049,23 +4158,23 @@ impl<'a> Bridge<'a> {
             // The ( ) of (c => a else b) belong to that form in crust. Rust needs none, so rustc gets
             // the if alone.
             // (c => a else b) 의 ( ) 는 crust 의 그 형태에 딸린 것이다. Rust 는 필요 없으니 if 만 넘긴다.
-            Node::Group {
-                &auto inner
-            } if (self.state.nodes[*inner] is Node::Choice { .. }) => self.expr(*inner),
+            Node::Group { &auto inner } if (self.state.nodes[*inner] is Node::Choice { .. }) => {
+                mut auto found = self.expr(*inner);
+                found.span = self.bracketed(id);
+                yield found;
+            }
             Node::Group { &auto inner } => {
                 auto inner = self.expr(*inner);
-                auto span = inner.span;
-                yield self.made(ExprKind::Paren(inner), span);
+                yield self.made(ExprKind::Paren(inner), self.bracketed(id));
             }
             Node::Array { &auto items } => {
                 auto items = self.all(items);
-                auto span = items.first().map((auto item) -> item.span).unwrap_or(self.nowhere());
-                yield self.made(ExprKind::Array(items), span);
+                yield self.made(ExprKind::Array(items), self.bracketed(id));
             }
             // {value, count} is Rust's [value; count].
             Node::Repeat { &auto value, &auto count } => {
                 auto item = self.expr(*value);
-                auto span = item.span;
+                auto span = self.bracketed(id);
                 auto count = self.expr(*count);
                 yield self.made(ExprKind::Repeat(item,
                     AnonConst { id = DUMMY_NODE_ID, value = count }), span);
@@ -4074,7 +4183,7 @@ impl<'a> Bridge<'a> {
             // that type, as type ascription does (rustc's ExprKind::Type).
             Node::Compound { &auto declared, &auto value } => {
                 auto filled = self.typed(*value, Some(*declared));
-                auto span = filled.span;
+                auto span = self.from_token(self.opening(self.opening(self.last_token(id)) - 1), id);
                 yield self.made(ExprKind::Type(filled, self.ty(*declared)), span);
             }
             Node::Prefix { &auto operator, &auto operand } => self.prefix(*operator, *operand),
@@ -4098,12 +4207,13 @@ impl<'a> Bridge<'a> {
             Node::Binary {
                 &auto operator, &auto left, &auto right
             } => self.binary(*operator, *left, *right),
-            Node::Call { &auto callee, &auto arguments } => self.call(*callee, arguments),
+            Node::Call { &auto callee, &auto arguments } => self.call(id, *callee, arguments),
             Node::Index { &auto object, &auto index } => {
                 auto object = self.expr(*object);
                 auto index = self.expr(*index);
-                auto span = object.span.to(index.span);
-                yield self.made(ExprKind::Index(object, index, span), span);
+                auto brackets = self.bracketed(id);
+                auto span = object.span.to(brackets);
+                yield self.made(ExprKind::Index(object, index, brackets), span);
             }
             Node::Field { &auto object, &auto name } => {
                 mut auto object = self.expr(*object);
@@ -4138,8 +4248,9 @@ impl<'a> Bridge<'a> {
             }
             Node::If { &auto condition, &auto then, &auto otherwise } => {
                 auto test = self.condition(*condition);
+                auto word = self.word_before(self.opening(self.last_token(*then)));
                 auto then = self.block(*then);
-                auto span = test.span.to(then.span);
+                auto span = word.map_or(test.span.to(then.span), (usize first) -> self.from_token(first, id));
                 auto otherwise = otherwise.map((auto found) ->
                     choose(&self.state.nodes[found]) {
                         Node::If { .. } => self.expr(found),
@@ -4196,7 +4307,7 @@ impl<'a> Bridge<'a> {
             // Rust 의 if 그대로라, 검사에 쓰인 임시값은 else 전에 놓인다(Rust 2024).
             Node::WithIf {
                 &auto items, &auto body, &auto otherwise, &auto error
-            } => { yield self.with_if(items, *body, *otherwise, *error); }
+            } => { yield self.with_if(id, items, *body, *otherwise, *error); }
             // with(…) { … } and if(declaration; condition): a block, its lets first, and then the body.
             Node::Scoped { &auto declarations, &auto body } => {
                 mut ThinVec<ast::Stmt> stmts = declarations.iter().map((auto found) ->
@@ -4214,8 +4325,7 @@ impl<'a> Bridge<'a> {
             }
             Node::Tuple { &auto items } => {
                 auto items = self.all(items);
-                auto span = items.first().map((auto item) -> item.span).unwrap_or(self.nowhere());
-                yield self.made(ExprKind::Tup(items), span);
+                yield self.made(ExprKind::Tup(items), self.bracketed(id));
             }
             Node::Generic { .. } => {
                 mut auto segments = ThinVec::new();
@@ -4223,7 +4333,7 @@ impl<'a> Bridge<'a> {
                 yield self.made(ExprKind::Path(None, ast::Path { span, segments }), span);
             }
             Node::Jump { &auto keyword, &auto value } => {
-                auto span = self.span(*keyword);
+                auto span = self.up_to_end(self.span(*keyword), id);
                 auto kind = choose(self.text(*keyword)) {
                     "return" => ExprKind::Ret(value.map((auto found) ->
                         self.expr(self.unwrapped(found)))),
@@ -4270,8 +4380,8 @@ impl<'a> Bridge<'a> {
             }
             Node::Verbatim { .. } => self.verbatim_expr(id),
             Node::Closure {
-                &auto moving, &auto returns, &auto params, &auto body, ..
-            } => self.closure(*moving, *returns, params, *body),
+                &auto moving, &auto returns, &auto params, &auto body, &auto first, &auto last
+            } => self.closure(*moving, *returns, params, *body, *first, *last),
             // loop { … }
             Node::Loop { &auto keyword, &auto body } => {
                 (auto block, auto label) = self.looped(() -> self.block(*body));
@@ -4340,20 +4450,20 @@ impl<'a> Bridge<'a> {
             // goto done;  →  break 'done;
             // goto done(value);  →  break 'done value;
             Node::Goto { &auto keyword, &auto label, &auto value } => {
-                auto span = self.span(*keyword).to(self.span(*label));
+                auto span = self.up_to_end(self.span(*keyword), id);
                 yield self.made(ExprKind::Break(Some(self.label(*label)),
                     value.map((NodeId found) -> self.expr(found))), span);
             }
             Node::MacroCall {
                 &auto first, &auto last, &auto name, &auto arguments
             } => self.macro_call(*first, *last, *name, arguments),
-            Node::Switch { &auto value, &auto arms } => self.cases(*value, arms, false),
+            Node::Switch { &auto value, &auto arms } => self.cases(id, *value, arms, false),
             // choose(()) { _ => { … } }: a value block, given to rustc as the block itself.
             // 값 블록. rustc 에는 블록 그대로 넘긴다.
             Node::Choose {
                 &auto value, &auto arms
             } if arms.len() == 1 && self.is_unit(*value) && self.lone_wild_arm(arms[0]) => self.value_block(arms[0]),
-            Node::Choose { &auto value, &auto arms } => self.cases(*value, arms, true),
+            Node::Choose { &auto value, &auto arms } => self.cases(id, *value, arms, true),
             Node::Is { &auto value, &auto pattern } => {
                 // value is pattern: match value { pattern => true, _ => false }, which is what matches! is.
                 auto value = self.expr(self.unwrapped(*value));
@@ -4385,12 +4495,12 @@ impl<'a> Bridge<'a> {
                         id = DUMMY_NODE_ID,
                         is_placeholder = false,
                     }]);
-                yield self.made(ExprKind::Match(value, arms, MatchKind::Prefix), span);
+                yield self.made(ExprKind::Match(value, arms, MatchKind::Prefix), self.up_to_end(span, id));
             }
             Node::StructValue { &auto path, &auto fields } => {
                 mut auto segments = ThinVec::new();
                 auto span = self.path(*path, &mut segments);
-                yield self.struct_value(ast::Path { span, segments }, fields, span);
+                yield self.struct_value(ast::Path { span, segments }, fields, self.up_to_end(span, id));
             }
             Node::OpenRange { &auto from, &auto operator, &auto to } => {
                 auto limits = (self.text(*operator) ==
@@ -4405,7 +4515,7 @@ impl<'a> Bridge<'a> {
             Node::Cast { &auto value, &auto target } => {
                 auto value = self.expr(*value);
                 auto target = self.ty(*target);
-                auto span = value.span.to(target.span);
+                auto span = self.up_to_end(value.span, id);
                 yield self.made(ExprKind::Cast(value, target), span);
             }
             Node::Invalid { &auto token } => {
@@ -4782,18 +4892,18 @@ impl<'a> Bridge<'a> {
     }
 
     // callee(arguments). When the callee is object.name, that is a method call in rustc's tree.
-    Box<ast::Expr> call(&self, NodeId callee, &[NodeId] arguments) {
+    Box<ast::Expr> call(&self, NodeId id, NodeId callee, &[NodeId] arguments) {
         auto args = self.all(arguments);
 
         switch(&self.state.nodes[callee]) {
             Node::Field { &auto object, &auto name } => {
                 auto receiver = self.expr(*object);
-                auto span = receiver.span.to(self.span(*name));
+                auto span = self.up_to_end(receiver.span, id);
                 auto call = MethodCall {
                     seg = PathSegment::from_ident(self.ident(*name)),
                     receiver,
                     args,
-                    span = self.span(*name),
+                    span = self.up_to_end(self.span(*name), id),
                 };
                 return(self.made(ExprKind::MethodCall(Box::new(call)), span));
             }
@@ -4805,15 +4915,15 @@ impl<'a> Bridge<'a> {
                 switch(&self.state.nodes[*inner]) {
                     Node::Field { &auto object, &auto name } => {
                         auto receiver = self.expr(*object);
-                        auto span = receiver.span.to(self.span(*name));
+                        auto span = self.up_to_end(receiver.span, id);
                         mut auto seg = PathSegment::from_ident(self.ident(*name));
                         seg.args =
-                            Some(self.generic_args(arguments, self.span(*name)));
+                            Some(self.generic_args(arguments, self.angled(name.end, callee)));
                         auto call = MethodCall {
                             seg,
                             receiver,
                             args,
-                            span = self.span(*name),
+                            span = self.up_to_end(self.span(*name), id),
                         };
                         return(self.made(ExprKind::MethodCall(Box::new(call)), span));
                     }
@@ -4824,7 +4934,7 @@ impl<'a> Bridge<'a> {
         }
 
         auto target = self.expr(callee);
-        auto span = target.span;
+        auto span = self.up_to_end(target.span, id);
         return(self.made(ExprKind::Call(target, args), span));
     }
 
@@ -4849,11 +4959,11 @@ impl<'a> Bridge<'a> {
             // name::<T>: the generic arguments go on the last segment so far.
             Node::Generic { &auto object, &auto arguments } => {
                 auto span = self.path(*object, segments);
-                auto args = self.generic_args(arguments, span);
+                auto args = self.generic_args(arguments, self.angled(self.state.ends[*object], id));
                 require auto segment = segments.last_mut() {
                     segment.args = Some(args);
                 }
-                yield span;
+                yield self.up_to_end(span, id);
             }
             _ => self.psess.dcx().fatal("a path can only start with a name yet"),
         });
@@ -5142,7 +5252,7 @@ Result<rustc_parse::CrsFragment, ErrorGuaranteed> read_fragment(&ParseSess psess
         rustc_parse::CrsKind::Expr => rustc_parse::CrsFragment::Expr(bridge.expr(id)),
         rustc_parse::CrsKind::Ty => rustc_parse::CrsFragment::Ty(bridge.ty(id)),
         rustc_parse::CrsKind::Pat => rustc_parse::CrsFragment::Pat(bridge.pat(id)),
-        rustc_parse::CrsKind::Stmts => rustc_parse::CrsFragment::Stmts(bridge.block(id).stmts.into_iter().collect()),
+        rustc_parse::CrsKind::Stmts => rustc_parse::CrsFragment::Stmts(bridge.block_inside(id).stmts.into_iter().collect()),
         rustc_parse::CrsKind::Items => rustc_parse::CrsFragment::Items(bridge.fragment_items(id)?),
     }));
 }

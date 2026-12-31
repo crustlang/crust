@@ -58,6 +58,10 @@ pub struct Parser<'a> {
     // 파서가 들어가 있는 gen 블록의 수. 거기서 emit 값; 은 다음 항목을 내놓는다(Rust 의 yield).
     pub usize           gens;
     pub Vec<Node>       nodes;
+    // Where each node ends, one number for each of nodes: the place right after its last token (the ) of a call, the
+    // } of a block). Problem and Token count the same way, in bytes of the source.
+    // 노드마다 끝나는 자리. nodes 와 짝을 이룬다: 마지막 토큰(호출의 ), 블록의 }) 바로 뒤. 소스의 바이트로 센다.
+    pub Vec<usize>      ends;
     pub Vec<Problem>    problems;
 }
 
@@ -117,7 +121,7 @@ const Infix INFIX[35] = [
 // A parser at the first token, with nothing made yet.
 // 첫 토큰에 서 있고 아직 아무것도 만들지 않은 파서.
 pub Parser<'a> start<'a>(&'a str source, &'a [Token] tokens) {
-    return(Parser { source, tokens, at = 0, half = false, openHalf = false, noStruct = false, bare = false, arms = 0, gens = 0, nodes = Vec::new(), problems = Vec::new() });
+    return(Parser { source, tokens, at = 0, half = false, openHalf = false, noStruct = false, bare = false, arms = 0, gens = 0, nodes = Vec::new(), ends = Vec::new(), problems = Vec::new() });
 }
 
 // The text of a token: its bytes in the source.
@@ -163,12 +167,35 @@ pub bool isAt(&Parser parser, &str text) {
     return(textAt(parser) == text);
 }
 
-// Puts a node into the list and hands back its index.
-// 노드를 목록에 넣고 그 인덱스를 돌려준다.
+// Puts a node into the list and hands back its index. The parser has just read the last token of the node, so the
+// place it has come to is written down as the node's end.
+// 노드를 목록에 넣고 그 인덱스를 돌려준다. 파서는 노드의 마지막 토큰을 막 읽었으니, 지금까지 온 자리를 노드의 끝으로 적는다.
 pub NodeId add(&mut Parser parser, Node node) {
+    usize end = readTo(parser);
+
     parser.nodes.push(node);
+    parser.ends.push(end);
 
     return(parser.nodes.len() - 1);
+}
+
+// The place right after what the parser has read: the end of the last token, or the middle of a >> whose first half
+// has closed a < .
+// 파서가 읽은 것의 바로 뒤: 마지막 토큰의 끝. 앞쪽 반이 < 를 닫은 >> 라면 그 가운데.
+usize readTo(&Parser parser) {
+    return(choose(parser.at) {
+        _ if parser.half && parser.at < parser.tokens.len() => parser.tokens[parser.at].start + 1,
+        0 => 0,
+        usize at => parser.tokens[at.min(parser.tokens.len()) - 1].end,
+    });
+}
+
+// Lets go of the nodes and the problems made since there were this many: the parser read ahead and goes back.
+// 노드와 문제가 이만큼이던 때 뒤로 만든 것을 버린다. 앞을 읽어 본 파서가 되돌아갈 때 쓴다.
+void forget(&mut Parser parser, usize nodes, usize problems) {
+    parser.nodes.truncate(nodes);
+    parser.ends.truncate(nodes);
+    parser.problems.truncate(problems);
 }
 
 // Writes a syntax error down, at the token the parser is at (at the last token when it is at the end).
@@ -1144,8 +1171,7 @@ Option<NodeId> tryUnpack(&mut Parser parser) {
         found = Some(add(parser, Node::Unpack { pattern = shape, value }));
     } else {
         parser.at = at;
-        parser.nodes.truncate(nodes);
-        parser.problems.truncate(problems);
+        forget(parser, nodes, problems);
     }
 
     return(found);
@@ -3085,8 +3111,7 @@ Option<NodeId> macroArguments(&mut Parser parser, usize first, Token name) {
         found = Some(add(parser, Node::MacroCall { first, last, name, arguments }));
     } else {
         parser.at = at;
-        parser.nodes.truncate(nodes);
-        parser.problems.truncate(problems);
+        forget(parser, nodes, problems);
     }
 
     parser.noStruct = outer;
@@ -3577,12 +3602,12 @@ NodeId group(&mut Parser parser) {
                 }
             }
 
+            expect(parser, ")");
             found = add(parser, Node::Tuple { items });
         } else {
+            expect(parser, ")");
             found = add(parser, Node::Group { inner });
         }
-
-        expect(parser, ")");
     }
 
     parser.noStruct = outer;
@@ -3606,8 +3631,7 @@ bool isTypeThenShape(&mut Parser parser) {
         typeNode(parser);
         found = parser.problems.len() == problems && isKindAt(parser, Kind::Identifier) && (nextText(parser) in ["{", "(", "::"]);
 
-        parser.nodes.truncate(nodes);
-        parser.problems.truncate(problems);
+        forget(parser, nodes, problems);
         parser.half = half;
         parser.openHalf = openHalf;
         parser.at = at;
@@ -3677,8 +3701,7 @@ bool isRepeatAt(&mut Parser parser) {
             found = parser.at == close && parser.problems.len() == problems;
         }
 
-        parser.nodes.truncate(nodes);
-        parser.problems.truncate(problems);
+        forget(parser, nodes, problems);
         parser.noStruct = outer;
         parser.half = half;
         parser.openHalf = openHalf;

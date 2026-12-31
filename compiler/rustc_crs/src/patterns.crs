@@ -409,9 +409,11 @@ Option<NodeId> referenceToAuto(&mut Parser parser) {
     }
 
     if(isAt(parser, "auto")) {
-        mut NodeId ty = add(parser, Node::TypeInfer { token = parser.tokens[parser.at] });
+        Token word = parser.tokens[parser.at];
 
         parser.at++;
+
+        mut NodeId ty = add(parser, Node::TypeInfer { token = word });
 
         for((Token ampersand, Option<Token> lifetime, bool mutable) in marks.into_iter().rev()) {
             ty = add(parser, Node::TypeReference { ampersand, lifetime, mutable, inner = ty });
@@ -501,11 +503,12 @@ NodeId literal(&mut Parser parser) {
 NodeId pathShape(&mut Parser parser) {
     usize start = parser.at;
     Token first = parser.tokens[parser.at];
+
+    parser.at++;
+
     mut NodeId path = add(parser, Node::Leaf { token = first });
     mut bool long = false;
     NodeId found;
-
-    parser.at++;
 
     while(isAt(parser, "::")) {
         parser.at++;
