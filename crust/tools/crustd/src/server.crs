@@ -6,6 +6,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use crate::Event;
+use crate::answers::Asker;
 use crate::json::{Bool, Json, List, Null, Number, number, object, text};
 use crate::state::{Open, Project};
 use crate::text::{Place, Text, Units, pathOf, placeOf, rangeJson};
@@ -130,6 +131,7 @@ impl Server {
     // The answer to a request. None when we do not know the method.
     Option<Json> asked(&mut self, &str method, &Json params) {
         PathBuf file = pathOf(params.at("textDocument.uri").text()).map((PathBuf path) -> project::tidy(&path)).unwrap_or_default();
+        Place place = placeOf(params.get("position"));
 
         return(choose(method) {
             "initialize" => Some(self.greet(params)),
@@ -139,9 +141,19 @@ impl Server {
                 yield Some(Null);
             }
             "textDocument/formatting" => Some(self.formatted(&file)),
+            "textDocument/definition" => Some(self.asker().definition(&file, place)),
+            "textDocument/hover" => Some(self.asker().hover(&file, place)),
+            "textDocument/references" => Some(self.asker().references(&file, place, params.at("context.includeDeclaration").isTrue())),
+            "textDocument/documentHighlight" => Some(self.asker().highlights(&file, place)),
+            "textDocument/documentSymbol" => Some(self.asker().outline(&file)),
+            "workspace/symbol" => Some(self.asker().named(params.get("query").text())),
             "textDocument/codeAction" => Some(self.fixes(&file, params)),
             _ => None,
         });
+    }
+
+    Asker<'_> asker(&self) {
+        return(Asker { projects = &self.projects, open = &self.open, units = self.units });
     }
 
     Json greet(&mut self, &Json params) {
@@ -160,6 +172,12 @@ impl Server {
             ("positionEncoding", text(bytes => "utf-8" else "utf-16")),
             ("textDocumentSync", syncing),
             ("documentFormattingProvider", Bool(true)),
+            ("definitionProvider", Bool(true)),
+            ("hoverProvider", Bool(true)),
+            ("referencesProvider", Bool(true)),
+            ("documentHighlightProvider", Bool(true)),
+            ("documentSymbolProvider", Bool(true)),
+            ("workspaceSymbolProvider", Bool(true)),
             ("codeActionProvider", object([("codeActionKinds", List(Vec::from([text("quickfix")])))])),
         ]);
         Json about = object([("name", text("crustd")), ("version", text(env!("CARGO_PKG_VERSION")))]);

@@ -60,6 +60,40 @@ vim.api.nvim_buf_set_lines(0, 2, 3, false, { '  return(n * 2);' })
 vim.lsp.buf.format({ async = false })
 check('the file is laid out', vim.fn.getline(3) == '    return(n * 2);', vim.fn.getline(3))
 
+-- Names. The answers come from the table of a check, so wait until the variable is known.
+local function ask(method, line, column)
+    vim.api.nvim_win_set_cursor(0, { line, column })
+    local params = vim.lsp.util.make_position_params(0, 'utf-8')
+    params.context = { includeDeclaration = true }
+    local answers = vim.lsp.buf_request_sync(0, method, params, 3000) or {}
+    local _, one = next(answers)
+    return one and one.result
+end
+
+-- The layout may have put the two statements on lines of their own: the places are looked up.
+local function placeOf(letters)
+    local line = vim.fn.search('\\V' .. letters, 'nw')
+    return line, vim.fn.getline(line):find(letters, 1, true) - 1
+end
+
+local line, call = placeOf('twice(2)')
+for _ = 1, 50 do
+    if type(ask('textDocument/definition', line, call)) == 'table' then break end
+    vim.wait(100)
+end
+vim.api.nvim_win_set_cursor(0, { line, call })
+vim.lsp.buf.definition()
+check('go to definition', vim.wait(3000, function() return vim.api.nvim_win_get_cursor(0)[1] == 2 end), vim.api.nvim_win_get_cursor(0))
+local shown = ask('textDocument/hover', line, call)
+check('hover shows the signature and the words above', shown and shown.contents.value:find('i32 twice(i32 n)', 1, true)
+    and shown.contents.value:find('두 배', 1, true), shown)
+-- The layout has moved the declaration to a line that only the next check knows.
+vim.wait(1000)
+local uses = ask('textDocument/references', placeOf('이름} '))
+check('uses of a Korean name', uses and #uses == 2, uses)
+local outline = ask('textDocument/documentSymbol', 1, 0)
+check('the outline', outline and #outline == 2 and outline[2].name == 'main', outline)
+
 -- MORE --
 
 vim.cmd('silent write')

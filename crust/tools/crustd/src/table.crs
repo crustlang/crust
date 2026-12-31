@@ -1,0 +1,170 @@
+// The table the driver wrote down for a crate: every name in it and what it means (driver/table.crs has the format).
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+typedef usize FileNumber;
+typedef usize DefNumber;
+
+// Something with a name: a function, a type, a variable, …
+pub struct Def {
+    // None when nobody knows the place.
+    pub Option<FileNumber> file;
+    pub usize line;
+    // Columns count bytes.
+    pub usize from;
+    pub usize to;
+    pub String kind;
+    pub String name;
+    // What a hover shows, in Markdown.
+    pub String about;
+}
+
+// A place where the name of a Def is written.
+pub struct Use {
+    pub usize line;
+    pub usize from;
+    pub usize to;
+    pub DefNumber def;
+}
+
+// An item of the crate from its first line to its last one.
+pub struct Item {
+    pub DefNumber def;
+    pub FileNumber file;
+    pub usize firstLine;
+    pub usize firstColumn;
+    pub usize lastLine;
+    pub usize lastColumn;
+    pub Option<DefNumber> parent;
+}
+
+pub struct Table {
+    pub Vec<PathBuf> files;
+    pub Vec<Def> defs;
+    // By file, and in the order of the text.
+    HashMap<FileNumber, Vec<Use>> uses;
+    pub Vec<Item> items;
+}
+
+impl Table {
+    pub Option<Table> read(&Path path) {
+        String text = std::fs::read_to_string(path).ok()?;
+        mut Table table = Table { files = Vec::new(), defs = Vec::new(), uses = HashMap::new(), items = Vec::new() };
+        mut auto lines = text.lines();
+
+        if(lines.next()? != "crustd 1") { return(None); }
+
+        // A use or an item with no known place is left out. The files and the defs go by number: all have to be there.
+        for(&str line in lines) {
+            if(table.take(line).is_none() && line.starts_with(['F', 'D'])) { return(None); }
+        }
+
+        for(&mut Vec<Use> list in table.uses.values_mut()) { list.sort_by_key((&Use one) -> (one.line, one.from)); }
+
+        return(Some(table));
+    }
+
+    Option<()> take(&mut self, &str line) {
+        (&str kind, &str rest) = line.split_once('\t')?;
+        Vec<&str> parts = rest.split('\t').collect();
+        auto number = (usize at) -> parts.get(at)?.parse::<usize>().ok();
+
+        switch(kind) {
+            "F" => { self.files.push(PathBuf::from(rest)); }
+            "D" => {
+                self.defs.push(Def {
+                    file = number(0),
+                    line = number(1)?,
+                    from = number(2)?,
+                    to = number(3)?,
+                    kind = parts.get(4)?.to_string(),
+                    name = parts.get(5)?.to_string(),
+                    about = decoded(parts.get(6)?),
+                });
+            }
+            "R" => {
+                Use one = Use { line = number(1)?, from = number(2)?, to = number(3)?, def = number(4)? };
+
+                self.uses.entry(number(0)?).or_default().push(one);
+            }
+            "S" => {
+                self.items.push(Item {
+                    def = number(0)?,
+                    file = number(1)?,
+                    firstLine = number(2)?,
+                    firstColumn = number(3)?,
+                    lastLine = number(4)?,
+                    lastColumn = number(5)?,
+                    parent = number(6),
+                });
+            }
+            _ => {}
+        }
+
+        return(Some(()));
+    }
+
+    pub Option<FileNumber> fileNumber(&self, &Path file) {
+        return(self.files.iter().position((&PathBuf one) -> one == file));
+    }
+
+    // Whether the crate is built from this file. (The files of other crates are in the table too, but have no uses.)
+    pub bool has(&self, &Path file) {
+        return(self.fileNumber(file).is_some_and((FileNumber number) -> self.uses.contains_key(&number)));
+    }
+
+    pub &[Use] usesIn(&self, FileNumber file) {
+        return(self.uses.get(&file).map((&Vec<Use> list) -> list.as_slice()).unwrap_or(&[]));
+    }
+
+    // Every file of the crate with its uses.
+    pub impl Iterator<Item = (&PathBuf, &Vec<Use>)> allUses(&self) {
+        return(self.uses.iter().map(((&FileNumber file, &Vec<Use> list)) -> (&self.files[*file], list)));
+    }
+
+    // What is written at this place. A cursor right behind a name still means that name.
+    pub Option<&Def> at(&self, FileNumber file, usize line, usize column) {
+        &[Use] uses = self.usesIn(file);
+        usize first = uses.partition_point((&Use one) -> one.line < line);
+
+        return(uses[first..].iter()
+            .take_while((&&Use one) -> one.line == line)
+            .find((&&Use one) -> column >= one.from && column <= one.to)
+            .and_then((&Use one) -> self.defs.get(one.def)));
+    }
+
+    // The same for a line that was typed in since: the word is looked for in the lines above, the nearest one first,
+    // then below.
+    pub Option<&Def> near(&self, FileNumber file, usize line, &str word) {
+        auto named = (&Use one) -> self.defs.get(one.def).filter((&&Def def) -> def.name == word);
+        &[Use] uses = self.usesIn(file);
+        usize first = uses.partition_point((&Use one) -> one.line < line);
+
+        return(uses[..first].iter().rev().find_map(named).or_else(() -> uses[first..].iter().find_map(named)));
+    }
+
+    // Where a thing stands: two tables speak of the same thing when this is the same.
+    pub Option<(&PathBuf, usize, usize)> placeOf(&self, &Def def) {
+        return(Some((self.files.get(def.file?)?, def.line, def.from)));
+    }
+}
+
+String decoded(&str text) {
+    mut String out = String::with_capacity(text.len());
+    mut auto letters = text.chars();
+
+    while(Some(char letter) = letters.next()) {
+        if(letter == '\\') {
+            switch(letters.next()) {
+                Some('n') => { out.push('\n'); }
+                Some('t') => { out.push('\t'); }
+                Some(char other) => { out.push(other); }
+                None => {}
+            }
+        } else {
+            out.push(letter);
+        }
+    }
+
+    return(out);
+}

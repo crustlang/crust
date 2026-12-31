@@ -1,0 +1,257 @@
+// The answers about names: where one was made, what it is, where it is used, and what a file has in it. They come
+// from the tables of the last check, with the lines moved to where they are now.
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use crate::json::{Json, List, Null, number, object, text};
+use crate::shift::Shift;
+use crate::state::{Known, OpenFiles, Project};
+use crate::table::{Def, Item, Table, Use};
+use crate::text::{Place, Text, Units, rangeJson, uriOf};
+
+pub struct Asker<'a> {
+    pub &'a [Project] projects;
+    pub &'a OpenFiles open;
+    pub Units units;
+}
+
+// A thing, with the table it was found in.
+struct Found<'a> {
+    &'a Known known;
+    &'a Def def;
+}
+
+impl<'a> Asker<'a> {
+    // ---- finding ----
+
+    impl Iterator<Item = &'a Known> tables(&self) {
+        return(self.projects.iter().flat_map((&'a Project one) -> one.tables.values()));
+    }
+
+    // The thing whose name stands at this place. With `sure`, only when the line is as it was at the last check.
+    Option<Found<'a>> find(&self, &Path file, Place place, bool sure) {
+        &Text now = &self.open.get(file)?.text;
+        usize byte = now.byte(place, self.units);
+        usize column = byte - now.start(place.line);
+
+        return(self.tables().find_map((&'a Known known) -> {
+            usize number = known.table.fileNumber(file)?;
+            &'a Table table = &known.table;
+            Option<usize> line = choose(known.shiftOf(file, self.open)) {
+                Some(Shift shift) => shift.toOld(place.line),
+                None => Some(place.line),
+            };
+            Option<&'a Def> def = choose(line) {
+                Some(usize old) => table.at(number, old, column),
+                None if !sure => table.near(number, place.line, wordAt(now.line(place.line), column)?),
+                None => None,
+            };
+
+            return(Some(Found { known, def = def? }));
+        }));
+    }
+
+    // A place in the table as the editor counts it. None when its line was typed over since.
+    Option<Json> range(&self, &Known known, &Path file, usize line, usize from, usize to) {
+        Arc<Text> all = self.textOf(file);
+        usize now = choose(known.shiftOf(file, self.open)) {
+            Some(Shift shift) => shift.toNew(line)?,
+            None => line,
+        };
+        usize start = all.start(now);
+
+        return(Some(rangeJson(all.place(start + from, self.units), all.place(start + to, self.units))));
+    }
+
+    Arc<Text> textOf(&self, &Path file) {
+        return(choose(self.open.get(file)) {
+            Some(&auto open) => open.text.clone(),
+            None => Arc::new(Text::new(std::fs::read_to_string(file).unwrap_or_default())),
+        });
+    }
+
+    // ---- the answers ----
+
+    pub Json definition(&self, &Path file, Place place) {
+        return(self.find(file, place, false).and_then((auto found) -> {
+            &Def def = found.def;
+            &PathBuf target = found.known.table.files.get(def.file?)?;
+            // The end of a whole file, or of a long macro, is of no use: the start is where to go.
+            usize to = def.to.min(self.textOf(target).line(def.line).len());
+
+            return(Some(object([
+                ("uri", text(&uriOf(target))),
+                ("range", self.range(found.known, target, def.line, def.from, to)?),
+            ])));
+        }).unwrap_or(Null));
+    }
+
+    pub Json hover(&self, &Path file, Place place) {
+        return(self.find(file, place, false).map((auto found) -> {
+            return(object([("contents", object([("kind", text("markdown")), ("value", text(&found.def.about))]))]));
+        }).unwrap_or(Null));
+    }
+
+    // Every place that names the same thing, in all the crates that are known.
+    Vec<(PathBuf, Json)> uses(&self, &Path file, Place place, bool declaration) {
+        mut Vec<(PathBuf, Json)> list = Vec::new();
+
+        require Found found = self.find(file, place, true) else { return(list); }
+
+        for(&Known known in self.tables()) {
+            &Table table = &known.table;
+            Vec<bool> same = table.defs.iter().map((&Def one) -> self.isSame(&found, table, one)).collect();
+
+            for((&PathBuf path, &Vec<Use> uses) in table.allUses()) {
+                for(&Use one in uses.iter().filter((&&Use one) -> same[one.def])) {
+                    &Def def = &table.defs[one.def];
+                    bool made = table.placeOf(def) == Some((path, one.line, one.from));
+
+                    with (declaration || !made, Some(Json range) = self.range(known, path, one.line, one.from, one.to)) {
+                        list.push((path.clone(), range));
+                    }
+                }
+            }
+        }
+
+        list.sort_by_key(((&auto path, &auto range)) -> (path.clone(), range.at("start.line").number(), range.at("start.character").number()));
+        list.dedup();
+
+        return(list);
+    }
+
+    bool isSame(&self, &Found found, &Table table, &Def one) {
+        return(one.name == found.def.name && (std::ptr::eq(one, found.def)
+            || (one.file.is_some() && table.placeOf(one) == found.known.table.placeOf(found.def))));
+    }
+
+    pub Json references(&self, &Path file, Place place, bool declaration) {
+        return(List(self.uses(file, place, declaration).into_iter()
+            .map(((auto path, auto range)) -> object([("uri", text(&uriOf(&path))), ("range", range)]))
+            .collect()));
+    }
+
+    pub Json highlights(&self, &Path file, Place place) {
+        return(List(self.uses(file, place, true).into_iter()
+            .filter(((&auto path, _)) -> path == file)
+            .map(((_, auto range)) -> object([("range", range)]))
+            .collect()));
+    }
+
+    // ---- the outline ----
+
+    pub Json outline(&self, &Path file) {
+        return(choose(self.tables().find((&&Known known) -> known.table.has(file))) {
+            Some(&Known known) => List(self.symbols(known, file, None).into_iter().map(((auto symbol, _, _)) -> symbol).collect()),
+            None => Null,
+        });
+    }
+
+    // The items under this one, each with its first and last line. An item reaches at least as far as what is in it.
+    Vec<(Json, Place, Place)> symbols(&self, &Known known, &Path file, Option<usize> parent) {
+        mut Vec<(Json, Place, Place)> list = Vec::new();
+        &Table table = &known.table;
+        Option<usize> number = table.fileNumber(file);
+        // At the top: what is in no item of this same file.
+        auto under = (&Item item) -> choose(parent) {
+            Some(_) => item.parent == parent,
+            None => item.parent.is_none_or((usize above) -> table.defs[above].file != number || table.defs[above].kind == "module"),
+        };
+
+        for(&Item item in table.items.iter().filter((&&Item item) -> Some(item.file) == number && under(item))) {
+            list.extend(self.symbol(known, file, item));
+        }
+
+        list.sort_by_key(((_, &auto from, _)) -> *from);
+
+        return(list);
+    }
+
+    Option<(Json, Place, Place)> symbol(&self, &Known known, &Path file, &Item item) {
+        &Def def = &known.table.defs[item.def];
+        Arc<Text> all = self.textOf(file);
+        auto lineNow = (usize line) -> choose(known.shiftOf(file, self.open)) {
+            Some(Shift shift) => shift.toNew(line),
+            None => Some(line),
+        };
+        auto placeNow = (usize line, usize column) -> Some(all.place(all.start(lineNow(line)?) + column, self.units));
+        // A module in a file of its own is named here and stands there.
+        bool here = def.file == Some(item.file) && def.line in item.firstLine..=item.lastLine;
+        Vec<(Json, Place, Place)> inner = (def.kind == "module" && !here) => Vec::new() else self.symbols(known, file, Some(item.def));
+        Place from = placeNow(item.firstLine, item.firstColumn)?;
+        Place last = placeNow(item.lastLine, item.lastColumn)?;
+        Place to = inner.iter().map(((_, _, &auto end)) -> *end).chain([last]).max()?;
+        Json name = (here => self.range(known, file, def.line, def.from, def.to)? else rangeJson(from, last));
+        &str shown = def.name.is_empty() => "?" else def.name.as_str();
+        Json symbol = object([
+            ("name", text(shown)),
+            ("kind", number(symbolKind(&def.kind))),
+            ("range", rangeJson(from, to)),
+            ("selectionRange", name),
+            ("children", List(inner.into_iter().map(((auto one, _, _)) -> one).collect())),
+        ]);
+
+        return(Some((symbol, from, to)));
+    }
+
+    // The items of all the crates with these letters in their names.
+    pub Json named(&self, &str letters) {
+        const usize MOST = 200;
+        String wanted = letters.to_lowercase();
+        mut Vec<Json> list = Vec::new();
+
+        for(&Known known in self.tables()) {
+            &Table table = &known.table;
+
+            for(&Item item in table.items.iter()) {
+                &Def def = &table.defs[item.def];
+
+                if(list.len() < MOST && def.kind != "impl" && def.name.to_lowercase().contains(&wanted)) {
+                    list.extend(self.namedOne(known, item, def).filter((&Json one) -> !list.contains(one)));
+                }
+            }
+        }
+
+        return(List(list));
+    }
+
+    Option<Json> namedOne(&self, &Known known, &Item item, &Def def) {
+        &PathBuf file = known.table.files.get(item.file)?;
+        Json range = self.range(known, file, item.firstLine, item.firstColumn, item.firstColumn)?;
+
+        return(Some(object([
+            ("name", text(&def.name)),
+            ("kind", number(symbolKind(&def.kind))),
+            ("location", object([("uri", text(&uriOf(file))), ("range", range)])),
+        ])));
+    }
+}
+
+// The numbers the protocol has for them.
+usize symbolKind(&str kind) {
+    return(choose(kind) {
+        "module" => 2,
+        "type" => 5,
+        "method" => 6,
+        "field" => 8,
+        "enum" => 10,
+        "trait" => 11,
+        "function" | "macro" => 12,
+        "variable" => 13,
+        "constant" => 14,
+        "impl" => 3,
+        "case" => 22,
+        "struct" => 23,
+        _ => 13,
+    });
+}
+
+// The word a column of this line is in.
+pub Option<&str> wordAt(&str line, usize column) {
+    auto part = (char letter) -> letter.is_alphanumeric() || letter == '_';
+    &str before = line.get(..column)?;
+    usize from = before.rfind((char letter) -> !part(letter)).map((usize at) -> at + before[at..].chars().next().map_or(1, char::len_utf8)).unwrap_or(0);
+    usize to = column + line[column..].find((char letter) -> !part(letter)).unwrap_or(line.len() - column);
+
+    return((from < to) => Some(&line[from..to]) else None);
+}

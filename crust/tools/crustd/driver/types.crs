@@ -1,0 +1,92 @@
+// Types written the way CRust writes them: `&[T]`, `u8[2][4]`, `i32 fn(u8)`. Each name is the last step of its path.
+use rustc_hir::def_id::DefId;
+use rustc_middle::ty::{self, Ty, TyCtxt};
+
+pub String typeText<'tcx>(TyCtxt<'tcx> tcx, Ty<'tcx> ty) {
+    return(choose(ty.kind()) {
+        ty::Adt(auto def, auto args) => format!("{tcx.item_name(def.did())}{argsText(tcx, def.did(), args)}"),
+        ty::Foreign(auto id) => tcx.item_name(id).to_string(),
+        ty::Ref(_, auto inner, auto mutability) => format!("&{mutability.prefix_str()}{grouped(tcx, inner)}"),
+        ty::RawPtr(auto inner, auto mutability) => format!("*{mutability.ptr_str()} {grouped(tcx, inner)}"),
+        ty::Slice(auto inner) => format!("[{typeText(tcx, inner)}]"),
+        ty::Array(..) => arrayText(tcx, ty),
+        ty::Tuple(auto parts) => tupleText(tcx, parts.as_slice()),
+        ty::FnPtr(..) => fnText(tcx, ty, "fn"),
+        ty::FnDef(..) => fnText(tcx, ty, "fn"),
+        ty::Closure(_, auto args) => closureText(tcx, args.as_closure().sig(), args.as_closure().kind_ty().to_opt_closure_kind()),
+        ty::Never => String::from("noreturn"),
+        ty::Error(_) => String::from("?"),
+        // A trait object, an impl and the like. rustc's own words, less the paths.
+        _ => ty::print::with_no_visible_paths!(ty::print::with_forced_trimmed_paths!(ty.to_string())),
+    });
+}
+
+// & and * take what is next to them, so an array or a function behind them stands in ( ).
+String grouped<'tcx>(TyCtxt<'tcx> tcx, Ty<'tcx> ty) {
+    String text = typeText(tcx, ty);
+
+    return(ty.kind() is ty::Array(..) | ty::FnPtr(..) => format!("({text})") else text);
+}
+
+// Sizes stand in a row after the type, the outer one first: two rows of three are T[2][3].
+String arrayText<'tcx>(TyCtxt<'tcx> tcx, Ty<'tcx> ty) {
+    mut Ty<'tcx> inner = ty;
+    mut String sizes = String::new();
+
+    while(ty::Array(auto item, auto count) = inner.kind()) {
+        sizes.push_str(&choose(count.try_to_target_usize(tcx)) {
+            Some(u64 number) => format!("[{number}]"),
+            None => format!("[{count}]"),
+        });
+        inner = item;
+    }
+
+    return(format!("{typeText(tcx, inner)}{sizes}"));
+}
+
+String tupleText<'tcx>(TyCtxt<'tcx> tcx, &[Ty<'tcx>] parts) {
+    String inner = parts.iter().map((&auto part) -> typeText(tcx, *part)).collect::<Vec<String>>().join(", ");
+
+    return((parts.len() == 1) => format!("({inner},)") else format!("({inner})"));
+}
+
+String fnText<'tcx>(TyCtxt<'tcx> tcx, Ty<'tcx> ty, &str word) {
+    auto sig = ty.fn_sig(tcx).skip_binder();
+    String inputs = tupleText(tcx, sig.inputs()).trim_end_matches([',', ')']).to_string();
+
+    return(format!("{resultText(tcx, sig.output())} {word}{inputs})"));
+}
+
+// A closure as the trait it fills in: Fn(u32) -> u32. Its one input is a tuple of all of them.
+String closureText<'tcx>(TyCtxt<'tcx> tcx, ty::PolyFnSig<'tcx> sig, Option<ty::ClosureKind> kind) {
+    auto plain = sig.skip_binder();
+    String inputs = plain.inputs().iter().map((&auto input) -> choose(input.kind()) {
+        ty::Tuple(auto parts) => parts.iter().map((auto part) -> typeText(tcx, part)).collect::<Vec<String>>().join(", "),
+        _ => typeText(tcx, *input),
+    }).collect::<Vec<String>>().join(", ");
+    &str name = kind.map((auto known) -> known.as_str()).unwrap_or("Fn");
+    String output = plain.output().is_unit() => String::new() else format!(" -> {typeText(tcx, plain.output())}");
+
+    return(format!("{name}({inputs}){output}"));
+}
+
+pub String resultText<'tcx>(TyCtxt<'tcx> tcx, Ty<'tcx> ty) {
+    return(ty.is_unit() => String::from("void") else typeText(tcx, ty));
+}
+
+// What stands in < >. A type that is there by default is left out, and so is a lifetime.
+String argsText<'tcx>(TyCtxt<'tcx> tcx, DefId of, ty::GenericArgs<'tcx> args) {
+    Vec<String> shown = tcx.generics_of(of).own_args_no_defaults(tcx, args.as_slice()).iter()
+        .filter_map((&auto arg) -> choose(arg.kind()) {
+            ty::GenericArgKind::Type(auto ty) => Some(typeText(tcx, ty)),
+            ty::GenericArgKind::Const(auto value) => Some(value.to_string()),
+            _ => None,
+        })
+        .collect();
+
+    return(shown.is_empty() => String::new() else format!("<{list(&shown)}>"));
+}
+
+pub String list(&[String] parts) {
+    return(parts.join(", "));
+}

@@ -9,7 +9,11 @@
 // Without any of them it is just rustc.
 #![feature(rustc_private)]
 
+extern crate rustc_ast;
+extern crate rustc_attr_ir;
 extern crate rustc_driver;
+extern crate rustc_hir;
+extern crate rustc_hir_analysis;
 extern crate rustc_interface;
 extern crate rustc_middle;
 extern crate rustc_session;
@@ -19,7 +23,10 @@ extern crate rustc_span;
 #[path = "../src/json.crs"]
 #[allow(dead_code, unused_imports)]
 mod json;
+mod about;
 mod overlay;
+mod table;
+mod types;
 mod unit;
 
 use std::path::PathBuf;
@@ -39,7 +46,15 @@ impl Callbacks for Driver {
         if(std::env::var_os("CRUSTD_STDIN").is_some()) { config.file_loader = Some(Box::new(overlay::Overlay::read())); }
     }
 
-    Compilation after_expansion<'tcx>(&mut self, &Compiler _compiler, TyCtxt<'tcx> _tcx) {
+    // The names are known here, and the types can be asked for. The checks that come later (borrowing, lints) add
+    // nothing to the table, and with an error in the file they do not run at all.
+    Compilation after_expansion<'tcx>(&mut self, &Compiler _compiler, TyCtxt<'tcx> tcx) {
+        require &PathBuf to = &self.table {
+            // A file with errors can take the compiler down on the way. The errors are told all the same.
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(() -> rustc_hir_analysis::check_crate(tcx))).ok();
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(() -> table::write(tcx, to))).ok();
+        }
+
         return(Compilation::Continue);
     }
 }

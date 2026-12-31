@@ -133,6 +133,164 @@ test('a module that is not saved is read from the editor', async c => {
     await c.until(a, clean)
 })
 
+// ---- names ----
+
+const NAMES = `use std::collections::HashMap;
+
+mod inner;
+
+// A place on the map.
+// 지도의 한 자리.
+struct Point {
+    i32 x;
+    i32 y;
+}
+
+variant Shape { Dot, Line(i32), Box { i32 w; i32 h; } }
+
+impl Point {
+    /// Moves it.
+    void move_by(&mut self, i32 dx) {
+        self.x += dx;
+    }
+}
+
+define twice($n:expr) { $n + $n }
+
+void main() {
+    mut Point 점 = Point { x = 1, y = 2 }; i32 뒤 = 점.y;
+    HashMap<String, u32[2]> map = HashMap::new();
+    auto names = map.iter().map(((&auto name, _)) -> name.len()).collect::<Vec<usize>>();
+
+    점.move_by(inner::three());
+    println!("{점.x} {names.len()} {뒤}");
+
+    for(Shape shape in [Shape::Dot, Shape::Line(2), Shape::Box { w = 1, h = 2 }]) {
+        switch(shape) {
+            Shape::Box { i32 w, h = i32 k } => { println!("{w} {k}"); }
+            Shape::Line(i32 n) => { println!("{}", twice!(n)); }
+            _ => {}
+        }
+    }
+}
+`
+const INNER = 'pub i32 three() {\n    return(3);\n}\n'
+
+// The place of the n-th time these letters stand in the text.
+function placeOf(text, letters, nth = 1, inside = 0) {
+    let at = -1
+    for (let n = 0; n < nth; n++) at = text.indexOf(letters, at + 1)
+    truth(at >= 0, `no ${letters} in the text`)
+    const before = text.slice(0, at + inside).split('\n')
+    return { line: before.length - 1, character: before.at(-1).length }
+}
+
+// Opens the file and waits until its names are known: this time's names, not the ones kept from the last run. A
+// function with a new name at the end of the file tells them apart.
+async function named(c, path) {
+    const text = readFileSync(path, 'utf8')
+    const mark = `mark_${Date.now()}`
+    const uri = c.open(path, `${text}\nvoid ${mark}() {}\n`)
+    const known = async wanted => {
+        const list = await c.ask('textDocument/documentSymbol', { textDocument: { uri } })
+        return list?.length > 0 && list.some(one => one.name === mark) === wanted
+    }
+    for (let n = 0; n < 800 && !(await known(true)); n++) await sleep(10)
+    c.change(uri, text)
+    for (let n = 0; n < 800 && !(await known(false)); n++) await sleep(10)
+    truth(await known(false), 'no names')
+    await sleep(500)
+    return uri
+}
+
+const ask = (c, method, uri, position, more = {}) => c.ask(`textDocument/${method}`, { textDocument: { uri }, position, ...more })
+
+test('definitions: a variable, a field, a method, a case, a macro, a parameter, a file, std', async c => {
+    file('names/inner.crs', INNER)
+    const uri = await named(c, file('names/main.crs', NAMES))
+    const goes = async (from, to) => {
+        const found = await ask(c, 'definition', uri, from)
+        same(found && [found.uri, found.range.start], [uri, to])
+    }
+    await goes(placeOf(NAMES, '점', 2), placeOf(NAMES, '점'))
+    await goes(placeOf(NAMES, '점.x'), placeOf(NAMES, '점'))
+    await goes(placeOf(NAMES, '뒤}'), placeOf(NAMES, '뒤'))
+    await goes(placeOf(NAMES, '점.x', 1, 2), placeOf(NAMES, 'x;'))
+    await goes(placeOf(NAMES, 'x = 1'), placeOf(NAMES, 'x;'))
+    await goes(placeOf(NAMES, 'h = i32'), placeOf(NAMES, 'h; }'))
+    await goes(placeOf(NAMES, 'move_by', 2, 3), placeOf(NAMES, 'move_by'))
+    await goes(placeOf(NAMES, 'Box', 3), placeOf(NAMES, 'Box'))
+    await goes(placeOf(NAMES, 'Point', 3), placeOf(NAMES, 'Point'))
+    await goes(placeOf(NAMES, 'twice', 2), placeOf(NAMES, 'twice'))
+    await goes(placeOf(NAMES, 'dx', 2), placeOf(NAMES, 'dx'))
+    const three = await ask(c, 'definition', uri, placeOf(NAMES, 'three'))
+    same([three.uri.endsWith('names/inner.crs'), span(three.range)], [true, [0, 8, 0, 13]])
+    const module = await ask(c, 'definition', uri, placeOf(NAMES, 'inner', 2))
+    same([module.uri.endsWith('names/inner.crs'), module.range.start.line], [true, 0])
+    const map = await ask(c, 'definition', uri, placeOf(NAMES, 'HashMap', 2))
+    truth(map.uri.endsWith('/std/src/collections/hash/map.rs'), map.uri)
+    const line = readFileSync(new URL(map.uri), 'utf8').split('\n')[map.range.start.line]
+    same(line.slice(map.range.start.character, map.range.end.character), 'HashMap')
+    truth((await ask(c, 'definition', uri, placeOf(NAMES, 'collect:'))).uri.endsWith('/iter/traits/iterator.rs'), 'collect')
+})
+
+test('hover: types, signatures and the words above', async c => {
+    file('names/inner.crs', INNER)
+    const uri = await named(c, file('names/main.crs', NAMES))
+    const shows = async (at, ...words) => {
+        const text = (await ask(c, 'hover', uri, at)).contents.value
+        for (const one of words) truth(text.includes(one), `${JSON.stringify(text.slice(0, 300))} has no ${one}`)
+    }
+    await shows(placeOf(NAMES, 'names'), 'Vec<usize> names')
+    await shows(placeOf(NAMES, 'map', 2), 'HashMap<String, u32[2]> map')
+    await shows(placeOf(NAMES, 'name.len'), '&String name')
+    await shows(placeOf(NAMES, 'Point', 3), 'struct Point {\n    i32 x;\n    i32 y;\n}', 'A place on the map.\n지도의 한 자리.')
+    await shows(placeOf(NAMES, 'move_by', 2), 'void move_by(&mut self, i32 dx)', 'Moves it.', '// Point')
+    await shows(placeOf(NAMES, 'Box', 2), 'Box { i32 w; i32 h; }')
+    await shows(placeOf(NAMES, 'len()', 1), 'usize len(&self)', 'Returns the length')
+    await shows(placeOf(NAMES, 'collect:'), 'B collect<B>(self)')
+    await shows(placeOf(NAMES, 'three'), 'pub i32 three()')
+})
+
+test('uses and highlights', async c => {
+    file('names/inner.crs', INNER)
+    const uri = await named(c, file('names/main.crs', NAMES))
+    const lines = async (at, declaration) => (await ask(c, 'references', uri, at, { context: { includeDeclaration: declaration } })).map(one => one.range.start.line)
+    same(await lines(placeOf(NAMES, '점'), true), [23, 23, 27, 28])
+    same(await lines(placeOf(NAMES, '점'), false), [23, 27, 28])
+    same(await lines(placeOf(NAMES, 'x;'), true), [7, 16, 23, 28])
+    same((await ask(c, 'documentHighlight', uri, placeOf(NAMES, 'k }'))).length, 2)
+})
+
+test('the outline of a file', async c => {
+    file('names/inner.crs', INNER)
+    const uri = await named(c, file('names/main.crs', NAMES))
+    const tree = list => list.map(one => one.children.length ? [one.name, tree(one.children)] : one.name)
+    const list = await c.ask('textDocument/documentSymbol', { textDocument: { uri } })
+    same(tree(list), ['inner', ['Point', ['x', 'y']], ['Shape', ['Dot', 'Line', ['Box', ['w', 'h']]]], ['impl Point', ['move_by']], 'twice', 'main'])
+    const inside = (a, b) => a.start.line <= b.start.line && a.end.line >= b.end.line
+    const right = list => list.every(one => inside(one.range, one.selectionRange) && one.children.every(child => inside(one.range, child.range)) && right(one.children))
+    truth(right(list), 'ranges')
+    same((await c.ask('workspace/symbol', { query: 'move' })).map(one => one.name), ['move_by'])
+})
+
+test('a broken file still has its names, on the lines where they are now', async c => {
+    file('names/inner.crs', INNER)
+    const uri = await named(c, file('names/main.crs', NAMES))
+    // Two new lines above, one of them wrong, and a line with a call that is not ended yet.
+    const text = NAMES.replace('void main() {\n', 'void main() {\n    i32 = ;\n\n').replace('점.move_by(inner::three());', '점.move_by(inner::three()')
+    c.change(uri, text)
+    await c.until(uri, list => list.length > 0)
+    same((await ask(c, 'definition', uri, placeOf(text, '점.x'))).range.start, placeOf(text, '점'))
+    same((await ask(c, 'definition', uri, placeOf(text, 'move_by', 2))).range.start, placeOf(text, 'move_by'), 'in the changed line')
+    truth((await ask(c, 'hover', uri, placeOf(text, 'names', 2))).contents.value.includes('Vec<usize>'), 'hover')
+    // With an error of types the table is made anew.
+    const typed = NAMES.replace('= 점.y;', '= "점";').replace('mut Point 점', '\n    mut Point 점')
+    c.change(uri, typed)
+    await c.until(uri, says('mismatched'))
+    same((await ask(c, 'definition', uri, placeOf(typed, '점.x'))).range.start, placeOf(typed, '점'), 'with a wrong type')
+})
+
 // ---- cargo ----
 
 function crate(name) {
@@ -193,6 +351,17 @@ test('an error in a test of a crate is found', async c => {
     await c.until(uri, says('expected `f64`'))
     c.change(uri, good)
     await c.until(uri, clean)
+})
+
+test('names across the crates of a workspace', async c => {
+    const { round, main } = crate('ws3')
+    const text = readFileSync(main, 'utf8')
+    const uri = await named(c, main)
+    const area = await ask(c, 'definition', uri, placeOf(text, 'area'))
+    same([area.uri, area.range.start.line], ['file://' + round, 6])
+    truth((await ask(c, 'hover', uri, placeOf(text, 'area'))).contents.value.includes('pub f64 area(&self)'), 'hover')
+    const uses = await ask(c, 'references', uri, placeOf(text, 'area'), { context: { includeDeclaration: true } })
+    same(uses.map(one => one.uri.split('/').pop()).sort(), ['main.crs', 'round.crs'])
 })
 
 // ---- big files, and the end ----

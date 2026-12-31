@@ -1,0 +1,431 @@
+// Goes through a crate after the type check and writes down every name in it: where it stands and what it means.
+//
+// A line for each thing, its parts set apart by tabs:
+//   F <path>                                                            a file; the first one is number 0
+//   D <file> <line> <from> <to> <kind> <name> <about>                   something that has a name; the first is number 0
+//   R <file> <line> <from> <to> <D>                                     a place where that name is written
+//   S <D> <file> <first line> <column> <last line> <column> <D>         an item of this crate, and the one it is in (or -1)
+// Lines and columns start at 0, and columns count bytes. A place that is not known is file -1.
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+use rustc_hir::def::Res;
+use rustc_hir::def_id::{DefId, LocalDefId};
+use rustc_hir::intravisit::{self, Visitor};
+use rustc_hir::{self as hir, HirId};
+use rustc_middle::hir::nested_filter;
+use rustc_middle::ty::{self, TyCtxt};
+use rustc_span::{ExpnKind, FileName, Ident, Span};
+
+use crate::about;
+use crate::types::typeText;
+
+typedef usize Number;
+
+// What a name can mean: something of a crate, or a variable of a function.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+variant Meaning {
+    Thing(DefId),
+    Variable(HirId),
+}
+
+struct Place {
+    i64 file;
+    usize line;
+    usize from;
+    usize to;
+}
+
+struct Table<'tcx> {
+    TyCtxt<'tcx> tcx;
+    // The types of the function we are in.
+    Option<&'tcx ty::TypeckResults<'tcx>> types;
+    String out;
+    HashMap<String, i64> files;
+    HashMap<Meaning, Number> known;
+    // The places written down already: a macro can bring the same one up many times.
+    HashSet<(u32, Number)> seen;
+}
+
+pub void write(TyCtxt<'_> tcx, &Path to) {
+    mut Table table = Table {
+        tcx,
+        types = None,
+        out = String::from("crustd 1\n"),
+        files = HashMap::new(),
+        known = HashMap::new(),
+        seen = HashSet::new(),
+    };
+
+    tcx.hir_walk_toplevel_module(&mut table);
+
+    // In one move, so that nobody reads half a table.
+    auto half = to.with_extension("half");
+
+    if(std::fs::write(&half, &table.out).is_ok()) { std::fs::rename(&half, to).ok(); }
+}
+
+impl<'tcx> Table<'tcx> {
+    // ---- writing ----
+
+    i64 file(&mut self, &FileName name) {
+        String path = name.clone().into_local_path().map((auto path) -> self.whole(&path)).unwrap_or_default();
+
+        if(path.is_empty()) { return(-1); }
+
+        i64 next = self.files.len() as i64;
+
+        return(*self.files.entry(path).or_insert_with_key((&String path) -> {
+            self.out.push_str(&format!("F\t{path}\n"));
+
+            return(next);
+        }));
+    }
+
+    // The standard library goes by names like library/core/src/option.rs; its sources come with the toolchain.
+    String whole(&self, &Path path) {
+        auto sources = self.tcx.sess.opts.sysroot.path().join("lib/rustlib/src/rust").join(path);
+        auto found = (path.starts_with("library") && sources.is_file()) => sources.canonicalize() else std::path::absolute(path);
+
+        return(found.map((auto file) -> file.to_string_lossy().to_string()).unwrap_or_default());
+    }
+
+    Place place(&mut self, Span span) {
+        auto file = self.tcx.sess.source_map().lookup_source_file(span.lo());
+        auto start = file.relative_position(span.lo());
+        usize line = file.lookup_line(start).unwrap_or(0);
+        usize from = (start.0 - file.lines().get(line).map((&auto at) -> at.0).unwrap_or(0)) as usize;
+
+        return(Place { file = span.is_dummy() => -1 else self.file(&file.name), line, from, to = from + (span.hi() - span.lo()).0 as usize });
+    }
+
+    Number define(&mut self, Meaning meaning, Span span, &str kind, &str name, &str words) {
+        Place at = self.place(span);
+        Number number = self.known.len();
+
+        self.known.insert(meaning, number);
+        self.out.push_str(&format!("D\t{at.file}\t{at.line}\t{at.from}\t{at.to}\t{kind}\t{name}\t{coded(words)}\n"));
+
+        return(number);
+    }
+
+    Number thing(&mut self, DefId found) {
+        DefId id = about::ownerOf(self.tcx, found);
+
+        with (Some(&Number known) = self.known.get(&Meaning::Thing(id))) { return(*known); }
+
+        // An impl has no name; its first line does as well: impl Display for Point.
+        String name = choose(self.tcx.opt_item_name(id)) {
+            Some(auto name) => name.to_string(),
+            None => about::writtenHead(self.tcx, id).unwrap_or_default().replace('\n', " "),
+        };
+
+        return(self.define(Meaning::Thing(id), self.nameSpan(id), about::kindOf(self.tcx, id), &name, &about::about(self.tcx, id)));
+    }
+
+    // Where the name of a thing stands. For a module in a file of its own it is that file.
+    Span nameSpan(&self, DefId id) {
+        Span plain = self.tcx.def_ident_span(id).unwrap_or_else(() -> self.tcx.def_span(id));
+        Option<Span> inside = id.as_local()
+            .filter((_) -> self.tcx.def_kind(id) == hir::def::DefKind::Mod)
+            .and_then((auto local) -> choose(self.tcx.hir_node_by_def_id(local)) {
+                hir::Node::Item(auto item) => choose(item.kind) {
+                    hir::ItemKind::Mod(_, auto inner) => Some(inner.spans.inner_span),
+                    _ => None,
+                },
+                _ => None,
+            });
+        auto map = self.tcx.sess.source_map();
+
+        return(choose(inside) {
+            Some(Span file) if !map.is_multiline(plain) && map.lookup_source_file(file.lo()).start_pos != map.lookup_source_file(plain.lo()).start_pos => file.shrink_to_lo(),
+            _ => plain.source_callsite(),
+        });
+    }
+
+    // A place where a name is written.
+    void refer(&mut self, Ident name, Number number) {
+        for(Span span in self.spansOf(name)) {
+            if(self.seen.insert((span.lo().0, number))) {
+                Place at = self.place(span);
+
+                self.out.push_str(&format!("R\t{at.file}\t{at.line}\t{at.from}\t{at.to}\t{number}\n"));
+            }
+        }
+    }
+
+    // Where the letters of a name are in the text. A name that a macro made up is nowhere.
+    Vec<Span> spansOf(&self, Ident name) {
+        auto map = self.tcx.sess.source_map();
+
+        if(name.span.is_dummy() || map.is_imported(name.span)) { return(Vec::new()); }
+
+        String text = map.span_to_snippet(name.span).unwrap_or_default();
+        mut Vec<Span> spans = Vec::new();
+
+        if(text.trim_start_matches("r#") == name.as_str()) {
+            spans.push(name.span);
+        } else if(text.starts_with('"')) {
+            // "{a.x} {b}": behind a place with an expression, a plain name comes with the span of the whole string.
+            String place = format!("{{{name}");
+
+            for((usize at, _) in text.match_indices(&place)) {
+                usize end = at + place.len();
+
+                if(text[end..].starts_with(['}', ':'])) { spans.push(part(name.span, at + 1, end)); }
+            }
+        }
+
+        return(spans);
+    }
+
+    void meaning(&mut self, Ident name, Res res) {
+        // What is not to be written down need not be looked up.
+        if(self.spansOf(name).is_empty()) { return; }
+
+        switch(res) {
+            Res::Def(hir::def::DefKind::LifetimeParam, _) => {}
+            Res::Def(_, DefId id) => {
+                Number number = self.thing(id);
+
+                self.refer(name, number);
+            }
+            Res::Local(HirId variable) => {
+                Number number = self.variable(variable);
+
+                self.refer(name, number);
+            }
+            Res::SelfTyAlias { DefId alias_to, .. } => {
+                with (ty::Adt(auto def, _) = self.tcx.type_of(alias_to).skip_binder().kind()) {
+                    Number number = self.thing(def.did());
+
+                    self.refer(name, number);
+                }
+            }
+            Res::SelfTyParam { DefId trait_ } => {
+                Number number = self.thing(trait_);
+
+                self.refer(name, number);
+            }
+            _ => {}
+        }
+    }
+
+    Number variable(&mut self, HirId id) {
+        with (Some(&Number known) = self.known.get(&Meaning::Variable(id))) { return(*known); }
+
+        Ident ident = self.tcx.hir_ident(id);
+        Span span = ident.span;
+        String name = ident.to_string();
+        String typed = self.types.filter((&auto types) -> types.hir_owner == id.owner)
+            .and_then((&auto types) -> types.node_type_opt(id))
+            .map((auto ty) -> typeText(self.tcx, ty))
+            .unwrap_or(String::from("auto"));
+
+        return(self.define(Meaning::Variable(id), span, "variable", &name, &format!("```crust\n{typed} {name}\n```")));
+    }
+
+    // An item of this crate: its name, and all of it for the outline.
+    void item(&mut self, LocalDefId id, Span whole) {
+        Number number = self.thing(id.to_def_id());
+
+        require Ident name = self.tcx.opt_item_ident(id) { self.refer(name, number); }
+
+        // The parent is written down first: its number has to be a smaller one.
+        auto above = self.tcx.local_parent(id);
+        i64 parent = (above == rustc_hir::def_id::CRATE_DEF_ID) => -1 else self.thing(above.to_def_id()) as i64;
+
+        if(!whole.from_expansion() && !whole.is_dummy()) {
+            // Not shrunk to its start: an empty span at the start of the first file is what rustc calls no span.
+            Place first = self.place(whole);
+            Place last = self.place(whole.shrink_to_hi());
+
+            self.out.push_str(&format!("S\t{number}\t{first.file}\t{first.line}\t{first.from}\t{last.line}\t{last.from}\t{parent}\n"));
+        }
+    }
+
+    // The name of a macro, where it was called. What it became is looked at as well.
+    void macroCall(&mut self, Span span) {
+        mut Span at = span;
+
+        while(at.from_expansion()) {
+            auto call = at.ctxt().outer_expn_data();
+
+            with (ExpnKind::Macro(rustc_span::MacroKind::Bang, auto name) = call.kind, Some(DefId id) = call.macro_def_id) {
+                &str last = name.as_str().rsplit("::").next().unwrap_or("");
+                // The call starts with its path; the name is the last step of it.
+                usize skip = name.as_str().len() - last.len();
+                Span lo = call.call_site.with_lo(call.call_site.lo() + rustc_span::BytePos(skip as u32));
+
+                if(!call.call_site.is_dummy() && call.call_site.lo() + rustc_span::BytePos(name.as_str().len() as u32) <= call.call_site.hi()) {
+                    Number number = self.thing(id);
+
+                    self.refer(Ident::new(rustc_span::Symbol::intern(last), lo.with_hi(lo.lo() + rustc_span::BytePos(last.len() as u32))), number);
+                }
+            }
+
+            at = call.call_site;
+        }
+    }
+}
+
+// The bytes of a span from here to there.
+Span part(Span whole, usize from, usize to) {
+    auto start = whole.lo();
+
+    return(whole.with_lo(start + rustc_span::BytePos(from as u32)).with_hi(start + rustc_span::BytePos(to as u32)));
+}
+
+// Line breaks and tabs would break the lines of the table.
+String coded(&str text) {
+    return(text.replace('\\', "\\\\").replace('\n', "\\n").replace('\t', "\\t"));
+}
+
+impl<'tcx> Visitor<'tcx> for Table<'tcx> {
+    typedef nested_filter::All NestedFilter;
+
+    TyCtxt<'tcx> maybe_tcx(&mut self) {
+        return(self.tcx);
+    }
+
+    void visit_nested_body(&mut self, hir::BodyId id) {
+        auto outer = self.types.replace(self.tcx.typeck_body(id));
+
+        self.visit_body(self.tcx.hir_body(id));
+        self.types = outer;
+    }
+
+    // The types of a small constant (the 3 of u8[3]) are not to be asked for by themselves.
+    void visit_anon_const(&mut self, &'tcx hir::AnonConst one) {
+        auto outer = self.types.take();
+
+        self.visit_body(self.tcx.hir_body(one.body));
+        self.types = outer;
+    }
+
+    void visit_path(&mut self, &hir::Path<'tcx> path, HirId _id) {
+        self.macroCall(path.span);
+
+        for(&auto segment in path.segments) { self.meaning(segment.ident, segment.res); }
+
+        require &auto last = path.segments.last() { self.meaning(last.ident, path.res); }
+
+        intravisit::walk_path(self, path);
+    }
+
+    void visit_qpath(&mut self, &'tcx hir::QPath<'tcx> path, HirId id, Span _span) {
+        with (hir::QPath::TypeRelative(_, &auto segment) = path, Some(&auto types) = self.types, types.hir_owner == id.owner) {
+            self.meaning(segment.ident, types.qpath_res(path, id));
+        }
+
+        intravisit::walk_qpath(self, path, id);
+    }
+
+    void visit_expr(&mut self, &'tcx hir::Expr<'tcx> expr) {
+        self.macroCall(expr.span);
+
+        require &auto types = self.types {
+            switch(expr.kind) {
+                hir::ExprKind::MethodCall(&auto segment, ..) => {
+                    require DefId id = types.type_dependent_def_id(expr.hir_id) { self.meaning(segment.ident, Res::Def(self.tcx.def_kind(id), id)); }
+                }
+                hir::ExprKind::Field(&auto base, Ident name) => {
+                    with (Some(auto ty) = types.expr_ty_adjusted_opt(base), ty::Adt(auto def, _) = ty.kind(),
+                        Some(auto index) = types.opt_field_index(expr.hir_id), !def.is_enum()) {
+                        Number number = self.thing(def.non_enum_variant().fields[index].did);
+
+                        self.refer(name, number);
+                    }
+                }
+                hir::ExprKind::Struct(&auto path, &auto fields, _) => {
+                    for(&auto field in fields) { self.builtField(types, path, expr.hir_id, field.ident, field.hir_id, field.is_shorthand); }
+                }
+                _ => {}
+            }
+        }
+
+        intravisit::walk_expr(self, expr);
+    }
+
+    void visit_pat(&mut self, &'tcx hir::Pat<'tcx> pat) {
+        switch(&pat.kind) {
+            hir::PatKind::Binding(_, &HirId id, &Ident name, _) => {
+                Number number = self.variable(*id);
+
+                self.refer(*name, number);
+            }
+            hir::PatKind::Struct(&auto path, &&auto fields, _) => {
+                require &auto types = self.types {
+                    for(&auto field in fields.iter()) { self.builtField(types, path, pat.hir_id, field.ident, field.hir_id, field.is_shorthand); }
+                }
+            }
+            _ => {}
+        }
+
+        intravisit::walk_pat(self, pat);
+    }
+
+    void visit_item(&mut self, &'tcx hir::Item<'tcx> item) {
+        // A function in a function: the types of the outer one say nothing about it.
+        auto outer = self.types.take();
+
+        self.macroCall(item.span);
+
+        if(!(item.kind is hir::ItemKind::Use(..) | hir::ItemKind::ForeignMod { .. } | hir::ItemKind::GlobalAsm { .. })) {
+            self.item(item.owner_id.def_id, item.span);
+        }
+
+        intravisit::walk_item(self, item);
+        self.types = outer;
+    }
+
+    void visit_trait_item(&mut self, &'tcx hir::TraitItem<'tcx> item) {
+        self.item(item.owner_id.def_id, item.span);
+        intravisit::walk_trait_item(self, item);
+    }
+
+    void visit_impl_item(&mut self, &'tcx hir::ImplItem<'tcx> item) {
+        self.item(item.owner_id.def_id, item.span);
+        intravisit::walk_impl_item(self, item);
+    }
+
+    void visit_foreign_item(&mut self, &'tcx hir::ForeignItem<'tcx> item) {
+        self.item(item.owner_id.def_id, item.span);
+        intravisit::walk_foreign_item(self, item);
+    }
+
+    void visit_variant(&mut self, &'tcx hir::Variant<'tcx> one) {
+        self.item(one.def_id, one.span);
+        intravisit::walk_variant(self, one);
+    }
+
+    void visit_field_def(&mut self, &'tcx hir::FieldDef<'tcx> field) {
+        // The fields of i32(u8, u8) have only numbers.
+        if(!field.is_positional()) { self.item(field.def_id, field.span); }
+
+        intravisit::walk_field_def(self, field);
+    }
+
+    void visit_generic_param(&mut self, &'tcx hir::GenericParam<'tcx> param) {
+        with (hir::ParamName::Plain(Ident name) = param.name, !(param.kind is hir::GenericParamKind::Lifetime { .. })) {
+            Number number = self.thing(param.def_id.to_def_id());
+
+            self.refer(name, number);
+        }
+
+        intravisit::walk_generic_param(self, param);
+    }
+}
+
+impl<'tcx> Table<'tcx> {
+    // `x = 1` in Point { x = 1 }, or `i32 x` in a pattern. A short one (`x` alone) is the variable of that name.
+    void builtField(&mut self, &'tcx ty::TypeckResults<'tcx> types, &hir::QPath<'tcx> path, HirId whole, Ident name, HirId id, bool short) {
+        with (!short, Some(auto ty) = types.node_type_opt(whole), ty::Adt(auto def, _) = ty.kind(), Some(auto index) = types.opt_field_index(id)) {
+            auto res = types.qpath_res(path, whole);
+            DefId field = def.is_enum() => def.variant_of_res(res).fields[index].did else def.non_enum_variant().fields[index].did;
+            Number number = self.thing(field);
+
+            self.refer(name, number);
+        }
+    }
+}

@@ -11,6 +11,7 @@ use crate::findings::{Finding, Findings, Fix, Reader, messagesIn, onlyMissing};
 use crate::json::{Bool, Json, List, object, text};
 use crate::project::{self, Home, Kind, Unit};
 use crate::shift::Shift;
+use crate::table::Table;
 use crate::text::{Place, Text, Units, placeOf, rangeJson, uriOf};
 use crate::tools::{self, Tools};
 use crate::wire;
@@ -60,6 +61,20 @@ pub struct Running {
     HashMap<PathBuf, Arc<Text>> texts;
 }
 
+// The table of a unit, with the texts it was made from.
+pub struct Known {
+    pub Table table;
+    std::time::SystemTime made;
+    HashMap<PathBuf, Arc<Text>> texts;
+}
+
+impl Known {
+    // How the lines of an open file have moved since the table was made. None when they have not.
+    pub Option<Shift> shiftOf(&self, &Path file, &OpenFiles open) {
+        return(shiftBetween(self.texts.get(file)?, &open.get(file)?.text));
+    }
+}
+
 pub struct Project {
     pub Home home;
     pub Tools tools;
@@ -78,6 +93,8 @@ pub struct Project {
     HashMap<PathBuf, Json> shown;
     // The open files as the last check saw them.
     HashMap<PathBuf, Arc<Text>> texts;
+    // What the driver wrote down, by the path of the table.
+    pub HashMap<PathBuf, Known> tables;
 }
 
 impl Project {
@@ -87,20 +104,32 @@ impl Project {
 
         makeCache(&cache, &tools);
 
-        return(Project {
-            units = (home.kind == Kind::Cargo) => project::recorded(&cache.join("units")) else project::plainUnits(&home, &cache),
+        Vec<Unit> units = (home.kind == Kind::Cargo) => project::recorded(&cache.join("units")) else project::plainUnits(&home, &cache);
+        // The roots of a crust_flags.txt are all checked once, so that uses are found in every one of them.
+        mut HashSet<PathBuf> wanted = units.iter().map((&Unit unit) -> unit.root.clone()).collect();
+
+        wanted.insert(file.to_path_buf());
+
+        mut Project made = Project {
+            units,
             files = Vec::from([file.to_path_buf()]),
             job = None,
-            wanted = HashSet::from([file.to_path_buf()]),
+            wanted,
             when = Some(Instant::now()),
             wholeWanted = home.kind == Kind::Cargo,
             layers = HashMap::new(),
             shown = HashMap::new(),
             texts = HashMap::new(),
+            tables = HashMap::new(),
             home,
             tools,
             cache,
-        });
+        };
+
+        // What was found out the last time will do until the first check is over.
+        made.readTables(&HashMap::new());
+
+        return(made);
     }
 
     pub bool has(&self, &Path file) {
@@ -163,7 +192,25 @@ impl Project {
     }
 
     bool unitHas(&self, &Unit unit, &Path file) {
-        return(unit.root == file || self.units.len() == 1 || project::rootOf(file) == unit.root);
+        return(unit.root == file || self.units.len() == 1 || choose(self.tables.get(&unit.table)) {
+            Some(&Known known) => known.table.has(file),
+            None => project::rootOf(file) == unit.root,
+        });
+    }
+
+    // Reads the tables that are new. One that is not was left as it is by a check that could not get that far.
+    void readTables(&mut self, &HashMap<PathBuf, Arc<Text>> texts) {
+        for(&Unit unit in self.units.iter()) {
+            require auto made = std::fs::metadata(&unit.table).and_then((auto about) -> about.modified()).ok() {
+                bool old = self.tables.get(&unit.table).is_some_and((&Known known) -> known.made == made);
+
+                with (!old, Some(Table table) = Table::read(&unit.table)) {
+                    self.tables.insert(unit.table.clone(), Known { table, made, texts = texts.clone() });
+                }
+            }
+        }
+
+        self.tables.retain((&auto path, _) -> self.units.iter().any((&Unit unit) -> unit.table == *path));
     }
 
     // ---- what a check has found ----
@@ -176,6 +223,8 @@ impl Project {
         if(over.whole) {
             self.units = project::recorded(&self.cache.join("units"));
             self.layers = self.cargoLayers(said, units);
+            // cargo has read the disk, not what is typed.
+            self.readTables(&onDisk(&over.texts));
 
             if(self.unsaved(open)) { self.when = self.when.or(Some(Instant::now())); } else { self.wanted.clear(); }
         } else {
@@ -184,6 +233,8 @@ impl Project {
 
                 self.layers.insert(root, found);
             }
+
+            self.readTables(&over.texts);
         }
 
         self.texts = over.texts;
@@ -249,10 +300,7 @@ impl Project {
 
     // How the lines of an open file have moved since the last check. None when they have not.
     pub Option<Shift> shiftOf(&self, &Path file, &OpenFiles open) {
-        &Arc<Text> then = self.texts.get(file)?;
-        &Arc<Text> now = &open.get(file)?.text;
-
-        return(Arc::ptr_eq(then, now) => None else Some(Shift::between(then, now)));
+        return(shiftBetween(self.texts.get(file)?, &open.get(file)?.text));
     }
 
     // ---- the fixes ----
@@ -297,6 +345,18 @@ impl Project {
             ("edit", object([("changes", Json::Object(files))])),
         ])));
     }
+}
+
+Option<Shift> shiftBetween(&Arc<Text> then, &Arc<Text> now) {
+    return(Arc::ptr_eq(then, now) => None else Some(Shift::between(then, now)));
+}
+
+HashMap<PathBuf, Arc<Text>> onDisk(&HashMap<PathBuf, Arc<Text>> texts) {
+    return(texts.iter().map(((&PathBuf file, &Arc<Text> text)) -> {
+        String all = std::fs::read_to_string(file).unwrap_or_default();
+
+        return((file.clone(), (all == text.all) => text.clone() else Arc::new(Text::new(all))));
+    }).collect());
 }
 
 Vec<(PathBuf, Arc<str>)> textsOf(&HashMap<PathBuf, Arc<Text>> texts) {

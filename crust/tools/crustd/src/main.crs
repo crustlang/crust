@@ -5,7 +5,9 @@
 //   check.crs     calls the compiler, with the text as it stands in the editor
 //   findings.crs  its errors, warnings and proposals, for the editor
 //   table.crs     the names and places the driver (driver/) wrote down after the type check
+//   answers.crs   definition, hover, uses and outline, out of those tables
 //   server.crs    the messages of the editor, and when to check
+mod answers;
 mod check;
 mod findings;
 mod json;
@@ -13,6 +15,7 @@ mod project;
 mod server;
 mod shift;
 mod state;
+mod table;
 mod text;
 mod tools;
 mod wire;

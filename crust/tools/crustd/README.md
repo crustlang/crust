@@ -10,6 +10,15 @@ It has no parser and no type check of its own. It calls our compiler, so it neve
   place of the file, and after the type check it writes down every name and its place. The unsaved text goes to it
   through a pipe, never to the disk.
 
+## What it answers
+
+- Errors and warnings, on opening, on saving and a quarter of a second after the last key; the compiler's proposals as
+  fixes; the layout of a file (what `Crust fmt` does).
+- Go to definition (into the standard library too), hover (the type of a variable, the signature of a function and the
+  words above it), uses, the outline of a file, items of the project by name. These come from the last check that got
+  through the grammar. While a file is broken, the lines that were not touched keep their answers.
+- Not there: rename, and answers about a name that is written only in a macro's body (`define`).
+
 ## Build
 
     bash crust/tools/crustd/build.sh

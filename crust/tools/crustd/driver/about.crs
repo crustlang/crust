@@ -1,0 +1,286 @@
+// What to say about a name: the kind it is, its declaration, and the words written above it.
+use rustc_ast::attr::AttributeExt;
+use rustc_hir::def::{CtorOf, DefKind};
+use rustc_hir::def_id::DefId;
+use rustc_middle::ty::{self, TyCtxt};
+use rustc_span::Span;
+
+use crate::types::{list, resultText, typeText};
+
+pub &'static str kindOf(TyCtxt<'_> tcx, DefId id) {
+    return(choose(tcx.def_kind(id)) {
+        DefKind::Mod => "module",
+        DefKind::Struct | DefKind::Union => "struct",
+        DefKind::Enum => "enum",
+        DefKind::Variant => "case",
+        DefKind::Trait | DefKind::TraitAlias => "trait",
+        DefKind::TyAlias | DefKind::ForeignTy | DefKind::AssocTy => "type",
+        DefKind::TyParam | DefKind::ConstParam => "parameter",
+        DefKind::Fn => "function",
+        DefKind::AssocFn => "method",
+        DefKind::Const | DefKind::AssocConst | DefKind::Static { .. } => "constant",
+        DefKind::Field => "field",
+        DefKind::Macro(_) => "macro",
+        DefKind::ExternCrate => "module",
+        DefKind::Impl { .. } => "impl",
+        _ => "other",
+    });
+}
+
+// The struct a constructor makes, or the case. Everything else is itself.
+pub DefId ownerOf(TyCtxt<'_> tcx, DefId id) {
+    return(tcx.def_kind(id) is DefKind::Ctor(CtorOf::Struct | CtorOf::Variant, _) => tcx.parent(id) else id);
+}
+
+// More than this does not fit a little window. (The words over a module of std go on for pages.)
+const usize LONGEST = 3000;
+
+// The text for the editor's little window: the declaration in a code block, then the words above it.
+pub String about(TyCtxt<'_> tcx, DefId id) {
+    String place = placeText(tcx, id);
+    String written = writtenHead(tcx, id).unwrap_or_else(() -> madeHead(tcx, id));
+    String code = format!("```crust\n{place}{written}\n```");
+    String words = wordsAbove(tcx, id);
+
+    usize end = words.floor_char_boundary(LONGEST);
+    &str more = (end < words.len()) => " …" else "";
+
+    return(words.is_empty() => code else format!("{code}\n\n{&words[..end]}{more}"));
+}
+
+// The line over a declaration that says where it lives.
+String placeText(TyCtxt<'_> tcx, DefId id) {
+    Option<DefId> parent = tcx.opt_parent(id).filter((_) -> !(tcx.def_kind(id) is DefKind::TyParam | DefKind::ConstParam));
+
+    return(choose(parent) {
+        Some(DefId above) if tcx.def_kind(above) is DefKind::Impl { .. } => format!("// {typeText(tcx, tcx.type_of(above).skip_binder())}\n"),
+        Some(DefId above) if !above.is_crate_root() || !above.is_local() => format!("// {tcx.def_path_str(above)}\n"),
+        _ => String::new(),
+    });
+}
+
+// The span of the whole thing. Of one in another crate only the first part is known.
+Span wholeSpan(TyCtxt<'_> tcx, DefId id) {
+    return(choose(id.as_local()) {
+        Some(auto local) => tcx.hir_span_with_body(tcx.local_def_id_to_hir_id(local)),
+        None => tcx.def_span(id),
+    });
+}
+
+// The declaration as it was written, when that was in CRust.
+pub Option<String> writtenHead(TyCtxt<'_> tcx, DefId id) {
+    DefKind kind = tcx.def_kind(id);
+    Span span = wholeSpan(tcx, id);
+
+    if(kind is DefKind::Mod | DefKind::TyParam | DefKind::ConstParam) { return(None); }
+
+    auto map = tcx.sess.source_map();
+    auto file = map.lookup_source_file(span.lo());
+
+    if(span.from_expansion() || !file.name.prefer_local_unconditionally().to_string().ends_with(".crs")) { return(None); }
+
+    map.ensure_source_file_source_present(&file);
+
+    // From the start of the line, so that a `pub` in front is there too.
+    usize start = file.relative_position(span.lo()).0 as usize;
+    String all = (choose(&file.src) {
+        Some(&auto text) => text.to_string(),
+        None => file.external_src.read().get_source()?.to_string(),
+    });
+    usize line = all[..start].rfind('\n').map((usize at) -> at + 1).unwrap_or(0);
+    bool whole = kind is DefKind::Struct | DefKind::Enum | DefKind::Union;
+
+    usize end = start + (span.hi() - span.lo()).0 as usize;
+
+    // One case, or one field, has just its own words.
+    return(Some(choose(kind) {
+        DefKind::Field => unindented(&all[start..end]),
+        DefKind::Variant => caseOf(&all[start..]).to_string(),
+        _ => headOf(withoutNotes(&all[line..]), whole),
+    }));
+}
+
+// Up to the { of a body or the ; at the end. A struct is shown with its fields when it is short.
+String headOf(&str text, bool whole) {
+    mut i32 depth = 0;
+    mut usize end = text.len();
+
+    for((usize at, char letter) in text.char_indices()) {
+        bool open = letter in ['(', '['] || (whole && letter == '{');
+        bool shut = letter in [')', ']'] || (whole && letter == '}');
+
+        depth += (open => 1 else shut => -1 else 0);
+
+        if(whole && shut && letter == '}' && depth == 0) {
+            end = at + 1;
+            break;
+        }
+        if(depth <= 0 && (letter in ['{', ';'] || (letter in [',', '}'] && !whole))) {
+            end = at;
+            break;
+        }
+    }
+
+    &str head = text[..end].trim_end().trim_end_matches('=').trim_end();
+    bool long = head.lines().count() > 30;
+
+    return(unindented(long => head.lines().next().unwrap_or("").trim_end_matches('{') else head));
+}
+
+// A case of a variant with what it carries: up to the comma after it, or the end of the list.
+&str caseOf(&str text) {
+    mut i32 depth = 0;
+    usize end = text.find((char letter) -> {
+        depth += (letter in ['(', '{', '['] => 1 else letter in [')', '}', ']'] => -1 else 0);
+
+        return(depth < 0 || (depth == 0 && letter in [',', '=']));
+    }).unwrap_or(text.len());
+
+    return(text[..end].trim_end());
+}
+
+// The text after the notes and attributes at its start.
+&str withoutNotes(&str text) {
+    mut &str rest = text;
+
+    while(rest.trim_start().starts_with("//") || rest.trim_start().starts_with("#[")) {
+        rest = rest.split_once('\n').map(((_, &str more)) -> more).unwrap_or("");
+    }
+
+    return(rest);
+}
+
+// The same lines, moved to the left as far as the first one can go.
+String unindented(&str text) {
+    usize blanks = text.len() - text.trim_start().len();
+
+    return(text.lines()
+        .map((&str line) -> line[(line.len() - line.trim_start().len()).min(blanks)..].trim_end())
+        .collect::<Vec<&str>>()
+        .join("\n"));
+}
+
+// The declaration of a thing that was written in Rust, or was made by a macro, put into the words of CRust.
+String madeHead(TyCtxt<'_> tcx, DefId id) {
+    String name = tcx.opt_item_name(id).map((auto name) -> name.to_string()).unwrap_or_default();
+    auto typed = () -> typeText(tcx, tcx.type_of(id).skip_binder());
+
+    return(choose(tcx.def_kind(id)) {
+        DefKind::Fn | DefKind::AssocFn => fnHead(tcx, id, &name),
+        DefKind::Struct => format!("struct {name}{paramsText(tcx, id)}"),
+        DefKind::Union => format!("union {name}{paramsText(tcx, id)}"),
+        DefKind::Enum => format!("{enumWord(tcx, id)} {name}{paramsText(tcx, id)}"),
+        DefKind::Variant => caseHead(tcx, id, &name),
+        DefKind::Trait | DefKind::TraitAlias => format!("trait {name}{paramsText(tcx, id)}"),
+        DefKind::TyAlias => format!("typedef {typed()} {name}{paramsText(tcx, id)}"),
+        DefKind::Field => format!("{typed()} {name}"),
+        DefKind::Const | DefKind::AssocConst => format!("const {typed()} {name}"),
+        DefKind::Static { .. } => format!("static {typed()} {name}"),
+        DefKind::Mod | DefKind::ExternCrate => format!("mod {tcx.def_path_str(id)}"),
+        DefKind::Macro(_) => format!("{name}!"),
+        DefKind::TyParam => format!("{name}  // a type parameter of {tcx.def_path_str(tcx.parent(id))}"),
+        DefKind::ConstParam => format!("const {typed()} {name}"),
+        _ => name,
+    });
+}
+
+// CRust has two words for it: enum has plain cases, variant has cases that carry values.
+&'static str enumWord(TyCtxt<'_> tcx, DefId id) {
+    bool carries = tcx.adt_def(id).variants().iter().any((&auto one) -> !one.fields.is_empty());
+
+    return(carries => "variant" else "enum");
+}
+
+String fnHead(TyCtxt<'_> tcx, DefId id, &str name) {
+    auto sig = tcx.fn_sig(id).skip_binder().skip_binder();
+    auto names = tcx.fn_arg_idents(id);
+    mut Vec<String> params = Vec::new();
+
+    for((usize at, &auto input) in sig.inputs().iter().enumerate()) {
+        String param = names.get(at).copied().flatten().map((auto ident) -> ident.to_string()).unwrap_or(String::from("_"));
+
+        params.push((param == "self") => selfText(tcx, *input) else format!("{typeText(tcx, *input)} {param}"));
+    }
+
+    return(format!("{resultText(tcx, sig.output())} {name}{paramsText(tcx, id)}({list(&params)}){whereText(tcx, id)}"));
+}
+
+// self as it stands in a list of parameters: self, &self, &mut self, or with its type when that is another one.
+String selfText<'tcx>(TyCtxt<'tcx> tcx, ty::Ty<'tcx> ty) {
+    return(choose(ty.kind()) {
+        ty::Ref(_, _, auto mutability) => format!("&{mutability.prefix_str()}self"),
+        ty::Adt(auto def, _) if tcx.is_lang_item(def.did(), rustc_attr_ir::LangItem::Pin) => format!("{typeText(tcx, ty)} self"),
+        _ => String::from("self"),
+    });
+}
+
+String caseHead(TyCtxt<'_> tcx, DefId id, &str name) {
+    auto of = tcx.adt_def(tcx.parent(id));
+    auto one = of.variant_with_id(id);
+    auto typed = (&ty::FieldDef field) -> typeText(tcx, tcx.type_of(field.did).skip_binder());
+    String inner = choose(one.ctor_kind()) {
+        Some(rustc_hir::def::CtorKind::Fn) => format!("({list(&one.fields.iter().map(typed).collect::<Vec<String>>())})"),
+        None => {
+            Vec<String> fields = one.fields.iter().map((&auto field) -> format!("{typed(field)} {field.name};")).collect();
+
+            yield format!(" {{ {fields.concat()} }}").replace(";", "; ").replace(";  }", "; }");
+        }
+        _ => String::new(),
+    };
+
+    return(format!("{name}{inner}"));
+}
+
+// <T, U>: the parameters of its own. Lifetimes are left out, as is what an `impl Trait` parameter makes.
+String paramsText(TyCtxt<'_> tcx, DefId id) {
+    Vec<String> names = tcx.generics_of(id).own_params.iter()
+        .filter((&&auto param) -> !(param.kind is ty::GenericParamDefKind::Lifetime) && !param.kind.is_synthetic())
+        .map((&auto param) -> param.name.to_string())
+        .filter((&String name) -> name != "Self")
+        .collect();
+
+    return(names.is_empty() => String::new() else format!("<{list(&names)}>"));
+}
+
+// where Display T, Copy U. What a type has to have at all times (Sized) goes without saying.
+String whereText(TyCtxt<'_> tcx, DefId id) {
+    mut Vec<String> asked = Vec::new();
+
+    for((&auto clause, _) in tcx.clauses_of(id).clauses.iter()) {
+        with (ty::ClauseKind::Trait(auto one) = clause.kind().skip_binder()) {
+            String name = tcx.item_name(one.def_id()).to_string();
+
+            if(!name.ends_with("Sized") && name != "Destruct") { asked.push(format!("{name} {typeText(tcx, one.self_ty())}")); }
+        }
+    }
+
+    return(asked.is_empty() => String::new() else format!(" where {list(&asked)}"));
+}
+
+// The /// lines, or, in a .crs file with none, the // lines right above.
+#[allow(deprecated)]
+String wordsAbove(TyCtxt<'_> tcx, DefId id) {
+    Vec<String> told = tcx.get_all_attrs(id).iter().filter_map((&auto attr) -> Some(attr.doc_str_and_fragment_kind()?.0.to_string())).collect();
+    String docs = unindented(&told.join("\n"));
+
+    return((docs.trim().is_empty() && id.is_local()) => plainWords(tcx, wholeSpan(tcx, id)).unwrap_or_default() else docs.trim().to_string());
+}
+
+Option<String> plainWords(TyCtxt<'_> tcx, Span span) {
+    if(span.from_expansion()) { return(None); }
+
+    auto file = tcx.sess.source_map().lookup_source_file(span.lo());
+    &str before = &file.src.as_ref()?[..file.relative_position(span.lo()).0 as usize];
+    // The line the thing starts on may have a `pub` in it; the words are above that line.
+    &str above = &before[..before.rfind('\n').map((usize at) -> at + 1).unwrap_or(0)];
+    mut Vec<&str> lines = above.lines().rev()
+        .map((&str line) -> line.trim())
+        .skip_while((&&str line) -> line.starts_with("#["))
+        .take_while((&&str line) -> line.starts_with("//"))
+        .map((&str line) -> line.trim_start_matches('/').strip_prefix(' ').unwrap_or(line.trim_start_matches('/')))
+        .collect();
+
+    lines.reverse();
+
+    return(Some(lines.join("\n")));
+}

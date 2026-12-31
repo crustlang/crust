@@ -1,5 +1,7 @@
-// Where a line has gone since the last check. What was typed since then stands between lines that are the same
-// before it and after it; those keep what the check has found out about them.
+// Where a line has gone since the last check. A line that was not touched keeps what the check has found out about
+// it, wherever it stands now.
+use std::collections::HashMap;
+
 use crate::text::Text;
 
 pub struct Shift {
@@ -8,6 +10,8 @@ pub struct Shift {
     // The first of the same lines at the bottom, in the old text and in the new one.
     usize oldBottom;
     usize newBottom;
+    // Between them: (old line, new line) of the lines that are the same there, going up.
+    Vec<(usize, usize)> middle;
 }
 
 impl Shift {
@@ -20,19 +24,99 @@ impl Shift {
         while(bottom < shorter - top
             && old.line(old.lineCount() - 1 - bottom) == new.line(new.lineCount() - 1 - bottom)) { bottom++; }
 
-        return(Shift { top, oldBottom = old.lineCount() - bottom, newBottom = new.lineCount() - bottom });
+        mut Shift shift = Shift {
+            top,
+            oldBottom = old.lineCount() - bottom,
+            newBottom = new.lineCount() - bottom,
+            middle = Vec::new(),
+        };
+
+        shift.middle = shift.pairs(old, new);
+
+        return(shift);
     }
 
-    // The new line of an old one. None when it stands in the part that was changed.
+    // The same lines in the part between: first the ones that are there only once in each text, as long as they stand
+    // in the same order; then the lines right beside those.
+    Vec<(usize, usize)> pairs(&self, &Text old, &Text new) {
+        HashMap<&str, Option<usize>> before = once(old, self.top, self.oldBottom);
+        HashMap<&str, Option<usize>> after = once(new, self.top, self.newBottom);
+        mut Vec<(usize, usize)> single = Vec::new();
+
+        for((&auto line, &auto place) in before.iter()) {
+            with (Some(&usize from) = place, Some(Some(&usize to)) = after.get(line)) { single.push((*from, *to)); }
+        }
+
+        single.sort();
+
+        mut Vec<(usize, usize)> pairs = Vec::new();
+
+        for((usize from, usize to) in rising(&single)) {
+            (usize lastFrom, usize lastTo) = pairs.last().copied().map(((usize a, usize b)) -> (a + 1, b + 1)).unwrap_or((self.top, self.top));
+            usize back = (0..(from - lastFrom.min(from)).min(to - lastTo.min(to)))
+                .take_while((&usize step) -> old.line(from - step - 1) == new.line(to - step - 1))
+                .count();
+
+            if(from >= lastFrom && to >= lastTo) {
+                for(usize step in (0..=back).rev()) { pairs.push((from - step, to - step)); }
+
+                usize on = (1..(self.oldBottom - from).min(self.newBottom - to))
+                    .take_while((&usize step) -> old.line(from + step) == new.line(to + step))
+                    .count();
+
+                for(usize step in 1..=on) { pairs.push((from + step, to + step)); }
+            }
+        }
+
+        return(pairs);
+    }
+
+    // The new line of an old one. None when it was changed.
     pub Option<usize> toNew(&self, usize line) {
-        return(moved(line, self.top, self.oldBottom, self.newBottom));
+        return((line < self.top) => Some(line)
+            else (line >= self.oldBottom) => Some(line - self.oldBottom + self.newBottom)
+            else self.middle.binary_search_by_key(&line, (*(usize old, _)) -> old).ok().map((usize at) -> self.middle[at].1));
     }
 
     pub Option<usize> toOld(&self, usize line) {
-        return(moved(line, self.top, self.newBottom, self.oldBottom));
+        return((line < self.top) => Some(line)
+            else (line >= self.newBottom) => Some(line - self.newBottom + self.oldBottom)
+            else self.middle.binary_search_by_key(&line, (*(_, usize new)) -> new).ok().map((usize at) -> self.middle[at].0));
     }
 }
 
-Option<usize> moved(usize line, usize top, usize from, usize to) {
-    return((line < top) => Some(line) else (line >= from) => Some(line - from + to) else None);
+// Each line of this part with its number, or None when it is there more than once.
+HashMap<&str, Option<usize>> once(&Text all, usize from, usize to) {
+    mut HashMap<&str, Option<usize>> lines = HashMap::new();
+
+    for(usize at in from..to) { lines.entry(all.line(at)).and_modify((&mut auto place) -> { *place = None; }).or_insert(Some(at)); }
+
+    return(lines);
+}
+
+// The longest row of these pairs in which both numbers go up. (They come in the order of the first one.)
+Vec<(usize, usize)> rising(&[(usize, usize)] pairs) {
+    // ends[n]: the pair a row of n + 1 pairs can end with, with the smallest second number.
+    mut Vec<usize> ends = Vec::new();
+    mut Vec<Option<usize>> before = Vec::new();
+
+    for((usize at, *(_, usize to)) in pairs.iter().enumerate()) {
+        usize length = ends.partition_point((&usize end) -> pairs[*end].1 < to);
+
+        before.push((length > 0) => Some(ends[length - 1]) else None);
+
+        if(length == ends.len()) { ends.push(at); } else { ends[length] = at; }
+    }
+
+    mut Vec<(usize, usize)> row = Vec::new();
+    mut Option<usize> next = ends.last().copied();
+
+    while(Some(usize at) = next) {
+        row.push(pairs[at]);
+        next = before[at];
+    }
+
+    row.reverse();
+
+    return(row);
 }
