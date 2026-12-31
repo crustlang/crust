@@ -145,12 +145,12 @@ the system language decides.
 
 | | |
 |---|---|
-| **The whole compiler** | The converter turns all 2,012 Rust files of rustc's `compiler/` into `.crs`. That tree builds, passes rustc's own UI tests (23,015 pass; the 12 that differ only print a file name ending in `.crs`), and builds itself again. |
+| **The whole compiler** | The converter turns all 2,011 Rust files of rustc's `compiler/` into `.crs`. That tree builds, builds itself again twice over (stage 2 and stage 3 have the same machine code), and passes rustc's own UI tests (23,128 pass; the 12 that differ only print a file name ending in `.crs`). |
 | **Its own parser** | The CRust parser is written in CRust, and so are rustc's lexer and parser in this fork. |
 | **Crates** | itertools and rayon pass their own tests with every source file turned into `.crs`. |
 | **Android** | Apps written in CRust alone, with no Kotlin and no Java of their own: the 6,435 classes of the Android SDK are written out as CRust types ([`crust/android`](crust/android)), so a screen is `Button::new(&activity)`, `button.setText("…")` and a closure for the click. [`showcase`](crust/examples/android/showcase) uses each part on a real phone: widgets, listeners, a view of its own, a service, the network, the camera. The .apk is 754 KB. Libraries from outside Android (androidx) come down and go in too: [`recycler`](crust/examples/android/recycler). |
 | **Both ways** | Official Rust builds the `.rs` set written out from this compiler's `.crs` parts, and this toolchain builds rust-lang's own rustc unchanged. Both are checked before every release. |
-| **Tests** | 690 language tests: programs with their output, errors with the fix they must suggest, the formatter, and the parser at each of its 50 steps. |
+| **Tests** | 702 language tests: programs with their output, errors with the fix they must suggest, the formatter, and the parser at each of its 50 steps. |
 
 ## Getting it
 
@@ -201,6 +201,9 @@ For Android there is a second, optional file, `crust-*-android-std.tar.zst`: the
 - **`Crust guide`** prints the language on one page ([`crust/GUIDE.md`](crust/GUIDE.md)), written for an AI model:
   paste it into a conversation and the model writes CRust. The tests build every program in it.
 - **`crust/editor`** has the Vim and Neovim files (colours, indent, `:make`).
+- **`crustd`** ([`crust/tools/crustd`](crust/tools/crustd)) is the language server. Built with a released toolchain it shows
+  errors with their fixes on every save and lays files out; errors while typing, go to definition, hover and
+  completion need its driver, which is built against a compiler you have built from this source.
 
 Build `Crust` with `cargo +crust build --release` in `crust/cli`. It calls the `cargo` and `rustc` it finds, so put
 `crust-toolchain/bin` first on your PATH (or `rustup default crust`) before using it.
@@ -285,12 +288,12 @@ Rust 위에 얹은 C 순서의 문법. rustc 안에 들어 있습니다.</p>
 
 | | |
 |---|---|
-| **컴파일러 전체** | 변환기가 rustc `compiler/`의 Rust 파일 2,012개를 전부 `.crs`로 바꿉니다. 그 트리가 빌드되고, rustc 자체 UI 테스트를 통과하고(23,015개 통과, 다른 12개는 출력의 파일 이름이 `.crs`로 끝나는 차이뿐), 자기 자신을 다시 빌드합니다. |
+| **컴파일러 전체** | 변환기가 rustc `compiler/`의 Rust 파일 2,011개를 전부 `.crs`로 바꿉니다. 그 트리가 빌드되고, 자기 자신을 두 번 더 빌드하고(2단계와 3단계의 기계어가 같습니다), rustc 자체 UI 테스트를 통과합니다(23,128개 통과, 다른 12개는 출력의 파일 이름이 `.crs`로 끝나는 차이뿐). |
 | **자기 파서** | CRust 파서는 CRust로 쓰여 있습니다. 이 포크에서는 rustc의 렉서와 파서도 `.crs`입니다. |
 | **크레이트** | itertools와 rayon이 소스 전체를 `.crs`로 바꾼 채 자기 테스트를 통과합니다. |
 | **안드로이드** | CRust만으로 쓰는 앱. Kotlin도, 앱이 쓴 Java도 없습니다. 안드로이드 SDK의 클래스 6,435개를 CRust 타입으로 찍어 내서([`crust/android`](crust/android)), 화면은 `Button::new(&activity)`, `button.setText("…")`, 클릭을 받는 클로저로 씁니다. [`showcase`](crust/examples/android/showcase)가 실제 폰에서 부분마다 씁니다: 위젯, 리스너, 직접 그리는 뷰, 서비스, 통신, 카메라. APK는 754 KB입니다. 안드로이드 바깥의 라이브러리(androidx)도 받아서 씁니다: [`recycler`](crust/examples/android/recycler). |
 | **양방향** | 이 컴파일러의 `.crs` 부분을 `.rs`로 써낸 묶음을 공식 Rust가 빌드하고, 이 툴체인이 rust-lang의 rustc를 그대로 빌드합니다. 릴리스마다 둘 다 확인합니다. |
-| **테스트** | 언어 테스트 690개: 프로그램과 출력, 에러와 고친 모양, 포매터, 그리고 파서의 50개 단계. |
+| **테스트** | 언어 테스트 702개: 프로그램과 출력, 에러와 고친 모양, 포매터, 그리고 파서의 50개 단계. |
 
 ### 받기
 
@@ -326,6 +329,9 @@ cargo 크레이트에서는 `cargo +crust run`으로 씁니다. 안드로이드�
 - **`Crust`**(`crust/cli`): 파일 하나를 스크립트로 돌리고(`Crust hello.crs`), `.crs` 크레이트를 만듭니다(`Crust new`).
 - **`Crust convert`**: 파일을 양쪽으로 바꿉니다. `Crust convert a.rs b.crs`는 그 옆에 `a.crs`와 `b.rs`를 씁니다.
 - **`Crust fmt`**: `.crs` 파일을 가지런히 배치합니다. 줄바꿈, 들여쓰기, 빈 줄만 고치고 토큰은 건드리지 않습니다.
+- **`crustd`**([`crust/tools/crustd`](crust/tools/crustd)): 언어 서버입니다. 릴리스 툴체인으로 빌드하면 저장할 때마다 에러와
+  고친 모양을 보여 주고 파일을 배치합니다. 입력하는 동안의 에러, 정의로 가기, 타입 보기, 자동 완성은 이 소스에서 직접
+  빌드한 컴파일러에 맞춘 드라이버가 있어야 합니다.
 
 ### 소스에서 빌드
 
