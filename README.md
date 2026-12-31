@@ -1,4 +1,4 @@
-<p align="center"><img src="crust/docs/logo.png" alt="CRust" width="220"></p>
+<p align="center"><img src="crust/docs/logo.png" alt="CRust: a chick coming out of its crust" width="220"></p>
 
 <h1 align="center">CRust</h1>
 
@@ -244,6 +244,8 @@ Rust and Cargo are trademarks of the Rust Foundation.
 
 MIT or Apache-2.0, at your choice, the same as Rust.
 
+<p align="center"><i>Linux has a penguin. We have a chick.</i></p>
+
 <p align="center"><sub>made by zetop and 삐약이 in chaos</sub></p>
 
 ---
@@ -252,6 +254,8 @@ MIT or Apache-2.0, at your choice, the same as Rust.
 
 <p align="center"><b>엄격한 문법. 안전한 메모리. 드러나는 의도.</b><br>
 Rust 위에 얹은 C 순서의 문법. rustc 안에 들어 있습니다.</p>
+
+<p align="center"><i>리눅스에 펭귄이 있다면, 우리에겐 삐약이가 있습니다.</i></p>
 
 타입이 이름 앞에 오고, 새 이름은 생기는 자리마다 선언이 보입니다. 나머지는 전부 rustc 그대로입니다: 타입 검사,
 소유권, 빌림 검사, 라이프타임, 최적화, 표준 라이브러리.
