@@ -78,6 +78,8 @@ impl Job {
 
 std::io::Result<Child> startOne(&mut Command command) {
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    // Text that is half typed can take the compiler down. It must not leave its report in the person's folder.
+    command.env("RUSTC_ICE", "0");
     // A group of its own, so that cargo and the compilers under it can be stopped at once.
     command.process_group(0);
     // When we go down in a hard way, the system takes the child down too. This runs in the child.
@@ -185,6 +187,23 @@ pub Command unitCheck(&Tools tools, &Unit unit) {
         .args(["--error-format=json", "-Zthreads=8", "--emit=metadata", "-o"])
         .arg(unit.table.with_extension("rmeta"))
         .arg(format!("-Cincremental={}", unit.table.with_extension("kept").display()))
+        .current_dir(&unit.folder)
+        .envs(unit.env.iter().map(((&auto name, &auto value)) -> (name, value)));
+
+    return(command);
+}
+
+// Asks the driver what can stand in the place of the mark. It reads the crate and checks one function; nothing is kept.
+pub Command unitOffers(&Tools tools, &PathBuf driver, &Unit unit) {
+    mut Command command = Command::new(driver);
+
+    command.arg(tools.sysroot.join("bin/rustc"))
+        .env("CRUSTD_MARK", crate::complete::MARK)
+        .env("CRUSTD_STDIN", "1")
+        .env("LD_LIBRARY_PATH", tools.sysroot.join("lib"))
+        .args(checkArgs(&unit.args))
+        .args(["--error-format=json", "-Zthreads=8", "--emit=metadata", "-o"])
+        .arg(unit.table.with_extension("rmeta"))
         .current_dir(&unit.folder)
         .envs(unit.env.iter().map(((&auto name, &auto value)) -> (name, value)));
 

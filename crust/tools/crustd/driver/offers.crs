@@ -1,0 +1,439 @@
+// What can be written at the cursor. crustd puts a name nobody has there (the mark) and hands the text over; here the
+// mark is looked for, and only the function around it is type checked. What fits goes to stdout, a line for each:
+//   O <kind> <name> <declaration> <words above it>
+use std::cell::RefCell;
+use std::collections::HashSet;
+
+use rustc_hir::def::{DefKind, Res};
+use rustc_hir::def_id::{DefId, LocalModId};
+use rustc_hir::intravisit::{self, Visitor};
+use rustc_hir::{self as hir, HirId};
+use rustc_hir_analysis::autoderef::Autoderef;
+use rustc_infer::infer::{InferCtxt, TyCtxtInferExt};
+use rustc_middle::hir::nested_filter;
+use rustc_middle::ty::fast_reject::{DeepRejectCtxt, TreatParams, simplify_type};
+use rustc_middle::ty::{self, CallerBoundsIterator, Ty, TyCtxt};
+use rustc_span::{DUMMY_SP, Ident, Span, Symbol};
+use rustc_trait_selection::infer::InferCtxtExt;
+
+use crate::about;
+use crate::table::coded;
+use crate::types::typeText;
+
+// The words above a thing are cut here: a list has hundreds of entries.
+const usize WORDS = 400;
+
+struct Finder<'tcx> {
+    TyCtxt<'tcx> tcx;
+    Symbol mark;
+    // The function we are in. Only the one with the mark is type checked.
+    Option<hir::BodyId> body;
+    // The names made so far in the blocks we are in, the nearest one last.
+    Vec<(Ident, Res)> near;
+    String out;
+    // Two things of one name: the nearer one counts.
+    HashSet<String> told;
+    bool found;
+    // The modules gone through for one list. Two modules can bring in each other's names with a *.
+    RefCell<HashSet<DefId>> walked;
+}
+
+pub String write(TyCtxt<'_> tcx, &str mark) {
+    mut Finder finder = Finder {
+        tcx,
+        mark = Symbol::intern(mark),
+        body = None,
+        near = Vec::new(),
+        out = String::new(),
+        told = HashSet::new(),
+        found = false,
+        walked = RefCell::new(HashSet::new()),
+    };
+
+    tcx.hir_walk_toplevel_module(&mut finder);
+
+    return(finder.out);
+}
+
+impl<'tcx> Finder<'tcx> {
+    Option<&'tcx ty::TypeckResults<'tcx>> types(&self) {
+        return(self.body.map((auto id) -> self.tcx.typeck_body(id)));
+    }
+
+    // ---- the three kinds of places ----
+
+    // Behind a dot: the fields and methods of what stands before it.
+    void members(&mut self, &'tcx hir::Expr<'tcx> base) {
+        self.found = true;
+
+        with (Some(&auto types) = self.types(), Some(Ty<'tcx> ty) = types.expr_ty_opt(base), !(ty.kind() is ty::Error(_))) {
+            auto owner = base.hir_id.owner.def_id;
+            auto env = self.tcx.param_env(owner);
+            auto infcx = self.tcx.infer_ctxt().build(ty::TypingMode::non_body_analysis());
+            mut Vec<Ty<'tcx>> steps = Autoderef::new(&infcx, env, owner, DUMMY_SP, ty).silence_errors().map(((auto step, _)) -> step).collect();
+
+            // An array has the methods of a slice as well.
+            with (Some(&auto last) = steps.last(), ty::Array(auto inner, _) = last.kind()) { steps.push(Ty::new_slice(self.tcx, inner)); }
+
+            LocalModId place = self.tcx.parent_module(base.hir_id);
+            Vec<DefId> traits = self.traits(place, env);
+
+            for(&auto step in steps.iter()) { self.fields(*step, place); }
+            for(&auto step in steps.iter()) { self.own(*step, place, true); }
+            for(&auto step in steps.iter()) { self.ofTraits(&infcx, env, *step, &traits, true); }
+        }
+    }
+
+    // Behind a ::, what a module, a type or a trait has.
+    void inside(&mut self, Res res, HirId at) {
+        LocalModId place = self.tcx.parent_module(at);
+
+        self.found = true;
+
+        switch(res) {
+            Res::Def(DefKind::Mod | DefKind::ExternCrate, DefId id) => {
+                for((auto name, auto one) in self.children(id)) { self.offer(name, one); }
+            }
+            Res::Def(DefKind::Trait, DefId id) => { self.items(id, None, false); }
+            Res::Def(DefKind::Struct | DefKind::Enum | DefKind::Union | DefKind::TyAlias, DefId id) => {
+                self.ofType(self.tcx.type_of(id).instantiate_identity().skip_norm_wip(), place);
+            }
+            Res::SelfTyAlias { DefId alias_to, .. } => {
+                self.ofType(self.tcx.type_of(alias_to).instantiate_identity().skip_norm_wip(), place);
+            }
+            Res::PrimTy(auto prim) => { self.ofType(primText(self.tcx, prim), place); }
+            _ => {}
+        }
+    }
+
+    // A name by itself: everything that can be seen from here.
+    void everything(&mut self, HirId at) {
+        self.found = true;
+
+        for((auto name, auto res) in std::mem::take(&mut self.near).into_iter().rev()) { self.offer(name, res); }
+        for((auto name, auto res) in self.seenFrom(self.tcx.parent_module(at))) { self.offer(name, res); }
+        for(auto prim in hir::PrimTy::ALL) { self.offer(Ident::with_dummy_span(prim.name()), Res::PrimTy(prim)); }
+    }
+
+    // ---- what a type has ----
+
+    void ofType(&mut self, Ty<'tcx> ty, LocalModId place) {
+        with (ty::Adt(auto def, _) = ty.kind(), def.is_enum()) {
+            for(&auto one in def.variants().iter()) { self.thing(Ident::with_dummy_span(one.name), one.def_id); }
+        }
+
+        self.own(ty, place, false);
+    }
+
+    void fields(&mut self, Ty<'tcx> ty, LocalModId place) {
+        switch(ty.kind()) {
+            ty::Adt(auto def, auto args) if !def.is_enum() => {
+                for(&auto field in def.non_enum_variant().fields.iter()) {
+                    if(field.vis.is_accessible_from(place, self.tcx)) {
+                        String shown = format!("{typeText(self.tcx, field.ty(self.tcx, args).skip_norm_wip())} {field.name}");
+
+                        self.tell("field", field.name.as_str(), &shown, &about::wordsAbove(self.tcx, field.did));
+                    }
+                }
+            }
+            ty::Tuple(auto parts) => {
+                for((usize at, auto part) in parts.iter().enumerate()) { self.tell("field", &at.to_string(), &typeText(self.tcx, part), ""); }
+            }
+            _ => {}
+        }
+    }
+
+    // From the impls that belong to the type itself.
+    void own(&mut self, Ty<'tcx> ty, LocalModId place, bool methods) {
+        TyCtxt<'tcx> tcx = self.tcx;
+        mut Vec<DefId> impls = Vec::new();
+
+        with (ty::Adt(auto def, _) = ty.kind()) { impls.extend(tcx.inherent_impls(def.did())); }
+        with (Some(auto simple) = simplify_type(tcx, ty, TreatParams::InstantiateWithInfer)) { impls.extend(tcx.incoherent_impls(simple)); }
+
+        for(DefId one in impls) {
+            // The methods of [u8] are not for a [String].
+            Ty<'tcx> of = tcx.type_of(one).skip_binder();
+
+            if(!methods || DeepRejectCtxt::relate_rigid_infer(tcx).types_may_unify(ty, of)) { self.items(one, Some(place), methods); }
+        }
+
+        with (ty::Dynamic(auto parts, _) = ty.kind(), Some(DefId id) = parts.principal_def_id()) { self.items(id, None, methods); }
+    }
+
+    void ofTraits(&mut self, &InferCtxt<'tcx> infcx, ty::ParamEnv<'tcx> env, Ty<'tcx> ty, &[DefId] traits, bool methods) {
+        for(&DefId one in traits) {
+            auto args = ty::GenericArgs::for_item(self.tcx, *one, (&auto param, _) -> (param.index == 0) => ty.into() else infcx.var_for_def(DUMMY_SP, param));
+
+            if(infcx.type_implements_trait(*one, args, env).may_apply()) { self.items(*one, None, methods); }
+        }
+    }
+
+    // The functions and constants of an impl or a trait. Those of an impl can be private.
+    void items(&mut self, DefId of, Option<LocalModId> place, bool methods) {
+        TyCtxt<'tcx> tcx = self.tcx;
+
+        for(&auto one in tcx.associated_items(of).in_definition_order()) {
+            bool open = place.is_none_or((auto from) -> tcx.visibility(one.def_id).is_accessible_from(from, tcx));
+
+            if(open && one.opt_name().is_some() && (!methods || one.is_method())) { self.thing(Ident::with_dummy_span(one.name()), one.def_id); }
+        }
+    }
+
+    // The traits whose methods can be called here: the ones that are seen, and the ones a type parameter is known by.
+    Vec<DefId> traits(&self, LocalModId place, ty::ParamEnv<'tcx> env) {
+        mut Vec<DefId> list = self.seenFrom(place).into_iter().chain(self.near.iter().copied())
+            .filter_map(((_, auto res)) -> choose(res) {
+                Res::Def(DefKind::Trait, DefId id) => Some(id),
+                _ => None,
+            })
+            .collect();
+
+        for(auto one in env.caller_bounds().trait_clauses(self.tcx).iter()) { list.push(one.def_id()); }
+
+        mut HashSet<DefId> once = HashSet::new();
+
+        list.retain((&DefId id) -> once.insert(*id));
+
+        return(list);
+    }
+
+    // ---- what can be seen ----
+
+    Vec<(Ident, Res)> seenFrom(&self, LocalModId place) {
+        mut Vec<(Ident, Res)> names = self.children(place.to_def_id());
+
+        names.extend(self.prelude());
+
+        // The crates that are named on the command line, and the standard one.
+        for(&auto number in self.tcx.crates(()).iter()) {
+            auto name = self.tcx.crate_name(*number);
+            bool named = self.tcx.sess.opts.externs.get(name.as_str()).is_some() || name.as_str() is "std" | "core" | "alloc";
+
+            if(named) { names.push((Ident::with_dummy_span(name), Res::Def(DefKind::Mod, number.as_def_id()))); }
+
+            // println! and its like come with the crate.
+            if(name.as_str() is "std" | "core") {
+                names.extend(self.children(number.as_def_id()).into_iter().filter(((_, &auto res)) -> res is Res::Def(DefKind::Macro(_), _)));
+            }
+        }
+
+        return(names);
+    }
+
+    // What every file has without a `use`: std::prelude::rust_2024, or the one of core when there is no std.
+    Vec<(Ident, Res)> prelude(&self) {
+        String edition = format!("rust_{self.tcx.sess.edition()}");
+        auto below = (DefId module, &str name) -> self.children(module).into_iter()
+            .find_map(((auto one, auto res)) -> (one.as_str() == name) => res.opt_def_id() else None);
+
+        return(["std", "core"].into_iter()
+            .filter_map((&str wanted) -> self.tcx.crates(()).iter().find((&&auto one) -> self.tcx.crate_name(**one).as_str() == wanted))
+            .find_map((&auto one) -> below(below(one.as_def_id(), "prelude")?, &edition))
+            .map((DefId module) -> self.children(module))
+            .unwrap_or_default());
+    }
+
+    // The names an item makes: its own, or what a `use` brings in.
+    Vec<(Ident, Res)> namesOf(&self, &'tcx hir::Item<'tcx> item) {
+        DefId id = item.owner_id.to_def_id();
+
+        return(choose(item.kind) {
+            hir::ItemKind::Use(auto tree) => self.namesOfUse(&tree),
+            hir::ItemKind::ForeignMod { &auto items, .. } => items.iter()
+                .filter_map((&auto one) -> Some((self.tcx.opt_item_ident(one.owner_id.def_id)?, Res::Def(self.tcx.def_kind(one.owner_id), one.owner_id.to_def_id()))))
+                .collect(),
+            _ => item.kind.ident().map((Ident name) -> (name, Res::Def(self.tcx.def_kind(id), id))).into_iter().collect(),
+        });
+    }
+
+    Vec<(Ident, Res)> namesOfUse(&self, &hir::UseTree<'tcx> tree) {
+        auto res = tree.prefix.res;
+
+        return(choose(tree.kind) {
+            hir::UseKind::Single(Ident name) => [res.type_ns, res.value_ns, res.macro_ns].into_iter().flatten().map((auto one) -> (name, one)).collect(),
+            hir::UseKind::Nested { &auto items } => items.iter().flat_map((&auto one) -> self.namesOfUse(&one.0)).collect(),
+            hir::UseKind::Glob => choose(res.type_ns) {
+                Some(Res::Def(DefKind::Mod, DefId from)) => self.childrenOf(from),
+                Some(Res::Def(DefKind::Enum, DefId from)) => self.tcx.adt_def(from).variants().iter()
+                    .map((&auto one) -> (Ident::with_dummy_span(one.name), Res::Def(DefKind::Variant, one.def_id)))
+                    .collect(),
+                _ => Vec::new(),
+            },
+        });
+    }
+
+    // What is in a module. Of another crate, only what is open to us.
+    Vec<(Ident, Res)> children(&self, DefId module) {
+        self.walked.borrow_mut().clear();
+
+        return(self.childrenOf(module));
+    }
+
+    Vec<(Ident, Res)> childrenOf(&self, DefId module) {
+        if(!self.walked.borrow_mut().insert(module)) { return(Vec::new()); }
+
+        return(choose(module.as_local()) {
+            Some(auto id) => self.tcx.hir_get_module(LocalModId::new_unchecked(id)).0.item_ids.iter()
+                .flat_map((&auto one) -> self.namesOf(self.tcx.hir_item(*one)))
+                .collect(),
+            None => self.tcx.module_children(module).iter()
+                .filter((&&auto one) -> one.vis.is_public())
+                .map((&auto one) -> (one.ident, one.res.expect_non_local()))
+                .collect(),
+        });
+    }
+
+    // ---- telling ----
+
+    void offer(&mut self, Ident name, Res res) {
+        switch(res) {
+            Res::Def(DefKind::Ctor(..), DefId id) => { self.thing(name, about::ownerOf(self.tcx, id)); }
+            Res::Def(_, DefId id) => { self.thing(name, id); }
+            // The variables of the function around this one cannot be seen from here.
+            Res::Local(HirId id) if self.types().is_some_and((&auto types) -> types.hir_owner == id.owner) => {
+                String typed = self.types().and_then((&auto types) -> types.node_type_opt(id)).map((auto ty) -> typeText(self.tcx, ty)).unwrap_or_default();
+
+                self.tell("variable", name.as_str(), &format!("{typed} {name}"), "");
+            }
+            Res::PrimTy(auto prim) => { self.tell("type", name.as_str(), prim.name_str(), ""); }
+            _ => {}
+        }
+    }
+
+    void thing(&mut self, Ident name, DefId id) {
+        TyCtxt<'tcx> tcx = self.tcx;
+        // Not what std keeps for itself: hidden things, and those behind a feature that is not on.
+        bool closed = !id.is_local() && (tcx.is_doc_hidden(id)
+            || tcx.lookup_stability(id).is_some_and((auto known) -> known.is_unstable() && !tcx.features().enabled(known.feature)));
+
+        if(!closed && !self.told.contains(name.as_str())) {
+            String head = about::writtenHead(tcx, id).unwrap_or_else(() -> about::madeHead(tcx, id));
+
+            self.tell(about::kindOf(tcx, id), name.as_str(), &head, &about::wordsAbove(tcx, id));
+        }
+    }
+
+    void tell(&mut self, &str kind, &str name, &str head, &str words) {
+        // _ and the names macros make up are nothing to pick.
+        bool plain = !name.is_empty() && name != "_" && name != self.mark.as_str() && !name.starts_with('{');
+
+        if(plain && self.told.insert(name.to_string())) {
+            &str first = words.split("\n\n").next().unwrap_or("");
+            &str cut = &first[..first.floor_char_boundary(WORDS)];
+
+            self.out.push_str(&format!("O\t{kind}\t{name}\t{coded(head)}\t{coded(cut)}\n"));
+        }
+    }
+}
+
+Ty<'tcx> primText<'tcx>(TyCtxt<'tcx> tcx, hir::PrimTy prim) {
+    return(choose(prim) {
+        hir::PrimTy::Int(auto one) => Ty::new_int(tcx, one),
+        hir::PrimTy::Uint(auto one) => Ty::new_uint(tcx, one),
+        hir::PrimTy::Float(auto one) => Ty::new_float(tcx, one),
+        hir::PrimTy::Str => tcx.types.str_,
+        hir::PrimTy::Bool => tcx.types.bool,
+        hir::PrimTy::Char => tcx.types.char,
+    });
+}
+
+impl<'tcx> Visitor<'tcx> for Finder<'tcx> {
+    typedef nested_filter::All NestedFilter;
+
+    TyCtxt<'tcx> maybe_tcx(&mut self) {
+        return(self.tcx);
+    }
+
+    void visit_nested_body(&mut self, hir::BodyId id) {
+        // One place is enough.
+        if(self.found) { return; }
+
+        auto outer = self.body.replace(id);
+        usize names = self.near.len();
+
+        self.visit_body(self.tcx.hir_body(id));
+        self.near.truncate(names);
+        self.body = outer;
+    }
+
+    void visit_expr(&mut self, &'tcx hir::Expr<'tcx> expr) {
+        usize names = self.near.len();
+
+        switch(expr.kind) {
+            hir::ExprKind::Field(&auto base, Ident name) if name.name == self.mark => { self.members(base); }
+            hir::ExprKind::MethodCall(&auto segment, &auto base, ..) if segment.ident.name == self.mark => { self.members(base); }
+            hir::ExprKind::Struct(_, &auto fields, _) if fields.iter().any((&auto one) -> one.ident.name == self.mark) => { self.fieldsOf(expr); }
+            _ => {}
+        }
+
+        intravisit::walk_expr(self, expr);
+
+        // What a condition takes out (if with a pattern) is gone after its block. A `let` within a condition stays
+        // until then.
+        if(!(expr.kind is hir::ExprKind::Let(..) | hir::ExprKind::Binary(..) | hir::ExprKind::DropTemps(..))) { self.near.truncate(names); }
+    }
+
+    void visit_block(&mut self, &'tcx hir::Block<'tcx> block) {
+        usize names = self.near.len();
+
+        // The items of a block are seen from everywhere in it.
+        for(&auto one in block.stmts) {
+            with (hir::StmtKind::Item(auto id) = one.kind) { self.near.extend(self.namesOf(self.tcx.hir_item(id))); }
+        }
+
+        intravisit::walk_block(self, block);
+        self.near.truncate(names);
+    }
+
+    void visit_arm(&mut self, &'tcx hir::Arm<'tcx> arm) {
+        usize names = self.near.len();
+
+        intravisit::walk_arm(self, arm);
+        self.near.truncate(names);
+    }
+
+    // A variable can be seen from here on: rustc visits its first value before its name.
+    void visit_pat(&mut self, &'tcx hir::Pat<'tcx> pat) {
+        with (hir::PatKind::Binding(_, HirId id, Ident name, _) = pat.kind) { self.near.push((name, Res::Local(id))); }
+
+        intravisit::walk_pat(self, pat);
+    }
+
+    void visit_path(&mut self, &hir::Path<'tcx> path, HirId id) {
+        require usize at = path.segments.iter().position((&auto one) -> one.ident.name == self.mark) {
+            if(!self.found) {
+                if(at == 0) { self.everything(id); } else { self.inside(path.segments[at - 1].res, id); }
+            }
+        }
+
+        intravisit::walk_path(self, path);
+    }
+
+    void visit_qpath(&mut self, &'tcx hir::QPath<'tcx> path, HirId id, Span _span) {
+        with (hir::QPath::TypeRelative(&auto of, &auto segment) = path, segment.ident.name == self.mark) { self.behindType(of, id); }
+
+        intravisit::walk_qpath(self, path, id);
+    }
+}
+
+impl<'tcx> Finder<'tcx> {
+    // Shape:: or Vec<u8>::, where the part before the :: is a type of its own.
+    void behindType(&mut self, &hir::Ty<'tcx> of, HirId id) {
+        Option<Res> named = choose(of.kind) {
+            hir::TyKind::Path(hir::QPath::Resolved(None, &auto path)) => Some(path.res),
+            _ => None,
+        };
+
+        self.inside(named.unwrap_or(Res::Err), id);
+    }
+
+    // The fields of Point { … }.
+    void fieldsOf(&mut self, &hir::Expr<'tcx> expr) {
+        self.found = true;
+
+        require Ty<'tcx> ty = self.types().and_then((&auto types) -> types.expr_ty_opt(expr)) {
+            self.fields(ty, self.tcx.parent_module(expr.hir_id));
+        }
+    }
+}

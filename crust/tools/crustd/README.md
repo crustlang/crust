@@ -17,7 +17,10 @@ It has no parser and no type check of its own. It calls our compiler, so it neve
 - Go to definition (into the standard library too), hover (the type of a variable, the signature of a function and the
   words above it), uses, the outline of a file, items of the project by name. These come from the last check that got
   through the grammar. While a file is broken, the lines that were not touched keep their answers.
-- Not there: rename, and answers about a name that is written only in a macro's body (`define`).
+- Completion in a function: the names that can be seen, the fields and methods after a dot, what is in a type or a module
+  after `::`. The compiler is asked anew each time, with the unfinished statement closed in a copy of the text. When
+  another place in the file does not get through the grammar, nothing is offered.
+- Not there: rename.
 
 ## Build
 

@@ -42,6 +42,8 @@ struct Table<'tcx> {
     Option<&'tcx ty::TypeckResults<'tcx>> types;
     String out;
     HashMap<String, i64> files;
+    // The same numbers by where the text of a file starts in rustc's own count: a path takes long to work out.
+    HashMap<u32, i64> starts;
     HashMap<Meaning, Number> known;
     // The places written down already: a macro can bring the same one up many times.
     HashSet<(u32, Number)> seen;
@@ -53,6 +55,7 @@ pub void write(TyCtxt<'_> tcx, &Path to) {
         types = None,
         out = String::from("crustd 1\n"),
         files = HashMap::new(),
+        starts = HashMap::new(),
         known = HashMap::new(),
         seen = HashSet::new(),
     };
@@ -68,7 +71,17 @@ pub void write(TyCtxt<'_> tcx, &Path to) {
 impl<'tcx> Table<'tcx> {
     // ---- writing ----
 
-    i64 file(&mut self, &FileName name) {
+    i64 file(&mut self, &rustc_span::SourceFile file) {
+        with (Some(&i64 known) = self.starts.get(&file.start_pos.0)) { return(*known); }
+
+        i64 number = self.newFile(&file.name);
+
+        self.starts.insert(file.start_pos.0, number);
+
+        return(number);
+    }
+
+    i64 newFile(&mut self, &FileName name) {
         String path = name.clone().into_local_path().map((auto path) -> self.whole(&path)).unwrap_or_default();
 
         if(path.is_empty()) { return(-1); }
@@ -96,7 +109,7 @@ impl<'tcx> Table<'tcx> {
         usize line = file.lookup_line(start).unwrap_or(0);
         usize from = (start.0 - file.lines().get(line).map((&auto at) -> at.0).unwrap_or(0)) as usize;
 
-        return(Place { file = span.is_dummy() => -1 else self.file(&file.name), line, from, to = from + (span.hi() - span.lo()).0 as usize });
+        return(Place { file = span.is_dummy() => -1 else self.file(&file), line, from, to = from + (span.hi() - span.lo()).0 as usize });
     }
 
     Number define(&mut self, Meaning meaning, Span span, &str kind, &str name, &str words) {
@@ -277,7 +290,7 @@ Span part(Span whole, usize from, usize to) {
 }
 
 // Line breaks and tabs would break the lines of the table.
-String coded(&str text) {
+pub String coded(&str text) {
     return(text.replace('\\', "\\\\").replace('\n', "\\n").replace('\t', "\\t"));
 }
 
@@ -349,11 +362,7 @@ impl<'tcx> Visitor<'tcx> for Table<'tcx> {
 
     void visit_pat(&mut self, &'tcx hir::Pat<'tcx> pat) {
         switch(&pat.kind) {
-            hir::PatKind::Binding(_, &HirId id, &Ident name, _) => {
-                Number number = self.variable(*id);
-
-                self.refer(*name, number);
-            }
+            hir::PatKind::Binding(_, &HirId id, &Ident name, _) => { self.meaning(*name, Res::Local(*id)); }
             hir::PatKind::Struct(&auto path, &&auto fields, _) => {
                 require &auto types = self.types {
                     for(&auto field in fields.iter()) { self.builtField(types, path, pat.hir_id, field.ident, field.hir_id, field.is_shorthand); }

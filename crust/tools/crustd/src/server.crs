@@ -7,10 +7,11 @@ use std::time::{Duration, Instant};
 
 use crate::Event;
 use crate::answers::Asker;
+use crate::check::Job;
 use crate::json::{Bool, Json, List, Null, Number, number, object, text};
 use crate::state::{Open, Project};
 use crate::text::{Place, Text, Units, pathOf, placeOf, rangeJson};
-use crate::{project, wire};
+use crate::{complete, project, wire};
 
 // How long the keys have to rest before the unsaved text is checked.
 const Duration PAUSE = Duration::from_millis(250);
@@ -26,6 +27,8 @@ pub struct Server {
     pub Vec<Project> projects;
     // Jobs are numbered, so that a late answer finds the project it belongs to.
     usize jobs;
+    // The one question for a completion that is being worked on: its job, and the id the answer goes to.
+    Option<(usize, Job, Json)> asking;
     bool stopping;
     // The person was told that there is no driver. Once is enough.
     bool toldDriver;
@@ -41,6 +44,7 @@ impl Server {
             open = HashMap::new(),
             projects = Vec::new(),
             jobs = 0,
+            asking = None,
             stopping = false,
             toldDriver = false,
             over = None,
@@ -60,6 +64,8 @@ impl Server {
         }
 
         for(&Project one in self.projects.iter()) { one.stop(); }
+
+        self.dropAsking();
 
         return(self.over.unwrap_or(ExitCode::SUCCESS));
     }
@@ -89,6 +95,12 @@ impl Server {
     }
 
     void checked(&mut self, usize job, &[crate::check::Said] said, Duration took) {
+        if(self.asking.as_ref().is_some_and((&auto one) -> one.0 == job)) {
+            with (Some((_, _, Json id)) = self.asking.take()) {
+                wire::answer(&id, complete::listOf(&said.iter().map((&auto one) -> one.out.as_str()).collect::<String>()));
+            }
+        }
+
         for(&mut Project one in self.projects.iter_mut()) {
             if(one.job.as_ref().is_some_and((&auto running) -> running.number == job)) {
                 one.finish(said, took, self.units, &self.open);
@@ -107,12 +119,44 @@ impl Server {
             // An answer to something we asked: nothing hangs on it.
         } else if(id.isNull()) {
             self.told(method, params);
+        } else if(method == "textDocument/completion") {
+            self.complete(id, params);
         } else {
             switch(self.asked(method, params)) {
                 Some(Json result) => { wire::answer(id, result); }
                 None => { wire::refuse(id, NO_SUCH_METHOD, &format!("crustd does not know {method}")); }
             }
         }
+    }
+
+    // The compiler has to be asked, so the answer goes out later. Only the newest question counts.
+    void complete(&mut self, &Json id, &Json params) {
+        PathBuf file = self.fileOf(params);
+        usize number = self.jobs + 1;
+        Option<Job> job = self.open.get(&file).and_then((&Open open) -> {
+            String marked = complete::marked(&open.text.all, open.text.byte(placeOf(params.get("position")), self.units))?;
+
+            return(self.projects.iter().find((&&Project one) -> one.has(&file))?.offers(number, &file, marked, &self.open, &self.to));
+        });
+
+        self.dropAsking();
+        self.jobs = number;
+
+        switch(job) {
+            Some(Job job) => { self.asking = Some((number, job, id.clone())); }
+            None => { wire::answer(id, Null); }
+        }
+    }
+
+    void dropAsking(&mut self) {
+        with (Some((_, Job job, Json id)) = self.asking.take()) {
+            job.stop();
+            wire::answer(&id, Null);
+        }
+    }
+
+    PathBuf fileOf(&self, &Json params) {
+        return(pathOf(params.at("textDocument.uri").text()).map((PathBuf path) -> project::tidy(&path)).unwrap_or_default());
     }
 
     void told(&mut self, &str method, &Json params) {
@@ -130,7 +174,7 @@ impl Server {
 
     // The answer to a request. None when we do not know the method.
     Option<Json> asked(&mut self, &str method, &Json params) {
-        PathBuf file = pathOf(params.at("textDocument.uri").text()).map((PathBuf path) -> project::tidy(&path)).unwrap_or_default();
+        PathBuf file = self.fileOf(params);
         Place place = placeOf(params.get("position"));
 
         return(choose(method) {
@@ -178,6 +222,7 @@ impl Server {
             ("documentHighlightProvider", Bool(true)),
             ("documentSymbolProvider", Bool(true)),
             ("workspaceSymbolProvider", Bool(true)),
+            ("completionProvider", object([("triggerCharacters", List(Vec::from([text("."), text(":")])))])),
             ("codeActionProvider", object([("codeActionKinds", List(Vec::from([text("quickfix")])))])),
         ]);
         Json about = object([("name", text("crustd")), ("version", text(env!("CARGO_PKG_VERSION")))]);

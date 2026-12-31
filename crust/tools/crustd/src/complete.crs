@@ -1,0 +1,173 @@
+// Completion: what can be written at the cursor. The text there is not finished, so the compiler would stop at it.
+// A name nobody has (the mark) goes in at the cursor, the statement around it is closed, and the driver says what
+// fits in the place of the mark. All of that happens in a copy of the text.
+use crate::json::{Bool, Json, List, number, object, text};
+use crate::lexer;
+use crate::table::decoded;
+use crate::token::{Kind, Token};
+
+pub const &str MARK = "crustd_mark";
+
+// The text with the mark at the cursor. None in a comment or a string, where nothing is to be offered.
+pub Option<String> marked(&str all, usize cursor) {
+    auto part = (char letter) -> letter.is_alphanumeric() || letter == '_';
+    // The word the cursor is in makes room for the mark; the editor itself picks by the letters typed so far.
+    usize from = all[..cursor].rfind((char letter) -> !part(letter))
+        .map((usize at) -> at + all[at..].chars().next().map_or(1, char::len_utf8))
+        .unwrap_or(0);
+    usize to = cursor + all[cursor..].find((char letter) -> !part(letter)).unwrap_or(all.len() - cursor);
+    &str before = &all[..from];
+
+    // A single : is a type or a label to come, and 1. is a number.
+    bool wrong = (before.ends_with(':') && !before.ends_with("::")) || all[from..to].starts_with((char letter) -> letter.is_ascii_digit());
+
+    if(wrong || inWords(all, cursor)) { return(None); }
+
+    Vec<Token> tokens = lexer::scan(before);
+    &str after = &all[to..];
+    (usize kept, String closing) = ending(before, &tokens, after);
+
+    return(Some(format!("{before}{MARK}{&after[..kept]}{closing}{&after[kept..]}")));
+}
+
+// Whether a comment or a literal is around the cursor.
+bool inWords(&str all, usize cursor) {
+    return(lexer::scanAll(all).iter().any((&Token one) -> {
+        bool line = one.kind in [Kind::Comment, Kind::DocComment];
+
+        return(one.start < cursor && (cursor < one.end || (line && cursor == one.end))
+            && !(one.kind is Kind::Identifier | Kind::Punctuation | Kind::Number | Kind::Lifetime));
+    }));
+}
+
+// What closes the statement, and how much of the text after the mark still belongs to it: foo(p.▮) has its ) already.
+(usize, String) ending(&str before, &[Token] tokens, &str after) {
+    mut Vec<usize> open = openBrackets(before, tokens);
+    mut usize kept = 0;
+    mut String closing = String::new();
+
+    auto inner = (&usize at) -> word(before, &tokens[*at]) != "{";
+
+    while(open.last().is_some_and((&usize at) -> inner(at) && after[kept..].trim_start_matches(' ').starts_with(closerOf(word(before, &tokens[*at]))))) {
+        kept = after.len() - after[kept..].trim_start_matches(' ').len() + 1;
+        open.pop();
+    }
+
+    &str rest = &after[kept..];
+    &str line = rest.lines().next().unwrap_or("").trim();
+    bool ends = line.is_empty() || line.starts_with('}') || line.starts_with("//");
+    &str next = rest.trim_start();
+    // The statement goes on in the next line.
+    bool goes = next.starts_with([')', ']', ',', '.', '?', ';', '=', '+', '*', '/', '&', '|', '<', '>', '%', ':']) && !next.starts_with("//");
+
+    if(ends && !goes) {
+        mut bool head = false;
+
+        while(open.last().is_some_and(inner)) {
+            usize at = open.pop().unwrap_or(0);
+
+            head = isHead(before, tokens, at);
+            closing.push_str(closerOf(word(before, &tokens[at])));
+        }
+
+        // if(p.▮) has closed its bracket by itself.
+        head = head || (kept > 0 && isHead(before, tokens, lastOpen(before, tokens, open.len())));
+        bool fields = open.last().is_some_and((&usize at) -> isLiteral(before, tokens, *at));
+        &str end = head => (next.starts_with('{') => "" else " {}")
+            else fields => (next.starts_with('}') => "" else ",")
+            else ";";
+
+        closing.push_str(end);
+    }
+
+    return((kept, closing));
+}
+
+// The brackets that are open at the end, as places in the list of tokens.
+Vec<usize> openBrackets(&str all, &[Token] tokens) {
+    mut Vec<usize> open = Vec::new();
+
+    for((usize at, &Token one) in tokens.iter().enumerate()) {
+        switch(word(all, one)) {
+            "(" | "[" | "{" => { open.push(at); }
+            ")" | "]" | "}" => { open.pop(); }
+            _ => {}
+        }
+    }
+
+    return(open);
+}
+
+// The bracket right inside of these many open ones.
+usize lastOpen(&str all, &[Token] tokens, usize depth) {
+    return(openBrackets(all, tokens).get(depth).copied().unwrap_or(0));
+}
+
+// Whether this bracket belongs to an if, a while and the like, which want a block after it.
+bool isHead(&str all, &[Token] tokens, usize at) {
+    return(at > 0 && word(all, &tokens[at - 1]) in ["if", "while", "for", "switch", "with"]);
+}
+
+// Whether this { has the fields of a value in it: Point { x = 1 }. A type has a capital letter, and the { of a
+// struct or an impl has its word in front of the name.
+bool isLiteral(&str all, &[Token] tokens, usize at) {
+    bool named = at > 0 && word(all, &tokens[at - 1]).starts_with((char letter) -> letter.is_uppercase());
+
+    return(named && (at < 2 || !(word(all, &tokens[at - 2]) in ["struct", "union", "enum", "variant", "trait", "impl", "for", ":", "+"])));
+}
+
+&'a str word<'a>(&'a str all, &Token one) {
+    return(&all[one.start..one.end]);
+}
+
+&'static str closerOf(&str bracket) {
+    return(choose(bracket) {
+        "(" => ")",
+        "[" => "]",
+        _ => "}",
+    });
+}
+
+// The driver's lines as the list the editor wants.
+pub Json listOf(&str told) {
+    Vec<Json> items = told.lines().enumerate().filter_map(((usize at, &str line)) -> itemOf(at, line)).collect();
+
+    return(object([("isIncomplete", Bool(false)), ("items", List(items))]));
+}
+
+Option<Json> itemOf(usize at, &str line) {
+    mut auto parts = line.strip_prefix("O\t")?.split('\t');
+    &str kind = parts.next()?;
+    &str name = parts.next()?;
+    String head = decoded(parts.next()?).split_whitespace().collect::<Vec<&str>>().join(" ");
+    String words = decoded(parts.next()?);
+
+    return(Some(object([
+        ("label", text(name)),
+        ("kind", number(kindNumber(kind))),
+        ("detail", text(&head)),
+        ("documentation", object([("kind", text("markdown")), ("value", text(&words))])),
+        // The order the driver found them in: the nearest first.
+        ("sortText", text(&format!("{at:05}"))),
+        ("insertText", text(&((kind == "macro") => format!("{name}!") else name.to_string()))),
+        ("filterText", text(name)),
+    ])));
+}
+
+// The numbers the protocol has for them. (Those of the outline are others.)
+usize kindNumber(&str kind) {
+    return(choose(kind) {
+        "method" => 2,
+        "function" | "macro" => 3,
+        "field" => 5,
+        "variable" => 6,
+        "trait" => 8,
+        "module" => 9,
+        "enum" => 13,
+        "case" => 20,
+        "constant" => 21,
+        "struct" | "type" => 22,
+        "parameter" => 25,
+        _ => 1,
+    });
+}

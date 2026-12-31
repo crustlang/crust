@@ -31,5 +31,5 @@ dofile(vim.fn.expand('~/Works/CRust/rustc/crust/editor/nvim/crustd.lua'))
 
 키는 Neovim 기본 그대로입니다: `]d` `[d` 다음/이전 에러, `CTRL-W d` 에러 글 보기, `gra` 수정 적용,
 `CTRL-]` 정의로 이동(표준 라이브러리 안까지), `CTRL-T` 되돌아오기, `K` 타입과 설명 보기, `grr` 쓰인 곳, `gO` 파일의 목차.
-이름 바꾸기(rename)는 없습니다.
+자동 완성은 `CTRL-X CTRL-O`이고, blink.cmp 같은 플러그인이 있으면 입력하는 동안 저절로 뜹니다. 이름 바꾸기(rename)는 없습니다.
 파일 배치는 `:lua vim.lsp.buf.format()`(LazyVim은 `<leader>cf`)이고, 저장할 때 저절로 하지는 않습니다.

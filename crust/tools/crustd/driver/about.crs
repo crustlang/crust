@@ -81,23 +81,28 @@ pub Option<String> writtenHead(TyCtxt<'_> tcx, DefId id) {
 
     map.ensure_source_file_source_present(&file);
 
-    // From the start of the line, so that a `pub` in front is there too.
     usize start = file.relative_position(span.lo()).0 as usize;
-    String all = (choose(&file.src) {
-        Some(&auto text) => text.to_string(),
-        None => file.external_src.read().get_source()?.to_string(),
+    usize end = start + (span.hi() - span.lo()).0 as usize;
+
+    // The text itself is not copied: a file can have thousands of names.
+    return(choose(&file.src) {
+        Some(&auto text) => Some(headIn(text, start, end, kind)),
+        None => file.external_src.read().get_source().map((auto text) -> headIn(text, start, end, kind)),
     });
+}
+
+// The declaration between these two bytes of a file.
+String headIn(&str all, usize start, usize end, DefKind kind) {
+    // From the start of the line, so that a `pub` in front is there too.
     usize line = all[..start].rfind('\n').map((usize at) -> at + 1).unwrap_or(0);
     bool whole = kind is DefKind::Struct | DefKind::Enum | DefKind::Union;
 
-    usize end = start + (span.hi() - span.lo()).0 as usize;
-
     // One case, or one field, has just its own words.
-    return(Some(choose(kind) {
+    return(choose(kind) {
         DefKind::Field => unindented(&all[start..end]),
         DefKind::Variant => caseOf(&all[start..]).to_string(),
         _ => headOf(withoutNotes(&all[line..]), whole),
-    }));
+    });
 }
 
 // Up to the { of a body or the ; at the end. A struct is shown with its fields when it is short.
@@ -161,7 +166,7 @@ String unindented(&str text) {
 }
 
 // The declaration of a thing that was written in Rust, or was made by a macro, put into the words of CRust.
-String madeHead(TyCtxt<'_> tcx, DefId id) {
+pub String madeHead(TyCtxt<'_> tcx, DefId id) {
     String name = tcx.opt_item_name(id).map((auto name) -> name.to_string()).unwrap_or_default();
     auto typed = () -> typeText(tcx, tcx.type_of(id).skip_binder());
 
@@ -259,7 +264,7 @@ String whereText(TyCtxt<'_> tcx, DefId id) {
 
 // The /// lines, or, in a .crs file with none, the // lines right above.
 #[allow(deprecated)]
-String wordsAbove(TyCtxt<'_> tcx, DefId id) {
+pub String wordsAbove(TyCtxt<'_> tcx, DefId id) {
     Vec<String> told = tcx.get_all_attrs(id).iter().filter_map((&auto attr) -> Some(attr.doc_str_and_fragment_kind()?.0.to_string())).collect();
     String docs = unindented(&told.join("\n"));
 

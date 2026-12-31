@@ -149,7 +149,7 @@ impl Table {
     }
 }
 
-String decoded(&str text) {
+pub String decoded(&str text) {
     mut String out = String::with_capacity(text.len());
     mut auto letters = text.chars();
 

@@ -291,6 +291,42 @@ test('a broken file still has its names, on the lines where they are now', async
     same((await ask(c, 'definition', uri, placeOf(typed, '점.x'))).range.start, placeOf(typed, '점'), 'with a wrong type')
 })
 
+// ---- completion ----
+
+test('completion: after a dot, after ::, a word by itself, in a statement that is not finished', async c => {
+    file('names/inner.crs', INNER)
+    const uri = await named(c, file('names/main.crs', NAMES))
+    // The piece goes in as a line of its own; the cursor is at the bar.
+    const offers = async piece => {
+        const text = NAMES.replace('    점.move_by', `    ${piece}\n    점.move_by`)
+        const at = placeOf(text, '|▮')
+        c.change(uri, text.replace('|▮', ''))
+        return (await ask(c, 'completion', uri, at))?.items ?? null
+    }
+    const has = async (piece, wanted, not = []) => {
+        const names = (await offers(piece))?.map(one => one.label) ?? []
+        for (const one of wanted) truth(names.includes(one), `${piece} does not offer ${one}: ${names.slice(0, 20)}`)
+        for (const one of not) truth(!names.includes(one), `${piece} offers ${one}`)
+    }
+    await has('점.|▮', ['x', 'y', 'move_by'], ['names'])
+    await has('점.mo|▮', ['move_by'])
+    await has('names.iter().|▮', ['map', 'filter', 'collect', 'as_slice'])
+    await has('names.|▮', ['push', 'len', 'iter', 'first', 'clone'], ['is_ascii'])
+    await has('if(names.|▮)', ['is_empty'])
+    await has('if(names.|▮', ['is_empty'])
+    await has('println!("{}", 점.|▮', ['x'])
+    await has('for(usize one in names.iter().copied()) { one.|▮ }', ['pow', 'min'])
+    await has('Shape::|▮', ['Dot', 'Line', 'Box'], ['x'])
+    await has('inner::|▮', ['three'])
+    await has('String::|▮', ['new', 'from_utf8'])
+    await has('Point p = Point { |▮ };', ['x', 'y'], ['move_by'])
+    await has('Point p = Point { x = 점.|▮, y = 1 };', ['x', 'move_by'])
+    await has('na|▮', ['names', '점', 'Point', 'inner', 'HashMap', 'Vec', 'Some', 'println', 'twice'], ['shape', 'w'])
+    same(await offers('// 점.|▮'), null, 'in a comment')
+    same(await offers('"점.|▮";'), null, 'in a string')
+    same((await offers('점.|▮')).find(one => one.label === 'move_by').detail, 'void move_by(&mut self, i32 dx)')
+})
+
 // ---- cargo ----
 
 function crate(name) {

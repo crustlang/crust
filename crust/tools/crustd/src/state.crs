@@ -191,6 +191,20 @@ impl Project {
             .collect());
     }
 
+    // Starts the driver on a copy of this file with the mark in it. The plain build of a crate comes before its tests.
+    pub Option<Job> offers(&self, usize number, &Path file, String marked, &OpenFiles open, &Sender<Event> to) {
+        &PathBuf driver = self.tools.driver.as_ref()?;
+        &Unit unit = self.units.iter().filter((&&Unit one) -> self.unitHas(one, file)).min_by_key((&&Unit one) -> one.test)?;
+        mut Vec<(PathBuf, Arc<str>)> texts = self.files.iter()
+            .filter((&&PathBuf one) -> one.as_path() != file)
+            .filter_map((&PathBuf one) -> Some((one.clone(), Arc::from(open.get(one)?.text.all.as_str()))))
+            .collect();
+
+        texts.push((file.to_path_buf(), Arc::from(marked)));
+
+        return(Some(Job::start(Vec::from([(check::unitOffers(&self.tools, driver, unit), None)]), Arc::new(texts), to.clone(), number)));
+    }
+
     bool unitHas(&self, &Unit unit, &Path file) {
         return(unit.root == file || self.units.len() == 1 || choose(self.tables.get(&unit.table)) {
             Some(&Known known) => known.table.has(file),

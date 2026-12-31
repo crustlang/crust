@@ -64,6 +64,8 @@ check('the file is laid out', vim.fn.getline(3) == '    return(n * 2);', vim.fn.
 local function ask(method, line, column)
     vim.api.nvim_win_set_cursor(0, { line, column })
     local params = vim.lsp.util.make_position_params(0, 'utf-8')
+    -- Outside of insert mode the cursor cannot stand behind the last letter.
+    params.position.character = column
     params.context = { includeDeclaration = true }
     local answers = vim.lsp.buf_request_sync(0, method, params, 3000) or {}
     local _, one = next(answers)
@@ -94,7 +96,13 @@ check('uses of a Korean name', uses and #uses == 2, uses)
 local outline = ask('textDocument/documentSymbol', 1, 0)
 check('the outline', outline and #outline == 2 and outline[2].name == 'main', outline)
 
--- MORE --
+-- Completion, the way CTRL-X CTRL-O asks for it. The line goes in above the last one, the } of main.
+local count = vim.api.nvim_buf_line_count(0)
+vim.api.nvim_buf_set_lines(0, count - 1, count - 1, false, { '    이름.' })
+local offers = ask('textDocument/completion', count, #'    이름.')
+local labels = vim.tbl_map(function(one) return one.label end, type(offers) == 'table' and offers.items or {})
+check('completion after a dot', vim.tbl_contains(labels, 'len') and vim.tbl_contains(labels, 'trim'), offers)
+vim.api.nvim_buf_set_lines(0, count - 1, count, false, {})
 
 vim.cmd('silent write')
 vim.cmd(failed and 'cquit 1' or 'quitall!')

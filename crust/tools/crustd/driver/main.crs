@@ -6,6 +6,7 @@
 //   CRUSTD_UNITS=<folder>  the same for each crate, with its flags beside it (called by cargo)
 //   CRUSTD_KNOWN=<names>   the settings crustd itself was started with: they are not written down
 //   CRUSTD_STDIN=1         the unsaved files come in on stdin
+//   CRUSTD_MARK=<name>     says what can be written in the place of this name, and does nothing else
 // Without any of them it is just rustc.
 #![feature(rustc_private)]
 
@@ -14,16 +15,19 @@ extern crate rustc_attr_ir;
 extern crate rustc_driver;
 extern crate rustc_hir;
 extern crate rustc_hir_analysis;
+extern crate rustc_infer;
 extern crate rustc_interface;
 extern crate rustc_middle;
 extern crate rustc_session;
 extern crate rustc_span;
+extern crate rustc_trait_selection;
 
 // The server's own reader and writer of JSON.
 #[path = "../src/json.crs"]
 #[allow(dead_code, unused_imports)]
 mod json;
 mod about;
+mod offers;
 mod overlay;
 mod table;
 mod types;
@@ -49,6 +53,14 @@ impl Callbacks for Driver {
     // The names are known here, and the types can be asked for. The checks that come later (borrowing, lints) add
     // nothing to the table, and with an error in the file they do not run at all.
     Compilation after_expansion<'tcx>(&mut self, &Compiler _compiler, TyCtxt<'tcx> tcx) {
+        require auto mark = std::env::var("CRUSTD_MARK").ok() {
+            String told = std::panic::catch_unwind(std::panic::AssertUnwindSafe(() -> offers::write(tcx, &mark))).unwrap_or_default();
+
+            std::io::Write::write_all(&mut std::io::stdout(), told.as_bytes()).ok();
+
+            return(Compilation::Stop);
+        }
+
         require &PathBuf to = &self.table {
             // A file with errors can take the compiler down on the way. The errors are told all the same.
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(() -> rustc_hir_analysis::check_crate(tcx))).ok();

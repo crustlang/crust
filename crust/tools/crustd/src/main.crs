@@ -6,9 +6,11 @@
 //   findings.crs  its errors, warnings and proposals, for the editor
 //   table.crs     the names and places the driver (driver/) wrote down after the type check
 //   answers.crs   definition, hover, uses and outline, out of those tables
+//   complete.crs  what can be written at the cursor
 //   server.crs    the messages of the editor, and when to check
 mod answers;
 mod check;
+mod complete;
 mod findings;
 mod json;
 mod project;
