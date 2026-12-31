@@ -41,6 +41,18 @@ void main() {
     *Pair { .. } = &Pair { left = 1, right = 2 };
     (_, *_) = (1, &2);
 
+    // Only _ and .. : the value may be behind a reference.
+    &(i32[2]) list = &[1, 2];
+    &[i32] slice = list;
+
+    [_, _] = list;
+    [..] = slice;
+    (_, _) = &(1, 2);
+    () = &void;
+    Pair { left = _, .. } = &Pair { left = 1, right = 2 };
+    _ = list;
+    (..) = (1, 2);
+
     // Assignments, as before.
     mut i32 a = 1;
     mut i32 b = 2;

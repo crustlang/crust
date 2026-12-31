@@ -117,6 +117,22 @@ pub bool neverAssigned(&Parser parser, NodeId id, bool behind) {
     });
 }
 
+// Whether a shape is made of _ and .. alone, as [_, _] and Pair { left = _, .. } are: there is no place in it to put a
+// value into, so it only says what the value looks like. A pattern sees through a reference (the value may be a &[T]);
+// an assignment would not.
+// _ 와 .. 로만 된 모양인가([_, _], Pair { left = _, .. }). 값을 넣을 자리가 없으니 값의 모양을 말할 뿐이다. 패턴은 참조
+// 너머를 보지만(값이 &[T] 일 수 있다) 대입은 그러지 않는다.
+pub bool keepsNothing(&Parser parser, NodeId id) {
+    return(choose(&parser.nodes[id]) {
+        Node::PatternWild { .. } | Node::PatternRest { .. } => true,
+        Node::PatternTuple { &auto path, &auto items } => (path.is_none() || !items.is_empty()) && items.iter().all((&NodeId item) -> keepsNothing(parser, *item)),
+        Node::PatternSlice { &auto items } => items.iter().all((&NodeId item) -> keepsNothing(parser, *item)),
+        Node::PatternStruct { &auto fields, .. } => fields.iter().all((&NodeId field) -> keepsNothing(parser, *field)),
+        Node::PatternField { &auto pattern, .. } => keepsNothing(parser, *pattern),
+        _ => false,
+    });
+}
+
 // Is this pattern made of plain values alone: whole numbers, characters, bytes and ranges of them (3, 'a'..='z',
 // 0 | 10..)? Such a pattern names no shape. After is it is an error: that test is written with in.
 // 이 패턴이 값으로만 되어 있는가: 정수, 문자, 바이트, 그리고 그 범위. 그런 패턴은 모양이 아니다. is 뒤에서는

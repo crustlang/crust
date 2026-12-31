@@ -22,7 +22,7 @@ use crate::token::{Kind, Token};
 use crate::tree::{Node, NodeId, Problem, Text};
 use crate::generics::{genericParams, whereClause};
 use crate::items::{afterPub, alias, attributes, constant, enumeration, externBlock, implItem, isMacroItem, keptItem, macroItem, moduleItem, publicWord, structItem, traitItem};
-use crate::patterns::{hasBinding, headPattern, neverAssigned, pattern, single, valuesOnly, valuesWithIn};
+use crate::patterns::{hasBinding, headPattern, keepsNothing, neverAssigned, pattern, single, valuesOnly, valuesWithIn};
 use crate::types::{isDeclaration, isFunction, isRequireList, isTypeFirst, isTypedClosure, qualifiedValue, typeList, typeNode, voidInFront};
 
 // What the parser holds while it works: the source and its tokens (both only looked at),
@@ -1180,12 +1180,17 @@ Option<NodeId> tryUnpack(&mut Parser parser) {
     mut Option<NodeId> found = None;
     // A declaration makes at least one name. `*(place!()) = 5;` and `(a, b) = (b, a);` make none: they put values
     // into places that are there already, so they are expressions. A shape no assignment can have is taken apart all
-    // the same: `(Ok(_) | Err(_)) = v;`.
+    // the same: `(Ok(_) | Err(_)) = v;`. So is one with no place in it: `[_, _] = list;`. `_ = v;` and `(..) = v;`
+    // are the same either way, and stay expressions.
     // 선언은 이름을 적어도 하나 만든다. `*(place!()) = 5;` 와 `(a, b) = (b, a);` 는 하나도 만들지 않는다: 이미 있는 자리에
-    // 값을 넣는 것이므로 식이다. 대입일 수 없는 모양은 이름이 없어도 값을 푼다: `(Ok(_) | Err(_)) = v;`.
+    // 값을 넣는 것이므로 식이다. 대입일 수 없는 모양은 이름이 없어도 값을 푼다: `(Ok(_) | Err(_)) = v;`. 넣을 자리가 없는
+    // 모양도 그렇다: `[_, _] = list;`. `_ = v;` 와 `(..) = v;` 는 어느 쪽이든 같아서 식으로 둔다.
     bool names = parser.nodes[nodes..].iter().any((&Node one) -> one is Node::PatternBinding { .. });
 
-    if(parser.problems.len() == problems && isAt(parser, "=") && (names || neverAssigned(parser, shape, false))) {
+    bool alone = parser.nodes[shape] is Node::PatternWild { .. } | Node::PatternRest { .. };
+    bool taken = names || neverAssigned(parser, shape, false) || (!alone && keepsNothing(parser, shape));
+
+    if(parser.problems.len() == problems && isAt(parser, "=") && taken) {
         parser.at++;
 
         NodeId value = initial(parser);
