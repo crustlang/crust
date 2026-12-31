@@ -1,0 +1,11 @@
+// error: E0373
+// fix: thread::spawn(move () -> println!("{}", text));
+// A closure starts at its ( , so the move rustc adds goes in front of it.
+// 클로저의 자리는 ( 부터다. 그래야 rustc 가 더하는 move 가 그 앞에 온다.
+use std::thread;
+
+void main() {
+    String text = String::from("a");
+
+    thread::spawn(() -> println!("{}", text));
+}

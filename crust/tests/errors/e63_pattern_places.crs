@@ -1,0 +1,24 @@
+// error: E0023
+// fix: Shape::Pair(auto a, _) => {
+// fix: Shape::Box { auto w, .. } => {
+// fix: ^^^^^^^^^^^^ expected integer, found
+// A pattern reaches up to its closing bracket too.
+// 패턴의 자리도 닫는 괄호까지다.
+variant Shape {
+    Pair(i32, i32),
+    Box { i32 w; i32 h; },
+}
+
+void main() {
+    Shape shape = Shape::Pair(1, 2);
+
+    switch(shape) {
+        Shape::Pair(auto a) => { println!("{}", a); }
+        Shape::Box { auto w } => { println!("{}", w); }
+    }
+
+    switch(5) {
+        Some(auto x) => { println!("{}", x); }
+        _ => {}
+    }
+}

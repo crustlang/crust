@@ -1,0 +1,41 @@
+// error: E0308
+// fix: String a = id(5).to_string();
+// fix: String b = p.sum().to_string();
+// fix: String c = same::<i32>(5).to_string();
+// fix: String d = list[1].to_string();
+// fix: String e = (id(5) + id(6)).to_string();
+// fix: Option<Point> f = Some(Point { x = 1 });
+// fix: Option<(i32, i32)> g = Some((1, 2));
+// fix: take(&[1, 2]);
+// fix: ^^^^^^^^^^^^^^^^^^^^^^^ expected `i32`, found
+// A value reaches from its first character to its last one, brackets and all, so what rustc hangs on it or puts
+// round it comes out right.
+// 값의 자리는 괄호까지 넣어 첫 글자부터 마지막 글자까지다. 그래야 rustc 가 뒤에 붙이거나 둘레에 두르는 것이 맞는다.
+struct Point {
+    i32 x;
+}
+
+impl Point {
+    i32 sum(&self) { return(self.x); }
+}
+
+i32 id(i32 a) { return(a); }
+
+T same<T>(T a) { return(a); }
+
+void take(&[i32] items) { println!("{}", items.len()); }
+
+void main() {
+    Point p = { x = 1 };
+    i32 list[3] = [1, 2, 3];
+    String a = id(5);
+    String b = p.sum();
+    String c = same::<i32>(5);
+    String d = list[1];
+    String e = id(5) + id(6);
+    Option<Point> f = Point { x = 1 };
+    Option<(i32, i32)> g = (1, 2);
+    i32 h = (i32 n) -> { return(n); };
+
+    take([1, 2]);
+}

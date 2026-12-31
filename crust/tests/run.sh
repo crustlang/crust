@@ -5,7 +5,7 @@
 #                         reader meets first
 #   ../GUIDE.md           every ```crust block of the guide for AI models is such a program too, with no warning
 #   errors/eNN_name.crs   first line "// error: word": the compiler must stop, its first error naming the word;
-#                         a second line "// fix: text" asks for that text in the fix it suggests
+#                         lines "// fix: text" right after it each ask for that text in what it suggests
 #   ../examples/parser/stepNN   the parser as it stood at each step: it must build with no warning at all and
 #                         read its own sample.txt (the examples are the evidence, so they stay clean)
 #   fmt/NN_name.crs       crustfmt must lay it out as NN_name.expected.crs; the hand-written files must already be laid out
@@ -107,9 +107,12 @@ for file in "${HERE}"/errors/*.crs; do
         continue
     fi
     first="$(grep -m1 -E '^error' "${OUT}/${name}.log" | cut -c1-150)"
-    fix="$(sed -n '2s#^// fix: ##p' "${file}")"
-    if [ -n "${fix}" ] && ! grep -qF -- "${fix}" "${OUT}/${name}.log"; then
-        echo "NOFIX ${name}: no suggestion with [${fix}]"
+    missing=""
+    while IFS= read -r fix; do
+        grep -qF -- "${fix}" "${OUT}/${name}.log" || missing="${missing:-${fix}}"
+    done < <(sed -n '2,$ { s#^// fix: ##p; t; q }' "${file}")
+    if [ -n "${missing}" ]; then
+        echo "NOFIX ${name}: no suggestion with [${missing}]"
     elif grep -m1 -E '^error' "${OUT}/${name}.log" | grep -q -- "${word}"; then
         echo "ok   ${name}: ${first}"
     else

@@ -1,0 +1,10 @@
+// error: E0308
+// A statement reaches up to its ;. rustc offers to take that ; off; when the statement ended at its value, there was
+// nothing to take off, and the compiler stopped with a panic.
+// 문장의 자리는 ; 까지다. rustc 는 그 ; 를 지우라고 권한다. 문장이 값에서 끝났을 때는 지울 것이 없어 컴파일러가
+// 패닉으로 멈췄다.
+i32 five() {
+    5;
+}
+
+void main() { println!("{}", five()); }

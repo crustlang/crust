@@ -1,0 +1,33 @@
+// error: E0061
+// fix: zero();
+// fix: zero(zero(), 3);
+// fix: id(/* i32 */);
+// fix: p.sum();
+// fix: println!("{}", id(1));
+// A call reaches up to its ). rustc takes the last character of the call for the ) when it writes the arguments
+// anew; when the call ended at its name, zero(x, 2) stopped the compiler with a panic.
+// 호출의 자리는 ) 까지다. rustc 는 인자를 고쳐 쓸 때 호출의 마지막 글자를 ) 로 본다. 호출이 이름에서 끝났을 때는
+// zero(x, 2) 에서 컴파일러가 패닉으로 멈췄다.
+struct Point {
+    i32 x;
+}
+
+impl Point {
+    i32 sum(&self) { return(self.x); }
+}
+
+i32 zero() { return(0); }
+
+i32 id(i32 a) { return(a); }
+
+void main() {
+    i32 x = 1;
+    Point p = { x = 1 };
+
+    zero(x);
+    zero(x, 2);
+    zero(zero(x, 2), 3);
+    id();
+    p.sum(1, 2);
+    println!("{}", id(1, 2));
+}

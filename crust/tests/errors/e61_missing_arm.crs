@@ -1,0 +1,9 @@
+// error: E0004
+// fix: Side::Left => 1, Side::Right => todo!()
+// An arm reaches up to the end of its body, so the arm rustc adds comes after it.
+// 갈래의 자리는 몸통의 끝까지다. 그래야 rustc 가 더하는 갈래가 그 뒤에 온다.
+enum Side { Left, Right }
+
+i32 pick(Side side) { return(choose(side) { Side::Left => 1 }); }
+
+void main() { println!("{} {}", pick(Side::Left), pick(Side::Right)); }
