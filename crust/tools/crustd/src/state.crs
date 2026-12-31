@@ -1,0 +1,379 @@
+// An open file, and a project with what the last checks have found out about it.
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant};
+
+use crate::Event;
+use crate::check::{self, Job, Overlay, Said};
+use crate::findings::{Finding, Findings, Fix, Reader, messagesIn, onlyMissing};
+use crate::json::{Bool, Json, List, object, text};
+use crate::project::{self, Home, Kind, Unit};
+use crate::shift::Shift;
+use crate::text::{Place, Text, Units, placeOf, rangeJson, uriOf};
+use crate::tools::{self, Tools};
+use crate::wire;
+
+// A check quicker than this is not worth showing when its text is old already: the next one is on its way.
+const Duration QUICK = Duration::from_millis(1000);
+
+pub struct Open {
+    pub Arc<Text> text;
+    pub Json version;
+    // The same text is on the disk.
+    pub bool saved;
+}
+
+pub typedef HashMap<PathBuf, Open> OpenFiles;
+
+impl Open {
+    pub Open new(String all, Json version) {
+        return(Open { text = Arc::new(Text::new(all)), version, saved = false });
+    }
+
+    // One change as the editor tells it: a range and its new text, or the whole text.
+    pub void change(&mut self, &Json change, Units units) {
+        &str by = change.get("text").text();
+        &Json range = change.get("range");
+
+        self.saved = false;
+
+        if(range.isNull()) {
+            self.text = Arc::new(Text::new(by.to_string()));
+        } else {
+            usize from = self.text.byte(placeOf(range.get("start")), units);
+            usize to = self.text.byte(placeOf(range.get("end")), units);
+
+            // The text is copied only when a check still holds the old one.
+            Arc::make_mut(&mut self.text).change(from, to, by);
+        }
+    }
+}
+
+pub struct Running {
+    pub usize number;
+    Job job;
+    // cargo over the whole workspace, not single units.
+    bool whole;
+    // The open files as they were when the job started.
+    HashMap<PathBuf, Arc<Text>> texts;
+}
+
+pub struct Project {
+    pub Home home;
+    pub Tools tools;
+    PathBuf cache;
+    pub Vec<Unit> units;
+    // The open files in it.
+    pub Vec<PathBuf> files;
+    pub Option<Running> job;
+    // Files to check, and when.
+    HashSet<PathBuf> wanted;
+    Option<Instant> when;
+    bool wholeWanted;
+    // What was found, by the root file of the crate.
+    HashMap<PathBuf, Findings> layers;
+    // What the editor shows now, a file at a time.
+    HashMap<PathBuf, Json> shown;
+    // The open files as the last check saw them.
+    HashMap<PathBuf, Arc<Text>> texts;
+}
+
+impl Project {
+    pub Project new(Home home, &Path file) {
+        Tools tools = tools::toolsOf(&home.folder);
+        PathBuf cache = project::cacheOf(&home);
+
+        makeCache(&cache, &tools);
+
+        return(Project {
+            units = (home.kind == Kind::Cargo) => project::recorded(&cache.join("units")) else project::plainUnits(&home, &cache),
+            files = Vec::from([file.to_path_buf()]),
+            job = None,
+            wanted = HashSet::from([file.to_path_buf()]),
+            when = Some(Instant::now()),
+            wholeWanted = home.kind == Kind::Cargo,
+            layers = HashMap::new(),
+            shown = HashMap::new(),
+            texts = HashMap::new(),
+            home,
+            tools,
+            cache,
+        });
+    }
+
+    pub bool has(&self, &Path file) {
+        return(self.files.iter().any((&PathBuf open) -> open == file));
+    }
+
+    pub void stop(&self) {
+        require &Running running = &self.job { running.job.stop(); }
+    }
+
+    // ---- when to check ----
+
+    pub Option<Instant> due(&self) {
+        return(self.when);
+    }
+
+    pub void wantFile(&mut self, &Path file, Instant when) {
+        self.wanted.insert(file.to_path_buf());
+        self.when = Some(when);
+    }
+
+    // After a save cargo is asked again: the crates that use this one may have changed too.
+    pub void wantAfterSave(&mut self, &Path file) {
+        self.wholeWanted = self.wholeWanted || self.home.kind == Kind::Cargo;
+        self.wantFile(file, Instant::now());
+    }
+
+    // The files whose text is not on the disk, for the driver.
+    bool unsaved(&self, &OpenFiles open) {
+        return(self.files.iter().any((&PathBuf file) -> open.get(file).is_some_and((&Open one) -> !one.saved)));
+    }
+
+    pub void start(&mut self, usize number, &OpenFiles open, &Sender<Event> to) {
+        bool whole = self.wholeWanted;
+        HashMap<PathBuf, Arc<Text>> texts = self.files.iter()
+            .filter_map((&PathBuf file) -> Some((file.clone(), open.get(file)?.text.clone())))
+            .collect();
+        auto commands = whole
+            => Vec::from([(check::cargoCheck(&self.tools, &self.home.folder, &self.cache), None)])
+            else self.unitCommands();
+        Overlay overlay = Arc::new((whole || self.tools.driver.is_none()) => Vec::new() else textsOf(&texts));
+
+        self.when = None;
+        self.wholeWanted = false;
+
+        // cargo reads the disk, so the unsaved files are still to be checked after it.
+        if(!whole) { self.wanted.clear(); }
+
+        if(!commands.is_empty()) {
+            self.job = Some(Running { number, job = Job::start(commands, overlay, to.clone(), number), whole, texts });
+        }
+    }
+
+    // The units with one of the wanted files in them. A test build comes on top only when it has tests to show.
+    Vec<(std::process::Command, Option<Unit>)> unitCommands(&self) {
+        return(self.units.iter()
+            .filter((&&Unit unit) -> self.wanted.iter().any((&PathBuf file) -> self.unitHas(unit, file)))
+            .map((&Unit unit) -> (check::unitCheck(&self.tools, unit), Some(unit.clone())))
+            .collect());
+    }
+
+    bool unitHas(&self, &Unit unit, &Path file) {
+        return(unit.root == file || self.units.len() == 1 || project::rootOf(file) == unit.root);
+    }
+
+    // ---- what a check has found ----
+
+    pub void finish(&mut self, &[Said] said, Duration took, Units units, &OpenFiles open) {
+        require Running over = self.job.take() else { return; }
+
+        bool old = over.texts.iter().any(((&PathBuf file, &auto text)) -> open.get(file).is_none_or((&Open now) -> !Arc::ptr_eq(&now.text, text)));
+
+        if(over.whole) {
+            self.units = project::recorded(&self.cache.join("units"));
+            self.layers = self.cargoLayers(said, units);
+
+            if(self.unsaved(open)) { self.when = self.when.or(Some(Instant::now())); } else { self.wanted.clear(); }
+        } else {
+            for((PathBuf root, mut Findings found) in unitLayers(said, &over.texts, units)) {
+                if(self.home.kind != Kind::Cargo) { onlyMissing(&mut found); }
+
+                self.layers.insert(root, found);
+            }
+        }
+
+        self.texts = over.texts;
+
+        if(!old || took > QUICK) { self.show(open); }
+    }
+
+    // cargo names the crate in each of its messages.
+    HashMap<PathBuf, Findings> cargoLayers(&self, &[Said] said, Units units) {
+        mut HashMap<PathBuf, Reader> readers = HashMap::new();
+
+        for(&Json line in said.iter().flat_map((&Said one) -> messagesIn(&one.out)).collect::<Vec<Json>>().iter()) {
+            if(line.get("reason").text() == "compiler-message") {
+                PathBuf root = PathBuf::from(line.at("target.src_path").text());
+
+                readers.entry(root.clone())
+                    .or_insert_with(() -> newReader(&self.home.folder, &root, &HashMap::new(), units))
+                    .read(line.get("message"));
+            }
+        }
+
+        // cargo itself may have stopped: a wrong Cargo.toml, a crate it cannot get.
+        if(readers.is_empty()) { cargoTrouble(said); }
+
+        return(readers.into_iter().map(((PathBuf root, Reader reader)) -> (root, reader.found)).collect());
+    }
+
+    // Tells the editor about each file whose list is another one than the editor has.
+    void show(&mut self, &OpenFiles open) {
+        mut HashMap<PathBuf, Vec<Finding>> all = HashMap::new();
+
+        for((&PathBuf file, &Vec<Finding> found) in self.layers.values().flatten()) {
+            &mut Vec<Finding> list = all.entry(file.clone()).or_default();
+
+            for(&Finding one in found.iter()) {
+                if(!list.contains(one)) { list.push(one.clone()); }
+            }
+        }
+
+        for(&PathBuf file in self.shown.keys()) { all.entry(file.clone()).or_default(); }
+
+        for((PathBuf file, mut Vec<Finding> found) in all) {
+            Option<Shift> shift = self.shiftOf(&file, open);
+
+            // The compiler works on several parts at once, so its order is not always the same.
+            found.sort_by_key((&Finding one) -> (one.from, one.to));
+
+            Json list = List(found.iter().filter_map((&Finding one) -> movedRange(&one.shown, &shift)).collect());
+
+            if(self.shown.get(&file) != Some(&list)) { publish(&file, &list, open.get(&file)); }
+
+            self.shown.insert(file, list);
+        }
+
+        self.shown.retain((_, &mut auto list) -> !list.items().is_empty());
+    }
+
+    pub void clear(&mut self) {
+        for(&PathBuf file in self.shown.keys()) { publish(file, &List(Vec::new()), None); }
+
+        self.shown.clear();
+    }
+
+    // How the lines of an open file have moved since the last check. None when they have not.
+    pub Option<Shift> shiftOf(&self, &Path file, &OpenFiles open) {
+        &Arc<Text> then = self.texts.get(file)?;
+        &Arc<Text> now = &open.get(file)?.text;
+
+        return(Arc::ptr_eq(then, now) => None else Some(Shift::between(then, now)));
+    }
+
+    // ---- the fixes ----
+
+    // The proposals of the compiler for what it found between these two places.
+    pub Vec<Json> actions(&self, &Path file, Place from, Place to, &OpenFiles open) {
+        Option<Shift> shift = self.shiftOf(file, open);
+        mut Vec<Json> list = Vec::new();
+
+        for(&Finding one in self.layers.values().filter_map((&Findings layer) -> layer.get(file)).flatten()) {
+            with (Some(Json shown) = movedRange(&one.shown, &shift)) {
+                bool near = placeOf(shown.at("range.start")) <= to && placeOf(shown.at("range.end")) >= from;
+
+                for(&Fix fix in one.fixes.iter().filter((_) -> near)) {
+                    list.extend(self.action(fix, &shown, open).filter((&Json made) -> !list.contains(made)));
+                }
+            }
+        }
+
+        return(list);
+    }
+
+    Option<Json> action(&self, &Fix fix, &Json shown, &OpenFiles open) {
+        mut Vec<(String, Json)> files = Vec::new();
+
+        for(&auto edit in fix.edits.iter()) {
+            Option<Shift> shift = self.shiftOf(&edit.file, open);
+            Json one = movedRange(&object([("range", rangeJson(edit.from, edit.to)), ("newText", text(&edit.by))]), &shift)?;
+            String uri = uriOf(&edit.file);
+
+            switch(files.iter_mut().find((&auto one) -> one.0 == uri)) {
+                Some((_, Json::List(&mut auto edits))) => { edits.push(one); }
+                _ => { files.push((uri, List(Vec::from([one])))); }
+            }
+        }
+
+        return(Some(object([
+            ("title", text(&fix.title)),
+            ("kind", text("quickfix")),
+            ("isPreferred", Bool(fix.sure)),
+            ("diagnostics", List(Vec::from([shown.clone()]))),
+            ("edit", object([("changes", Json::Object(files))])),
+        ])));
+    }
+}
+
+Vec<(PathBuf, Arc<str>)> textsOf(&HashMap<PathBuf, Arc<Text>> texts) {
+    return(texts.iter().map(((&PathBuf file, &Arc<Text> text)) -> (file.clone(), Arc::from(text.all.as_str()))).collect());
+}
+
+Reader newReader(&Path folder, &Path root, &HashMap<PathBuf, Arc<Text>> texts, Units units) {
+    return(Reader {
+        folder = folder.to_path_buf(),
+        root = root.to_path_buf(),
+        units,
+        texts = texts.clone(),
+        found = HashMap::new(),
+        lost = HashSet::new(),
+    });
+}
+
+HashMap<PathBuf, Findings> unitLayers(&[Said] said, &HashMap<PathBuf, Arc<Text>> texts, Units units) {
+    mut HashMap<PathBuf, Reader> readers = HashMap::new();
+
+    for(&Said one in said.iter()) {
+        require &Unit unit = &one.unit {
+            &mut Reader reader = readers.entry(unit.root.clone()).or_insert_with(() -> newReader(&unit.folder, &unit.root, texts, units));
+
+            for(Json message in messagesIn(&one.err)) { reader.read(&message); }
+        }
+    }
+
+    return(readers.into_iter().map(((PathBuf root, Reader reader)) -> (root, reader.found)).collect());
+}
+
+void cargoTrouble(&[Said] said) {
+    for(&Said one in said.iter()) {
+        require usize at = one.err.find("error") { wire::show(&format!("cargo: {}", one.err[at..].trim_end())); }
+    }
+}
+
+void publish(&Path file, &Json list, Option<&Open> open) {
+    mut Vec<(String, Json)> params = Vec::from([
+        (String::from("uri"), text(&uriOf(file))),
+        (String::from("diagnostics"), list.clone()),
+    ]);
+
+    require &Open one = open { params.push((String::from("version"), one.version.clone())); }
+
+    wire::tell("textDocument/publishDiagnostics", Json::Object(params));
+}
+
+// The same JSON with its "range" moved to where its lines are now. None when they were typed over.
+Option<Json> movedRange(&Json one, &Option<Shift> shift) {
+    mut Json moved = one.clone();
+
+    require &Shift by = shift {
+        mut Place from = placeOf(one.at("range.start"));
+        mut Place to = placeOf(one.at("range.end"));
+
+        from.line = by.toNew(from.line)?;
+        to.line = by.toNew(to.line)?;
+
+        with (Json::Object(&mut auto fields) = &mut moved) {
+            require (_, &mut Json range) = fields.iter_mut().find((&auto field) -> field.0 == "range") {
+                *range = rangeJson(from, to);
+            }
+        }
+    }
+
+    return(Some(moved));
+}
+
+// The place for what is kept. It is made anew for another compiler: what one has built, another cannot read.
+void makeCache(&Path cache, &Tools tools) {
+    PathBuf stamp = cache.join("stamp");
+    String now = format!("{} {}", tools.sysroot.display(), tools::printOf(&tools.sysroot).unwrap_or_default());
+
+    if(std::fs::read_to_string(&stamp).unwrap_or_default() != now) {
+        std::fs::remove_dir_all(cache).ok();
+        std::fs::create_dir_all(cache.join("units")).ok();
+        std::fs::write(&stamp, now).ok();
+    }
+}

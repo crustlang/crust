@@ -1,0 +1,76 @@
+// crustd: the language server of CRust. The editor starts it and talks to it over stdin and stdout.
+//
+// It knows nothing about the language itself. The compiler is asked, so what the editor shows can never differ from
+// what a build says:
+//   check.crs     calls the compiler, with the text as it stands in the editor
+//   findings.crs  its errors, warnings and proposals, for the editor
+//   table.crs     the names and places the driver (driver/) wrote down after the type check
+//   server.crs    the messages of the editor, and when to check
+mod check;
+mod findings;
+mod json;
+mod project;
+mod server;
+mod shift;
+mod state;
+mod text;
+mod tools;
+mod wire;
+
+// Files are laid out by the formatter of the compiler itself, the one `Crust fmt` uses.
+#[path = "../../../../compiler/rustc_crs/src/token.crs"]
+mod token;
+#[path = "../../../../compiler/rustc_crs/src/lexer.crs"]
+#[allow(dead_code)]
+mod lexer;
+#[path = "../../../../compiler/rustc_crs/src/crustfmt.crs"]
+mod crustfmt;
+
+use std::io::BufReader;
+use std::process::ExitCode;
+use std::sync::mpsc::{Sender, channel};
+use std::time::Duration;
+
+use crate::json::Json;
+
+// What can come up while the server waits.
+pub variant Event {
+    Message(Json),
+    // The editor has hung up.
+    Closed,
+    Checked { usize number; Vec<check::Said> said; Duration took; },
+}
+
+ExitCode main() {
+    Option<String> asked = std::env::args().nth(1);
+    ExitCode code;
+
+    if(asked.as_deref() is Some("--version")) {
+        println!("crustd {}", env!("CARGO_PKG_VERSION"));
+        code = ExitCode::SUCCESS;
+    } else if(asked.is_some_and((String word) -> word != "--stdio")) {
+        eprintln!("usage: crustd [--stdio]   an editor starts it (see crust/tools/crustd/README.md)");
+        code = ExitCode::from(2);
+    } else {
+        code = serve();
+    }
+
+    return(code);
+}
+
+ExitCode serve() {
+    (auto to, auto from) = channel::<Event>();
+    Sender<Event> toLoop = to.clone();
+
+    std::thread::spawn(move () -> listen(&to));
+
+    return(server::Server::new(toLoop).run(&from));
+}
+
+void listen(&Sender<Event> to) {
+    mut auto input = BufReader::new(std::io::stdin());
+
+    while(Some(Json message) = wire::read(&mut input)) { to.send(Event::Message(message)).ok(); }
+
+    to.send(Event::Closed).ok();
+}

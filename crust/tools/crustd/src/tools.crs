@@ -1,0 +1,49 @@
+// The compiler this project is built with, and our driver over it.
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+#[derive(Clone, Debug)]
+pub struct Tools {
+    // The toolchain's folder: rustc is in bin/, the libraries of the compiler in lib/.
+    pub PathBuf sysroot;
+    // The driver, when there is one that was built for this very compiler.
+    pub Option<PathBuf> driver;
+}
+
+pub Tools toolsOf(&Path folder) {
+    String told = Command::new("rustc")
+        .args(["--print", "sysroot"])
+        .current_dir(folder)
+        .stdin(Stdio::null())
+        .output()
+        .map((auto out) -> String::from_utf8_lossy(&out.stdout).trim().to_string())
+        .unwrap_or_default();
+    PathBuf sysroot = PathBuf::from(told);
+
+    return(Tools { driver = driverFor(&sysroot), sysroot });
+}
+
+// The driver uses the compiler's library as it was on the day it was built. Another library with the same name
+// would be read wrongly, so the two have to match to the byte: build.sh writes the print of the library down.
+Option<PathBuf> driverFor(&Path sysroot) {
+    PathBuf driver = std::env::current_exe().ok()?.canonicalize().ok()?.with_file_name("crustd-rustc");
+    String stamp = std::fs::read_to_string(driver.with_extension("stamp")).ok()?;
+
+    return((driver.is_file() && stamp.trim() == printOf(sysroot)?) => Some(driver) else None);
+}
+
+// The name, the size and the time of the compiler's library.
+pub Option<String> printOf(&Path sysroot) {
+    for(auto entry in std::fs::read_dir(sysroot.join("lib")).ok()?.flatten()) {
+        String name = entry.file_name().to_string_lossy().to_string();
+
+        if(name.starts_with("librustc_driver-")) {
+            auto about = entry.metadata().ok()?;
+
+            return(Some(format!("{name} {} {}", about.len(), about.mtime())));
+        }
+    }
+
+    return(None);
+}

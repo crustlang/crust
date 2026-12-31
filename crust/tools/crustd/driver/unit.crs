@@ -1,0 +1,50 @@
+// The flags cargo gives for a crate, kept so that crustd can check the crate again by itself while you type.
+use std::path::{Path, PathBuf};
+
+use crate::json::{Bool, Json, List, object, text};
+
+// Writes the call down and says where the table of this crate goes. None when it is no build of a crate (cargo also
+// asks for the version and the like).
+pub Option<PathBuf> keep(&Path folder, &[String] args) {
+    String name = after(args, "--crate-name")?;
+    &String source = args.iter().find((&&String arg) -> arg.ends_with(".crs") || arg.ends_with(".rs"))?;
+    PathBuf root = std::path::absolute(source).ok()?;
+    bool test = args.iter().any((&String arg) -> arg == "--test");
+    // The number cargo gives each build of a crate, so that a program and its test do not share a place.
+    String mark = args.iter().find_map((&String arg) -> arg.strip_prefix("extra-filename=")).unwrap_or("").to_string();
+    &str kind = test => "-test" else "";
+    PathBuf place = folder.join(format!("{name}{mark}{kind}.unit"));
+    Json call = object([
+        ("root", text(&root.to_string_lossy())),
+        ("folder", text(&std::env::current_dir().ok()?.to_string_lossy())),
+        ("test", Bool(test)),
+        // The first one is the name of rustc.
+        ("args", List(args[1..].iter().map((&String arg) -> text(arg)).collect())),
+        ("env", List(settings())),
+    ]);
+
+    std::fs::create_dir_all(folder).ok()?;
+    std::fs::write(&place, call.written()).ok()?;
+
+    return(Some(place.with_extension("table")));
+}
+
+// The word after this one.
+Option<String> after(&[String] args, &str flag) {
+    usize at = args.iter().position((&String arg) -> arg == flag)?;
+
+    return(args.get(at + 1).cloned());
+}
+
+// The settings cargo and the build script made for this crate. The ones crustd was started with are left out: they
+// are there next time too, and are nobody's business.
+Vec<Json> settings() {
+    String known = std::env::var("CRUSTD_KNOWN").unwrap_or_default();
+    Vec<&str> names = known.split(':').collect();
+
+    return(std::env::vars()
+        .filter(((&auto name, _)) -> !names.contains(&name.as_str()) && !name.starts_with("CRUSTD_"))
+        .filter(((&auto name, _)) -> !(name.as_str() in ["RUSTC_WORKSPACE_WRAPPER", "LD_LIBRARY_PATH", "CARGO_MAKEFLAGS"]))
+        .map(((auto name, auto value)) -> List(Vec::from([text(&name), text(&value)])))
+        .collect());
+}

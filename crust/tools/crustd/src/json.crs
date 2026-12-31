@@ -1,0 +1,300 @@
+// JSON, read and written. The editor and the compiler both speak it.
+#[derive(Clone, Debug, PartialEq)]
+pub variant Json {
+    Null,
+    Bool(bool),
+    Number(f64),
+    Text(String),
+    List(Vec<Json>),
+    Object(Vec<(String, Json)>),
+}
+
+pub use Json::{Bool, List, Null, Number};
+
+// What a missing field gives back, so that looks into a message can go on without a check at each step.
+static Json NOTHING = Json::Null;
+
+impl Json {
+    // The field with this name, or Null.
+    pub &Json get(&self, &str name) {
+        mut &Json found = &NOTHING;
+
+        with (Json::Object(&auto fields) = self) {
+            require (_, &Json value) = fields.iter().find((*(&auto key, _)) -> key == name) {
+                found = value;
+            }
+        }
+
+        return(found);
+    }
+
+    // get, one step after another: "a.b.c".
+    pub &Json at(&self, &str path) {
+        mut &Json found = self;
+
+        for(&str name in path.split('.')) { found = found.get(name); }
+
+        return(found);
+    }
+
+    pub &str text(&self) {
+        return(choose(self) {
+            Json::Text(&String text) => text.as_str(),
+            _ => "",
+        });
+    }
+
+    pub usize number(&self) {
+        return(choose(self) {
+            Json::Number(&f64 value) => *value as usize,
+            _ => 0,
+        });
+    }
+
+    pub bool isTrue(&self) {
+        return(self is Json::Bool(true));
+    }
+
+    pub bool isNull(&self) {
+        return(self is Json::Null);
+    }
+
+    pub &[Json] items(&self) {
+        return(choose(self) {
+            Json::List(&auto items) => items.as_slice(),
+            _ => &[],
+        });
+    }
+
+    pub String written(&self) {
+        mut String out = String::new();
+
+        self.writeTo(&mut out);
+
+        return(out);
+    }
+
+    void writeTo(&self, &mut String out) {
+        switch(self) {
+            Json::Null => { out.push_str("null"); }
+            Json::Bool(&bool value) => { out.push_str(*value => "true" else "false"); }
+            Json::Number(&f64 value) => { out.push_str(&format!("{value}")); }
+            Json::Text(&String text) => { quoteTo(text, out); }
+            Json::List(&auto items) => { listTo(items, out); }
+            Json::Object(&auto fields) => { objectTo(fields, out); }
+        }
+    }
+}
+
+// An object made of names and values: object([("line", number(3))]).
+pub Json object<const usize N>((&str, Json) fields[N]) {
+    return(Json::Object(fields.into_iter().map(((&str name, Json value)) -> (name.to_string(), value)).collect()));
+}
+
+pub Json text(&str value) {
+    return(Json::Text(value.to_string()));
+}
+
+pub Json number(usize value) {
+    return(Json::Number(value as f64));
+}
+
+void listTo(&[Json] items, &mut String out) {
+    out.push('[');
+
+    for((usize at, &Json item) in items.iter().enumerate()) {
+        if(at > 0) { out.push(','); }
+
+        item.writeTo(out);
+    }
+
+    out.push(']');
+}
+
+void objectTo(&[(String, Json)] fields, &mut String out) {
+    out.push('{');
+
+    for((usize at, (&String name, &Json value)) in fields.iter().enumerate()) {
+        if(at > 0) { out.push(','); }
+
+        quoteTo(name, out);
+        out.push(':');
+        value.writeTo(out);
+    }
+
+    out.push('}');
+}
+
+void quoteTo(&str text, &mut String out) {
+    out.push('"');
+
+    for(char letter in text.chars()) {
+        switch(letter) {
+            '"' => { out.push_str("\\\""); }
+            '\\' => { out.push_str("\\\\"); }
+            '\n' => { out.push_str("\\n"); }
+            '\r' => { out.push_str("\\r"); }
+            '\t' => { out.push_str("\\t"); }
+            auto other if (other as u32) < 0x20 => { out.push_str(&format!("\\u{other as u32:04x}")); }
+            auto other => { out.push(other); }
+        }
+    }
+
+    out.push('"');
+}
+
+// Reads one JSON value. None when the text is not JSON.
+pub Option<Json> parse(&str text) {
+    mut Reader reader = Reader { text, at = 0 };
+    Json value = reader.value()?;
+
+    reader.space();
+
+    return((reader.at == text.len()) => Some(value) else None);
+}
+
+struct Reader<'a> {
+    &'a str text;
+    usize at;
+}
+
+impl<'a> Reader<'a> {
+    Option<u8> peek(&self) {
+        return(self.text.as_bytes().get(self.at).copied());
+    }
+
+    void space(&mut self) {
+        while(self.peek().is_some_and((u8 byte) -> byte.is_ascii_whitespace())) { self.at++; }
+    }
+
+    // Steps over this word when it comes next.
+    Option<()> word(&mut self, &str word) {
+        bool here = self.text.as_bytes()[self.at..].starts_with(word.as_bytes());
+
+        if(here) { self.at += word.len(); }
+
+        return(here.then_some(()));
+    }
+
+    Option<Json> value(&mut self) {
+        self.space();
+
+        return(choose(self.peek()?) {
+            b'{' => self.object(),
+            b'[' => self.list(),
+            b'"' => self.string().map(Json::Text),
+            b't' => self.word("true").map((auto _) -> Json::Bool(true)),
+            b'f' => self.word("false").map((auto _) -> Json::Bool(false)),
+            b'n' => self.word("null").map((auto _) -> Json::Null),
+            _ => self.numeral(),
+        });
+    }
+
+    Option<Json> object(&mut self) {
+        mut Vec<(String, Json)> fields = Vec::new();
+
+        self.word("{")?;
+        self.space();
+
+        while(self.peek()? != b'}') {
+            if(!fields.is_empty()) { self.word(",")?; }
+
+            self.space();
+
+            String name = self.string()?;
+
+            self.space();
+            self.word(":")?;
+            fields.push((name, self.value()?));
+            self.space();
+        }
+
+        self.at++;
+
+        return(Some(Json::Object(fields)));
+    }
+
+    Option<Json> list(&mut self) {
+        mut Vec<Json> items = Vec::new();
+
+        self.word("[")?;
+        self.space();
+
+        while(self.peek()? != b']') {
+            if(!items.is_empty()) { self.word(",")?; }
+
+            items.push(self.value()?);
+            self.space();
+        }
+
+        self.at++;
+
+        return(Some(Json::List(items)));
+    }
+
+    Option<Json> numeral(&mut self) {
+        usize start = self.at;
+
+        while(self.peek().is_some_and((u8 byte) -> byte in [b'0'..=b'9', b'-', b'+', b'.', b'e', b'E'])) { self.at++; }
+
+        return(self.text[start..self.at].parse::<f64>().ok().map(Json::Number));
+    }
+
+    Option<String> string(&mut self) {
+        mut String out = String::new();
+
+        self.word("\"")?;
+
+        loop {
+            // Everything up to the next quote or backslash goes over in one piece.
+            usize run = self.text[self.at..].find(['"', '\\'])?;
+
+            out.push_str(&self.text[self.at..self.at + run]);
+            self.at += run + 1;
+
+            if(self.text.as_bytes()[self.at - 1] == b'"') { break; }
+
+            out.push(self.escape()?);
+        }
+
+        return(Some(out));
+    }
+
+    // The letter that stands behind a backslash.
+    Option<char> escape(&mut self) {
+        u8 kind = self.peek()?;
+
+        self.at++;
+
+        return(choose(kind) {
+            b'n' => Some('\n'),
+            b't' => Some('\t'),
+            b'r' => Some('\r'),
+            b'b' => Some('\u{8}'),
+            b'f' => Some('\u{c}'),
+            b'u' => self.unicode(),
+            auto other => Some(other as char),
+        });
+    }
+
+    // \uXXXX. A letter outside the first 65536 comes as two of them.
+    Option<char> unicode(&mut self) {
+        u32 first = self.hex()?;
+        mut u32 code = first;
+
+        if(first in 0xd800..=0xdbff) {
+            self.word("\\u")?;
+            code = 0x10000 + ((first - 0xd800) << 10) + self.hex()?.checked_sub(0xdc00)?;
+        }
+
+        return(Some(char::from_u32(code).unwrap_or('\u{fffd}')));
+    }
+
+    Option<u32> hex(&mut self) {
+        &str digits = self.text.get(self.at..self.at + 4)?;
+
+        self.at += 4;
+
+        return(u32::from_str_radix(digits, 16).ok());
+    }
+}

@@ -1,0 +1,153 @@
+// The text of a file, and the places in it. The compiler counts bytes; the editor counts lines and, within a line,
+// UTF-16 units (or bytes, when it knows how to). A Korean letter is three bytes and one unit, so each place is
+// worked out from the text itself.
+use std::path::{Path, PathBuf};
+
+use crate::json::{Json, number, object};
+
+// How the editor counts within a line.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Units { Utf8, Utf16 }
+
+// A place for the editor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Place {
+    pub usize line;
+    pub usize column;
+}
+
+#[derive(Clone)]
+pub struct Text {
+    pub String all;
+    // Where each line starts, in bytes.
+    Vec<usize> starts;
+}
+
+impl Text {
+    pub Text new(String all) {
+        Vec<usize> starts = startsOf(&all);
+
+        return(Text { all, starts });
+    }
+
+    pub usize lineCount(&self) {
+        return(self.starts.len());
+    }
+
+    // One line, without its line break.
+    pub &str line(&self, usize line) {
+        usize from = self.start(line);
+        usize to = self.start(line + 1);
+
+        return(self.all[from..to].trim_end_matches(['\n', '\r']));
+    }
+
+    // The byte a line starts at. A line past the end starts at the end.
+    pub usize start(&self, usize line) {
+        return(self.starts.get(line).copied().unwrap_or(self.all.len()));
+    }
+
+    // The line a byte is in.
+    pub usize lineOf(&self, usize byte) {
+        return(self.starts.partition_point((&usize start) -> *start <= byte) - 1);
+    }
+
+    pub Place place(&self, usize byte, Units units) {
+        usize inside = self.all.floor_char_boundary(byte);
+        usize line = self.lineOf(inside);
+        &str before = &self.all[self.start(line)..inside];
+
+        return(Place { line, column = lengthOf(before, units) });
+    }
+
+    // The byte at a place. A column past the end of its line is taken back to the end of it.
+    pub usize byte(&self, Place place, Units units) {
+        &str line = self.line(place.line);
+
+        return(self.start(place.line) + byteInLine(line, place.column, units));
+    }
+
+    // A piece of the text is changed, as the editor tells it.
+    pub void change(&mut self, usize from, usize to, &str by) {
+        self.all.replace_range(from..to.max(from), by);
+        self.starts = startsOf(&self.all);
+    }
+}
+
+Vec<usize> startsOf(&str all) {
+    mut Vec<usize> starts = Vec::from([0]);
+
+    for((usize at, u8 byte) in all.bytes().enumerate()) {
+        if(byte == b'\n') { starts.push(at + 1); }
+    }
+
+    return(starts);
+}
+
+usize lengthOf(&str piece, Units units) {
+    return(choose(units) {
+        Units::Utf8 => piece.len(),
+        Units::Utf16 => piece.encode_utf16().count(),
+    });
+}
+
+usize byteInLine(&str line, usize column, Units units) {
+    mut usize left = column;
+    mut usize at = 0;
+
+    for(char letter in line.chars()) {
+        usize wide = (units == Units::Utf8) => letter.len_utf8() else letter.len_utf16();
+
+        if(left < wide) { break; }
+
+        left -= wide;
+        at += letter.len_utf8();
+    }
+
+    return(at);
+}
+
+pub Json placeJson(Place place) {
+    return(object([("line", number(place.line)), ("character", number(place.column))]));
+}
+
+pub Json rangeJson(Place from, Place to) {
+    return(object([("start", placeJson(from)), ("end", placeJson(to))]));
+}
+
+pub Place placeOf(&Json value) {
+    return(Place { line = value.get("line").number(), column = value.get("character").number() });
+}
+
+// ---- file:// names ----------------------------------------------------------------------------------
+
+pub String uriOf(&Path path) {
+    mut String uri = String::from("file://");
+
+    for(u8 byte in path.to_string_lossy().bytes()) {
+        bool plain = byte.is_ascii_alphanumeric() || byte in [b'/', b'-', b'_', b'.', b'~', b'+', b'@', b','];
+
+        if(plain) { uri.push(byte as char); } else { uri.push_str(&format!("%{byte:02X}")); }
+    }
+
+    return(uri);
+}
+
+pub Option<PathBuf> pathOf(&str uri) {
+    &[u8] coded = uri.strip_prefix("file://")?.as_bytes();
+    mut Vec<u8> bytes = Vec::new();
+    mut usize at = 0;
+
+    while(at < coded.len()) {
+        Option<u8> escaped = (coded[at] == b'%') => hexByte(coded.get(at + 1..at + 3)) else None;
+
+        bytes.push(escaped.unwrap_or(coded[at]));
+        at += escaped.is_some() => 3 else 1;
+    }
+
+    return(String::from_utf8(bytes).ok().map(PathBuf::from));
+}
+
+Option<u8> hexByte(Option<&[u8]> digits) {
+    return(u8::from_str_radix(std::str::from_utf8(digits?).ok()?, 16).ok());
+}

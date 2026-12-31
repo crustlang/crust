@@ -1,0 +1,287 @@
+// The server itself: takes the messages of the editor, keeps the open files, and says when to check what.
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::mpsc::{Receiver, Sender};
+use std::time::{Duration, Instant};
+
+use crate::Event;
+use crate::json::{Bool, Json, List, Null, Number, number, object, text};
+use crate::state::{Open, Project};
+use crate::text::{Place, Text, Units, pathOf, placeOf, rangeJson};
+use crate::{project, wire};
+
+// How long the keys have to rest before the unsaved text is checked.
+const Duration PAUSE = Duration::from_millis(250);
+// With nothing to do, the loop just sleeps until something comes.
+const Duration LONG = Duration::from_secs(3600);
+
+const i32 NO_SUCH_METHOD = -32601;
+
+pub struct Server {
+    Sender<Event> to;
+    Units units;
+    pub HashMap<PathBuf, Open> open;
+    pub Vec<Project> projects;
+    // Jobs are numbered, so that a late answer finds the project it belongs to.
+    usize jobs;
+    bool stopping;
+    // The person was told that there is no driver. Once is enough.
+    bool toldDriver;
+    // The exit code, once the server is to end.
+    Option<ExitCode> over;
+}
+
+impl Server {
+    pub Server new(Sender<Event> to) {
+        return(Server {
+            to,
+            units = Units::Utf16,
+            open = HashMap::new(),
+            projects = Vec::new(),
+            jobs = 0,
+            stopping = false,
+            toldDriver = false,
+            over = None,
+        });
+    }
+
+    pub ExitCode run(&mut self, &Receiver<Event> from) {
+        while(self.over.is_none()) {
+            switch(from.recv_timeout(self.untilNext())) {
+                Ok(Event::Message(Json message)) => { self.take(&message); }
+                Ok(Event::Closed) => { self.over = Some(ExitCode::from(self.stopping => 0 else 1)); }
+                Ok(Event::Checked { usize number, auto said, Duration took }) => { self.checked(number, &said, took); }
+                Err(_) => {}
+            }
+
+            self.startDue();
+        }
+
+        for(&Project one in self.projects.iter()) { one.stop(); }
+
+        return(self.over.unwrap_or(ExitCode::SUCCESS));
+    }
+
+    // ---- when to check ----
+
+    Duration untilNext(&self) {
+        Instant now = Instant::now();
+
+        return(self.projects.iter()
+            .filter((&&Project one) -> one.job.is_none())
+            .filter_map((&Project one) -> one.due())
+            .map((Instant due) -> due.saturating_duration_since(now))
+            .min()
+            .unwrap_or(LONG));
+    }
+
+    void startDue(&mut self) {
+        Instant now = Instant::now();
+
+        for(&mut Project one in self.projects.iter_mut()) {
+            if(one.job.is_none() && one.due().is_some_and((Instant due) -> due <= now)) {
+                self.jobs++;
+                one.start(self.jobs, &self.open, &self.to);
+            }
+        }
+    }
+
+    void checked(&mut self, usize job, &[crate::check::Said] said, Duration took) {
+        for(&mut Project one in self.projects.iter_mut()) {
+            if(one.job.as_ref().is_some_and((&auto running) -> running.number == job)) {
+                one.finish(said, took, self.units, &self.open);
+            }
+        }
+    }
+
+    // ---- the messages ----
+
+    void take(&mut self, &Json message) {
+        &str method = message.get("method").text();
+        &Json id = message.get("id");
+        &Json params = message.get("params");
+
+        if(method.is_empty()) {
+            // An answer to something we asked: nothing hangs on it.
+        } else if(id.isNull()) {
+            self.told(method, params);
+        } else {
+            switch(self.asked(method, params)) {
+                Some(Json result) => { wire::answer(id, result); }
+                None => { wire::refuse(id, NO_SUCH_METHOD, &format!("crustd does not know {method}")); }
+            }
+        }
+    }
+
+    void told(&mut self, &str method, &Json params) {
+        Option<PathBuf> file = pathOf(params.at("textDocument.uri").text()).map((PathBuf path) -> project::tidy(&path));
+
+        switch((method, file)) {
+            ("exit", _) => { self.over = Some(ExitCode::from(self.stopping => 0 else 1)); }
+            ("textDocument/didOpen", Some(PathBuf path)) => { self.opened(&path, params); }
+            ("textDocument/didChange", Some(PathBuf path)) => { self.changed(&path, params); }
+            ("textDocument/didSave", Some(PathBuf path)) => { self.saved(&path); }
+            ("textDocument/didClose", Some(PathBuf path)) => { self.closed(&path); }
+            _ => {}
+        }
+    }
+
+    // The answer to a request. None when we do not know the method.
+    Option<Json> asked(&mut self, &str method, &Json params) {
+        PathBuf file = pathOf(params.at("textDocument.uri").text()).map((PathBuf path) -> project::tidy(&path)).unwrap_or_default();
+
+        return(choose(method) {
+            "initialize" => Some(self.greet(params)),
+            "shutdown" => {
+                self.stopping = true;
+
+                yield Some(Null);
+            }
+            "textDocument/formatting" => Some(self.formatted(&file)),
+            "textDocument/codeAction" => Some(self.fixes(&file, params)),
+            _ => None,
+        });
+    }
+
+    Json greet(&mut self, &Json params) {
+        // An editor that can count in bytes is asked to: it is the way the compiler counts.
+        bool bytes = params.at("capabilities.general.positionEncodings").items().iter().any((&Json one) -> one.text() == "utf-8");
+
+        self.units = bytes => Units::Utf8 else Units::Utf16;
+
+        Json syncing = object([
+            ("openClose", Bool(true)),
+            // 2: only what has changed is sent.
+            ("change", number(2)),
+            ("save", object([("includeText", Bool(false))])),
+        ]);
+        Json able = object([
+            ("positionEncoding", text(bytes => "utf-8" else "utf-16")),
+            ("textDocumentSync", syncing),
+            ("documentFormattingProvider", Bool(true)),
+            ("codeActionProvider", object([("codeActionKinds", List(Vec::from([text("quickfix")])))])),
+        ]);
+        Json about = object([("name", text("crustd")), ("version", text(env!("CARGO_PKG_VERSION")))]);
+
+        return(object([("capabilities", able), ("serverInfo", about)]));
+    }
+
+    // ---- the open files ----
+
+    void opened(&mut self, &Path file, &Json params) {
+        String all = params.at("textDocument.text").text().to_string();
+        Json version = Number(params.at("textDocument.version").number() as f64);
+        project::Home home = project::homeOf(file);
+
+        self.open.insert(file.to_path_buf(), Open::new(all, version));
+
+        with (Some(&mut Project known) = self.projects.iter_mut().find((&&mut Project one) -> one.home == home)) {
+            known.files.push(file.to_path_buf());
+            known.wantFile(file, Instant::now());
+        } else {
+            Project made = Project::new(home, file);
+
+            if(made.tools.driver.is_none() && !self.toldDriver) { tellDriver(); }
+
+            self.toldDriver = self.toldDriver || made.tools.driver.is_none();
+            self.projects.push(made);
+        }
+    }
+
+    void changed(&mut self, &Path file, &Json params) {
+        Units units = self.units;
+
+        require &mut Open open = self.open.get_mut(file) {
+            for(&Json change in params.get("contentChanges").items()) { open.change(change, units); }
+
+            open.version = params.at("textDocument.version").clone();
+        }
+
+        self.want(file, Instant::now() + PAUSE);
+    }
+
+    void saved(&mut self, &Path file) {
+        require &mut Open open = self.open.get_mut(file) { open.saved = true; }
+
+        for(&mut Project one in self.projects.iter_mut()) {
+            if(one.has(file)) { one.wantAfterSave(file); }
+        }
+    }
+
+    void want(&mut self, &Path file, Instant when) {
+        for(&mut Project one in self.projects.iter_mut()) {
+            if(one.has(file)) { one.wantFile(file, when); }
+        }
+    }
+
+    // A project with no open file left is let go, and what was shown for it is taken back.
+    void closed(&mut self, &Path file) {
+        self.open.remove(file);
+
+        for(&mut Project one in self.projects.iter_mut()) {
+            one.files.retain((&PathBuf open) -> open != file);
+
+            if(one.files.is_empty()) {
+                one.stop();
+                one.clear();
+            }
+        }
+
+        self.projects.retain((&Project one) -> !one.files.is_empty());
+    }
+
+    // ---- formatting and fixes ----
+
+    // The whole file laid out by crustfmt, sent as one change from the first line that differs to the last one, so
+    // the cursor and the marks elsewhere stay where they are.
+    Json formatted(&self, &Path file) {
+        require &Open open = self.open.get(file) else { return(Null); }
+
+        &Text now = &open.text;
+        // A formatter that falls over must not take the server with it.
+        Option<String> laid = std::panic::catch_unwind(() -> crate::crustfmt::formatted(&now.all)).ok();
+
+        return(choose(laid) {
+            Some(auto all) if all != now.all => List(Vec::from([lineChange(now, &Text::new(all))])),
+            Some(_) => List(Vec::new()),
+            None => Null,
+        });
+    }
+
+    Json fixes(&self, &Path file, &Json params) {
+        Place from = placeOf(params.at("range.start"));
+        Place to = placeOf(params.at("range.end"));
+
+        return(List(self.projects.iter()
+            .filter((&&Project one) -> one.has(file))
+            .flat_map((&Project one) -> one.actions(file, from, to, &self.open))
+            .collect()));
+    }
+}
+
+void tellDriver() {
+    wire::show("crustd: there is no driver for this compiler, so a file is checked when it is saved, not while you type. crust/tools/crustd/build.sh builds it.");
+}
+
+// The one change that makes the new text out of the old one, in whole lines.
+Json lineChange(&Text old, &Text new) {
+    usize shorter = old.lineCount().min(new.lineCount());
+    mut usize top = 0;
+    mut usize bottom = 0;
+
+    while(top < shorter && old.all[old.start(top)..old.start(top + 1)] == new.all[new.start(top)..new.start(top + 1)]) { top++; }
+    while(bottom < shorter - top && lineFromEnd(old, bottom) == lineFromEnd(new, bottom)) { bottom++; }
+
+    &str by = &new.all[new.start(top)..new.start(new.lineCount() - bottom)];
+    Place from = Place { line = top, column = 0 };
+    Place to = Place { line = old.lineCount() - bottom, column = 0 };
+
+    return(object([("range", rangeJson(from, to)), ("newText", text(by))]));
+}
+
+&str lineFromEnd(&Text all, usize back) {
+    usize line = all.lineCount() - 1 - back;
+
+    return(&all.all[all.start(line)..all.start(line + 1)]);
+}

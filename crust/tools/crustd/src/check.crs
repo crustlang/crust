@@ -1,0 +1,221 @@
+// Calls the compiler. The main loop starts a job and goes on; the job tells it when it is done.
+use std::io::{Read, Write};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use crate::Event;
+use crate::project::Unit;
+use crate::tools::Tools;
+
+// The unsaved files, as the editor has them now.
+pub typedef Arc<Vec<(PathBuf, Arc<str>)>> Overlay;
+
+// What one compiler said.
+pub struct Said {
+    // The unit it was called for. None for cargo, whose messages name their crates themselves.
+    pub Option<Unit> unit;
+    pub String out;
+    pub String err;
+}
+
+pub struct Job {
+    Vec<Arc<Mutex<Running>>> children;
+}
+
+struct Running {
+    Child child;
+    // Once it has been waited for, its number may belong to someone else.
+    bool over;
+}
+
+unsafe extern "C" {
+    i32 kill(i32 process, i32 signal);
+    i32 prctl(i32 option, u64 value, ...);
+}
+
+const i32 SIGKILL = 9;
+const i32 PR_SET_PDEATHSIG = 1;
+
+impl Job {
+    // Starts these commands side by side. `done` is told once, when the last one is over.
+    pub Job start(Vec<(Command, Option<Unit>)> commands, Overlay overlay, Sender<Event> to, usize number) {
+        mut Vec<Arc<Mutex<Running>>> children = Vec::new();
+        mut Vec<std::thread::JoinHandle<Said>> readers = Vec::new();
+
+        for((mut Command command, Option<Unit> unit) in commands) {
+            with (Ok(Child child) = startOne(&mut command)) {
+                (auto running, auto reader) = follow(child, unit, overlay.clone());
+
+                children.push(running);
+                readers.push(reader);
+            }
+        }
+
+        Instant since = Instant::now();
+
+        std::thread::spawn(move () -> {
+            Vec<Said> said = readers.into_iter().filter_map((auto reader) -> reader.join().ok()).collect();
+
+            to.send(Event::Checked { number, said, took = since.elapsed() }).ok();
+        });
+
+        return(Job { children });
+    }
+
+    // Stops the job, with everything its commands have started.
+    pub void stop(&self) {
+        for(&auto one in self.children.iter()) {
+            require auto running = one.lock().ok() {
+                if(!running.over) { unsafe { kill(-(running.child.id() as i32), SIGKILL); } }
+            }
+        }
+    }
+}
+
+std::io::Result<Child> startOne(&mut Command command) {
+    command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    // A group of its own, so that cargo and the compilers under it can be stopped at once.
+    command.process_group(0);
+    // When we go down in a hard way, the system takes the child down too. This runs in the child.
+    unsafe {
+        command.pre_exec(() -> {
+            prctl(PR_SET_PDEATHSIG, SIGKILL as u64);
+
+            return(Ok(()));
+        });
+    }
+
+    return(command.spawn());
+}
+
+(Arc<Mutex<Running>>, std::thread::JoinHandle<Said>) follow(Child started, Option<Unit> unit, Overlay overlay) {
+    mut Child child = started;
+    auto input = child.stdin.take();
+    auto out = child.stdout.take();
+    auto err = child.stderr.take();
+    Arc<Mutex<Running>> running = Arc::new(Mutex::new(Running { child, over = false }));
+    Arc<Mutex<Running>> ours = running.clone();
+
+    auto reader = std::thread::spawn(move () -> {
+        auto writer = std::thread::spawn(move () -> handOver(input, &overlay));
+        auto second = std::thread::spawn(move () -> allOf(err));
+        String first = allOf(out);
+        String errors = second.join().unwrap_or_default();
+
+        writer.join().ok();
+
+        require mut auto ending = ours.lock().ok() {
+            ending.child.wait().ok();
+            ending.over = true;
+        }
+
+        return(Said { unit, out = first, err = errors });
+    });
+
+    return((running, reader));
+}
+
+String allOf<Read R>(Option<R> stream) {
+    mut Vec<u8> bytes = Vec::new();
+
+    require mut R open = stream { open.read_to_end(&mut bytes).ok(); }
+
+    return(String::from_utf8_lossy(&bytes).to_string());
+}
+
+// The unsaved files go to the driver through its stdin: "<bytes of the name> <bytes of the text>\n", then both.
+// So they are never written to a disk.
+void handOver(Option<std::process::ChildStdin> input, &Overlay overlay) {
+    require mut auto pipe = input {
+        for((&PathBuf path, &auto text) in overlay.iter()) {
+            String name = path.to_string_lossy().to_string();
+            String head = format!("{} {}\n{name}", name.len(), text.len());
+
+            pipe.write_all(head.as_bytes()).and_then((auto _) -> pipe.write_all(text.as_bytes())).ok();
+        }
+    }
+}
+
+// ---- the commands -------------------------------------------------------------------------------------
+
+// cargo check over the whole workspace. Our driver stands in for rustc for the crates of the workspace: it is the
+// same compiler, and writes down the flags, the names and the places of each crate on the way.
+pub Command cargoCheck(&Tools tools, &Path folder, &Path cache) {
+    mut Command command = Command::new("cargo");
+
+    command.args(["check", "--workspace", "--all-targets", "--keep-going", "--message-format=json"])
+        .current_dir(folder)
+    // A folder of our own: we do not hold up a build the person starts, nor does it hold up ours.
+        .env("CARGO_TARGET_DIR", cache.join("target"));
+    withoutOurs(&mut command);
+
+    require &PathBuf driver = &tools.driver {
+        String known = std::env::vars_os().map(((auto name, _)) -> name.to_string_lossy().to_string()).collect::<Vec<String>>().join(":");
+
+        command.env("RUSTC_WORKSPACE_WRAPPER", driver)
+            .env("CRUSTD_UNITS", cache.join("units"))
+            .env("CRUSTD_KNOWN", known);
+    }
+
+    return(command);
+}
+
+// One unit, checked at once: by the driver, or by plain rustc when there is none.
+pub Command unitCheck(&Tools tools, &Unit unit) {
+    PathBuf rustc = tools.sysroot.join("bin/rustc");
+    mut Command command = Command::new(tools.driver.as_ref().unwrap_or(&rustc));
+
+    // The driver takes the name of a compiler first, the way cargo calls it.
+    if(tools.driver.is_some()) {
+        command.arg(&rustc)
+            .env("CRUSTD_TABLE", &unit.table)
+            .env("CRUSTD_STDIN", "1")
+            .env("LD_LIBRARY_PATH", tools.sysroot.join("lib"));
+    } else {
+        withoutOurs(&mut command);
+    }
+
+    // What did not change since the last good check is not worked out again: a kernel of 47,000 lines takes 2 seconds
+    // in this way, not 8.
+    command.args(checkArgs(&unit.args))
+        .args(["--error-format=json", "-Zthreads=8", "--emit=metadata", "-o"])
+        .arg(unit.table.with_extension("rmeta"))
+        .arg(format!("-Cincremental={}", unit.table.with_extension("kept").display()))
+        .current_dir(&unit.folder)
+        .envs(unit.env.iter().map(((&auto name, &auto value)) -> (name, value)));
+
+    return(command);
+}
+
+// A library path from outside would make the compiler load the wrong library.
+void withoutOurs(&mut Command command) {
+    command.env_remove("LD_LIBRARY_PATH");
+}
+
+// The flags of a build, less the ones that say what to make and where to put it.
+Vec<String> checkArgs(&[String] args) {
+    // These have their value in the next word, or after a "=".
+    const &str WITH_VALUE[6] = ["--emit", "--out-dir", "-o", "--error-format", "--json", "--diagnostic-width"];
+    mut Vec<String> kept = Vec::new();
+    mut bool skip = false;
+
+    for((usize at, &String arg) in args.iter().enumerate()) {
+        bool two = arg == "-C" && args.get(at + 1).is_some_and((&String next) -> next.starts_with("incremental=") || next.starts_with("extra-filename="));
+        bool one = arg.starts_with("-Cincremental=")
+            || WITH_VALUE.iter().any((&&str flag) -> arg.strip_prefix(*flag).is_some_and((&str rest) -> rest.starts_with('=')));
+
+        if(skip) {
+            skip = false;
+        } else if(two || arg.as_str() in WITH_VALUE) {
+            skip = true;
+        } else if(!one) {
+            kept.push(arg.clone());
+        }
+    }
+
+    return(kept);
+}

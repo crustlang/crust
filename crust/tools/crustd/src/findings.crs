@@ -1,0 +1,258 @@
+// What the compiler says, made into what the editor shows: one Finding for each error or warning, with the
+// compiler's own proposals as fixes.
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use crate::json::{self, Json, List, Null, number, object, text};
+use crate::text::{Place, Text, Units, rangeJson, uriOf};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Finding {
+    pub Place from;
+    pub Place to;
+    pub Json shown;
+    pub Vec<Fix> fixes;
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fix {
+    pub String title;
+    // The compiler is sure that the code will build with it.
+    pub bool sure;
+    pub Vec<Edit> edits;
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Edit {
+    pub PathBuf file;
+    pub Place from;
+    pub Place to;
+    pub String by;
+}
+
+pub typedef HashMap<PathBuf, Vec<Finding>> Findings;
+
+// Reads the messages of one compiler. It keeps the texts the messages are about, to work the columns out.
+pub struct Reader {
+    // The folder the compiler was called from: its file names start there.
+    pub PathBuf folder;
+    pub PathBuf root;
+    pub Units units;
+    // The files as the compiler saw them. One that is not here is read from the disk.
+    pub HashMap<PathBuf, Arc<Text>> texts;
+    pub Findings found;
+    // The files the parser has lost its way in.
+    pub HashSet<PathBuf> lost;
+}
+
+impl Reader {
+    pub void read(&mut self, &Json message) {
+        &str level = message.get("level").text();
+        &str words = message.get("message").text();
+        // "aborting due to 3 errors", "for more information": they are about no place in the code.
+        bool aside = level == "failure-note" || (message.get("spans").items().is_empty()
+            && message.get("code").isNull() && (words.starts_with("aborting due to") || words.contains("warning emitted")
+                || words.contains("warnings emitted")));
+
+        if(!aside && !level.is_empty()) { self.keep(message, level); }
+    }
+
+    void keep(&mut self, &Json message, &str level) {
+        Vec<&Json> main = message.get("spans").items().iter().filter((&&Json span) -> span.get("is_primary").isTrue()).collect();
+        &Json first = main.first().copied().unwrap_or(&Null);
+        &Json span = self.ownSpan(first);
+        PathBuf file = (span.isNull()) => self.root.clone() else self.fileOf(span);
+        (Place from, Place to) = self.ends(span);
+        &Json code = message.at("code.code");
+        mut Json shown = object([
+            ("range", rangeJson(from, to)),
+            ("severity", number(level.starts_with("error") => 1 else level.starts_with("warning") => 2 else 3)),
+            ("source", text("crust")),
+            ("message", text(&wordsOf(message, first))),
+            ("tags", List(tagOf(code.text()))),
+            ("relatedInformation", List(self.related(message))),
+        ]);
+        Vec<Fix> fixes = self.fixesOf(message);
+
+        with (!code.isNull(), Json::Object(&mut auto fields) = &mut shown) { fields.push((String::from("code"), code.clone())); }
+
+        Finding finding = Finding { from, to, shown, fixes };
+        // One wrong bracket can turn all that comes after it into "expected" errors. Only the first one counts.
+        if(isGrammar(message) && !self.lost.insert(file.clone())) { return; }
+
+        &mut Vec<Finding> list = self.found.entry(file).or_default();
+
+        // The same crate built as a program and as a test says everything twice.
+        if(!list.contains(&finding)) { list.push(finding); }
+    }
+
+    // An error inside a macro of someone else is shown where the macro was called, in a file of ours.
+    &'a Json ownSpan<'a>(&self, &'a Json span) {
+        mut &Json at = span;
+
+        while(!at.at("expansion.span").isNull() && !self.isOurs(at)) { at = at.at("expansion.span"); }
+
+        return(at);
+    }
+
+    bool isOurs(&self, &Json span) {
+        PathBuf file = self.fileOf(span);
+
+        return(self.texts.contains_key(&file) || (file.is_file() && !file.to_string_lossy().contains("/lib/rustlib/")));
+    }
+
+    PathBuf fileOf(&self, &Json span) {
+        return(crate::project::tidy(&self.folder.join(span.get("file_name").text())));
+    }
+
+    Arc<Text> textOf(&mut self, &Path file) {
+        return(self.texts.entry(file.to_path_buf()).or_insert_with(() -> {
+            return(Arc::new(Text::new(std::fs::read_to_string(file).unwrap_or_default())));
+        }).clone());
+    }
+
+    (Place, Place) ends(&mut self, &Json span) {
+        PathBuf file = self.fileOf(span);
+        Arc<Text> all = self.textOf(&file);
+
+        return((all.place(span.get("byte_start").number(), self.units), all.place(span.get("byte_end").number(), self.units)));
+    }
+
+    // The other places a message points at, each with its words.
+    Vec<Json> related(&mut self, &Json message) {
+        mut Vec<Json> list = Vec::new();
+
+        for(&Json span in message.get("spans").items()) {
+            if(!span.get("is_primary").isTrue() && !span.get("label").text().is_empty()) {
+                list.extend(self.pointer(span, span.get("label").text()));
+            }
+        }
+
+        for(&Json child in message.get("children").items()) {
+            for(&Json span in child.get("spans").items()) {
+                if(span.get("suggested_replacement").isNull()) { list.extend(self.pointer(span, child.get("message").text())); }
+            }
+        }
+
+        return(list);
+    }
+
+    Option<Json> pointer(&mut self, &Json told, &str words) {
+        &Json span = self.ownSpan(told);
+        PathBuf file = self.fileOf(span);
+
+        if(!file.is_file()) { return(None); }
+
+        (Place from, Place to) = self.ends(span);
+        Json place = object([("uri", text(&uriOf(&file))), ("range", rangeJson(from, to))]);
+
+        return(Some(object([("location", place), ("message", text(words))])));
+    }
+
+    Vec<Fix> fixesOf(&mut self, &Json message) {
+        mut Vec<Fix> fixes = Vec::new();
+
+        for(&Json child in message.get("children").items()) {
+            Vec<&Json> spans = child.get("spans").items().iter()
+                .filter((&&Json span) -> !span.get("suggested_replacement").isNull())
+                .collect();
+
+            for(Vec<&Json> one in waysOf(&spans)) { fixes.extend(self.fix(child.get("message").text(), &one)); }
+        }
+
+        return(fixes);
+    }
+
+    // One proposal: all its changes belong together. None when it wants to change a file that is not ours.
+    Option<Fix> fix(&mut self, &str words, &[&Json] spans) {
+        mut Vec<Edit> edits = Vec::new();
+
+        if(!spans.iter().all((&&Json span) -> self.isOurs(span) && span.get("expansion").isNull())) { return(None); }
+
+        for(&&Json span in spans.iter()) {
+            (Place from, Place to) = self.ends(span);
+
+            edits.push(Edit { file = self.fileOf(span), from, to, by = span.get("suggested_replacement").text().to_string() });
+        }
+
+        bool sure = spans.iter().all((&&Json span) -> span.get("suggestion_applicability").text() == "MachineApplicable");
+
+        return(Some(Fix { title = titleOf(words, &edits), sure, edits }));
+    }
+}
+
+// The compiler puts all the spans of a proposal in one row. When the first place comes back later in the row,
+// another way to do it starts there.
+Vec<Vec<&'a Json>> waysOf<'a>(&[&'a Json] spans) {
+    mut Vec<Vec<&'a Json>> ways = Vec::new();
+    auto place = (&Json span) -> (span.get("byte_start").number(), span.get("byte_end").number());
+
+    for(&&'a Json span in spans.iter()) {
+        bool again = ways.first().is_none_or((&auto way) -> place(way[0]) == place(span));
+
+        if(again) { ways.push(Vec::new()); }
+
+        with (Some(&mut auto way) = ways.last_mut()) { way.push(span); }
+    }
+
+    return(ways);
+}
+
+String titleOf(&str words, &[Edit] edits) {
+    &str by = edits[0].by.trim();
+    bool short = edits.len() == 1 && !by.is_empty() && by.chars().count() <= 50 && !by.contains('\n') && !words.contains(by);
+
+    return(short => format!("{words}: `{by}`") else words.to_string());
+}
+
+// The message itself, the words at the place, and the notes and helps under it.
+String wordsOf(&Json message, &Json span) {
+    mut String all = message.get("message").text().to_string();
+    &str label = span.get("label").text();
+
+    if(!label.is_empty()) { all.push_str(&format!("\n{label}")); }
+
+    for(&Json child in message.get("children").items()) {
+        &str level = child.get("level").text();
+        &str words = child.get("message").text();
+
+        if(!words.is_empty()) { all.push_str(&format!("\n{level}: {words}")); }
+    }
+
+    return(all);
+}
+
+// Without a crate it needs, nearly every line of a file is an error. Then only the missing crates are shown, and
+// what is wrong with the grammar.
+pub void onlyMissing(&mut Findings found) {
+    auto missing = (&Finding one) -> one.shown.get("code").text() in ["E0463", "E0432", "E0433"]
+        && ["can't find crate", "unlinked crate"].iter().any((&&str part) -> one.shown.get("message").text().contains(*part));
+
+    if(found.values().flatten().any(missing)) {
+        for(&mut auto list in found.values_mut()) { list.retain((&Finding one) -> missing(one) || one.shown.get("code").isNull()); }
+    }
+}
+
+// An "expected …" of the parser, in any of the compiler's languages. Those have no code and no proposal.
+bool isGrammar(&Json message) {
+    &str words = message.get("message").text();
+
+    return(message.get("code").isNull() && message.get("children").items().is_empty()
+        && ["expected ", "와야 합니다", "が必要です", "預期"].iter().any((&&str part) -> words.contains(*part)));
+}
+
+// 1 is "not used" (the editor shows it faded), 2 is "out of date" (struck through).
+Vec<Json> tagOf(&str code) {
+    return(choose(code) {
+        "dead_code" | "unreachable_code" => Vec::from([number(1)]),
+        "deprecated" => Vec::from([number(2)]),
+        auto other if other.starts_with("unused_") => Vec::from([number(1)]),
+        _ => Vec::new(),
+    });
+}
+
+// The messages in the lines a compiler printed. What is not JSON is passed over.
+pub Vec<Json> messagesIn(&str lines) {
+    return(lines.lines().filter((&&str line) -> line.starts_with('{')).filter_map((&str line) -> json::parse(line)).collect());
+}

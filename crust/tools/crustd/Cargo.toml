@@ -1,0 +1,16 @@
+[package]
+name = "crustd"
+version = "0.1.0"
+edition = "2024"
+
+# The language server. It needs nothing but the standard library. Its other half, driver/, is built by build.sh:
+# it stands on the compiler's own crates, which cargo knows nothing about.
+[[bin]]
+name = "crustd"
+path = "src/main.crs"
+
+[profile.release]
+panic = "unwind"
+
+# Not a part of rustc's own workspace around it.
+[workspace]

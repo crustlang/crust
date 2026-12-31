@@ -1,0 +1,431 @@
+// Which files belong together, and how the compiler is called for them.
+//
+//   Cargo   a cargo crate or workspace: cargo is asked, and tells the flags of every crate
+//   Listed  a folder with a crust_flags.txt: a line for each root file, with the flags rustc gets for it
+//   Single  a file on its own, with the files its `mod` lines bring in
+//   Syntax  a file of rustc's own tree: only x.py can build it, so only its grammar is looked at
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use crate::json::{self, Json};
+
+pub const &str FLAGS_FILE = "crust_flags.txt";
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Kind { Cargo, Listed, Single, Syntax }
+
+// Where a project is and what it is. Two files with the same Home are one project.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Home {
+    pub Kind kind;
+    // The folder the compiler is called from.
+    pub PathBuf folder;
+    // The root file of a Single or a Syntax. For the others, the file that names them.
+    pub PathBuf root;
+}
+
+// One call of the compiler: a root file with everything it brings in.
+#[derive(Clone, Debug)]
+pub struct Unit {
+    pub PathBuf root;
+    pub PathBuf folder;
+    pub Vec<String> args;
+    pub Vec<(String, String)> env;
+    pub bool test;
+    // Where the driver writes down the names and places of this unit.
+    pub PathBuf table;
+}
+
+pub Home homeOf(&Path file) {
+    mut Option<Home> found = None;
+
+    for(&Path folder in file.ancestors().skip(1)) {
+        PathBuf flags = folder.join(FLAGS_FILE);
+        PathBuf manifest = folder.join("Cargo.toml");
+
+        if(flags.is_file()) {
+            found = Some(Home { kind = Kind::Listed, folder = folder.to_path_buf(), root = flags });
+        } else if(manifest.is_file()) {
+            found = cargoHome(file, folder, &manifest);
+            // The nearest crate has the say: with no place for the file there, it stands on its own.
+            break;
+        }
+
+        if(found.is_some()) { break; }
+    }
+
+    return(found.unwrap_or_else(() -> singleHome(file)));
+}
+
+Home singleHome(&Path file) {
+    PathBuf root = rootOf(file);
+    PathBuf folder = root.parent().unwrap_or(Path::new("/")).to_path_buf();
+
+    return(Home { kind = Kind::Single, folder, root });
+}
+
+// The workspace this file is built in, when the crate of the manifest has it.
+Option<Home> cargoHome(&Path file, &Path folder, &Path manifest) {
+    String words = std::fs::read_to_string(manifest).ok()?;
+
+    // A workspace with no crate of its own builds nothing here.
+    if(!words.lines().any((&str line) -> line.trim() == "[package]")) { return(None); }
+
+    Json told = metadata(folder)?;
+    PathBuf top = PathBuf::from(told.get("workspace_root").text());
+
+    if(top.join("x.py").is_file()) {
+        return(Some(Home { kind = Kind::Syntax, folder = folder.to_path_buf(), root = file.to_path_buf() }));
+    }
+
+    bool built = told.get("packages").items().iter()
+        .filter((&&Json package) -> Path::new(package.get("manifest_path").text()) == manifest)
+        .flat_map((&Json package) -> package.get("targets").items())
+        .any((&Json target) -> targetHas(target, folder, file));
+
+    return(built.then(() -> Home { kind = Kind::Cargo, root = top.join("Cargo.toml"), folder = top }));
+}
+
+// A target has the files in the folder of its root file and below. One that stands right beside Cargo.toml
+// (build.rs, most often) has only itself.
+bool targetHas(&Json target, &Path folder, &Path file) {
+    &Path root = Path::new(target.get("src_path").text());
+    bool under = root.parent().is_some_and((&Path around) -> around != folder && file.starts_with(around));
+
+    return(root == file || under || rootOf(file) == root);
+}
+
+Option<Json> metadata(&Path folder) {
+    auto told = Command::new("cargo")
+        .args(["metadata", "--no-deps", "--offline", "--format-version", "1"])
+        .current_dir(folder)
+        .stdin(Stdio::null())
+        .output()
+        .ok()?;
+
+    return(json::parse(&String::from_utf8_lossy(&told.stdout)));
+}
+
+// ---- the root of a file that stands on its own -------------------------------------------------------
+
+// Goes up from file to file: who has a `mod` line for this one? The one nobody names is the root.
+pub PathBuf rootOf(&Path file) {
+    mut Vec<PathBuf> seen = Vec::from([file.to_path_buf()]);
+
+    while(Some(PathBuf above) = namerOf(&seen[seen.len() - 1]), !seen.contains(&above)) { seen.push(above); }
+
+    return(seen.pop().unwrap_or_default());
+}
+
+Option<PathBuf> namerOf(&Path file) {
+    &Path folder = file.parent()?;
+    &str stem = file.file_stem()?.to_str()?;
+    &str name = file.file_name()?.to_str()?;
+    // mod.crs goes by the name of its folder.
+    &str module = (stem == "mod") => folder.file_name()?.to_str()? else stem;
+    mut Vec<PathBuf> asked = sources(folder);
+
+    require &Path above = folder.parent() { asked.extend(sources(above)); }
+
+    return(asked.into_iter().find((&PathBuf other) -> other != file && names(other, folder, module, name)));
+}
+
+Vec<PathBuf> sources(&Path folder) {
+    mut Vec<PathBuf> found = Vec::new();
+
+    require auto entries = std::fs::read_dir(folder).ok() {
+        for(auto entry in entries.flatten()) {
+            if(entry.path().extension().is_some_and((auto ending) -> ending == "crs")) { found.push(entry.path()); }
+        }
+    }
+
+    found.sort();
+
+    return(found);
+}
+
+// Whether this file has a line `mod module;` that means a file in `folder`, or a #[path] with the file's name.
+bool names(&Path other, &Path folder, &str module, &str name) {
+    String text = std::fs::read_to_string(other).unwrap_or_default();
+    &Path beside = other.parent().unwrap_or(Path::new("/"));
+    bool own = other.file_stem().is_some_and((auto stem) -> beside.join(stem) == folder);
+    bool near = beside == folder || own || folder.file_name().is_some_and((auto last) -> last == module);
+    mut String path = String::new();
+    mut bool found = false;
+
+    for(&str line in text.lines()) {
+        &str words = line.trim();
+
+        if(words.starts_with("#[path")) {
+            path = words.split('"').nth(1).unwrap_or("").to_string();
+        } else if(isModLine(words)) {
+            bool here = path.is_empty() && near && words.ends_with(&format!(" {module};"));
+            bool pointed = Path::new(&path).file_name().is_some_and((auto last) -> last == name)
+                && beside.join(&path).canonicalize().ok() == folder.join(name).canonicalize().ok();
+
+            found = found || here || pointed;
+            path.clear();
+        }
+    }
+
+    return(found);
+}
+
+// A root and all the files its `mod` lines bring in, one after another.
+pub Vec<PathBuf> below(&Path root) {
+    mut Vec<PathBuf> files = Vec::from([root.to_path_buf()]);
+    mut usize at = 0;
+
+    while(at < files.len()) {
+        PathBuf file = files[at].clone();
+
+        for(PathBuf one in broughtIn(&file, at == 0)) {
+            if(!files.contains(&one)) { files.push(one); }
+        }
+
+        at++;
+    }
+
+    return(files);
+}
+
+Vec<PathBuf> broughtIn(&Path file, bool isRoot) {
+    String text = std::fs::read_to_string(file).unwrap_or_default();
+    &Path beside = file.parent().unwrap_or(Path::new("/"));
+    PathBuf own = (isRoot || file.ends_with("mod.crs")) => beside.to_path_buf() else file.with_extension("");
+    mut Vec<PathBuf> found = Vec::new();
+    mut String path = String::new();
+
+    for(&str line in text.lines()) {
+        &str words = line.trim();
+
+        if(words.starts_with("#[path")) {
+            path = words.split('"').nth(1).unwrap_or("").to_string();
+        } else if(isModLine(words)) {
+            String name = words.trim_end_matches(';').rsplit(' ').next().unwrap_or("").to_string();
+            PathBuf near = own.join(format!("{name}.crs"));
+            PathBuf plain = near.is_file() => near else own.join(name).join("mod.crs");
+
+            found.push(path.is_empty() => plain else tidy(&beside.join(&path)));
+            path.clear();
+        }
+    }
+
+    found.retain((&PathBuf one) -> one.is_file());
+
+    return(found);
+}
+
+bool isModLine(&str words) {
+    return((words.starts_with("mod ") || (words.starts_with("pub") && words.contains(" mod "))) && words.ends_with(';'));
+}
+
+// ---- the units ----------------------------------------------------------------------------------------
+
+// The units that are known without a build. (cargo's come from the driver: see recorded.)
+pub Vec<Unit> plainUnits(&Home home, &Path cache) {
+    return(choose(home.kind) {
+        Kind::Cargo => Vec::new(),
+        Kind::Listed => listedUnits(home, cache),
+        Kind::Single => Vec::from([plainUnit(home, &home.root, guessed(&home.root), cache)]),
+        Kind::Syntax => Vec::from([plainUnit(home, &home.root, Vec::from([String::from("-Zparse-crate-root-only")]), cache)]),
+    });
+}
+
+Unit plainUnit(&Home home, &Path root, Vec<String> flags, &Path cache) {
+    mut Vec<String> args = flags;
+
+    args.push(root.to_string_lossy().to_string());
+
+    if(!args.iter().any((&String arg) -> arg.starts_with("--edition"))) { args.push(String::from("--edition=2024")); }
+    if(!args.iter().any((&String arg) -> arg.starts_with("--crate-type")) && !hasMain(root)) {
+        args.push(String::from("--crate-type=lib"));
+    }
+
+    return(Unit {
+        root = root.to_path_buf(),
+        folder = home.folder.clone(),
+        args,
+        env = Vec::new(),
+        test = false,
+        table = cache.join(format!("{:016x}.table", hashOf(root))),
+    });
+}
+
+// The flags of a file nobody has told us about. The crates its build has made are taken from a folder build/ beside
+// it or above it (build/libnet.rlib is the crate net), and a program without std does not unwind.
+Vec<String> guessed(&Path root) {
+    mut Vec<String> flags = Vec::new();
+    Option<PathBuf> build = root.ancestors().skip(1).take(4)
+        .map((&Path folder) -> folder.join("build"))
+        .find((&PathBuf folder) -> !crates(folder).is_empty());
+
+    require PathBuf folder = build {
+        String all = below(root).iter().filter_map((&PathBuf file) -> std::fs::read_to_string(file).ok()).collect();
+
+        // Only the crates the source speaks of: one that is there for another program can get in the way.
+        for((String name, PathBuf file) in crates(&folder)) {
+            if(speaksOf(&all, &name)) {
+                flags.push(String::from("--extern"));
+                flags.push(format!("{name}={}", file.display()));
+            }
+        }
+
+        flags.push(format!("-Ldependency={}", folder.display()));
+    }
+
+    if(std::fs::read_to_string(root).is_ok_and((String text) -> text.contains("#![no_std]"))) {
+        flags.push(String::from("-Cpanic=abort"));
+    }
+
+    return(flags);
+}
+
+// Whether a line of the text names this crate: `net::`, `use net`, `::net`, but not `subnet::` or `super::net::`,
+// nor in a comment.
+bool speaksOf(&str all, &str name) {
+    return(all.lines().any((&str line) -> {
+        &str code = line.split("//").next().unwrap_or("");
+        bool import = code.contains("use ") || code.contains("extern crate ");
+
+        return(code.match_indices(name).any(((usize at, _)) -> {
+            &str after = &code[at + name.len()..];
+            &str before = code[..at].trim_end_matches("::");
+            bool path = after.starts_with("::") || (import && after.starts_with([';', ' ']));
+
+            return(path && !before.ends_with((char last) -> last.is_alphanumeric() || last == '_'));
+        }));
+    }));
+}
+
+Vec<(String, PathBuf)> crates(&Path folder) {
+    mut Vec<(String, PathBuf)> found = Vec::new();
+
+    require auto entries = std::fs::read_dir(folder).ok() {
+        for(auto entry in entries.flatten()) {
+            String name = entry.file_name().to_string_lossy().to_string();
+
+            with (Some(&str core) = name.strip_prefix("lib"), Some(&str crateName) = core.strip_suffix(".rlib")) {
+                found.push((crateName.to_string(), entry.path()));
+            }
+        }
+    }
+
+    return(found);
+}
+
+// A file with no function at all is a script, and has a main too.
+bool hasMain(&Path root) {
+    String text = std::fs::read_to_string(root).unwrap_or_default();
+    bool main = text.contains(" main(") || text.contains("no_main");
+    bool program = text.contains(") {") || text.lines().any((&str line) -> isModLine(line.trim()));
+
+    return(main || !program);
+}
+
+// crust_flags.txt: `src/kernel.crs --edition 2024 --extern net=build/libnet.rlib`, a line for each root.
+// Paths start at the folder of the file. A word with blanks in it stands between " ".
+Vec<Unit> listedUnits(&Home home, &Path cache) {
+    String text = std::fs::read_to_string(&home.root).unwrap_or_default();
+    mut Vec<Unit> units = Vec::new();
+
+    for(&str line in text.lines()) {
+        mut Vec<String> words = wordsOf(line);
+
+        if(!words.is_empty() && !words[0].starts_with('#')) {
+            PathBuf root = home.folder.join(words.remove(0));
+
+            units.push(plainUnit(home, &root, words, cache));
+        }
+    }
+
+    return(units);
+}
+
+Vec<String> wordsOf(&str line) {
+    mut Vec<String> words = Vec::new();
+    mut String word = String::new();
+    mut bool quoted = false;
+
+    for(char letter in line.chars().chain([' '])) {
+        if(letter == '"') {
+            quoted = !quoted;
+        } else if(letter.is_whitespace() && !quoted) {
+            if(!word.is_empty()) { words.push(std::mem::take(&mut word)); }
+        } else {
+            word.push(letter);
+        }
+    }
+
+    return(words);
+}
+
+// What the driver wrote down when cargo called it: a .unit file for each crate, in JSON.
+pub Vec<Unit> recorded(&Path units) {
+    mut Vec<Unit> found = Vec::new();
+
+    require auto entries = std::fs::read_dir(units).ok() {
+        for(auto entry in entries.flatten()) {
+            PathBuf path = entry.path();
+
+            if(path.extension().is_some_and((auto ending) -> ending == "unit")) { found.extend(readUnit(&path)); }
+        }
+    }
+
+    // One whose root has gone away is of no use any more.
+    found.retain((&Unit unit) -> unit.root.is_file());
+    found.sort_by((&Unit a, &Unit b) -> a.root.cmp(&b.root));
+
+    return(found);
+}
+
+Option<Unit> readUnit(&Path path) {
+    Json told = json::parse(&std::fs::read_to_string(path).ok()?)?;
+    auto pair = (&Json one) -> Some((one.items().first()?.text().to_string(), one.items().get(1)?.text().to_string()));
+
+    return(Some(Unit {
+        root = PathBuf::from(told.get("root").text()),
+        folder = PathBuf::from(told.get("folder").text()),
+        args = told.get("args").items().iter().map((&Json arg) -> arg.text().to_string()).collect(),
+        env = told.get("env").items().iter().filter_map(pair).collect(),
+        test = told.get("test").isTrue(),
+        table = path.with_extension("table"),
+    }));
+}
+
+// ---- the cache ----------------------------------------------------------------------------------------
+
+u64 hashOf<Hash + ?Sized T>(&T value) {
+    mut DefaultHasher hasher = DefaultHasher::new();
+
+    value.hash(&mut hasher);
+
+    return(hasher.finish());
+}
+
+// ~/.cache/crust/crustd/<name>-<number>: what is kept between two runs of the editor.
+pub PathBuf cacheOf(&Home home) {
+    PathBuf base = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from)
+        .unwrap_or_else(() -> PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".cache"));
+    // The files of one folder that stand on their own share a place; a crate has a place of its own.
+    String name = home.folder.file_name().map((auto last) -> last.to_string_lossy().to_string()).unwrap_or_default();
+
+    return(base.join("crust/crustd").join(format!("{name}-{:016x}", hashOf(&home.folder))));
+}
+
+// The same path without its "." and ".." steps.
+pub PathBuf tidy(&Path path) {
+    mut PathBuf out = PathBuf::new();
+
+    for(auto step in path.components()) {
+        switch(step) {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => { out.pop(); }
+            auto other => { out.push(other); }
+        }
+    }
+
+    return(out);
+}

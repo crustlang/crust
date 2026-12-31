@@ -1,0 +1,38 @@
+// Where a line has gone since the last check. What was typed since then stands between lines that are the same
+// before it and after it; those keep what the check has found out about them.
+use crate::text::Text;
+
+pub struct Shift {
+    // The lines at the top that are the same.
+    usize top;
+    // The first of the same lines at the bottom, in the old text and in the new one.
+    usize oldBottom;
+    usize newBottom;
+}
+
+impl Shift {
+    pub Shift between(&Text old, &Text new) {
+        usize shorter = old.lineCount().min(new.lineCount());
+        mut usize top = 0;
+        mut usize bottom = 0;
+
+        while(top < shorter && old.line(top) == new.line(top)) { top++; }
+        while(bottom < shorter - top
+            && old.line(old.lineCount() - 1 - bottom) == new.line(new.lineCount() - 1 - bottom)) { bottom++; }
+
+        return(Shift { top, oldBottom = old.lineCount() - bottom, newBottom = new.lineCount() - bottom });
+    }
+
+    // The new line of an old one. None when it stands in the part that was changed.
+    pub Option<usize> toNew(&self, usize line) {
+        return(moved(line, self.top, self.oldBottom, self.newBottom));
+    }
+
+    pub Option<usize> toOld(&self, usize line) {
+        return(moved(line, self.top, self.newBottom, self.oldBottom));
+    }
+}
+
+Option<usize> moved(usize line, usize top, usize from, usize to) {
+    return((line < top) => Some(line) else (line >= from) => Some(line - from + to) else None);
+}
