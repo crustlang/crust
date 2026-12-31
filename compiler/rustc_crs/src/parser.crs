@@ -485,13 +485,34 @@ bool isOwnUnion(&Parser parser) {
         at++;
     }
 
-    at++;
+    at = afterMarks(parser, at + 1);
 
     if(at < parser.tokens.len() && textOf(parser, parser.tokens[at]) == "pub") {
-        at++;
+        at = afterPub(parser, at);
     }
 
     return(at + 1 < parser.tokens.len() && textOf(parser, parser.tokens[at]) != "}" && textOf(parser, parser.tokens[at + 1]) != ":");
+}
+
+// The place after the /// comments and the #[…] that stand in front of a field.
+// 필드 앞의 문서 주석과 속성 다음 자리.
+usize afterMarks(&Parser parser, usize from) {
+    mut usize at = from;
+    mut usize depth = 0;
+
+    while(at < parser.tokens.len() && (depth > 0 || parser.tokens[at].kind == Kind::DocComment || textOf(parser, parser.tokens[at]) in ["#", "["])) {
+        &str text = textOf(parser, parser.tokens[at]);
+
+        if(text in ["(", "[", "{"]) {
+            depth++;
+        } else if(text in [")", "]", "}"]) {
+            depth--;
+        }
+
+        at++;
+    }
+
+    return(at);
 }
 
 // Looks ahead: extern crate alloc; or extern crate core as std;: kept as written, like use.

@@ -1,0 +1,50 @@
+// expect: 258|7|5|9|3
+// A union written the Rust way (name: Type) is kept as written, also when a /// comment, an attribute or a pub with
+// its range stands in front of the first field: the converter writes them so. Our own way takes the same marks.
+// Rust 식으로 쓴 union 은 첫 필드 앞에 문서 주석, 속성, 범위가 붙은 pub 이 있어도 쓴 그대로 받는다. 우리 식도 같다.
+union Told {
+    /// Both bytes at once.
+    whole: u16,
+    bytes: [u8; 2],
+}
+
+union Marked {
+    #[allow(dead_code)]
+    whole: u16,
+    one: u8,
+}
+
+union Several {
+    /// Two lines of comment,
+    /// then two attributes.
+    #[allow(dead_code)]
+    #[cfg(not(windows))]
+    pub(crate) whole: u16,
+    one: u8,
+}
+
+union Ranged {
+    pub(crate) whole: u16,
+    one: u8,
+}
+
+union Own {
+    /// Both bytes at once.
+    #[allow(dead_code)]
+    pub(crate) u16 whole;
+    u8 bytes[2];
+}
+
+void main() {
+    Told told = Told { whole = 258 };
+    Marked marked = Marked { one = 7 };
+    Several several = Several { one = 5 };
+    Ranged ranged = Ranged { whole = 9 };
+    Own own = Own { whole = 3 };
+
+    println!("{}", unsafe { yield told.whole; });
+    println!("{}", unsafe { yield marked.one; });
+    println!("{}", unsafe { yield several.one; });
+    println!("{}", unsafe { yield ranged.whole; });
+    println!("{}", unsafe { yield own.whole; });
+}
