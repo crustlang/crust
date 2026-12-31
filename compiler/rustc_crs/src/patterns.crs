@@ -97,6 +97,26 @@ pub bool hasBinding(&Parser parser, NodeId id) {
     });
 }
 
+// Whether a shape says what the left side of an assignment never can. A statement that makes no name puts a value into
+// places that are there already, as (a, b) = (b, a); and *p = 4; do. But a choice, (Ok(_) | Err(_)) = v;, and a _ or a
+// tuple behind a reference, *_ = &4;, can only take a value apart. behind: a * stands in front, and there a | b may be
+// an expression that gives the place, *(a | b) = 4; .
+// 대입의 왼쪽이 될 수 없는 모양인가. 이름을 만들지 않는 문장은 이미 있는 자리에 값을 넣는다: (a, b) = (b, a);, *p = 4; .
+// 그러나 여럿 중 하나 (Ok(_) | Err(_)) = v; 와 참조 너머의 _ 나 튜플 *_ = &4; 는 값을 푸는 것일 수밖에 없다.
+// behind: 앞에 * 가 있다. 거기서 a | b 는 자리를 내놓는 식일 수 있다: *(a | b) = 4; .
+pub bool neverAssigned(&Parser parser, NodeId id, bool behind) {
+    return(choose(&parser.nodes[id]) {
+        Node::PatternWild { .. } => behind,
+        Node::PatternOr { &auto items } => !behind || items.iter().any((&NodeId item) -> neverAssigned(parser, *item, behind)),
+        Node::PatternTuple { &auto path, &auto items } => (behind && path.is_none()) || items.iter().any((&NodeId item) -> neverAssigned(parser, *item, behind)),
+        Node::PatternSlice { &auto items } => behind || items.iter().any((&NodeId item) -> neverAssigned(parser, *item, behind)),
+        Node::PatternStruct { &auto fields, &auto rest, .. } => (behind && *rest) || fields.iter().any((&NodeId field) -> neverAssigned(parser, *field, behind)),
+        Node::PatternField { &auto pattern, .. } => neverAssigned(parser, *pattern, behind),
+        Node::PatternReference { &auto inner, .. } => neverAssigned(parser, *inner, true),
+        _ => false,
+    });
+}
+
 // Is this pattern made of plain values alone: whole numbers, characters, bytes and ranges of them (3, 'a'..='z',
 // 0 | 10..)? Such a pattern names no shape. After is it is an error: that test is written with in.
 // 이 패턴이 값으로만 되어 있는가: 정수, 문자, 바이트, 그리고 그 범위. 그런 패턴은 모양이 아니다. is 뒤에서는

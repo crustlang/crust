@@ -1,0 +1,73 @@
+// expect: 4 2 1|6 7|3|8 0|9
+// A statement with = that makes no name puts a value into a place, *p = 4;, unless its shape can only take a value
+// apart: a choice, or a _ or a tuple behind a reference. The converter writes let (Ok(_) | Err(_)) = v; so.
+// 이름을 만들지 않는 = 문장은 자리에 값을 넣는다. 다만 값을 푸는 것일 수밖에 없는 모양(여럿 중 하나, 참조 너머의 _ 나
+// 튜플)은 값을 푼다.
+use std::ops::BitOr;
+
+struct Unit;
+
+struct Pair {
+    i32 left;
+    i32 right;
+}
+
+// A value whose | gives a place to write to.
+// | 가 쓸 자리를 내놓는 값.
+struct Door<'a>(&'a std::cell::Cell<*mut i32>);
+
+impl<'a> BitOr<*mut i32> for Door<'a> {
+    typedef *mut i32 Output;
+
+    *mut i32 bitor(self, *mut i32 other) {
+        self.0.set(other);
+
+        return(other);
+    }
+}
+
+&mut i32 same(&mut i32 place, i32 _) {
+    return(place);
+}
+
+void main() {
+    Result<i32, i32> v = Ok(1);
+
+    // Taken apart, with nothing kept.
+    (Ok(_) | Err(_)) = v;
+    *_ = &4;
+    *(_, _) = &(1, 2);
+    *[_, _] = &[1, 2];
+    *Pair { .. } = &Pair { left = 1, right = 2 };
+    (_, *_) = (1, &2);
+
+    // Assignments, as before.
+    mut i32 a = 1;
+    mut i32 b = 2;
+    mut i32 c = 0;
+
+    (a, b) = (b, a);
+    *(&mut a) = 4;
+    b *= 2;
+    println!("{a} {b} {}", v.is_ok() as i32);
+    (*&mut a, _) = (6, 0);
+    [b, _] = [7, 0];
+    println!("{a} {b}");
+    *same(&mut c, 1 | 2) = 3;
+    println!("{c}");
+    Pair { left = a, .. } = Pair { left = 8, right = 1 };
+    (_, _) = (1, 2);
+    Unit = Unit;
+    () = void;
+    println!("{a} {}", c - 3);
+
+    std::cell::Cell<*mut i32> seen = std::cell::Cell::new(std::ptr::null_mut());
+    *mut i32 place = &raw mut c;
+    Door<'_> door = Door(&seen);
+
+    unsafe {
+        *(door | place) = 9;
+    }
+
+    println!("{c}");
+}
